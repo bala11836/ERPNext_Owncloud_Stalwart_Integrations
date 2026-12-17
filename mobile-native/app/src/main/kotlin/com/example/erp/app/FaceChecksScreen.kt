@@ -387,7 +387,7 @@ private fun DecisionPage(
                 retry.args["reason"]?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 MainButton("Try again", { send(retry) })
             }
-            reg != null -> RegistrationButtons(reg, reason, { reason = it }) { confirm ->
+            reg != null -> RegistrationButtons(reg, checks.me, reason, { reason = it }) { confirm ->
                 val args = FaceRegistration.decideArgs(reg.employee, confirm, reason, reg.version, "")
                 if (args == null) {
                     answer = StatusKind.WARN to (FaceRegistration.reasonProblem(reason) ?: "Nothing to decide.")
@@ -424,9 +424,9 @@ private fun RegistrationFacts(checks: FaceChecks, r: WaitingRegistration) {
 }
 
 @Composable
-private fun RegistrationButtons(r: WaitingRegistration, reason: String, onReason: (String) -> Unit, onDecide: (confirm: Boolean) -> Unit) {
+private fun RegistrationButtons(r: WaitingRegistration, me: String?, reason: String, onReason: (String) -> Unit, onDecide: (confirm: Boolean) -> Unit) {
     if (!r.mayDecide) {
-        Notice(StatusKind.INFO, "You cannot decide this one.")
+        Notice(StatusKind.INFO, FaceRegistration.cannotDecide(r, me))
         return
     }
     MainButton("Confirm with your fingerprint", { onDecide(true) })

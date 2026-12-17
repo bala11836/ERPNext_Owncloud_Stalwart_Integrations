@@ -547,7 +547,7 @@ object Approvals {
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         item.doctype == ZONE -> "A site zone is decided under More, Site zones."
-        item.doctype == FACE -> "A new face is confirmed under More, Faces to check, by the project manager of the worker's site."
+        item.doctype == FACE -> "A new face is confirmed under More, Faces to check."
         !opensHere(item) -> "${what(item).replaceFirstChar { it.uppercase() }} cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         // R10 (MD, 13 Dec: no web pointer): the server gives this person no decision on it now; it is read again.

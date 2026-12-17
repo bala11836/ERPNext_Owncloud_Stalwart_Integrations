@@ -42,7 +42,13 @@ discussion that led to a decision is not repeated here.
   or reject it, with the full gate (the day's check-in, the key phone, the signature; never the check-in exemption),
   and is alerted for it. That one case only: any other worker or kind, or a second project manager on the site, and
   the HR Head may not (`face_service.hr_head_decides`). A narrow exception to P159's "only the project manager
-  confirms faces"; the guide [field attendance](guides/field-attendance.md) records it.
+  confirms faces"; the guide [field attendance](guides/field-attendance.md) records it. A project manager whose user
+  is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
+  for it; if they registered that face themself, the screen says "Another HR person must register this face again so
+  that you can confirm it."
+- **The alerts follow who may decide (Opus review):** they are run again when the face is registered again, when the
+  worker moves (Field Worker Assignment) or a project manager joins or leaves the site (Field Site), and hourly; a
+  person who no longer may decide loses the alert.
 - **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
   `registrations_list`, `alert_confirmers`), `notifications/rules.py` and `service.py` (`face`, `state_now`),
   `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,

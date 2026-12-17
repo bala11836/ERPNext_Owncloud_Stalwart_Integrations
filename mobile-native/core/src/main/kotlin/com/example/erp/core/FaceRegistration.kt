@@ -349,6 +349,14 @@ object FaceRegistration {
     val KEY_PHONE = setOf("phone_only", "no_check_in", "away_today", "key_suspended")
 
     const val CHANGED = "This changed after you opened it. It has been read again."
+
+    /** P290: the person opening it registered this face (the HR Head, for a site's only project manager): someone else registers it again. */
+    const val OWN_REGISTRATION = "Another HR person must register this face again so that you can confirm it."
+    const val NOT_YOURS = "You cannot decide this one."
+
+    /** Why [r] has no buttons for [me]: the face they registered themself, or not theirs to decide. */
+    fun cannotDecide(r: WaitingRegistration, me: String?): String =
+        if (me != null && r.registeredBy == me) OWN_REGISTRATION else NOT_YOURS
 }
 
 /**

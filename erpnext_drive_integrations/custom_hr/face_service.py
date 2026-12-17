@@ -372,8 +372,13 @@ def hr_managers():
 
 
 def site_approvers(site):
-    return sorted(set(frappe.get_all('Field Site Member', filters={'parent': site, 'team_role': 'Approver',
-                                                                   'enabled': 1}, pluck='user'))) if site else []
+    """The site's project managers: enabled Approver members of an enabled site, whose user is enabled (P290 review: a
+    disabled user is nobody's second project manager)."""
+    if not site or not frappe.db.get_value('Field Site', site, 'enabled'):
+        return []
+    users = set(frappe.get_all('Field Site Member', filters={'parent': site, 'team_role': 'Approver', 'enabled': 1},
+                               pluck='user'))
+    return sorted(u for u in users if u and frappe.db.get_value('User', u, 'enabled'))
 
 
 def tell(people, title, doctype=None, name=None, skip=None):
@@ -643,22 +648,58 @@ def notify_confirmers(employee, user, kind=None):
 ALERT_STATE = 'first'
 
 
-def alert_confirmers(employee, user, site):
-    """P290 (owner's agent on #225, 17 December 2026): a waiting first registration rings on the phones of the project
-    managers who may confirm it, as an approval (`decide`, high priority, like a team's marks), through the
-    notification service: data only, no name, no face, only the confirming project managers (never the worker or the
-    person who registered it). Closed when it is decided (`resolve_alert`), and reminded hourly like every approval."""
+def confirmers(employee):
+    """P290: who may confirm this worker's waiting first registration now (`may_confirm`): the site's project managers,
+    and the HR Head only for a site's only project manager. Empty when no first registration waits."""
+    row = frappe.db.get_value(ENROLMENT, employee, ['awaiting_confirmation', 'pending_kind', 'pending_enrolled_by'],
+                              as_dict=True)
+    if not row or not row.awaiting_confirmation or row.pending_kind != FIRST:
+        return []
+    site = worker_site(employee)
+    return [u for u in sorted(set(site_approvers(site)) | set(hr_managers()))
+            if may_confirm(employee, u, row.pending_enrolled_by, FIRST)]
+
+
+def alert_confirmers(employee, user=None, site=None):
+    """P290 (owner's agent on #225, 17 December 2026): a waiting first registration rings on the phones of the people
+    who may confirm it (`confirmers`), as an approval (`decide`, high priority, like a team's marks), through the
+    notification service: data only, no name, no face, never the worker or the person who registered it. The alerts
+    follow who may decide (Opus review): run again on a re-registration, a move of the worker, a project manager joining
+    or leaving the site, and hourly (notifications.service.heal); whoever no longer may decide loses it. Closed when it
+    is decided (`resolve_alert`), and reminded hourly like every approval. `user` and `site` are kept for the callers."""
     if (frappe.conf.get('cloud_features') or {}).get('notifications', True) is False:
         return
     try:
         from erpnext_drive_integrations.notifications import rules as notice_rules
         from erpnext_drive_integrations.notifications import service as notices
-        people = [u for u in sorted(set(site_approvers(site)) | set(hr_managers()))
-                  if may_confirm(employee, u, user, FIRST)]  # the HR Head only for a sole project manager's face
+        people = confirmers(employee)
+        notices.close_others(ENROLMENT, employee, people)
         notices.notify(people, notice_rules.DECIDE, ENROLMENT, employee, reason='approval', state=ALERT_STATE,
-                       site=site)
+                       site=worker_site(employee))
     except Exception:  # noqa: BLE001 - the bell (tell) and the list already reach them; never fail the registration
         frappe.log_error(title='Face registration: the project managers were not alerted')
+
+
+def waiting_firsts(site=None):
+    """The workers whose first registration waits, of one site or all."""
+    filters = {'awaiting_confirmation': 1, 'pending_kind': FIRST}
+    if site:
+        filters['site'] = site
+    return frappe.get_all(ENROLMENT, filters=filters, pluck='name')
+
+
+def on_assignment_change(doc, method=None):
+    """A worker moved to another site (or their team ended): their waiting first face's alerts follow (P290)."""
+    if doc.get('employee') and doc.employee in set(waiting_firsts()):
+        alert_confirmers(doc.employee)
+
+
+def on_site_update(doc, method=None):
+    """A project manager joined or left the site (its member list), or the site was switched off: the alerts of the
+    site's waiting first faces follow (P290). The worker's own site is read again, not only the enrolment's."""
+    for employee in set(waiting_firsts(doc.name)) | {
+            e for e in waiting_firsts() if worker_site(e) == doc.name}:
+        alert_confirmers(employee)
 
 
 def resolve_alert(employee):

@@ -188,6 +188,13 @@ def _close(rows, doctype, name):
     return len(rows)
 
 
+def close_others(doctype, name, keep):
+    """Close the waiting records of this thing whose person is not in `keep` any more (P290: a face's alert follows who
+    may decide it), and remove their alerts from those phones."""
+    rows = frappe.get_all(RECORD, filters=_open(reference_doctype=doctype, reference_name=name), fields=FIELDS)
+    return _close([r for r in rows if r.user not in set(keep)], doctype, name)
+
+
 def forget(user):
     """A disabled person waits for nothing: close their records, send nothing."""
     now = frappe.utils.now_datetime()
@@ -218,6 +225,12 @@ def heal():
         if row.reference_doctype == rules.ATTENDANCE or row.reason == 'approval':
             things.setdefault((row.reference_doctype, row.reference_name), []).append(row)
     closed = 0
+    for (doctype, name), rows in list(things.items()):
+        if doctype == FACE_ENROLMENT and state_now(doctype, name) == 'first':
+            # P290: still waiting: the alerts follow who may decide it now (a move, a project manager joined or left).
+            from erpnext_drive_integrations.custom_hr import face_service
+            face_service.alert_confirmers(name)
+            things.pop((doctype, name))
     for (doctype, name), rows in things.items():
         current = state_now(doctype, name)
         closed += _close([r for r in rows if rules.moved_on(r.state, current)], doctype, name)

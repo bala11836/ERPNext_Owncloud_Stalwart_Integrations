@@ -800,7 +800,15 @@ class P290Alerts(Base):
         self.patch(notices, 'notify', lambda users, kind, doctype, name, **k: self.told.append(
             (sorted(users), kind, doctype, name, k.get('reason'), k.get('state'))) or ['R'])
         self.patch(notices, 'resolve', lambda doctype, name, state=None: self.closed.append((doctype, name)) or 1)
+        self.kept = []
+        self.patch(notices, 'close_others', lambda doctype, name, keep: self.kept.append((name, sorted(keep))) or 0)
         fs = self.m.face_service
+        self.registrar = 'hr@x'
+        self.waiting = {'EMP-1': 'first'}  # the waiting registrations by worker: their kind
+        self.frappe.db.get_value = lambda doctype, name, field=None, **k: Row(
+            awaiting_confirmation=1, pending_kind=self.waiting[name], pending_enrolled_by=self.registrar) \
+            if doctype == fs.ENROLMENT and name in self.waiting else None
+        self.patch(fs, 'hr_managers', lambda: [])
         self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
         self.patch(fs, 'site_approvers', lambda site: ['pm1@x', 'pm2@x', 'hr@x', 'worker@x'])
         # may_confirm: the site's project managers, never the person who registered it nor the worker.
@@ -813,12 +821,49 @@ class P290Alerts(Base):
         self.assertEqual(self.told, [(['pm1@x', 'pm2@x'], 'decide', 'Field Face Enrolment', 'EMP-1', 'approval', 'first')])
 
     def test_nobody_who_cannot_confirm_it_is_alerted(self):
+        self.registrar = 'pm2@x'
         self.m.face_service.notify_confirmers('EMP-1', 'pm2@x', 'first')  # registered by a project manager (refused
         self.assertEqual(self.told[0][0], ['pm1@x'])                         # elsewhere): never told of their own
         self.patch(self.m.face_service, 'may_confirm', lambda *a, **k: False)
         self.told.clear()
         self.m.face_service.notify_confirmers('EMP-1', 'hr@x', 'first')
         self.assertEqual(self.told, [([], 'decide', 'Field Face Enrolment', 'EMP-1', 'approval', 'first')])
+        self.assertEqual(self.kept[-1], ('EMP-1', []), 'whoever was alerted before loses it')
+
+    def test_the_alerts_follow_who_may_decide(self):
+        # Opus review: a project manager leaves the site: the next run closes their alert and keeps the other's.
+        fs = self.m.face_service
+        fs.alert_confirmers('EMP-1')
+        self.assertEqual(self.kept[-1], ('EMP-1', ['pm1@x', 'pm2@x']))
+        self.patch(fs, 'site_approvers', lambda site: ['pm1@x', 'worker@x'])
+        fs.alert_confirmers('EMP-1')
+        self.assertEqual(self.kept[-1], ('EMP-1', ['pm1@x']))
+        self.assertEqual(self.told[-1][0], ['pm1@x'])
+
+    def test_a_move_or_a_member_change_runs_them_again(self):
+        fs, ran = self.m.face_service, []
+        self.patch(fs, 'alert_confirmers', lambda employee, user=None, site=None: ran.append(employee))
+        self.patch(fs, 'waiting_firsts', lambda site=None: ['EMP-1'] if site in (None, 'SITE-1') else [])
+        fs.on_assignment_change(Row(employee='EMP-1'))
+        fs.on_assignment_change(Row(employee='EMP-2'))  # nothing waits for this worker
+        fs.on_site_update(Row(name='SITE-1'))
+        fs.on_site_update(Row(name='SITE-9'))  # the worker's own site is not this one
+        self.assertEqual(ran, ['EMP-1', 'EMP-1'])
+        hooks = (ROOT / 'erpnext_drive_integrations/custom_hr/hooks.py').read_text(encoding='utf-8')
+        for event in ('after_insert', 'on_update', 'after_delete'):
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change"', hooks)
+        self.assertIn('"Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"}', hooks)
+
+    def test_the_hourly_check_runs_a_waiting_faces_alerts_again(self):
+        ran = []
+        self.patch(self.m.face_service, 'alert_confirmers', lambda employee, user=None, site=None: ran.append(employee))
+        self.patch(self.notices, 'state_now', lambda doctype, name: 'first')
+        self.patch(self.notices, '_close', lambda rows, doctype, name: 0)
+        self.frappe.get_all = lambda doctype, **k: [Row(name='R1', user='pm9@x', kind='decide', reason='approval',
+                                                        reference_doctype='Field Face Enrolment', reference_name='EMP-1',
+                                                        state='first')]
+        self.notices.heal()
+        self.assertEqual(ran, ['EMP-1'])
 
     def test_other_kinds_keep_the_bell_only(self):
         for kind in ('second', 'reregistration', 'after_deletion', 'model_change', None):
@@ -912,10 +957,35 @@ class P290SolePm(Base):
         told = []
         from erpnext_drive_integrations.notifications import service as notices
         self.patch(notices, 'notify', lambda users, *a, **k: told.append(sorted(users)))
+        self.patch(notices, 'close_others', lambda *a: 0)
         self.patch(fs, 'hr_managers', lambda: ['head@x'])
-        fs.alert_confirmers('EMP-PM', 'hr@x', 'SITE-1')
-        fs.alert_confirmers('EMP-W', 'hr@x', 'SITE-1')
+        users = {'EMP-PM': 'pmonly@x', 'EMP-W': 'worker@x'}
+        self.frappe.db.get_value = lambda doctype, name, field=None, **k: (
+            Row(awaiting_confirmation=1, pending_kind='first', pending_enrolled_by='hr@x') if doctype == fs.ENROLMENT
+            else users.get(name) if (doctype, field) == ('Employee', 'user_id') else None)
+        fs.alert_confirmers('EMP-PM')
+        fs.alert_confirmers('EMP-W')
         self.assertEqual(told, [['head@x'], ['pmonly@x']])
+
+
+class P290SiteApprovers(Base):
+    """Opus review answers: a disabled user is nobody's project manager; a disabled site has none."""
+
+    def test_disabled_users_and_sites_do_not_count(self):
+        fs, f = self.m.face_service, self.frappe
+        enabled = {'pm1@x': 1, 'pm2@x': 0}
+        site_on = {'SITE-1': 1, 'SITE-OFF': 0}
+        f.get_all = lambda doctype, filters=None, pluck=None, **k: ['pm1@x', 'pm2@x'] if doctype == 'Field Site Member' else []
+        f.db.get_value = lambda doctype, name, field=None, **k: (
+            site_on.get(name) if doctype == 'Field Site' else enabled.get(name) if doctype == 'User' else None)
+        self.assertEqual(fs.site_approvers('SITE-1'), ['pm1@x'], 'a second project manager whose user is disabled')
+        self.assertEqual(fs.site_approvers('SITE-OFF'), [])
+        self.assertEqual(fs.site_approvers(None), [])
+        # So the only enabled project manager's first face goes to the HR Head.
+        self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
+        self.assertTrue(fs.hr_head_decides('SITE-1', 'pm1@x', 'head@x', 'first') is False)  # head@x holds no role here
+        f.roles = {'head@x': {'HR Manager'}}
+        self.assertTrue(fs.hr_head_decides('SITE-1', 'pm1@x', 'head@x', 'first'))
 
 
 if __name__ == '__main__':

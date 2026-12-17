@@ -126,6 +126,39 @@ class FacesInInboxTest {
         absent("Attendance to approve")
     }
 
+    /** P290: the HR Head (no site of their own) gets Faces to check for a site's only project manager's first face, and the alert's jump. */
+    @Test
+    fun anHrHeadGetsTheToolAndTheJumpForASoleProjectManagersFace() {
+        val head = com.example.erp.core.Access.facts(mapOf("user" to "head@example.com", "employee" to "E9", "hr" to true, "hr_head" to true))
+        assertTrue(com.example.erp.core.Access.faceChecks(head))
+        val headReader = Transport { method, _, _ ->
+            when (method) {
+                FaceRegistration.PENDING -> Reply.Answer(200, fields = mapOf("registrations" to
+                    """[{"employee": "EMP-PM", "employee_name": "Only Manager", "site": "S1", "registered_by": "hrexec@example.com", "may_decide": true, "kind": "first", "version": "v1"}]"""))
+                FaceQueue.PENDING -> throw AssertionError("an HR Head has no team photo queue")
+                else -> when (method.substringAfterLast('.')) {
+                    "bootstrap" -> Reply.Answer(200, fields = mapOf("user" to "head@example.com", "employee" to "E9", "hr" to "true", "hr_head" to "true", "check_in_sites" to "[]", "sites" to "[]"))
+                    "waiting" -> Reply.Answer(200, fields = mapOf("items" to
+                        """[{"mark": "fedcba9876543210fedcba9876543210", "reason": "approval", "about": "face", "doctype": "Field Face Enrolment", "docname": "EMP-PM", "waiting_since": "2026-12-03 08:10:00"}]"""))
+                    else -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+                }
+            }
+        }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                        attendance = ServerAttendance(headReader, none, Tracer()), inbox = ServerInbox(headReader, none, Tracer()) { null },
+                        faceChecks = if (com.example.erp.core.Access.faceChecks(head)) ServerFaceChecks(headReader, none, Tracer()) else null),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    goTo = Place.INBOX, goItem = InboxJump("fedcba9876543210fedcba9876543210", about = About.FACE),
+                )
+            }
+        }
+        waitFor("Registrations to confirm")
+        waitFor("Only Manager")
+    }
+
     @Test
     fun zeroHidesTheRowsAndSomeShowsOnlyThoseWithSomething() {
         var opened = 0

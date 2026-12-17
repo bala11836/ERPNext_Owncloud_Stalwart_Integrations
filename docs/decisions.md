@@ -189,7 +189,8 @@ discussion that led to a decision is not repeated here.
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
-  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  (`same_human`; until #391, 17 December 2026, also a sign-in sharing the maker's mail or mobile on the User itself,
+  dropped: a copied mobile would make two people one) nor the employee; every allocation made on the phone
   while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
   second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
   Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every

@@ -33,6 +33,9 @@ a second HR manager. The same rules hold on the computer (the Desk), so nothing 
    (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login.
    An HR person needs an Employee record (with their mail and mobile) for their own record to be recognised under a
    second account; HR's own mobile written on another person's record is refused only through that Employee record.
+   The same holds for the maker of a leave allocation held for a second HR manager (`hr_writes._same_person`): two
+   sign-ins are one maker only through Employee records or the login, never because their own User mail or mobile
+   match (a copied number would let the maker's twin be refused, or two people be one).
    **Changed by #391 (P283, 17 December 2026; the owner's rule that the approver on record decides):** who is a
    person's leave approver on record is now read as Frappe HR's `get_approvers` reads it, and only the person's own
    hand is skipped. (1) A leave approver the person set themselves in their own field is skipped, and their

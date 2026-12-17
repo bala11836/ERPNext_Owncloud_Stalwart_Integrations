@@ -1073,15 +1073,17 @@ class Calls(unittest.TestCase):
         self.settings['leave_allocation_second_approver_days'] = 0
         self.assertEqual(self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['docstatus'], 1)  # off: as before
 
-    def test_q5_a_maker_without_an_employee_record_is_matched_by_their_sign_in(self):
+    def test_q5_a_copied_mobile_never_makes_two_accounts_one_maker(self):
+        # #391 (17 December 2026): the User's own mail and mobile join nobody; a copied number is not the maker.
         self.settings['leave_allocation_second_approver_days'] = 10
         self.site.put(doctype='User', name='hrx@x', email='same@co.in', mobile_no='+91 90000 00042')
         self.site.put(doctype='User', name='hry@x', email='other@co.in', mobile_no='9000000042')
         self.as_user('hrx@x', 'HR Manager')
         name = self.w.leave_allocate('EMP-1', self.ALLOCATE, 'New year balance')['name']
         modified = self.site.docs[('Leave Allocation', name)]['modified']
-        self.as_user('hry@x', 'HR Manager')  # the maker's mobile
-        self.assertEqual(self.refused(self.w.allocation_decide, name, 'approve', modified, 'Checked it'), 'raised_by_you')
+        self.as_user('hry@x', 'HR Manager')  # the maker's mobile copied into their own User: another person
+        self.assertFalse(self.w._same_person('hrx@x', 'hry@x'))
+        self.assertEqual(self.w.allocation_decide(name, 'approve', modified, 'Checked it')['docstatus'], 1)
 
     def test_q5_the_maker_is_found_from_either_side(self):
         # Opus recheck of #383, 3: a second sign-in with no employee record (hrz@x) whose address is the personal mail

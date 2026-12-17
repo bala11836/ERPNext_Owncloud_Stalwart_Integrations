@@ -1504,7 +1504,7 @@ The submit of any allocation whose total is above the setting (by the call or on
 Policy Assignment's included; installs, migrations, patches, the scheduler and Administrator exempt) needs the second
 approver: an HR Manager
 (`not_allowed`) who is not its maker under any account (`raised_by_you`: the owner; an employee of either whom
-`same_human` matches with the other; a sign-in sharing the owner's mail or mobile) and not the employee (`own_record`,
+`same_human` matches with the other; never by the users' own mail or mobile fields, since #391) and not the employee (`own_record`,
 `owner_record`); "its maker" is everyone who had a hand in the draft (its owner, the stored owner and `modified_by`,
 every Version row's user, our "leave given" Activity Log line's user; one who only changed it is told "You changed
 this draft, so another HR manager approves it.", also `raised_by_you`), and a draft's `owner` is never changed, even

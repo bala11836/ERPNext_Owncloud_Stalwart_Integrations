@@ -1105,7 +1105,8 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
 
 @frappe.whitelist(methods=['GET'])
 def hr_request_outcome(doctype, name):
-    """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
+    """Where a request stands, read by HR or by a holder of the role Request Approver (an approver on record without an
+    HR role, their own people's requests only; P291): `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
     `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
     refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it;
     history_off when who approves cannot be checked).

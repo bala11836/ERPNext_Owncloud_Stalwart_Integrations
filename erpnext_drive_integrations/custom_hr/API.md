@@ -1416,12 +1416,18 @@ the attendance it gave); either way the reason is a Comment on the document. Ans
 
 ### `hr_request_outcome` (GET)
 
-Takes `doctype`, `name`; read as HR (Frappe's read permission on the request decides). Answers `name`, `doctype`,
+Takes `doctype`, `name`; read by HR, or by a holder of the role Request Approver (an approver on record without an HR
+role, P291: their own people's requests only); Frappe's read permission on the request decides. Answers `name`, `doctype`,
 `docstatus`, `modified`, `state` (`waiting`, `approved`, or for a closed one `rejected`, `withdrawn`, `cancelled` from
 the server's own newest closing Activity Log line `hr-phone: request <outcome> <name>`, else `closed`) and `reason`
 (that line's reason, or none). Comments are for people to read on the Desk; a Comment anyone adds or edits changes
 nothing here.
 Refusals: `kind_unknown`, `not_allowed`.
+
+**The approver's role (P291).** An approver on record without an HR role holds the role Request Approver, given and
+taken away by the server itself (`custom_hr/approver_role.py`): read, write, submit and cancel on these two kinds, for
+their own people only (User Permission rows on Employee for these two doctypes). `hr_request_decide` and
+`hr_request_cancel` answer them exactly as `may_decide` says; anyone else is refused as before.
 
 ## HR's work for other people (HR on the key phone, P282; R29, 14 December 2026)
 

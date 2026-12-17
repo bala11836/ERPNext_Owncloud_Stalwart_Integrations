@@ -16,6 +16,7 @@ from frappe import _
 from erpnext_drive_integrations.notifications import rules
 
 RECORD = 'Notification Record'
+FACE_ENROLMENT = 'Field Face Enrolment'  # P290: a waiting first face registration (custom_hr.face_service.alert_confirmers)
 SETTINGS = 'Notification Service Settings'
 SETTING_FIELDS = ('day_start', 'day_end', 'reminder_hours', 'notice_mail', 'notice_mail_after_hours',
                   'notice_mail_within_days', 'keep_days')
@@ -197,6 +198,9 @@ def forget(user):
 def state_now(doctype, name):
     """The state a waiting record is compared with: the attendance entry's state or the document's workflow state;
     None when the document or its workflow is gone."""
+    if doctype == FACE_ENROLMENT:  # P290: 'first' while a first registration waits; None once decided or gone
+        row = frappe.db.get_value(doctype, name, ['awaiting_confirmation', 'pending_kind'], as_dict=True)
+        return 'first' if row and row.awaiting_confirmation and row.pending_kind == 'first' else None
     if doctype == rules.ATTENDANCE:
         row = frappe.db.get_value(doctype, name, ['state', 'hr_confirmation_required', 'hr_confirmed_at'], as_dict=True)
         return rules.attendance_state(row.state or '', row.hr_confirmation_required, row.hr_confirmed_at) if row             else None

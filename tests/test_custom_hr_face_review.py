@@ -783,5 +783,79 @@ class P290HrList(Base):
             self.assertEqual(self.code(lambda: self.m.face_service.registrations_list(start, limit)), 'paging_invalid')
 
 
+class P290Alerts(Base):
+    """P290 (owner's agent on #225, 17 December 2026): a waiting first face registration rings, as an approval, on the
+    phones of the project managers who may confirm it, and nobody else's; deciding it closes the alerts."""
+
+    def setUp(self):
+        super().setUp()
+        import importlib
+        from erpnext_drive_integrations.notifications import service as notices
+        notices = importlib.reload(notices)  # bound to this class's fake Frappe, not an earlier test's
+        self.notices = notices
+        self.told, self.closed = [], []
+        self.patch(notices, 'notify', lambda users, kind, doctype, name, **k: self.told.append(
+            (sorted(users), kind, doctype, name, k.get('reason'), k.get('state'))) or ['R'])
+        self.patch(notices, 'resolve', lambda doctype, name, state=None: self.closed.append((doctype, name)) or 1)
+        fs = self.m.face_service
+        self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
+        self.patch(fs, 'site_approvers', lambda site: ['pm1@x', 'pm2@x', 'hr@x', 'worker@x'])
+        # may_confirm: the site's project managers, never the person who registered it nor the worker.
+        self.patch(fs, 'may_confirm', lambda employee, user, enrolled_by, kind=None, requested_by=None:
+                   user in ('pm1@x', 'pm2@x') and user != enrolled_by)
+        self.patch(fs, 'tell', lambda *a, **k: None)
+
+    def test_a_first_registration_rings_each_project_manager_who_may_confirm_it(self):
+        self.m.face_service.notify_confirmers('EMP-1', 'hr@x', 'first')
+        self.assertEqual(self.told, [(['pm1@x', 'pm2@x'], 'decide', 'Field Face Enrolment', 'EMP-1', 'approval', 'first')])
+
+    def test_nobody_who_cannot_confirm_it_is_alerted(self):
+        self.m.face_service.notify_confirmers('EMP-1', 'pm2@x', 'first')  # registered by a project manager (refused
+        self.assertEqual(self.told[0][0], ['pm1@x'])                         # elsewhere): never told of their own
+        self.patch(self.m.face_service, 'may_confirm', lambda *a, **k: False)
+        self.told.clear()
+        self.m.face_service.notify_confirmers('EMP-1', 'hr@x', 'first')
+        self.assertEqual(self.told, [([], 'decide', 'Field Face Enrolment', 'EMP-1', 'approval', 'first')])
+
+    def test_other_kinds_keep_the_bell_only(self):
+        for kind in ('second', 'reregistration', 'after_deletion', 'model_change', None):
+            self.m.face_service.notify_confirmers('EMP-1', 'hr@x', kind)
+        self.assertEqual(self.told, [])
+
+    def test_no_alert_when_the_notification_service_is_off(self):
+        self.frappe.conf = {'cloud_features': {'notifications': False}}
+        try:
+            self.m.face_service.notify_confirmers('EMP-1', 'hr@x', 'first')
+        finally:
+            self.frappe.conf = {}
+        self.assertEqual(self.told, [])
+
+    def test_deciding_closes_the_alerts(self):
+        fs, f = self.m.face_service, self.frappe
+        doc = Row(name='EMP-1', awaiting_confirmation=1, pending_kind='first', reregistration=None,
+                  pending_enrolled_by='hr@x', pending_enrolled_at=datetime(2026, 12, 1, 10), pending_model_id='m',
+                  pending_angle_count=1, pending_templates='t', templates='', consent='C-1')
+        doc.update = lambda values: dict.update(doc, values)
+        f.db.exists = lambda *a, **k: True
+        f.get_doc = lambda *a, **k: doc
+        self.patch(fs, 'require_user', lambda: 'pm1@x')
+        self.patch(fs, 'save_doc', lambda d: None)
+        self.patch(fs, 'changed', lambda *a, **k: None)
+        self.patch(self.m.service, 'notify', lambda *a, **k: None)
+        fs.confirm_registration('EMP-1', 'Confirm', 'seen')
+        self.assertEqual(self.closed, [('Field Face Enrolment', 'EMP-1')])
+
+    def test_the_hourly_check_keeps_a_waiting_one_and_closes_a_decided_one(self):
+        rows = {'EMP-1': Row(awaiting_confirmation=1, pending_kind='first'),
+                'EMP-2': Row(awaiting_confirmation=0, pending_kind=None),
+                'EMP-3': Row(awaiting_confirmation=1, pending_kind='second')}
+        self.frappe.db.get_value = lambda doctype, name, fields=None, **k: rows.get(name)
+        state = self.notices.state_now
+        self.assertEqual([state('Field Face Enrolment', n) for n in ('EMP-1', 'EMP-2', 'EMP-3', 'EMP-9')],
+                         ['first', None, None, None])
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        self.assertEqual(notice_rules.about('Field Face Enrolment'), 'face')
+
+
 if __name__ == '__main__':
     unittest.main()

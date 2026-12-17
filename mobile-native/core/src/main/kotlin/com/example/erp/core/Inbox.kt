@@ -257,7 +257,7 @@ object Inbox {
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
  * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, in plain words; it stays in the list; never the web (MD, 13 Dec) |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
- * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
+ * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; `Field Face Enrolment` (P290): Faces to check; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
  * | B3  | neither                                                    | no button: [Approvals.NOTHING_FOR_YOU] and "Read it again" (R10, no web pointer) |
@@ -387,6 +387,9 @@ object Approvals {
     /** P215 (S8): a new zone of a site waiting for the zone approver (`decide`, reason `approval`). */
     const val ZONE = "Field Site Zone"
 
+    /** P290: a waiting first face registration, confirmed in Faces to check (`decide`, reason `approval`, about `face`). */
+    const val FACE = "Field Face Enrolment"
+
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
     const val RETURNED = "returned"
 
@@ -485,6 +488,7 @@ object Approvals {
         NUMBER_CHECK -> Lead.NUMBER
         EXCEPTION -> Lead.EXCEPTIONS
         ZONE -> Lead.ZONES
+        FACE -> Lead.FACE_CHECKS
         ATTENDANCE -> Lead.INBOX
         else -> null
     }
@@ -506,7 +510,8 @@ object Approvals {
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
     /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents; [numberTool]: the one that confirms numbers. */
-    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false, zonesTool: Boolean = false): String {
+    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false, zonesTool: Boolean = false, faceTool: Boolean = false): String {
+        if (item.doctype == FACE) return if (faceTool) "New face to confirm" else "New face"
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
@@ -533,6 +538,7 @@ object Approvals {
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         item.doctype == ZONE -> "A site zone is decided under More, Site zones."
+        item.doctype == FACE -> "A new face is confirmed under More, Faces to check, by the project manager of the worker's site."
         !opensHere(item) -> "${what(item).replaceFirstChar { it.uppercase() }} cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         // R10 (MD, 13 Dec: no web pointer): the server gives this person no decision on it now; it is read again.

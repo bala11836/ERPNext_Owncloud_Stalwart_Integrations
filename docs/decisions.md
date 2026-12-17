@@ -32,8 +32,14 @@ discussion that led to a decision is not repeated here.
   confirmed (by whom, when), rejected, or stopped (it waited and its consent ended). The HR Head sees every site's,
   an HR Exec their projects' sites. No templates, no photographs. Kept on the registration's Biometric Consent record;
   first registrations made before this change are not listed.
+- **The project manager is alerted (owner's agent on #225, 17 December 2026):** a waiting first registration rings
+  as an approval (`decide`, `approval`, about `face`, high priority, data only, no name) on the phone of each project
+  manager who may confirm it, never the worker or the person who registered it; it is closed on every phone when it
+  is decided, the hourly reminder counts it, and the hourly check keeps it only while it still waits. On the phone
+  it opens Faces to check.
 - **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
-  `registrations_list`), `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,
+  `registrations_list`, `alert_confirmers`), `notifications/rules.py` and `service.py` (`face`, `state_now`),
+  `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,
   `tests/test_custom_hr_face_review.py`, `tests/test_presence_gates.py`, `tests/test_face_enrol_once.py`; the app's
   "New face registrations" in People in HR; SOP [field face enrolment and consent](sop/field-face-enrolment-and-consent.md);
   guide [device and presence](guides/device-and-presence.md).

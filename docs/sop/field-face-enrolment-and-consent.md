@@ -38,6 +38,9 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
   registration is confirmed by another project manager of their site (a site with one project manager has nobody
   to confirm it: asked of the owner with P290). Once the project manager's own face is confirmed, they check in
   first, as for every approval.
+- **The project manager's alert (P290):** a waiting first registration rings on the phone of each project manager who
+  may confirm it, like an approval ("New face waiting"), and opens Faces to check. It goes from every phone once
+  someone decides it.
 - **HR's list of new registrations (P290):** HR (the HR Head every site, an HR Exec their projects' sites) opens
   **People in HR, New face registrations** on the phone: every first registration, newest first, with who registered
   it, when, the closest score against another person's face, and whether it waits, was confirmed (by whom) or was

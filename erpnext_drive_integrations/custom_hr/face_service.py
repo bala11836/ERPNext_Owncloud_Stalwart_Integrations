@@ -630,7 +630,40 @@ def notify_confirmers(employee, user, kind=None):
              FIRST: 'A first face registration needs your approval',
              MODEL_CHANGE: 'A face registered again after the face model changed needs your approval'}.get(
         kind, 'A second face registration needs your confirmation')
-    tell(site_approvers(worker_site(employee)), title, ENROLMENT, employee, skip=user)
+    site = worker_site(employee)
+    tell(site_approvers(site), title, ENROLMENT, employee, skip=user)
+    if kind == FIRST:
+        alert_confirmers(employee, user, site)
+
+
+# The state a waiting first registration's alert is made for (notifications.service.state_now reads it back).
+ALERT_STATE = 'first'
+
+
+def alert_confirmers(employee, user, site):
+    """P290 (owner's agent on #225, 17 December 2026): a waiting first registration rings on the phones of the project
+    managers who may confirm it, as an approval (`decide`, high priority, like a team's marks), through the
+    notification service: data only, no name, no face, only the confirming project managers (never the worker or the
+    person who registered it). Closed when it is decided (`resolve_alert`), and reminded hourly like every approval."""
+    if (frappe.conf.get('cloud_features') or {}).get('notifications', True) is False:
+        return
+    try:
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        from erpnext_drive_integrations.notifications import service as notices
+        people = [u for u in site_approvers(site) if may_confirm(employee, u, user, FIRST)]
+        notices.notify(people, notice_rules.DECIDE, ENROLMENT, employee, reason='approval', state=ALERT_STATE,
+                       site=site)
+    except Exception:  # noqa: BLE001 - the bell (tell) and the list already reach them; never fail the registration
+        frappe.log_error(title='Face registration: the project managers were not alerted')
+
+
+def resolve_alert(employee):
+    """The registration was decided (or is gone): its waiting alerts close and leave the phones."""
+    try:
+        from erpnext_drive_integrations.notifications import service as notices
+        notices.resolve(ENROLMENT, employee)
+    except Exception:  # noqa: BLE001 - the hourly check closes it (notifications.service.heal, state_now)
+        frappe.log_error(title='Face registration: the waiting alert was not closed')
 
 
 def may_confirm(employee, user, enrolled_by, kind=None, requested_by=None):
@@ -799,6 +832,7 @@ def confirm_registration(employee, decision, reason=None, version=None):
         frappe.db.set_value(REREGISTRATION, request, {'state': 'Approved' if decision == 'Confirm' else 'Rejected',
                                                       'decided_by': user, 'decided_at': now_datetime(),
                                                       'decision_remarks': reason})
+    resolve_alert(employee)  # P290: decided here, so the other project managers' alerts go
     from erpnext_drive_integrations.custom_hr.service import notify
     if registered_by and registered_by != user:
         notify(registered_by, f'{"First" if kind == FIRST else "Second"} face registration '

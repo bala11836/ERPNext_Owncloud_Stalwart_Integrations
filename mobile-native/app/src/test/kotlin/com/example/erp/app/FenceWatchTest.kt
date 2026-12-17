@@ -74,9 +74,10 @@ class FenceWatchTest {
         FenceWatch.update(app, me, FenceTimes.CONTRACTS.first(), start, on, 0)
         assertNull("no send-only token: not the key phone", FenceWatch.plan(app))
         planned()
+        val before = stopped
         FenceWatch.update(app, me, FenceTimes.CONTRACTS.first(), start, AppSettings.DEFAULTS, 0)
         assertNull("switched off", FenceWatch.plan(app))
-        assertEquals(1, stopped)
+        assertEquals("the circles go", before + 1, stopped)
     }
 
     @Test

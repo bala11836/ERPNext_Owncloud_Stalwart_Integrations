@@ -763,7 +763,7 @@ def phone_heartbeat(network=None):
     return presence.heartbeat(network)
 
 
-# P288 (owner, 17 December 2026): site fence entry and exit times as evidence for a missed check-in; see
+# P288 (owner, 17 December 2026): site fence entry and exit times to support a missed check-in claim; see
 # fence_times.py and docs/guides/fence-times.md.
 @frappe.whitelist(methods=['POST'])
 def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None):

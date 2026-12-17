@@ -330,13 +330,14 @@ object Today {
      */
     fun vault(facts: TodayFacts, now: LocalDateTime, open: Set<Lead> = Lead.entries.toSet()): Vault? {
         if (Lead.INBOX !in open) return null
-        if (Source.APPROVALS in facts.failed) {
+        // b128: Faces to check, counted only where it can be opened; each of its decisions is signed with the fingerprint.
+        val faces = facts.faces?.takeIf { it.total > 0 && Lead.FACE_CHECKS in open }
+        // b128b: the Inbox list not read but faces were: the faces are still counted (the page names approvals as not checked).
+        if (Source.APPROVALS in facts.failed && faces == null) {
             return if (!facts.online) Vault("Offline", "Not known", "No connection. The number shows when the phone is connected again.", 0)
             else Vault("Approvals", "Could not be read", "", 0)
         }
         val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
-        // b128: Faces to check, counted only where it can be opened; each of its decisions is signed with the fingerprint.
-        val faces = facts.faces?.takeIf { it.total > 0 && Lead.FACE_CHECKS in open }
         val count = waiting.sumOf { it.count } + (faces?.total ?: 0)
         if (count == 0) return null
         class Kind(val piece: String, val urgent: Boolean, val rank: Int)

@@ -602,11 +602,19 @@ fun AppFrame(
     val facesServer = state.faceChecks?.takeIf { Tool.FACE_CHECKS in tools }
     var facesRead by remember(facesServer) { mutableStateOf(Reading<FaceWork>()) }
     val onFaces = tool == Tool.FACE_CHECKS
-    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft) {
+    // b128b: faces lost are read again on their own ([facesAgain]); the last reading stays meanwhile, so nothing flashes.
+    var facesAgain by remember { mutableIntStateOf(0) }
+    var facesReading by remember { mutableStateOf(false) }
+    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft, facesAgain) {
         val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
-        val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
-        facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+        facesReading = true
+        try {
+            val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
+            facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+        } finally {
+            facesReading = false
+        }
     }
     // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
     LaunchedEffect(inboxRead, facesRead) {
@@ -617,8 +625,9 @@ fun AppFrame(
     }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
-    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null
-    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }
+    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null && !facesReading
+    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
+    AutoRecover(facesLost) { facesAgain++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
 
     LaunchedEffect(tasksRead, settings.tasksCount) {

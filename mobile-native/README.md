@@ -365,6 +365,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   token and every copy and stops the job until the next unlocked start asks for a new one. The job shows, reads and decides nothing and
   posts no notification; its answers are told at the next opening. **Not yet:** the late signature at save time (no
   save screen asks a fingerprint for it today), and the heartbeat (Phase 3). Cleanup row 2.83.
+- **A backup for a lost approval alert** (A1, A2, A4, b127, 17 Dec 2026; the owner's field `alert_id`, P292; `core` `Alerts.missed`, `repeatKey`; app
+  `WaitCheck`, `AlertCenter.checked`, `receive(once)`): with the app closed, the platform's job scheduler reads "what waits
+  for me" (`waiting`) with the send-only token about every 1 to 2 hours with a validated network (one missed while
+  offline runs when the network is back), and once after Google threw this phone's pushes away (`onDeletedMessages`).
+  Something new that no shown alert stands for and that was not in the last list read (by this check or by Inbox) gets
+  one quiet entry on "Approvals: in the list" with the count only ("2 waiting for you"); a tap opens Inbox, and Inbox's
+  next whole reading takes it away. Nothing runs signed out, for another person, past the offline hours, without the
+  lock's key, with the app open, or while the server asks to wait. A push sent twice (a server retry) shows once: by the
+  server's `alert_id`, until then by kind, mark and `seq`; one without either always shows. The plain entry is always
+  shown from the push alone, before anything is fetched. **Not yet:** the server must list `waiting` among the send-only
+  token's calls and send `alert_id`; until then the check is never planned and no call is made (the owner's part).
 - **Signed decisions** (S10, P217, contract e63c2e9a2173; joined onto the owner's main 7bb79a40: 2fcbbe845df8; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
   `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
   `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over

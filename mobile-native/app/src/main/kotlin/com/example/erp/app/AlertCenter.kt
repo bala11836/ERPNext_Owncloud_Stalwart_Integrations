@@ -143,6 +143,11 @@ object AlertCenter {
     internal const val OLD_MAIL_KIND = "mail"
     private const val FIELD = "signal:"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private const val ARRIVED = "arrived"
+    private const val LISTED = "listed"
+
+    /** A1: the phone's number for the quiet backup alert of the background check ([checked]). */
+    const val MISSED_ID = 300
 
     private fun kind(slot: Slot) = when (slot) {
         Slot.DECIDE -> AlertKind.APPROVALS_LIST
@@ -297,12 +302,35 @@ object AlertCenter {
         if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
     }
 
-    /** One signal: from Google while the app is closed, or a test made on the phone. */
+    /**
+     * A1: the background check read "what waits for me" ([listed], by mark). Something new that no shown alert stands
+     * for gets one quiet entry with the count only ([Alerts.missed]); a tap opens Inbox. The list is kept for the next check.
+     */
+    @SuppressLint("MissingPermission") // checked by allowed()
     @Synchronized
-    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true) {
+    fun checked(context: Context, listed: Set<String>) {
+        if (!PhoneLock.hasKey(context)) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val words = Alerts.missed(listed, state(context), prefs.getStringSet(LISTED, emptySet()).orEmpty())
+        prefs.edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
+        if (words != null && allowed(context)) NotificationManagerCompat.from(context).notify(MISSED_ID, entry(context, AlertAction.Show(Slot.DECIDE, words, Strength.QUIET)).build())
+    }
+
+    /**
+     * One signal: from Google while the app is closed, or a test made on the phone.
+     *
+     * @param once A4, a push from Google: a repeat of one already handled (a server retry after a lost answer) is
+     *   dropped ([Alerts.repeatKey]); a push is remembered only once it was handled here, so one refused (no key) or
+     *   cut short counts as new when it comes again. A push without a usable key always counts as new.
+     */
+    @Synchronized
+    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = if (once) Alerts.repeatKey(data) else null
+        val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
+        if (key != null && key in arrived!!) return
         val before = state(context)
         val (after, action) = Alerts.handle(data, before)
         // An alert arrived for a mark (anything but its removal): Inbox's reading under way must not take it away.
@@ -324,12 +352,17 @@ object AlertCenter {
                 manager.cancel(action.slot.id)
                 manager.cancel(ringId(action.slot))
                 RingActivity.close(action.slot)
-                if (action.slot == Slot.DECIDE) stopReminding(context) // nothing waits any more
+                if (action.slot == Slot.DECIDE) {
+                    stopReminding(context) // nothing waits any more
+                    manager.cancel(MISSED_ID) // A1: nor does the background check's count
+                }
             }
             // Over a phone in use only for an approval the phone did not know yet, or the phone's own test.
             is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size || (after.several != null && after.several != before.several))
             AlertAction.Ignore -> Unit
         }
+        // A4: handled: a repeat of it is dropped from now on.
+        if (key != null) Alerts.firstArrival(arrived!!, key)?.let { after -> prefs.edit(commit = true) { putString(ARRIVED, after.joinToString("\n")) } }
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
         val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
         if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
@@ -480,6 +513,11 @@ object AlertCenter {
      */
     @Synchronized // with receive(): no alert can arrive between the check and the removal
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        // A1: the person saw the whole list: the background check counts from it, and its backup alert has done its work.
+        known.listed?.let { listed ->
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
+            NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        }
         val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
@@ -652,10 +690,21 @@ class AlertService : FirebaseMessagingService() {
             }
             return
         }
-        AlertCenter.receive(this, message.data)
+        // A4: a repeat of a push already handled (a server retry) is dropped. The plain entry is shown at once, from the
+        // push alone: nothing is fetched before it (the regrant below runs after it, and only while the app is open).
+        AlertCenter.receive(this, message.data, once = true)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.
         if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()
+    }
+
+    /**
+     * A2: Google threw away pushes kept for this phone (too many while it was offline, or too old). Firebase's answer:
+     * read the server again. The background check runs once a network is there; an open app reads Inbox's number again.
+     */
+    override fun onDeletedMessages() {
+        WaitCheck.now(this)
+        if (Session.isOpen) AlertCenter.inAppGone?.invoke()
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */

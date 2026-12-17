@@ -1382,7 +1382,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(ring, r'actions\.|Decision|PhoneLock|Safe|Session|\.confirm\(|sign\(')
         self.assertIn('startActivity(openIntent(start))', ring)
         self.assertIn('internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)', ring)
-        self.assertIn('AlertCenter.receive(this, message.data)', center)
+        self.assertIn('AlertCenter.receive(this, message.data, once = true)', center)
         self.assertIn('PendingIntent.FLAG_IMMUTABLE', center)
         self.assertIn('Intent(context, MainActivity::class.java)', center)
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')

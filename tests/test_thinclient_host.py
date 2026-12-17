@@ -412,6 +412,21 @@ class DeskVM(unittest.TestCase):
             self.assertEqual(tchost.desks_free(os.path.join(tmp, 'mbr.img'), 512), (None, None))
 
 
+class NewPartition(unittest.TestCase):
+    def test_a_partition_added_to_a_disk_in_use_is_found_by_where_it_starts(self):
+        # partx adds it without its GPT name (virtual PC, 18 December 2026): found by its start sector instead.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, start in (('vda1', '2048'), ('vda8', '13125632')):
+                write(os.path.join(tmp, 'vda', name, 'start'), start)
+            old = host_cli.tcown.SYS_BLOCK
+            try:
+                host_cli.tcown.SYS_BLOCK = tmp
+                self.assertEqual(host_cli.partition_at('/dev/vda', 13125632), '/dev/vda8')
+                self.assertEqual(host_cli.partition_at('/dev/vda', 99), '')
+            finally:
+                host_cli.tcown.SYS_BLOCK = old
+
+
 class Screen(unittest.TestCase):
     def test_agreed_texts_exactly(self):
         self.assertEqual(tchost.TEXT_STARTING.format(n=2), 'Desk 2 is starting…')
@@ -510,6 +525,10 @@ class Priorities(unittest.TestCase):
         self.assertEqual(d['Service']['ExecStart'], '/usr/local/sbin/thinclient-host desk %i')
         self.assertEqual(d['Unit']['StartLimitBurst'], '3')
         self.assertNotIn('Install', d, 'started by the host service only')
+        self.assertNotIn('ProtectHome', d['Service'], "it would hide /run/user, the host screen's Wayland socket")
+        screen = (UNITS / 'thinclient-host-screen.service').read_text(encoding='utf-8')
+        self.assertIn('Environment=WLR_RENDERER_ALLOW_SOFTWARE=1', screen)
+        self.assertNotIn('kiosk-test.env', screen, 'the processor-only renderer drives one graphics card only')
 
     def test_firewall_keeps_desks_off_the_pc(self):
         rules = tchost.firewall_rules([991, 992])

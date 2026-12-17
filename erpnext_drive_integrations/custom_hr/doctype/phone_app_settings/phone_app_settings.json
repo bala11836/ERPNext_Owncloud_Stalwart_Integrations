@@ -49,7 +49,7 @@
   "exception_record_day_on_phone",
   "hr_attendance_on_phone",
   "leave_allocation_second_approver_days",
-  "hr_link_trusted_roles",
+  "hr_link_trusted_users",
   "send_wake_after_minutes",
   "section_9",
   "latest_app_version",
@@ -394,12 +394,12 @@
    "permlevel": 1
   },
   {
-   "fieldname": "hr_link_trusted_roles",
-   "label": "Roles whose link of an Employee record to a user counts",
+   "fieldname": "hr_link_trusted_users",
+   "label": "Accounts whose link of an Employee record to a user counts",
    "fieldtype": "Small Text",
-   "default": "HR Manager",
+   "default": "",
    "permlevel": 1,
-   "description": "Default HR Manager; allowed roles that exist. Owner only. The HR Head (HR Manager) by default; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such a person sets it again. One role per line."
+   "description": "Default empty; allowed user accounts. Owner only. Empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts. One account per line."
   },
   {
    "fieldname": "send_wake_after_minutes",

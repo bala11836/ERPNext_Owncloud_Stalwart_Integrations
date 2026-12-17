@@ -67,11 +67,16 @@ discussion that led to a decision is not repeated here.
   person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
   no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
   Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; only the user Administrator exempt, not the System
-  Manager role, agreed 17 December 2026, 09:44; **owner, 17 December 2026, option (b):** a record's link counts only when its newest setter is
-  the Administrator or holds a role in the owner's `hr_link_trusted_roles` (the HR Head by default) and is not the
-  person; else `link_untrusted`; the HR Head links again from the phone (`hr_employee_relink`). The linker join of
-  f378f0b5's recheck was removed: it blocked normal HR setup. Release condition: `hr_requests.release_report` lists the
-  untrusted links and the admin or HR accounts with no record, and the HR Head re-links them before release);
+  Manager role, agreed 17 December 2026, 09:44; **owner, 17 December 2026, option (b), with the owner's agent's review of 0b557e1a:** the server
+  stamps every link (Employee validate: the linked value and who set it, two read-only kept fields); a link counts only
+  when the stamp equals today's value and the stamper is the Administrator or an enabled account the owner named in
+  `hr_link_trusted_users` (named accounts, never roles; empty by default) and is not the person; else `link_untrusted`.
+  Records made before the stamp keep their history (newest change, else maker) until linked again. The HR Head links
+  again from the phone (`hr_employee_relink`, any status, the account shown and sent back). The linker join of
+  f378f0b5's recheck was removed: it blocked normal HR setup. Accepted risk, the owner's: a trusted HR Head linking a
+  second account of their own. Release condition: `hr_requests.release_report` lists untrusted and unstamped links,
+  admin, HR and trusted accounts with no record, refused approvers on record and the count of ordinary staff
+  affected; the HR Head re-links them before release);
   Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
   a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
   **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
@@ -10912,6 +10917,39 @@ check themselves in keep their existing workflows.
   separately).
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
+
+### Editor: tabs for the files open at once — P277 (owner, 16 December 2026)
+
+- **Why:** in the Desk (PC and thin client) a second file opened in the editor covered the first one; the only way
+  back was to close it (owner, 16 December 2026, photo).
+- **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
+  bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
+  name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  screen text.
+- **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
+  opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
+  (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
+  for browsing Drive is made again only when needed. The editor's start page now always reports its document state
+  (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and in the editor (message
+  `{source:'cloud-editor-keys', type:'file-tab', step}` to the Desk: in spreadsheets from P275's add-on, in the other
+  editors from the editor's start page). Drive's script gets a new file name
+  (`workspace-20261217-p277.js`), so browsers load the new one.
+- **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
+  reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
+  opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
+- **Limit (owner on #405, 16 December 2026: agreed, default 4):** at most `files_open_max` files open at once, an
+  admin setting (Desk File Tab Settings, default 4, range 2 to 12, checked on save, changes logged). One more is
+  refused: the file does not open and the tab row says "Close a file first: up to 4 files can be open at once." (the
+  number is the setting's). Why: every open file keeps its own Drive page and editor in memory, and 4 GB thin clients
+  are the tight case (measured: about 0.8 GB with one file, 35 to 80 MB for each further empty file).
+- **Screen-reader labels** (not shown on the screen): "Open files" and "Close <file name>", agreed by the owner on
+  #405 (16 December 2026).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `portal/file_tabs.py`, doctype `desk_file_tab_settings`, `www/place_holder.py`,
+  `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
+  `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
 
 ### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
 

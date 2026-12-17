@@ -117,30 +117,43 @@ told apart, so they neither ask for nor decide these two kinds (`no_employee`, "
 Ask HR."); only the user Administrator is exempt, never the System Manager role (owner's agent, 17 December 2026: a
 second account with that role could otherwise decide its holder's own request).
 
-**Whose link counts (owner, 17 December 2026, option (b)):** a staff record's link to its user (the Employee's "User
-ID") counts only when a trusted account set it: the Administrator, or a holder of a role in the owner's setting
-`hr_link_trusted_roles` (Phone App Settings, owner only; the HR Head, HR Manager, by default). Every account that ever
-set the link is in the Employee's history, and the **newest** setter decides: a trusted person setting it again puts
-an untrusted link right, and an untrusted change after it makes it untrusted again. A link the person set to their own
-record never counts, even for the HR Head. Anyone else's link is refused with `link_untrusted` ("Your employee
-record's link must be set by the HR Head or the admin."). **Link again on the phone:** on a person's page the HR Head
-taps "Link to this user again", checks that the user is theirs, writes a reason and signs with the fingerprint
-(`hr_employee_relink`): the same user is recorded under the HR Head's name in the Employee's history, with a Comment
-and the Activity Log line. Never their own record or an owner's. On the computer, a trusted person setting "User ID"
-again does the same. **Known limit:** a link set while Employee's history was off has no trace (it counts as set by
-the record's maker, if it was made with it); a Desk insert is refused while a history is off (`history_off`).
+**Whose link counts (owner, 17 December 2026, option (b); the owner's agent's review of 0b557e1a):** a staff
+record's link to its user (the Employee's "User ID") is **stamped by the server** at every save that changes it
+(`hr_writes.stamp_link`, Employee validate): two read-only fields, "User link as set" and "User link set by", which only
+the server writes. The link counts only when the stamp equals today's User ID **and** the stamper is trusted: the
+Administrator, or an account the owner named in `hr_link_trusted_users` (Phone App Settings, owner only; **named
+accounts, never roles**: empty by default, the owner adds the HR Head's account; every change is a settings version)
+that is **enabled** now. A write that skips the save's rules (history switched off and on, a server `db_set`, SQL)
+leaves a stale stamp, so the link does not count (fail closed). A link the person stamped on their own record never
+counts. Anyone else's link is refused with `link_untrusted` ("Your employee record's link must be set by the HR Head or
+the admin."). **Records made before the stamp** (the site default `hr_requests_link_stamp_since`, set at the migrate
+that installs it) keep their history until linked again: the newest change of User ID in their Version history, when
+it set today's value, else the record's maker; the release report lists them. Records made after it are never read
+from their maker.
+
+**Link again on the phone:** on a person's page, only when the server answers `may_relink` (a trusted account, a
+linked user, not their own or an owner's record; any status, a Left record too), the HR Head taps "Link to this user
+again". The page shows the account, "Counts now: yes/no", "Linked by", whether the account is enabled and its other
+staff records; the HR Head checks it is the person's own, writes a reason and signs (`hr_employee_relink`). The call
+sends that account back (refused `changed` if the record holds another) and the server stamps it under the HR Head's
+name, with a Comment and the Activity Log line (only the two stamp fields are written, so no other rule of the record
+runs again). On the computer, a trusted account setting "User ID" again does the same.
+
+**Trust follows the owner's list and the account now:** when an HR Head leaves (disabled) or is taken off the list,
+every link they stamped stops counting; the new HR Head links them again (the report lists them). **Who may hold
+those keys:** jobs, integrations and anyone working as the Administrator or with the HR Head's API key stamp trusted
+links too; only the owner's admin and the HR Head hold them. **Accepted risk (the owner's):** a trusted HR Head can
+link a second account of their own to another staff record; the owner holds that trust when naming the account.
 
 **Before release (the owner's release condition, 17 December 2026):** "before #391 reaches production, we list every
 production Employee whose user link was set by an untrusted account, and every admin or HR account with no Employee
 record. The HR Head re-links them before the release, so nobody is blocked on day one." The list, by id only:
 `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report` answers
-`untrusted_links` (Employee ids), `maker_links` (records linked only by being made with the link, no change in their
-history: link them again on purpose) and `without_employee` (user ids of enabled admin, HR and trusted-role accounts).
-**Trust follows the setter's roles now:** when an HR Head leaves or loses the role, every link they set stops counting;
-the new HR Head links them again (the report lists them). The link page shows the account, whether the link counts
-now and who set it; the call sends that account back and is refused `changed` if the record holds another. A newest
-change that set another account than the one the record holds now (a write around the history) does not count.
-The owner's list never takes a role everyone holds (All, Guest, Desk User, Employee: `role_too_broad`).
+`untrusted_links` (Employee ids whose link does not count), `unstamped_links` (made before the stamp, resting on their
+history or maker: link them again on purpose), `without_employee` (enabled admin, HR and trusted accounts with no
+Employee record), `approvers_refused` (approvers on record, Employee and Department leave and shift request
+approvers, with no record or an untrusted link) and `staff_untrusted_count` (how many untrusted links belong to
+ordinary staff, whose own requests will be refused until linked again).
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

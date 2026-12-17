@@ -23,11 +23,17 @@ the person's approver on record decides it and the reason is kept.
   `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`; the HR Head links
   every record in `untrusted_links` again, and every account in `without_employee` gets an Employee record linked by
   the HR Head, before the release.
-  `maker_links` (linked only by being made with the link) are linked again on purpose too.
-- **On the link page** the HR Head reads the linked account, "Counts now: yes/no" and "Linked by" before signing; if
+  `unstamped_links` (made before the stamp) are linked again on purpose too; every approver in `approvers_refused`
+  gets a record linked by the HR Head; `staff_untrusted_count` says how big the job is.
+- **The owner names the trusted accounts** (Phone App Settings, "Accounts whose link of an Employee record to a user
+  counts": the HR Head's account by name; the Administrator always counts). Roles do not make anyone trusted.
+- **On the link page** the HR Head reads the linked account, "Counts now: yes/no", "Linked by", whether the account is
+  enabled and its other staff records before signing; if
   the account is not the person's, they do not link it and ask the admin to correct the record's user.
-- **Trust follows the setter's current roles:** when an HR Head leaves or loses the role, the links they set stop
-  counting. The new HR Head runs the report (or asks the owner's agent) and links them again.
+- **Trust follows the owner's list and the account now:** when an HR Head leaves (account disabled) or the owner takes
+  them off the list, the links they set stop counting. The owner names the new HR Head; the new HR Head runs the
+  report (or asks the owner's agent) and links them again. Only the admin and the HR Head hold the Administrator
+  login and the HR Head's API key.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
 - **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.

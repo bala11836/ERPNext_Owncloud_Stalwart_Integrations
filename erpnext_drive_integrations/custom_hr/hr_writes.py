@@ -786,11 +786,14 @@ NOT_READY = Invalid('Leave days cannot be given on the phone until the company s
 
 
 def install():
-    """The Leave Allocation's mark (on install and every migrate); nothing when Frappe HR is not installed."""
+    """The Leave Allocation's mark and the Employee's link stamp (#391) on install and every migrate, with the time
+    the stamp started (STAMP_SINCE, once); nothing when Frappe HR is not installed."""
     if not frappe.db.exists('DocType', ALLOCATION):
         return
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({ALLOCATION: ALLOCATION_FIELDS}, update=True)
+    create_custom_fields({ALLOCATION: ALLOCATION_FIELDS, EMPLOYEE: LINK_FIELDS}, update=True)
+    if not frappe.db.get_default(STAMP_SINCE):
+        frappe.db.set_default(STAMP_SINCE, str(frappe.utils.now()))
 
 
 def migrated():
@@ -1257,45 +1260,83 @@ def contact(employee):
     is_own, is_owners = own(doc.name, user), owners_record(doc.name)
     linked = doc.get('user_id') or ''
     setter, how = link_setter(doc.name)
-    # #391 (Opus review of 4e59b676, 1 and 6): what the HR Head checks before linking again, and whether they may.
+    others = sorted(set(frappe.get_all(EMPLOYEE, filters={'user_id': linked}, pluck='name')) - {doc.name}) if linked else []
+    # #391 (reviews of 4e59b676 and 0b557e1a): what the HR Head checks before linking again, and whether they may
+    # (any status, as `relink`).
     return dict({f: doc.get(f) or '' for f in CONTACT_FIELDS}, employee=doc.name,
                 employee_name=doc.get('employee_name'), modified=str(doc.get('modified')),
                 own=is_own, owner_record=is_owners, user_id=linked, linked_by=setter or '', link_source=how or '',
                 link_counts=bool(linked) and link_counts(doc.name, linked),
+                user_enabled=bool(linked) and bool(frappe.db.get_value('User', linked, 'enabled')),
+                user_other_records=others,
                 may_relink=bool(linked) and not is_own and not is_owners and trusted_linker(user))
 
 
 # ---------- whose link of a staff record to its user counts (#391; owner, 17 December 2026, option (b)) ----------
+#
+# The owner's agent's review of 0b557e1a, 1 and 2: the link is stamped on the server (`stamp_link`, Employee validate:
+# the linked value and who set it, in two read-only fields only the server writes); it counts only when the stamp
+# equals today's `user_id` and the stamper is a trusted account: the Administrator or one the owner named in
+# `hr_link_trusted_users` (named accounts, never roles), enabled. A write that skips validate leaves a stale stamp and
+# fails closed. Records that existed before the stamp (STAMP_SINCE) keep the history reading until re-linked;
+# release_report lists them.
 
-TRUSTED_ROLES = 'hr_link_trusted_roles'  # the owner's setting (app_settings): the HR Head (HR Manager) by default
+TRUSTED_USERS = 'hr_link_trusted_users'  # the owner's setting (app_settings): named accounts; empty by default
+STAMP, STAMPED_BY = 'custom_user_link_stamp', 'custom_user_link_by'
+STAMP_SINCE = 'hr_requests_link_stamp_since'  # a site default: when the stamp was installed
+LINK_FIELDS = [dict(fieldname=STAMP, label='User link as set', fieldtype='Data', read_only=1, no_copy=1,
+                    insert_after='user_id', description='Written by the server when the User ID is set.'),
+               dict(fieldname=STAMPED_BY, label='User link set by', fieldtype='Link', options='User', read_only=1,
+                    no_copy=1, insert_after=STAMP)]
 LINK_NOT_TRUSTED = Invalid('Only the HR Head or the admin links a staff record to its user.', 'not_allowed')
 NO_USER_LINKED = Invalid('This staff record has no user linked. Ask the admin to set this person\'s user first.',
                         'no_user_linked')
+RELINK = 'hr_writes_relink'  # a flag only `relink` sets on the document
 
 
 def trusted_linker(user):
-    """Whether a link [user] sets (an Employee's `user_id`) counts: the Administrator, or a holder of one of the
-    owner's `hr_link_trusted_roles` (`access.holds_role`)."""
+    """Whether a link [user] sets counts: the Administrator, or an enabled account the owner named in
+    `hr_link_trusted_users`."""
     if user == 'Administrator':
         return True
     if not user:
         return False
-    from erpnext_drive_integrations.custom_hr import app_settings, presence
-    from erpnext_drive_integrations.custom_hr.access import holds_role
-    roles = set(presence.setting(TRUSTED_ROLES) or ()) - app_settings.EVERYONE_ROLES
-    return any(holds_role(user, role) for role in sorted(roles))
+    from erpnext_drive_integrations.custom_hr import presence
+    return (user in set(presence.setting(TRUSTED_USERS) or ())
+            and bool(frappe.db.get_value('User', user, 'enabled')))
+
+
+def stamp_link(doc, method=None):
+    """Employee, validate (every save: the Desk, REST, an import, a job): when `user_id` changes (or `relink` asks),
+    the stamp becomes the new value and the session user; otherwise the stored stamp is kept, whatever was sent."""
+    before = doc.get_doc_before_save() if callable(getattr(doc, 'get_doc_before_save', None)) else None
+    old = before or {}
+    changed = before is None or str(old.get('user_id') or '') != str(doc.get('user_id') or '')
+    if changed or getattr(getattr(doc, 'flags', None), RELINK, False):
+        linked = doc.get('user_id') or ''
+        doc.set(STAMP, linked)
+        doc.set(STAMPED_BY, frappe.session.user if linked else None)
+    else:
+        doc.set(STAMP, old.get(STAMP))
+        doc.set(STAMPED_BY, old.get(STAMPED_BY))
 
 
 def link_setter(employee):
-    """(setter, how) of [employee]'s user link, from the Employee's history: `history`, the newest Version that
-    changed `user_id`, when it set the value the record holds now; `maker`, the record's maker when no Version
-    touches it (made with the link, or set around the history); (None, `changed`) when the newest change set another
-    value than the current one (a write around the history since); (None, None) when nothing is linked. Trust follows
-    the setter's roles now (`trusted_linker`)."""
-    row = frappe.db.get_value(EMPLOYEE, employee, ['user_id', 'owner'], as_dict=True) or {}
+    """(setter, how) of [employee]'s user link: `stamp`, its server stamp when it equals the value the record holds
+    now; (None, `changed`) when the stamp holds another value or a newer write skipped it; for a record made before
+    the stamp (STAMP_SINCE) with no stamp yet, its history: `history`, the newest Version that changed `user_id`, when
+    it set today's value, else `maker`, the record's maker; a record made after it with no stamp: (None, `unstamped`);
+    (None, None) when nothing is linked."""
+    row = frappe.db.get_value(EMPLOYEE, employee, ['user_id', 'owner', 'creation', STAMP, STAMPED_BY],
+                              as_dict=True) or {}
     linked = row.get('user_id')
     if not linked:
         return None, None
+    if row.get(STAMP):
+        return (row.get(STAMPED_BY), 'stamp') if row.get(STAMP) == linked else (None, 'changed')
+    since = frappe.db.get_default(STAMP_SINCE)
+    if not since or str(row.get('creation') or '') >= str(since):
+        return None, 'unstamped'
     for version in frappe.get_all('Version', filters={'ref_doctype': EMPLOYEE, 'docname': employee,
                                                       'data': ['like', '%"user_id"%']},
                                   fields=['owner', 'data'], order_by='creation desc'):
@@ -1311,24 +1352,27 @@ def link_setter(employee):
 
 
 def link_counts(employee, user):
-    """Whether [employee]'s link to [user] counts: its newest setter (`link_setter`) is trusted and is not [user] (a
-    link to oneself never counts). The newest setter decides, so a trusted person setting it again (`relink`) puts an
-    untrusted link right."""
+    """Whether [employee]'s link to [user] counts: its setter (`link_setter`) is trusted now (`trusted_linker`) and is
+    not [user] (a link to oneself never counts)."""
     setter, _how = link_setter(employee)
     return bool(setter) and setter != user and trusted_linker(setter)
 
 
 def relink(employee, modified, reason, user_id=None):
-    """The HR Head (a trusted linker) sets a staff record's link to its user again, from the key phone: the same
-    user, recorded under their name in the Employee's history (a Version changing `user_id` to itself, which is what
-    `link_counts` reads), with a Comment and the Activity Log line. Never their own record or an owner's."""
+    """The HR Head (a trusted linker) stamps a staff record's link to its user again, from the key phone: the same
+    user, stamped under their name (STAMP, STAMPED_BY), with a Comment and the Activity Log line. Any status (a Left
+    record too, owner's agent, 17 December 2026); never their own record or an owner's. Written with the stamp fields
+    only, so no other rule of the record runs again (ERPNext disables a Left employee's user at every save)."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee)
     presence.guard('approve')
     user = require_hr()
     if not trusted_linker(user):
         stop(LINK_NOT_TRUSTED, frappe.PermissionError)
-    employee, _company = other_employee(employee, user)
+    may_read(employee)
+    if not frappe.db.exists(EMPLOYEE, employee):
+        stop(Invalid('This employee is not found.', 'not_found'), frappe.DoesNotExistError)
+    not_own(employee, user)
     why = checked(reason_of, reason)
     doc = frappe.get_doc(EMPLOYEE, employee, for_update=True)
     unchanged(modified, doc.get('modified'))
@@ -1338,10 +1382,7 @@ def relink(employee, modified, reason, user_id=None):
         stop(NO_USER_LINKED)
     if str(user_id or '') != str(linked):  # the account the page showed (Opus review of 4e59b676, 2)
         stop(Invalid('This changed meanwhile. Read it again, then decide.', 'changed'), frappe.TimestampMismatchError)
-    # The Version is the record's own history (only the server writes one; HR has no create right on Version).
-    frappe.get_doc({'doctype': 'Version', 'ref_doctype': EMPLOYEE, 'docname': employee, 'data': json.dumps(
-        {'changed': [['user_id', linked, linked]], 'added': [], 'removed': [], 'row_changed': []})}).insert(
-        ignore_permissions=True)
+    frappe.db.set_value(EMPLOYEE, employee, {STAMP: linked, STAMPED_BY: user})
     doc.add_comment('Comment', text=f'Link to its user set again by {user}. Reason: {why}')
     log(user, EMPLOYEE, employee, 'link set again', why)
     return answered({'employee': employee, 'user_id': linked})

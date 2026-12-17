@@ -445,8 +445,9 @@ def has_employee(user):
 
 def employee_refusal(user):
     """None, or why [user] has no Employee record that counts: `no_employee` (none linked), `link_untrusted` (none
-    whose link counts: its newest setter is neither the Administrator nor a holder of the owner's
-    `hr_link_trusted_roles`, or is the user themselves; `hr_writes.link_counts`; owner, 17 December 2026, option (b)).
+    whose link counts: its server stamp is not today's value, or its stamper is neither the Administrator nor an
+    enabled account the owner named in `hr_link_trusted_users`, or is the user themselves; `hr_writes.link_counts`;
+    owner, 17 December 2026, option (b)).
     Only the user Administrator is exempt (owner's agent, 17 December 2026, 09:44: not the System Manager role). Read
     once per request (`_traced`'s cache)."""
     if not user:
@@ -464,23 +465,37 @@ def employee_refusal(user):
 
 def release_report():
     """Before #391 reaches a site (the owner's release condition, 17 December 2026), by id only:
-    `untrusted_links`, the Employee records whose link does not count (`hr_writes.link_counts`); `maker_links`, those
-    whose link rests on the record's maker only (no change of `user_id` in its history), to be linked again on purpose;
-    `without_employee`, the enabled admin, HR or trusted-role accounts with no Employee record.
+    `untrusted_links`, the Employee records whose link does not count (`hr_writes.link_counts`); `unstamped_links`,
+    those resting on the history or their maker (made before the stamp: link them again on purpose);
+    `without_employee`, the enabled admin, HR and trusted accounts with no Employee record; `approvers_refused`, the
+    approvers on record (Employee leave and shift request approvers, Department approver rows) with no record or an
+    untrusted link; `staff_untrusted_count`, how many of the untrusted links are ordinary staff (no admin or HR role),
+    whose own requests will be refused `link_untrusted` until linked again.
     `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`. Trust follows the
-    setter's roles now: when an HR Head leaves, the links they set show up here."""
+    owner's list and the account being enabled now: when an HR Head leaves, the links they set show up here."""
     from erpnext_drive_integrations.custom_hr import presence
     from erpnext_drive_integrations.custom_hr.access import ADMIN_ROLE, HR_ROLES
     rows = frappe.get_all(EMPLOYEE, filters={'user_id': ['is', 'set']}, fields=['name', 'user_id'])
-    untrusted = sorted(r.get('name') for r in rows if not hr_writes.link_counts(r.get('name'), r.get('user_id')))
-    maker = sorted(r.get('name') for r in rows if hr_writes.link_setter(r.get('name'))[1] == 'maker')
-    roles = HR_ROLES | {ADMIN_ROLE} | set(presence.setting(hr_writes.TRUSTED_ROLES) or ())
-    holders = set(frappe.get_all('Has Role', filters={'role': ['in', sorted(roles)], 'parenttype': 'User'},
-                                 pluck='parent'))
-    enabled = set(frappe.get_all('User', filters={'name': ['in', sorted(holders) or ['']], 'enabled': 1},
+    untrusted = [r for r in rows if not hr_writes.link_counts(r.get('name'), r.get('user_id'))]
+    unstamped = sorted(r.get('name') for r in rows if hr_writes.link_setter(r.get('name'))[1] in ('history', 'maker'))
+    holders = set(frappe.get_all('Has Role', filters={'role': ['in', sorted(HR_ROLES | {ADMIN_ROLE})],
+                                                      'parenttype': 'User'}, pluck='parent'))
+    trusted = set(presence.setting(hr_writes.TRUSTED_USERS) or ())
+    enabled = set(frappe.get_all('User', filters={'name': ['in', sorted(holders | trusted) or ['']], 'enabled': 1},
                                  pluck='name')) - {'Administrator', 'Guest'}
     linked = set(frappe.get_all(EMPLOYEE, filters={'user_id': ['in', sorted(enabled) or ['']]}, pluck='user_id'))
-    return {'untrusted_links': untrusted, 'maker_links': maker, 'without_employee': sorted(enabled - linked)}
+    approvers = set()
+    for field in ('leave_approver', 'shift_request_approver'):
+        approvers |= set(frappe.get_all(EMPLOYEE, filters={field: ['is', 'set']}, pluck=field))
+    approvers |= set(frappe.get_all('Department Approver', filters={
+        'parentfield': ['in', ['leave_approvers', 'shift_request_approver']]}, pluck='approver'))
+    approvers -= {None, '', 'Administrator', 'Guest'}
+    _fresh()
+    refused = sorted(one for one in approvers if employee_refusal(one))
+    staff = sum(1 for r in untrusted if r.get('user_id') not in holders)
+    return {'untrusted_links': sorted(r.get('name') for r in untrusted), 'unstamped_links': unstamped,
+            'without_employee': sorted(enabled - linked), 'approvers_refused': refused,
+            'staff_untrusted_count': staff}
 
 
 def may_decide(doc, user):

@@ -22,6 +22,8 @@ class HrRequestsTest {
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
         assertTrue(HrRequests.server("fedeecfdd66f") && "fedeecfdd66f" in SignIn.KNOWN_CONTRACTS)
+        assertTrue(HrRequests.server("2ee087a27ff9") && "2ee087a27ff9" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
+        for (served in listOf(AdminPhone.server("2ee087a27ff9"), LeaveSend.served("2ee087a27ff9"), BoundaryWalk.takesSeq("2ee087a27ff9"), Zones.zonesServer("2ee087a27ff9"), HrWrites.server("2ee087a27ff9"))) assertTrue(served)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))
@@ -133,6 +135,7 @@ class HrRequestsTest {
         assertEquals(HrRequests.NO_ONE_ELSE, HrRequests.refusal("no_one_else_decides"))
         assertEquals(HrRequests.ONLY_APPROVER, HrRequests.refusal("you_are_their_approver"))
         assertEquals(HrRequests.HISTORY_OFF, HrRequests.refusal("history_off"))
+        assertEquals(HrRequests.NO_EMPLOYEE, HrRequests.refusal("no_employee"))
         assertTrue(HrRequests.whoDecides(HrKind.COMP_OFF).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.ATTENDANCE).startsWith("Their approver on record"))
         assertTrue(HrRequests.whoDecides(HrKind.SHIFT).startsWith("Another HR person"))

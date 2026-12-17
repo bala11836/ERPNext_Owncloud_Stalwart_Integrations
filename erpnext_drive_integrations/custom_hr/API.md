@@ -1314,7 +1314,9 @@ The rules of HR's work for others hold on every call:
   Desk's Cancel too, `hr_requests.decider_only_cancels`, before cancel): only the one who decides it, never one who
   shaped it or the person; no HR Manager by role (owner's agent's review of c15f519b, 3). While the version history of
   Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
-  (`history_off`, 403). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
+  (`history_off`, 403). An HR user with no Employee record linked to their user neither makes nor decides these two
+  kinds (`no_employee`, 403, "Your user has no employee record. Ask HR."; also at a Desk insert,
+  `hr_requests.maker_has_employee`; the admin exempt). A withdraw is the very account that asked only (`asked_it`). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
   kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
   migrate from the Activity Log line; `made_by` reads it first. Two user accounts are one person only through HR's
   Employee records (`same_person`; never by the users' own mail or mobile fields). A
@@ -1412,7 +1414,7 @@ one who shaped it) (Frappe's Cancel: Frappe HR takes back the days or
 the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
 (2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
 `not_allowed` (withdrawing someone else's request), `own_record`, `owner_record`, `not_their_approver`,
-`self_appointed_approver`, `raised_by_you`, `history_off`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
+`self_appointed_approver`, `raised_by_you`, `history_off`, `no_employee`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
 
 ### `hr_request_outcome` (GET)
 

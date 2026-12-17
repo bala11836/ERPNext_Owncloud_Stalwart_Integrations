@@ -80,7 +80,7 @@ object HrRequests {
     val CHANGES = setOf(MAKE, DECIDE, CANCEL)
 
     /** HQ1: the contracts with these calls: `fedeecfdd66f` (Q6, sh-hr-requests on the owner's main a20c8933, 15 Dec 2026). */
-    val CONTRACTS = setOf("fedeecfdd66f")
+    val CONTRACTS = setOf("fedeecfdd66f", "2ee087a27ff9")
 
     /** HQ1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -95,6 +95,7 @@ object HrRequests {
     const val NO_ONE_ELSE = "Nobody else can decide this request yet: have an approver set for this person first."
     const val SELF_APPOINTED = "You changed who approves for this person, so another person decides this request."
     const val HISTORY_OFF = "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again."
+    const val NO_EMPLOYEE = "Your user has no employee record. Ask HR."
     const val ONLY_APPROVER = "You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask."
     /** Who decides, under the form (#391 option (a)): a shift is HR's; the other kinds the person's approver on record. */
     fun whoDecides(kind: HrKind): String = if (kind == HrKind.SHIFT) "Another HR person approves or rejects it. You cannot decide your own request."
@@ -279,6 +280,7 @@ object HrRequests {
         "no_one_else_decides" -> NO_ONE_ELSE
         "you_are_their_approver" -> ONLY_APPROVER
         "history_off" -> HISTORY_OFF
+        "no_employee" -> NO_EMPLOYEE
         "not_found" -> "This is not found any more. Read the person again."
         "not_pending" -> "This request was decided meanwhile. Read the list again."
         "changed" -> "This changed meanwhile. Read it again, then decide."

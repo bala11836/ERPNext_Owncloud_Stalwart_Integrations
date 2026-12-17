@@ -55,7 +55,8 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | Only the person's approver on record decides (section 4a); HR only when they have none, and for a shift | `not_their_approver`, `not_allowed` |
 | The one who asks is not the person's only approver on record | `you_are_their_approver` |
 | The one who made or changed a request never approves, rejects or submits it | `raised_by_you` |
-| Only the one who asked withdraws (an HR Manager too only if they asked) | `not_allowed` |
+| Only the one who asked withdraws, from the very account that asked (an HR Manager too only if they asked) | `not_allowed` |
+| An HR user with no Employee record linked to their user neither asks for nor decides a day off for holiday work or an attendance request (phone and Desk; the admin exempt) | `no_employee` |
 | Only the one who decides it cancels an approved one; never the one who made or changed it | `not_their_approver`, `raised_by_you`, `self_appointed_approver` |
 | Who approves is read from the change history of employees, users and departments; while one is off nobody decides a day off for holiday work or an attendance request | `history_off` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
@@ -107,6 +108,13 @@ was made** (4): its maker counts as having shaped who approves while that depart
 by the phone's make only, never changed on any path (not copied: an amended request counts as made where the one
 it amends was, through `amended_from`), filled at migrate for older requests from
 the Activity Log line, which stays as more evidence.
+
+**Joining only refuses** (owner, 17 December 2026): two accounts joined as one person (through any Employee record,
+Left or inactive ones too) are refused more, never granted more. A withdraw (and a Desk discard that counts as one) is
+the very account that asked only (`asked_it`: the request's owner or its "Made on the phone by"), so an old record
+sharing a mail never lets a stranger withdraw a draft. Who has no Employee record linked to their user cannot be
+told apart, so they neither ask for nor decide these two kinds (`no_employee`, "Your user has no employee record.
+Ask HR."); the admin (Administrator, System Manager) is exempt.
 
 **The same person under two accounts** is matched only through the Employee records HR keeps (the linked user, the
 user's login written as a mail on the Employee record, or two Employee records with the same mail or mobile); never

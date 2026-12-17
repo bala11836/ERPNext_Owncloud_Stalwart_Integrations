@@ -41,7 +41,12 @@ discussion that led to a decision is not repeated here.
   merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
   approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
   leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
-  person had a hand in the rows. **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+  person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
+  no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
+  Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; the admin exempt);
+  Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
+  a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
+  **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
   used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
   keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
   the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's

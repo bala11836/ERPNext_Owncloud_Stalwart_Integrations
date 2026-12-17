@@ -139,7 +139,10 @@ class Shape(unittest.TestCase):
         self.assertNotIn('before_discard', line[SHIFT])
         self.assertIn(f'"validate": ["{h}owner_only_edits", "{h}mark_kept"]', line[SHIFT])
         for doctype in (COMP, ATT, SHIFT):  # owner's agent's review of c15f519b, 2 and 3
-            self.assertRegex(line[doctype], rf'"validate": \[[^\]]*"{h}mark_kept"\]')
+            self.assertRegex(line[doctype], rf'"validate": \[[^\]]*"{h}mark_kept"')
+        for doctype in (COMP, ATT):  # owner, 17 December 2026: no maker without an employee record
+            self.assertRegex(line[doctype], rf'"validate": \[[^\]]*"{h}maker_has_employee"\]')
+        self.assertNotIn('maker_has_employee', line[SHIFT])
         for doctype in (COMP, ATT):
             self.assertIn(f'"before_cancel": "{h}decider_only_cancels"', line[doctype])
         self.assertNotIn('before_cancel', line[SHIFT])
@@ -354,6 +357,8 @@ class Calls(unittest.TestCase):
         site.put(doctype='Employee', name='EMP-HR-ALT', company='Co', status='Active', user_id='hr-alt@x',
                  personal_email='hr@x')
         site.put(doctype='Employee', name='EMP-OWN', company='Co', status='Active', user_id='owner@x')
+        for user in ('hr3@x', 'boss@x', 'pm@x', 'lead@x'):  # every decider has an Employee record (no_employee)
+            site.put(doctype='Employee', name=f'EMP-{user}', company='Co', status='Active', user_id=user)
         self.me = ['hr@x']
         self.decided, self.wfh = [], set()
         self.hr = ['hr@x', 'hr2@x', 'hr3@x', 'hr-alt@x', 'boss@x']
@@ -393,7 +398,8 @@ class Calls(unittest.TestCase):
                     who_shaped=lambda e, field='leave_approver', table='leave_approvers': set(
                         self.shaped.get((e, field), ())))),
             'erpnext_drive_integrations.custom_hr.access': types.SimpleNamespace(
-                is_hr=lambda user: user in self.hr, hr_people=lambda: list(self.hr), require_user=lambda: self.me[0],
+                is_hr=lambda user: user in self.hr, hr_people=lambda: list(self.hr),
+                is_manager=lambda user: user == 'Administrator' or 'System Manager' in site.frappe.get_roles(user), require_user=lambda: self.me[0],
                 OWNERS_KEY='custom_hr_owners'),
         }
         patch = mock.patch.dict(sys.modules, modules)
@@ -914,6 +920,7 @@ class Calls(unittest.TestCase):
         self.use_real_work_from_home()
         self.site.docs[('Employee', 'EMP-1')].update(cell_number='+91 98765 43210')
         self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9876543210')
+        self.site.put(doctype='Employee', name='EMP-COPY', company='Co', status='Active', user_id='copy@x')
         self.hr.append('copy@x')
         name = self.made(COMP)['name']
         self.as_user('copy@x')  # no own_record refusal and no block: an HR person like any other
@@ -921,6 +928,50 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
         self.as_user('worker@x')  # the person's linked user still is the person
         self.assertTrue(sys.modules['erpnext_drive_integrations.custom_hr'].work_from_home.same_human('worker@x', 'EMP-1'))
+
+    def test_an_hr_user_without_an_employee_record_neither_makes_nor_decides(self):
+        # Owner, 17 December 2026: without an Employee record linked to the user nobody can tell whose own request
+        # it is. Phone and Desk; the admin is exempt; a shift is not concerned.
+        self.hr.append('nobody@x')
+        comp, shift = self.made(COMP)['name'], self.made(SHIFT)['name']
+        self.as_user('nobody@x')
+        self.assertEqual(self.refused(self.made, ATT), 'no_employee')
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'no_employee')
+        self.assertEqual(self.r.outcome(COMP, comp)['why_not'], 'no_employee')
+        self.assertEqual(self.refused(self.site.get_doc(COMP, comp).submit), 'no_employee')  # the Desk's Submit
+        desk = self.site.new(dict(doctype=ATT, employee='EMP-1'))
+        self.assertEqual(self.refused(self.r.maker_has_employee, desk), 'no_employee')  # the Desk's insert
+        self.r.decide(SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it')
+        self.roles['nobody@x'] = ['HR User', 'System Manager']  # the admin: exempt
+        self.as_user('nobody@x')
+        self.r.maker_has_employee(desk)
+        self.assertIsNone(self.r.outcome(COMP, comp)['why_not'])
+        self.assertEqual(self.r.has_employee('worker@x'), True)
+
+    def test_an_old_record_sharing_a_mail_never_lets_a_stranger_withdraw_or_discard(self):
+        # Owner's agent, 17 December 2026: joining only refuses more; it never grants a withdraw (`asked_it`).
+        self.site.put(doctype='Employee', name='EMP-OLD', company='Co', status='Left', user_id='stranger@x',
+                      personal_email='hr@x')
+        self.hr.append('stranger@x')
+        name = self.made(COMP)['name']
+        self.as_user('stranger@x')
+        self.assertTrue(self.r.is_maker(self.site.get_doc(COMP, name), 'stranger@x'))  # joined: refused as the maker
+        self.assertEqual(self.refused(self.r.cancel, COMP, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
+        self.assertEqual(self.refused(self.site.get_doc(COMP, name).discard), 'raised_by_you')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'raised_by_you')
+        self.assertEqual(self.site.docs[(COMP, name)]['docstatus'], 0)
+
+    def test_each_decide_reads_who_approves_afresh(self):
+        # Owner's agent's follow-up: two calls in one test without a new sign-in; the approver changes in between.
+        name = self.made(COMP)['name']
+        self.as_user('hr2@x')
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr3@x']}
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_their_approver')
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr2@x']}  # no as_user: only `_fresh` forgets the first read
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
     def test_who_approves_is_traced_once_per_request(self):
         # Owner's agent's recheck of 8def14db, 5: an outcome asks about every candidate; the version logs are read once.
@@ -975,6 +1026,7 @@ class Calls(unittest.TestCase):
         # Employee records join two accounts (hr-alt@x: an Employee whose mail is hr@x).
         self.site.put(doctype='User', name='hr@x', email='hr@x', mobile_no='+91 90000 11111')
         self.site.put(doctype='User', name='copy@x', email='copy@x', mobile_no='9000011111')
+        self.site.put(doctype='Employee', name='EMP-COPY', company='Co', status='Active', user_id='copy@x')
         self.assertFalse(self.r.same_person('hr@x', 'copy@x'))
         self.assertTrue(self.r.same_person('hr@x', 'hr-alt@x'))
         name = self.made(COMP)['name']
@@ -1051,7 +1103,9 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')  # another HR User: not allowed, and told what to do instead
         self.assertEqual(self.refused(self.r.cancel, SHIFT, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
         self.assertEqual(self.site.docs[(SHIFT, name)]['docstatus'], 0)
-        self.as_user('hr-alt@x')  # the one who asked, under another account
+        self.as_user('hr-alt@x')  # the one who asked, under another account: only the very account withdraws
+        self.assertEqual(self.refused(self.r.cancel, SHIFT, name, '2026-12-14 09:00:00', 'Not needed'), 'not_allowed')
+        self.as_user('hr@x')
         self.assertEqual(self.r.cancel(SHIFT, name, '2026-12-14 09:00:00', 'Not needed')['docstatus'], 2)
         self.as_user('hr@x')
         other = self.made(SHIFT, json.dumps(dict(shift_type='Day', start_date='2027-01-01', end_date='2027-01-02')))['name']

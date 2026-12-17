@@ -345,7 +345,8 @@ def owners_record(employee):
 
 def not_own(employee, user):
     if own(employee, user):
-        stop(Invalid('This is your own record, or the record shares your mobile or mail. Another HR person can do this.',
+        stop(Invalid('This is your own record, or your Employee record shares its mobile or mail. Another HR person can '
+                     'do this.',
                      'own_record'), frappe.PermissionError)
     if owners_record(employee):
         stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)

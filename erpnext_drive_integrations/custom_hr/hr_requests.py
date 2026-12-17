@@ -8,8 +8,8 @@ call runs as the signed-in HR person (no `ignore_permissions` on the business do
 permissions and rules (holidays worked, overlaps, the shift's limits) decide again, exactly as on the Desk. What these
 calls add, the rules of #383 for HR's work for others:
 
-- **HR only, never one's own record** (`not_allowed`, `own_record`, `work_from_home.same_human`: the linked user, or a
-  record matched by mail or mobile), and **never the owners' records** (`owner_record`, `custom_hr_owners`);
+- **HR only, never one's own record** (`not_allowed`, `own_record`, `work_from_home.same_human`: the linked user, or
+  your Employee record shares its mobile or mail with it), and **never the owners' records** (`owner_record`, `custom_hr_owners`);
 - **a signed decision** (`presence.guard('approve')`, P217): the key phone, one fingerprint, `X-Signed-Decision`;
 - **a reason** of 5 to 1,000 characters, written with the act in the Activity Log;
 - **once per request ID** (`request_log.once`, in custom_hr/api.py); a lost answer is resent by the phone for 24 hours;
@@ -229,6 +229,16 @@ def mark_kept(doc, method=None):
     stop(MARK_REFUSED, frappe.PermissionError)
 
 
+def maker_has_employee(doc, method=None):
+    """Compensatory Leave Request, Attendance Request, validate, at the insert (the Desk, REST, an import): its maker
+    has an Employee record linked to their user (`has_employee`; owner, 17 December 2026). Setup work and the admin
+    excepted."""
+    if doc.doctype not in APPROVER or _setup_work() or _before(doc) is not None or doc.get('creation'):
+        return
+    if not has_employee(frappe.session.user):
+        stop(NO_EMPLOYEE, frappe.PermissionError)
+
+
 def made_by(doc):
     """Who made the request on the phone: its mark (`MARK`), else our own server-written Activity Log line
     (`hr-phone: request made <name>`, kept as more evidence and for requests made before the mark), following the
@@ -259,6 +269,13 @@ def _made_line(doctype, name):
         if subject.startswith(head) and (subject.endswith(f' {name}') or len(subject) >= 140):
             return row.get('user')
     return None
+
+
+def asked_it(doc, user):
+    """Whether [user] is the request's actual maker: its owner or the one its mark (or our log line) names, the very
+    account (owner's agent, 17 December 2026). What grants a withdraw; never `same_person`, so an old record sharing a
+    number never lets a stranger withdraw or discard a draft. `is_maker`, which refuses, stays wide."""
+    return bool(user) and user in {doc.get('owner'), made_by(doc)}
 
 
 def is_maker(doc, user):
@@ -323,6 +340,7 @@ NO_ONE_ELSE = Invalid('Nobody else can decide this request yet: have an approver
                       'no_one_else_decides')
 HISTORY_OFF = Invalid('Who decides this cannot be checked now: the change history of employees, users or departments '
                       'is switched off. Ask the admin to switch it on again.', 'history_off')
+NO_EMPLOYEE = Invalid('Your user has no employee record. Ask HR.', 'no_employee')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
                             'HR person to ask, or have another approver set first.', 'you_are_their_approver')
 
@@ -383,11 +401,14 @@ def not_deciding(doc, user):
     if not _history_on(doc.doctype):
         return HISTORY_OFF
     on_record = approvers(doc.doctype, doc.get('employee'))
+    linked = doc.doctype not in APPROVER or has_employee(user)
     if user in on_record:
-        return None
+        return None if linked else NO_EMPLOYEE
     from erpnext_drive_integrations.custom_hr.access import is_hr
     if not is_hr(user):
-        return ONLY_HR
+        return ONLY_HR  # before no_employee: nothing tells anyone else more
+    if not linked:
+        return NO_EMPLOYEE
     if self_appointed(doc.doctype, doc.get('employee'), user):
         return SELF_APPOINTED
     return NOT_THEIR_APPROVER if on_record else None
@@ -403,8 +424,16 @@ def someone_else(doctype, employee, maker):
     """At the make: somebody but [maker] (any account) could decide it, neither the person nor one who shaped who
     approves."""
     # ponytail: one version-log read per HR person when nobody is on record; fine for a company's HR team.
-    return any(not same_person(maker, one) and not hr_writes.own(employee, one)
+    return any(not same_person(maker, one) and not hr_writes.own(employee, one) and has_employee(one)
                and not self_appointed(doctype, employee, one) for one in candidates(doctype, employee))
+
+
+def has_employee(user):
+    """Owner, 17 December 2026 (#391): a person makes or decides these requests only with an Employee record linked
+    to their user (any status: an old record still joins, which can only refuse more); without one nobody can tell
+    whose own request it is. The admin (Administrator, System Manager) is exempt, as for check-ins."""
+    from erpnext_drive_integrations.custom_hr.access import is_manager
+    return bool(user) and (is_manager(user) or bool(frappe.db.exists(EMPLOYEE, {'user_id': user})))
 
 
 def may_decide(doc, user):
@@ -516,6 +545,8 @@ def make(employee, doctype, payload, reason):
     first, last = span(doctype, values)
     not_paid(employee, first, last, doctype)
     history_kept(doctype)
+    if doctype in APPROVER and not has_employee(user):
+        stop(NO_EMPLOYEE, frappe.PermissionError)
     on_record = approvers(doctype, employee)
     if on_record and all(same_person(user, one) for one in on_record):
         stop(YOUR_OWN_APPROVAL, frappe.PermissionError)  # the maker never decides: nobody else could
@@ -596,7 +627,7 @@ def cancel(doctype, name, modified, reason):
         return answer(doc, already=True)
     unchanged(modified, doc.get('modified'))
     if what == 'withdraw':  # a draft never counted for pay: withdrawing it changes no paid day
-        if not is_maker(doc, user):
+        if not asked_it(doc, user):
             stop(NOT_YOURS, frappe.PermissionError)  # owner's agent's review of c15f519b, 3: no HR Manager by role
         closed(doc, 'withdrawn', user, why)
         return answer(doc, already=False, outcome='withdrawn')
@@ -659,7 +690,7 @@ def why_not_yours(doc, user):
     so the phone never asks for a fingerprint the server then refuses; `no_one_else_decides` instead when nobody at all
     could decide it (no approver on record or HR person who did not make or shape it)."""
     why = _refusal_code(doc, user)
-    if why in ('own_record', 'owner_record', HISTORY_OFF.code):
+    if why in ('own_record', 'owner_record', HISTORY_OFF.code, NO_EMPLOYEE.code):
         return why  # Opus recheck of 128c6612: the person's own or an owner's record says so first
     if why and not any(_refusal_code(doc, one) is None for one in candidates(doc.doctype, doc.get('employee'))
                        if not same_person(user, one)):
@@ -789,7 +820,7 @@ def decider_only_discards(doc, method=None):
     longer withdraws by role). Setup work and the Administrator excepted."""
     if _setup_work() or doc.doctype not in APPROVER or not doc.get('name'):
         return
-    if is_maker(doc, frappe.session.user):
+    if asked_it(doc, frappe.session.user):
         return
     from erpnext_drive_integrations.custom_hr import work_from_home
     if work_from_home.same_human(frappe.session.user, doc.get('employee')):
@@ -818,7 +849,7 @@ def logged_discard(doc, method=None):
     if _setup_work() or doc.doctype not in APPROVER or getattr(frappe.flags, 'hr_requests_closing', None) == doc.name:
         return
     user = frappe.session.user
-    outcome = 'withdrawn' if is_maker(doc, user) else 'rejected'
+    outcome = 'withdrawn' if asked_it(doc, user) else 'rejected'
     why = 'Discarded on the computer; no reason given there.'
     doc.add_comment('Comment', text=f'{outcome.capitalize()} on the computer by {user}. ' + why)
     log(user, doc.doctype, doc.name, f'request {outcome}', why)

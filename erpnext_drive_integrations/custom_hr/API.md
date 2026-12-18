@@ -261,6 +261,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | Field | Meaning |
 |---|---|
 | `user`, `full_name` | The signed-in person |
+| `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
@@ -1766,6 +1767,13 @@ re-registration replaced the face, else null) with `face_event_at`). Since P159 
 project whose face was removed in the last 30 days because they left (`employee`, `employee_name`, `site`,
 `face_state` `none`, `face_event` `removed`, `code` `employment_ended`, `face_event_at`), for the same people who see
 them. No reason text beyond the code. This is the phone's employee list, per site.
+
+Since P285 (16 December 2026) the registrars (the admin, the HR Head, the project's HR Exec) also get the project's
+**staff members** in `workers[]` (enabled Supervisor, Verifier, HR Exec and Approver members of its enabled sites with
+an active Employee), with the same fields plus `staff: true`, and `site` the site where they serve. The person asking
+is never listed. `may_enrol` for a staff member follows `face_enrol`'s own rule (never their own face, never by a
+project manager, an HR person's face by the HR Head or the admin only). A staff member who is also a deployed worker
+is listed once, as a worker. Older apps ignore `staff` and show them as workers.
 
 ### `face_registrations_pending` (GET)
 

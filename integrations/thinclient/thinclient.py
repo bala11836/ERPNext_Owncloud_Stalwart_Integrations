@@ -160,6 +160,8 @@ DEFAULTS = {
     'power': copy.deepcopy(tcsettings.DEFAULTS['power']),
     # P258: "Later" on the update notice hides it for update.remind_hours (1 to 24). Defaults in tcsettings.
     'update': copy.deepcopy(tcsettings.DEFAULTS['update']),
+    # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
+    'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
     # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
     # listens. Defaults and checks in tcsettings.
     'admin': copy.deepcopy(tcsettings.DEFAULTS['admin']),
@@ -189,6 +191,10 @@ CORE_PACKAGES = [
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
     'zxing-cpp-tools',
+    # P279 (owner, 16 December 2026): the build VM. QEMU for x86 (Recommends are never installed); P279 itself adds no
+    # screen, sound, USB-redirection or SPICE module, and the build VM never opens a screen (-display none) even in an
+    # image that carries them for other reasons (P281's desks add qemu-system-gui). KVM itself is in the kernel.
+    'qemu-system-x86',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -277,7 +283,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'admin'):
+                   'touchpad', 'power', 'update', 'builds', 'admin'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -571,6 +577,7 @@ def operational(s):
         'touchpad': dict(s['touchpad']),
         'power': dict(s['power']),
         'update': dict(s['update']),
+        'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
     }
 
@@ -745,6 +752,14 @@ def leave_out_defaults(out):
             out['update'] = update
         else:
             del out['update']
+    # The build VM (P279, 16 December 2026): the same, so images built before P279 still take the file while it is off
+    # with its defaults.
+    if 'builds' in out:
+        builds = {k: v for k, v in out['builds'].items() if v != tcsettings.DEFAULTS['builds'][k]}
+        if builds:
+            out['builds'] = builds
+        else:
+            del out['builds']
     # The admins' SSH keys (P287, 17 December 2026): only when set, so images built before P287 (and before P222, which
     # refuse names they do not know) still take the file.
     if out.get('admin') == tcsettings.DEFAULTS['admin']:

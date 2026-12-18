@@ -37,6 +37,11 @@
   setup to upgrade or remove it. A setup removed from the stick leaves Windows' record renamed
   install.json.removed-from-stick: this script, or uninstall-thinclient.ps1, then finishes in Windows (C: grown back,
   Fast startup as it was, the scheduled task removed) before anything else.
+  A setup that stopped part-way (P296, owner 18 December 2026: its record's stage is not "done") shows
+      The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again.
+      1. Remove (the PC starts Windows as before)   2. Cancel
+  and nothing else: Remove runs uninstall-thinclient.ps1. Any failure shows "It did not work. Nothing was changed.";
+  the details go to C:\ProgramData\ThinClient\install-errors.log.
 
   The menu finds TC_DATA by the partition's own ID, never by its label: a thin-client stick plugged into the PC has a
   partition labelled TC_DATA too.
@@ -83,6 +88,32 @@ try {
   Start-Transcript -Path (Join-Path $stateDir 'install-log.txt') -Append | Out-Null
 } catch { }
 function Note($text) { try { Add-Content -Path $checks -Value "$((Get-Date).ToString('s')) $text" } catch { } }
+# P296 (owner, 18 December 2026): any failure shows one text, "It did not work. Nothing was changed."; what failed,
+# where (the script's line) and at which stage of the record go to install-errors.log in the same folder, never to the
+# screen. The trap catches every error that is not handled where it happens, so no PowerShell error text reaches the
+# console; install.cmd shows the same text if PowerShell stops before this script runs (its errors go to that log too).
+$errorsLog = Join-Path $stateDir 'install-errors.log'
+$failText = 'It did not work. Nothing was changed.'
+$failureShown = $false   # set when a failure already showed its own text (the undo of a setup did not finish)
+function Log-Failure($err, $where) {
+  try {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { 'no record' }
+    $line = "$((Get-Date).ToString('s')) $where (record stage: $stage)"
+    if ($err -is [Management.Automation.ErrorRecord]) {
+      $line += ": $($err.Exception.Message)"
+      if ($err.InvocationInfo) { $line += " | line $($err.InvocationInfo.ScriptLineNumber): $(([string]$err.InvocationInfo.Line).Trim())" }
+      if ($err.ScriptStackTrace) { $line += " | $($err.ScriptStackTrace -replace '\r?\n', ' <- ')" }
+    } elseif ($null -ne $err) { $line += ": $err" }
+    Add-Content -Path $errorsLog -Value $line
+  } catch { }
+}
+trap {
+  Log-Failure $_ 'install-thinclient.ps1 failed'
+  if (-not $failureShown) { Say $failText }
+  try { Stop-Transcript | Out-Null } catch { }
+  exit 2
+}
 function Note-Pc {
   try {
     $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
@@ -337,9 +368,8 @@ if ($damaged) {
   # in the module's README (P271 table).
   try { $left = & (Join-Path $here 'uninstall-thinclient.ps1') -Survey }
   catch {
-    New-Item -ItemType Directory -Force $stateDir | Out-Null
-    Add-Content -Path (Join-Path $stateDir 'install-errors.log') -Value "$((Get-Date).ToString('s')) survey: $_"
-    Say 'This PC could not be checked. Nothing was changed. Run install.cmd again, or tell IT.'
+    Log-Failure $_ 'survey of what an earlier setup left'
+    Say $failText   # P296: nothing was changed (the survey only reads)
     return
   }
   $found = @($left.found | Where-Object { $_ })
@@ -360,8 +390,7 @@ if ($damaged) {
     Say 'Cleaning up what the earlier setup left (this can take a few minutes)'
     try { & (Join-Path $here 'uninstall-thinclient.ps1') 6>$null | Out-Null }   # its own lines go unseen here
     catch {
-      New-Item -ItemType Directory -Force $stateDir | Out-Null
-      Add-Content -Path (Join-Path $stateDir 'install-errors.log') -Value "$((Get-Date).ToString('s')) clean-up: $_"
+      Log-Failure $_ 'clean-up of what an earlier setup left'
       Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'
       return
     }
@@ -372,12 +401,32 @@ if ($damaged) {
   $upgrade = Read-Record $state
   Set-Field $upgrade version (Plain-Version $upgrade.version)
   $was = if ($upgrade.stage) { $upgrade.stage } else { 'done' }
+  # P296 (owner, 18 December 2026): a setup that stopped part-way (any stage of the record but "done": started, shrunk,
+  # partition, efi, entry, or one this script does not know) can only be removed. A PC whose setup stopped at
+  # "partition" was offered Upgrade, which stopped with a PowerShell error. Only Remove and Cancel are offered now;
+  # Remove runs uninstall-thinclient.ps1, which undoes what the record's stage reached. A larger TC_DATA being made
+  # (regrow-*, P222) is an upgrade that stopped, not a setup: Upgrade picks it up, as before.
+  if (([string]$was) -ne 'done' -and ([string]$was) -notlike 'regrow-*') {
+    Note "a setup that stopped part-way (stage $was) was found"
+    Write-Host ''
+    Say "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again."
+    $choice = $Action
+    if ($choice -eq 'Ask') {
+      Say '  1. Remove (the PC starts Windows as before)'
+      Say '  2. Cancel'
+      $choice = switch (Ask-Choice 'Type 1 or 2' @('1', '2')) { '1' { 'Remove' } default { 'Cancel' } }
+    }
+    if ($choice -eq 'Upgrade') { throw "-Action Upgrade: the setup on this PC stopped part-way (stage $was); it can only be removed." }
+    if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
+    Note "removing the setup that stopped part-way (stage $was)"
+    & (Join-Path $here 'uninstall-thinclient.ps1')
+    return
+  }
   $bundleVersion = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
   Write-Host ''
   Say 'The thin client is already on this PC.'
   Say "  Installed: $(if ($upgrade.version) { $upgrade.version } else { 'unknown' }) $([char]0x00B7) This bundle: $bundleVersion"
   $regrowing = ([string]$was) -like 'regrow-*'
-  if ($was -ne 'done' -and -not $regrowing) { Say "  Its setup stopped part-way (stage $was): it can only be removed, then set up again." }
   if ($regrowing) { Say "  Its TC_DATA was being made larger when it stopped (stage $was): Upgrade picks that up." }
   $choice = $Action
   if ($choice -eq 'Ask') {
@@ -389,7 +438,6 @@ if ($damaged) {
   }
   if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
   if ($choice -eq 'Remove') { & (Join-Path $here 'uninstall-thinclient.ps1'); return }
-  if ($was -ne 'done' -and -not $regrowing) { throw "A setup on this PC stopped part-way (stage $was): choose Remove (or run uninstall-thinclient.ps1), then set it up again." }
   if (-not $upgrade.partition_offset) { throw "The record ($state) does not say where TC_DATA is: run uninstall-thinclient.ps1 first, then this again." }
 } elseif ($Action -ne 'Ask' -and -not $damaged) {
   throw "-Action ${Action}: the thin client is not set up on this PC ($state is missing)."
@@ -684,10 +732,18 @@ try {
 } catch {
   $failure = $_
   Note "setup failed at stage $($rec.stage): $failure"
-  Say "The setup failed: $failure"
-  Say 'Undoing what was made so far (uninstall-thinclient.ps1)'
-  try { & (Join-Path $here 'uninstall-thinclient.ps1') }
-  catch { Say "The undo did not finish: $_. The record is kept in $state; run uninstall-thinclient.ps1 again." }
+  # P296: the details go to install-errors.log, the undo's own lines too; the screen shows only the one failure text
+  # (the trap, once the undo has put the PC back as it was).
+  Log-Failure $failure "setup failed at stage $($rec.stage); undoing it with uninstall-thinclient.ps1"
+  try {
+    & (Join-Path $here 'uninstall-thinclient.ps1') *>&1 | ForEach-Object {
+      try { Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s'))   undo: $_" } catch { }
+    }
+  } catch {
+    Log-Failure $_ 'the undo did not finish'
+    Say "The undo did not finish. The record is kept in $state; run uninstall-thinclient.ps1 again."
+    $failureShown = $true
+  }
   throw $failure
 }
 Say "Done. Restart the PC: it starts the thin client after a few seconds (choose Windows in the menu to start Windows)."

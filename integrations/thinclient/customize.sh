@@ -17,6 +17,9 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
+# P296: the log kept across restarts; the start menu (Space) and the switch that opens it in the same start
+chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" \
+  "$root/usr/lib/systemd/system-generators/thinclient-menu-generator"
 chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
@@ -144,6 +147,7 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhos
 echo "== services"
 # P296: the log kept across restarts on TC_DATA (thinclient-journal), at a normal start and in the menu's tool modes
 in_root systemctl enable thinclient-journal.service
+in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

@@ -66,7 +66,7 @@ BIOS_FIRST, BIOS_LAST = 34, 2047                         # TC_BIOS, the gap befo
 START_CODE = 440                                         # the MBR's start code; the partition table stays
 GO_WORD = 'ERASE'
 LOG = 'make-stick.log'
-LOG_KEEP = 50
+LOG_KEEP = 200   # P296: each look's disks are logged too (one line per disk), so more lines are kept
 TRIES_TO_PLUG = 20
 LOADER_DEVICE = 'LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'   # systemd-boot: the partition it started from
 OWN_DEVICE = os.environ.get('THINCLIENT_OWN_DEVICE', '/run/thinclient-own-device')   # P274's note of the start device
@@ -253,6 +253,27 @@ def start_known(src, note=None):
     disk = note.get('disk', '')
     return (src.get('kind') == 'stick' and note.get('result') == 'own' and bool(disk)
             and bool(src.get('disk')) and os.path.realpath('/dev/' + disk) == os.path.realpath(src['disk']))
+
+
+def start_facts(src, sources, at_start, note=None, line=None, devices=None):
+    """P296: where this start came from, for make-stick.log: the loader, the start-up image's note (P274), the disk
+    the system runs from (with how it is connected: a USB stick the BIOS started instead of the PC's own disk shows
+    here) and the disks that were in when the screen started."""
+    note = own_device() if note is None else note
+    line = cmdline() if line is None else line
+    try:
+        devices = block_devices() if devices is None else devices
+    except Exception:   # noqa: BLE001 - only a log line
+        devices = []
+    by_path = {d.get('path'): d for d in devices}
+    loader = value(line, 'tc_loader') or ('systemd-boot' if started_from_disk() else 'unknown (GRUB menu before P223?)')
+    esp = 'tc_esp given' if value(line, 'tc_esp') else 'no tc_esp'
+    own = ' '.join(f'{k}={v}' for k, v in sorted(note.items())) or 'no note'
+    runs = by_path.get(src.get('disk'))
+    runs_on = disk_line(runs, 'the system runs from it').strip() if runs else (src.get('disk') or 'unknown')
+    return (f'start facts: kind={src.get("kind")} slot={src.get("slot")} loader={loader} {esp}; own-device: {own}; '
+            f'runs from: {runs_on}; start disks: {", ".join(sorted(sources)) or "none"}; '
+            f'in at the start: {", ".join(sorted(p for p in at_start if p)) or "none"}')
 
 
 def squashfs_of(src):
@@ -703,6 +724,23 @@ def look(sources, started, at_start, need, stick_start):
     return fit, small, hidden
 
 
+def disk_line(dev, why):
+    """One disk of a look for make-stick.log (P296): what it is, how it is connected, and why it was or was not
+    offered. Never on the screen."""
+    how = ', '.join(x for x in ((dev.get('tran') or '').strip() or 'no transport',
+                                'removable' if flag(dev, 'rm') else 'fixed',
+                                'thin-client stick' if is_stick(dev) else '') if x)
+    return f'  {describe(dev)}  [{how}]: {why or "offered"}'
+
+
+def looked(fit, small, hidden):
+    """The lines a look adds to make-stick.log (P296: on the old PC of 18 December 2026 a stick plugged in before
+    the menu choice was never offered and the log could not say why)."""
+    lines = [disk_line(dev, '') for dev in fit] + [disk_line(dev, 'too small') for dev in small]
+    lines += [disk_line(dev, why) for dev, why in hidden]
+    return f'look: {len(fit)} offered, {len(small)} too small, {len(hidden)} not shown\n' + '\n'.join(lines)
+
+
 def still_there(dev, sources, started, at_start, need, stick_start):
     """The chosen stick, as it is now: the same disk, still writable (it may have been swapped since it was shown)."""
     again = next((d for d in block_devices() if d.get('path') == dev.get('path')), None)
@@ -738,6 +776,7 @@ def make(src, sources, started, at_start, stick_start):
     """The screens, from Start to Done. 0: a new stick was made; 1: the person went back (Q) with nothing changed."""
     info = None
     state, chosen = 'start', None
+    last_look = None
     while True:
         if state == 'start':
             if show('start').lower() == 'q':
@@ -753,7 +792,11 @@ def make(src, sources, started, at_start, stick_start):
             continue
         need = total_mb(info['install_mb']) * MIB
         if state == 'look':
-            fit, small, _ = look(sources, started, at_start, need, stick_start)
+            fit, small, hidden = look(sources, started, at_start, need, stick_start)
+            seen = looked(fit, small, hidden)
+            if seen != last_look:   # Enter pressed again with nothing changed adds no lines
+                note(src, seen)
+                last_look = seen
             if len(fit) == 1:
                 chosen, state = fit[0], 'confirm'
                 continue
@@ -810,6 +853,7 @@ def main():
             note(src, 'start: ' + ('the stick this runs from is known (P274): sticks in at the start may be offered'
                                    if known else 'the start device is not known for certain: thin-client sticks in at '
                                    'the start are not offered') if src['kind'] == 'stick' else 'start: an office desktop')
+            note(src, start_facts(src, sources, at_start))
             return make(src, sources, started, at_start, src['kind'] == 'stick' and not known)
     except Exception as exc:   # noqa: BLE001 - the source could not be read: "Failed", never a traceback (P264)
         note({}, f'failed: {type(exc).__name__}: {exc}')

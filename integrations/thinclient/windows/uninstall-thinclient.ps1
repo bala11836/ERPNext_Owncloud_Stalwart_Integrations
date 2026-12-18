@@ -25,6 +25,15 @@ $state = Join-Path $stateDir 'install.json'
 $taskName = 'ThinClientBootOrder'
 $marker = '# thinclient-desktop'
 function Say($text) { Write-Host "[thin client] $text" }
+# P296 (18 December 2026): details that do not belong on the screen (what the wipe skipped, BitLocker on TC_DATA) go
+# to the installer's log in the same folder.
+$errorsLog = Join-Path $stateDir 'install-errors.log'
+function Log($text) {
+  try {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
+  } catch { }
+}
 
 $fromStick = $false
 if ((-not (Test-Path $state)) -and (Test-Path "$state.removed-from-stick")) {
@@ -161,12 +170,22 @@ if ((Reached 'efi') -and -not $fromStick) {
 # "cipher /w" overwrites all of the volume's free space (0x00, 0xFF, then random), and the letter is removed. Only then
 # is the partition deleted and C: grown back. If any step fails, the script stops before deleting the partition, says
 # so, and leaves TC_DATA as it was (letter removed, hidden again), so it can be run again.
+# P296 (18 December 2026, a Lenovo whose Windows had started its device encryption on TC_DATA): Windows' own folders
+# on the volume (System Volume Information, which holds BitLocker's files, and $RECYCLE.BIN) are not ours and are never
+# opened, and a file the system holds open is skipped and named in the log: the open failed with "being used by
+# another process" and the removal stopped. cipher /w then overwrites the free space, and the partition is deleted.
+$systemFolders = @('System Volume Information', '$RECYCLE.BIN')
 function Wipe-Files([string]$root) {
   $count = 0
   $zeros = New-Object byte[] 1048576
-  foreach ($file in (Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {
+  $files = foreach ($top in (Get-ChildItem -LiteralPath $root -Force)) {
+    if ($systemFolders -contains $top.Name) { continue }
+    if ($top.PSIsContainer) { Get-ChildItem -LiteralPath $top.FullName -Recurse -File -Force } else { $top }
+  }
+  foreach ($file in $files) {
     $left = [int64]$file.Length
-    $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Write', 'None')
+    try { $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Write', 'None') }
+    catch { Log "wipe: skipped $($file.FullName), held by the system: $($_.Exception.Message)"; continue }
     try {
       while ($left -gt 0) { $n = [int][math]::Min($left, [int64]$zeros.Length); $stream.Write($zeros, 0, $n); $left -= $n }
       $stream.Flush($true)
@@ -189,6 +208,15 @@ function Wipe-TcData($part, [string]$label) {
   if (-not $letter) { throw 'No free drive letter for TC_DATA, so it could not be wiped' }
   Add-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
   try {
+    # P296: Windows' device encryption may have started on TC_DATA (it had a drive letter when the setup stopped).
+    # Encrypting or decrypting is paused, so the volume can be wiped and deleted; a locked volume cannot be read, and
+    # what is on it is encrypted: it is not wiped, only deleted.
+    $bv = try { Get-BitLockerVolume -MountPoint "$($letter):" -ErrorAction SilentlyContinue } catch { $null }
+    if ($bv -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') {
+      Log "TC_DATA has BitLocker: $($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)"
+      if ([string]$bv.VolumeStatus -like '*InProgress') { try { & manage-bde.exe -pause "$($letter):" | Out-Null } catch { } }
+      if ([string]$bv.LockStatus -eq 'Locked') { Log 'TC_DATA is locked by BitLocker: not wiped (encrypted), deleted'; return }
+    }
     Say "Wiping TC_DATA ($mb MB): its files overwritten with zeros and deleted"
     $files = Wipe-Files "$($letter):\"
     Say "Wiping TC_DATA's free space with Windows' cipher /w (zeros, ones, then random; this takes a few minutes)"

@@ -4,6 +4,15 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
+  user the sign-in service evaluates at the discovery address, as the `chat` mapping does since the same day; a
+  signed-in person without a mailbox is still refused.
+- **Why:** that hourly evaluation logged a mapping error each time (42 in two days on the live service), so real
+  refusals were hard to see.
+- **Where:** `deployment/scope-mappings.example.json`; guide [mail](guides/mail.md) (step 5); register AUTHENTIK-14.
+
 ### Mail in the Desk says "You don't have a mailbox yet. Ask your administrator."; chat's discovery logs no error (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** (1) a person the ERP knows has no mailbox who opens Mail in the Desk

@@ -120,7 +120,7 @@ tested.
   TLS session and a NOOP; no message is sent) in each role that sends mail (backend, queue-short, queue-long,
   scheduler); one failing or missing role fails the release step ([SOP](../sop/production-release.md), step 8).
 
-- **Proxy version** (P163): Coolify's proxy runs the Traefik pinned in `deployment/coolify-proxy.json` (3.8.0); a change
+- **Proxy version** (P163): Coolify's proxy runs the Traefik pinned in `deployment/coolify-proxy.json` (3.8.2 since P292, 17 December 2026); a change
   is applied with `tools/coolify_proxy_image.py --restart` and verified with `--check`.
 
 ## 5. In the code

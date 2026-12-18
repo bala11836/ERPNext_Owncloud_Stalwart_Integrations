@@ -849,6 +849,10 @@ class WhereItIsChecked(unittest.TestCase):
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
         # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
         'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
+        # P2xx (R29): HR's writes for other people from the key phone
+        'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
+                                   'attendance_correct': 'approve', 'contact_save': 'approve',
+                                   'leave_allocate': 'approve', 'allocation_decide': 'approve'},
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
@@ -859,7 +863,9 @@ class WhereItIsChecked(unittest.TestCase):
         'attendance_exception_record_day', 'team_request_decide',
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide',
         # needs 8, 9, 10 on #225 (admin_phone; save_site and create_shifts only on the key phone's path)
-        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts')} | {
+        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
+        # Q5 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide)
+        'hr_leave_allocation_decide')} | {
         ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
@@ -1451,6 +1457,20 @@ class SignedDecisions(Site):
         self.late()
         presence.decides('Phone Sign-up Request', 'PSU-1')
         self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_resend_says_when_it_was_made_offline_Q8(self):
+        # Owner's answer Q8 on #383: a decision sent past the window carries the moment the phone made it.
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        fake.local.p217_made_offline = None
+        self.late()
+        presence.decides('Employee', 'EMP-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.assertEqual(presence.made_offline_at(), '2026-12-02 10:59')  # signed at 10:59:30
+        fake.local.p217_made_offline = None
+        NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+        self.app_request(header=self.header())  # within the window: not made offline
+        presence.require_signed_decision('approve')
+        self.assertIsNone(presence.made_offline_at())
 
     def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
         # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.

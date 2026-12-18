@@ -137,6 +137,17 @@ SETTINGS = (
     Setting('exception_record_day_on_phone', 'no', 'yes_no', 'HR may record an exception\'s worked day on the key phone',
             'while no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its '
             'Attendance screen; the project manager links it in the review as before', owner_only=True),
+    # Q4 (owner's answer on #383, 15 December 2026): HR marks and corrects an office employee's day from the key phone
+    # (hr_writes.attendance_mark, attendance_correct). Off by default and the owner's, like the one above.
+    # Q5 (the owner's agent on #383, 15 December 2026): a phone leave allocation above this many days waits for a
+    # second, different HR Manager (hr_writes.allocation_approve); 0: off, submitted at once as before.
+    Setting('leave_allocation_second_approver_days', 0, 'number', 'Leave days above which a second HR manager approves '
+            'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
+            'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
+            phone=False),
+    Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
+            'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
+            'offers neither; HR marks days in its Attendance screen', owner_only=True),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),

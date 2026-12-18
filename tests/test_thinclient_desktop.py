@@ -616,8 +616,14 @@ function diskpart.exe {
       $n = [int]$Matches[1]
       if ($global:TF.diskpartMisnumber) { $n = if ($n -eq 4) { 5 } elseif ($n -eq 5) { 4 } else { $n } }
       $sel = @($global:TF.parts | Where-Object { $_.PartitionNumber -eq $n })[0]; $out += "Partition $n is now the selected partition." }
-    elseif ($l -eq 'detail partition') { $out += "Partition $($sel.PartitionNumber)"; $out += "Type    : $($sel.GptType.Trim('{}'))"; $out += "Offset in Bytes: $($sel.Offset)" }
-    elseif ($l -match '^set id=(\S+) override$') { Fake "diskpart set id $($sel.Name) $($Matches[1])"; $sel.GptType = '{' + $Matches[1] + '}' }
+    elseif ($l -eq 'detail partition') { $out += "Partition $($sel.PartitionNumber)"; $out += "Type    : $($sel.GptType.Trim('{}'))"
+      $v = [uint64]0; if ($sel.NoDefaultDriveLetter) { $v += [uint64]9223372036854775808 }; if ($sel.IsHidden) { $v += [uint64]4611686018427387904 }
+      $out += ('Attrib  : 0X{0:X16}' -f $v); $out += "Offset in Bytes: $($sel.Offset)" }
+    elseif ($l -match '^set id=(\S+) override$') { Fake "diskpart set id $($sel.Name) $($Matches[1])"; $sel.GptType = '{' + $Matches[1] + '}'
+      $sel.NoDefaultDriveLetter = $false }   # as on the Windows 11 virtual PC (19 December 2026)
+    elseif ($l -match '^gpt attributes=0x([0-9A-F]{16})$') { Fake "diskpart attributes $($sel.Name) $($Matches[1])"
+      $v = [Convert]::ToUInt64($Matches[1], 16)
+      $sel.NoDefaultDriveLetter = [bool]($v -band [uint64]9223372036854775808); $sel.IsHidden = [bool]($v -band [uint64]4611686018427387904) }
   }
   $global:LASTEXITCODE = 0; $out }
 function Update-Disk { param($Number, $ErrorAction) }
@@ -1019,6 +1025,9 @@ Write-Host '---- end'
         self.assertEqual(code_, 0, screen + [log])
         self.assertEqual(self.parts, self.LAYOUT_AFTER_SETUP)
         self.assertIn('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172', calls)
+        after = calls[calls.index('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172'):]
+        self.assertEqual(after[1], 'diskpart attributes TC C000000000000000',
+                         'the same diskpart run puts back hidden and no-letter (it clears the latter)')
         self.assertFalse([c for c in calls if c.startswith('type ')], 'Set-Partition never changes a type')
         changed = {c.split()[1] for c in calls if c.split()[0] in ('hidden', 'nodefault', 'mount', 'unmount',
                                                                     'Remove-Partition', 'Format-Volume')}

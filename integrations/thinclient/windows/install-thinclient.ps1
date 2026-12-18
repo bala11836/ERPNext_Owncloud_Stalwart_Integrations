@@ -326,9 +326,27 @@ function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
   if (-not ($detail -match "(^|\D)$offset(\D|$)")) {
     throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: its type is not changed. $(($detail | Select-Object -Last 12) -join ' | ')"
   }
-  Invoke-DiskPart @("select disk $disk", "select partition $n", "set id=$($type.Trim('{', '}')) override") | Out-Null
+  # On the Windows 11 virtual PC "set id" kept every ID and the other partitions as they were, but cleared this
+  # partition's no-default-letter attribute, and Set-Partition refuses a partition that is no longer a data partition.
+  # So the same diskpart run puts back the attributes it had (bit 63 no default letter, bit 62 hidden; TC_DATA has no
+  # other), and the check is strict again: only the type has changed.
+  $was = @($before | Where-Object { $_.Offset -eq $offset })[0]
+  $attr = [uint64]0
+  if ($was.NoDefault) { $attr += [uint64]9223372036854775808 }
+  if ($was.Hidden) { $attr += [uint64]4611686018427387904 }
+  $done = Invoke-DiskPart @("select disk $disk", "select partition $n", "set id=$($type.Trim('{', '}')) override",
+                            ('gpt attributes=0x{0:X16}' -f $attr), 'detail partition')
   try { Update-Disk -Number $disk -ErrorAction SilentlyContinue } catch { }
-  Assert-Layout $before (Get-Layout $disk) $offset @{ GptType = $type }
+  # Windows reports hidden and no-letter as they really are for a data partition only (for any other type, such as
+  # the EFI partition, MSR or XBOOTLDR, it derives them): so diskpart's own "Attrib: 0X..." is checked as well, and for
+  # a type that is not a data partition the layout check leaves those two out for this partition.
+  $raw = @($done | Select-String -Pattern '0[xX]([0-9A-Fa-f]{16})' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+  if (-not $raw.Count -or [Convert]::ToUInt64($raw[-1], 16) -ne $attr) {
+    throw "LAYOUT: diskpart reports attributes $(if ($raw.Count) { $raw[-1] } else { 'none' }) for the partition at offset $offset, not $('{0:X16}' -f $attr)."
+  }
+  $change = @{ GptType = $type }
+  if ($type -ne '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}') { $change.IsHidden = $null; $change.NoDefaultDriveLetter = $null }
+  Assert-Layout $before (Get-Layout $disk) $offset $change
   $now = [string](Find-Part $disk $offset).GptType
   if ($now -ne $type) { throw "LAYOUT: the partition at offset $offset has type $now after diskpart, not $type." }
 }

@@ -377,6 +377,10 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   it as it is (a conversion in progress is paused first) and grows C: back; C:'s own BitLocker is never touched beyond
   the one-restart suspend. Without BitLocker the wipe skips Windows' own folders (`System Volume Information`,
   `$RECYCLE.BIN`) and a file Windows holds open (named in the log).
+  **Partitions by place, never by number** (P296, 19 December 2026, after a Windows 11 virtual PC lost C: when
+  TC_DATA's type was set by its number): both Windows scripts find a partition by its offset, check the whole disk
+  before and after every change, and change its type only with diskpart at a number confirmed by its offset; a disk that
+  does not look as expected stops the script (the agreed failure text; `LAYOUT:` and both layouts in the log).
   **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
   installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
   and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version

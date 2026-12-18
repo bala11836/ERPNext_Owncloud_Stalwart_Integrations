@@ -273,7 +273,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `builds.memory_percent` | `50` | 25 to 75 (P279): the VM's memory ceiling (`MemoryMax` of its service, no swap), as a share of the PC's memory; the VM gets this less 256 MB for QEMU itself, and is not started under 1024 MB. |
 | `builds.cpu_percent` | `50` | 10 to 90 (P279): the VM's processor ceiling (`CPUQuota`) as a share of all the PC's processor threads, and its processors (at least one); always at the lowest priority (`CPUWeight=idle`, nice 19, idle I/O). |
 | `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
-| `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 10 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
+| `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
 | (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
@@ -980,7 +980,7 @@ journal and the support report.
   (as `tcbuild`) to systemd-resolved's stub for names and then the outside world only: never this machine, the office
   networks or the private network.
 - **Nothing held while idle:** `thinclient-buildvm-idle.timer` (started with the VM, stopped with it) checks every
-  minute; no proxy connection and under 10 % of one thread since the last round for `builds.idle_stop_minutes`, and
+  minute; no proxy connection and under 30 % of one thread since the last round for `builds.idle_stop_minutes`, and
   the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
   rule are gone.
 - **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
@@ -991,7 +991,7 @@ journal and the support report.
   only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and
   `builder-android-sdk`, which the admin runs once inside the VM to fetch Google's Android SDK (platform 37) after
   accepting Google's licences there: that SDK may not be passed on, so it is never in our image.
-- **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 10 % of one thread): the thin
+- **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 30 % of one thread): the thin
   client counts only the connections through its port 2222. An admin who wants an idle session to hold the VM connects
   through port 2222.
 

@@ -1968,7 +1968,7 @@ build VM last) for one update.
   `tag:admin-builder` reaches `tag:builder:22`; a build VM reaches nothing.
 - Nothing held while not in use (owner: "if not under use, the vm will not hold the resources"): only a socket waits;
   the VM starts with a connection and stops after `builds.idle_stop_minutes` without a connection through port 2222 or
-  work (under 10 % of one processor thread); its memory and processor time go back to the thin client. Direct
+  work (under 30 % of one processor thread); its memory and processor time go back to the thin client. Direct
   connections to `builder-<6 hex>` are not counted: they hold the VM only while it works.
 - The admin only (owner: "setup strict mechanism only admin can access it"): the port listens on the private-network
   interface only (never the office network, never this machine's own addresses); the private network's rule lets only
@@ -2009,7 +2009,7 @@ build VM last) for one update.
 | `builds.idle_stop_minutes` | 10 | 5 to 120 | the same |
 | `admin.ssh_keys` (P287) | `[]` (nothing offered) | 0 to 10 SSH public keys | the operator, in the deployment profile |
 
-Fixed in code (not settings): port 2222, the VM's SSH forward 22220, 10 % of a thread as "working", 4 minutes for the
+Fixed in code (not settings): port 2222, the VM's SSH forward 22220, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
 VM to answer, 20 GB of `TC_BUILD` kept for two system versions (data disk at least 10 GB), the daily look for a newer
 system.
 

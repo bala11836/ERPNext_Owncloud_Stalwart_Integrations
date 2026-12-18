@@ -422,6 +422,21 @@ class Running(unittest.TestCase):
         self.assertTrue(stop)
         self.assertEqual(tcbuildvm.idle_step(state, 2300, False, 0, None, 10), ({}, False))
 
+    def test_an_idle_vms_own_upkeep_is_not_work(self):
+        # 18 December 2026: an idle VM used about 10 % of a thread in the virtual PC and was never stopped
+        state, stop = tcbuildvm.idle_step({}, 0, True, 0, 0, 5)
+        usage = 0
+        for minute in range(1, 7):
+            usage += int(0.2 * 60 * 10 ** 6)          # 20 % of one thread, every minute
+            state, stop = tcbuildvm.idle_step(state, minute * 60, True, 0, usage, 5)
+        self.assertTrue(stop)
+        state, stop = tcbuildvm.idle_step({}, 0, True, 0, 0, 5)
+        usage = 0
+        for minute in range(1, 7):
+            usage += int(0.9 * 60 * 10 ** 6)          # a build: most of a thread
+            state, stop = tcbuildvm.idle_step(state, minute * 60, True, 0, usage, 5)
+        self.assertFalse(stop)
+
     def test_cpu_usage(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(tcbuildvm.cpu_usage(d))

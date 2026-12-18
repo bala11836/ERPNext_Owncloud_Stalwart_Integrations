@@ -84,7 +84,10 @@ JOIN_RUN_FILE = os.path.join(RUN, 'join.json')            # the key's one trip t
 JOIN_FILE = 'join.json'    # on TC_BUILD (root only, 0600): the key handed over by the admin, until the VM's next start
 CONSOLE_FILE = os.path.join(RUN, 'console.log')           # the VM's serial console (its boot messages), root only
 BOOT_WAIT_SECONDS = 240    # how long a connection waits for the VM's SSH after a start
-BUSY_PERCENT = 10          # the VM uses more than this share of one thread: it is working (not idle)
+# The VM uses more than this share of one thread: it is working (not idle). An idle VM's own upkeep (timers, its
+# services) measured about 10 % in a virtual PC (18 December 2026; 10 % never stopped it); a build uses a whole thread or
+# more.
+BUSY_PERCENT = 30
 MOUNT = os.path.join(RUN, 'disk')       # TC_BUILD, in the service's own mount namespace only (PrivateMounts)
 KVM = os.environ.get('THINCLIENT_KVM', '/dev/kvm')
 QEMU = os.environ.get('THINCLIENT_QEMU', '/usr/bin/qemu-system-x86_64')

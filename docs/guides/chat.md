@@ -26,7 +26,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    changed.
 2. In the sign-in service, create an OAuth2/OpenID provider for MAS: a confidential client, redirect
    `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope
-   returns the person's `chat_name`.
+   returns the person's `chat_name` (the mapping in `deployment/scope-mappings.example.json`): a signed-in person
+   without one is refused; the anonymous evaluation the sign-in service makes for its discovery address gives no
+   claim, so it logs no error (owner, 18 December 2026).
 3. Add `chat` to the profile's `projects` and name the hosts `chat` and `chat-auth` (and `chat-web` for the Desk's
    screen; never the server's own name). Supply the provider's client secret. Render with
    `tools/prepare_runtime.py` and register the stack.

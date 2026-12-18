@@ -155,6 +155,38 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Code:** doctypes `Desk App Access` and `Desk App Access Rule` (`cloud_integrations/doctype/`), the filter
   `portal/app_access.py` used by `www/place_holder.py`, and the webmail overlay `auth/callback/page.tsx`.
 
+## Mail for a person without a mailbox (P294; owner, 18 December 2026)
+
+- **Rule:** mailboxes are shared and assigned to people one by one, so being allowed into Mail does not give a
+  mailbox, and the sign-in service refuses the mail sign-in of anyone it has no mailbox for (by design). The refusal
+  stays; what changes is what the person sees. A person the ERP knows has no mailbox gets a plain message in Mail
+  instead of webmail, whose sign-in would end on the sign-in service's error page.
+- **What a person sees** (text agreed by the owner, 18 December 2026):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Opens Mail (the envelope in the top bar) and has no mailbox | "You don't have a mailbox yet. Ask your administrator." in the Mail area; webmail is not loaded; no unread number | Any other application, or Home |
+| Opens Mail and has a mailbox | Webmail, as before | — |
+| Opens Mail and the ERP cannot tell (no account-listing login on the site, or the mail server did not answer) | Webmail, as before (a person without a mailbox then still meets the sign-in service's refusal) | — |
+
+- **Where "has a mailbox" comes from:** the ERP's own answer, the same one the phone app gets as `has_mailbox`
+  (`custom_hr/mail_reach.reach`): the person's mail login (the private site config `cloud_mail_logins`, else their own
+  address) and the group accounts it belongs to, as the mail server lists them through the mail alerts'
+  account-listing login (`cloud_mail_alerts`: `jmap_url`, `account_reader_file`), kept for ten minutes.
+- **The two sources can disagree.** The sign-in service decides from its own table in the `office_mail` scope mapping
+  (`deployment/scope-mappings.example.json`), which is written by hand and is not read by the ERP. A person the mail
+  server knows but the sign-in service's table does not list still sees webmail and its refusal; a person the table
+  lists but whose mail login the ERP does not know (no `cloud_mail_logins` row, and their own address is no mail
+  account) would see the message although the sign-in would work. Keep `cloud_mail_logins` and the scope mapping's
+  table the same (SOP [mailboxes-and-membership](../sop/mailboxes-and-membership.md)). Without the account-listing
+  login on a site, the Desk cannot tell and Mail works as before.
+- **Setting it up:** nothing new: the account-listing login of the mail alerts (P149) and `cloud_mail_logins`.
+  Hiding Mail from people without a mailbox altogether is still done in **Desk App Access** (above).
+- **Code:** `portal/no_mailbox.py` (the text, `TEXT`, and the Mail entry), used by `www/place_holder.py` after Desk
+  App Access; the page `www/no_mailbox.html` / `.py` (it tells the Desk it is ready, `{source:'cloud-session',
+  type:'ready'}`); `custom_hr/mail_reach.py` (`reach`: a list, or None when not known); tests
+  `tests/test_desk_no_mailbox.py`.
+
 ## Downloads on a thin client (P190; owner, 5 December 2026)
 
 - **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a

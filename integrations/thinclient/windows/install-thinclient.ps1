@@ -542,13 +542,13 @@ if ($upgrade) {
       Get-ChildItem "$d\loader\entries" -Filter 'tc-*.conf' -File | Remove-Item -Force
       $goodName = if ($moving) { "tc-z1-good-$good+2-0.conf" } else { "tc-z1-good-$good.conf" }
       Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] '')
-      Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version "$bootName (new version)")
+      Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version '')   # P296: the same words
       Write-Text "$esp\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))
       Write-EspEntries "$esp"   # P249
       if ($moving) {
         New-Item -ItemType Directory -Force "$esp\EFI\thinclient\grub" | Out-Null
         Copy-Item "$esp\EFI\thinclient\grubx64.efi" "$esp\EFI\thinclient\grub\grubx64.efi" -Force
-        Write-Text "$esp\loader\entries\tc-z0-grub.conf" "$sdMark`ntitle $bootName (GRUB)`nefi /EFI/thinclient/grub/grubx64.efi`n"
+        Write-Text "$esp\loader\entries\tc-z0-grub.conf" (((Sd-Entry 'A' $uuid '' '') -replace '\n(version|linux|initrd|options) [^\n]*', '').TrimEnd("`n") + "`nefi /EFI/thinclient/grub/grubx64.efi`n")   # P296: the same words
         $boot['sdboot'] = 'trial'
       }
       Say 'Replacing the boot files and the menu on the EFI partition'

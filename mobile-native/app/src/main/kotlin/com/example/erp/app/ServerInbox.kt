@@ -376,7 +376,7 @@ fun ServerInboxScreen(
         // a mark known before: it may be newer.
         // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
         // of things that still wait on another page; never on a kept copy.
-        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet())) }
+        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet(), listed = items.map { it.mark }.toSet())) }
         // b129: a reminder of a thing the whole list no longer has goes too: never on a copy, a list without HR's part,
         // or one the server may have cut.
         if (items != null && copied == null && !failed && items.size < Approvals.WAITING_LIMIT) withContext(Dispatchers.IO) { reminders.notListed(snoozedBefore, items.map { it.mark }.toSet()) }

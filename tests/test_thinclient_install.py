@@ -355,11 +355,11 @@ class RemoveWipesTcData(unittest.TestCase):
         w = self.windows
         for never in ('PhysicalDrive', 'Add-Type', 'CreateFile', 'DllImport', 'SafeFileHandle'):
             self.assertNotIn(never, w)
-        steps = [w.index('Add-PartitionAccessPath -DiskNumber $s.disk'),
+        steps = [w.index('Add-PartPath $s.disk $at'),
                  w.index('$files = Wipe-Files "$($letter):\\"'),
                  w.index('& cipher.exe "/w:$($letter):\\"'),
-                 w.index('Remove-PartitionAccessPath -DiskNumber $s.disk'),
-                 w.index('Remove-Partition -DiskNumber $s.disk'),
+                 w.index('Remove-PartPath $s.disk $at'),
+                 w.index('Remove-Part $s.disk'),
                  w.index("Say 'Growing C: back'")]
         self.assertEqual(steps, sorted(steps))
         self.assertIn('throw "cipher /w ended with code $code"', w)
@@ -367,12 +367,12 @@ class RemoveWipesTcData(unittest.TestCase):
         # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
         call = w.index('try { Wipe-TcData $part $label }')
         failed = w.index('throw "The wipe of TC_DATA failed', call)
-        self.assertLess(failed, w.index('Remove-Partition -DiskNumber $s.disk'))
+        self.assertLess(failed, w.index('Remove-Part $s.disk'))
         self.assertIn('TC_DATA is not deleted and C: is not grown back', w)
         # The letter is removed and the partition hidden again even when a step fails.
         finally_block = w[w.index('  } finally {', w.index('function Wipe-TcData')):]
-        self.assertLess(finally_block.index('Remove-PartitionAccessPath'), finally_block.index('\n}\n'))
-        self.assertIn('-IsHidden $true', finally_block[:finally_block.index('\n}\n')])
+        self.assertLess(finally_block.index('Remove-PartPath'), finally_block.index('\n}\n'))
+        self.assertIn('Set-Part $s.disk $at @{ IsHidden = $true }', finally_block[:finally_block.index('\n}\n')])
 
 
 class LinuxScriptFromTheStick(unittest.TestCase):
@@ -675,7 +675,7 @@ class AlreadyOnThePC(unittest.TestCase):
         stages = ['regrow-copied', 'regrow-deleted', 'regrow-made']
         for stage in stages:
             self.assertIn(f"Add-Member -Force stage '{stage}'; Save-Upgrade $r", grow)
-        self.assertLess(grow.index('Get-FileHash (Join-Path $copy $rel)'), grow.index('Remove-Partition'),
+        self.assertLess(grow.index('Get-FileHash (Join-Path $copy $rel)'), grow.index('Remove-Part '),
                         'TC_DATA is deleted only after its files are on C: and checked')
         self.assertIn('$cEnd -ne $part.Offset', grow, 'only a TC_DATA right after C:')
         self.assertIn('SizeMin', grow, 'only when C: can give the room')

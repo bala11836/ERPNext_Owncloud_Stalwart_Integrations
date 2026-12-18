@@ -75,6 +75,134 @@ function Read-Record($path) {
   return $r
 }
 
+# ---- partitions by place, never by number: begin (P296, 19 December 2026; the same in both scripts) ----
+# A Windows 11 virtual PC (Recovery partition after C:, Setup's default) stopped with CRITICAL_PROCESS_DIED during a
+# setup and never started again: TC_DATA, made between C: and Recovery, is 4th on the disk but Windows numbered it 5,
+# and the change of its type, made by partition number, wrote over the Recovery partition's entry (two partitions with
+# one ID; Windows lost C:). So a partition is never named by its number here: it is found by its place on the disk
+# (its offset), checked (exactly one there, Windows' number names it alone, no two partitions share an ID), and the
+# object itself is handed to Set-Partition, Add-/Remove-PartitionAccessPath and Remove-Partition. Every change is
+# checked against the whole disk's layout before and after it: only that partition, only that change. Anything else
+# stops the script (the agreed failure text; the details in the log).
+# The Windows virtual PC's probes then showed Set-Partition -GptType itself writes the Recovery partition's ID into
+# TC_DATA's entry on that layout, and that diskpart's "set id=... override" changes the type alone. So the type is
+# changed by diskpart only (Set-PartType), at a partition number diskpart first confirms by the byte offset it reports
+# for it; Set-Partition is used for the hidden and no-letter attributes only, each change checked as above.
+function Get-Layout([int]$disk) {
+  @(Get-Partition -DiskNumber $disk | Sort-Object { [int64]$_.Offset } | ForEach-Object {
+    [pscustomobject]@{ Number = [int]$_.PartitionNumber; Offset = [int64]$_.Offset; Size = [int64]$_.Size
+                       Guid = [string]$_.Guid; Type = [string]$_.GptType; Hidden = [bool]$_.IsHidden
+                       NoDefault = [bool]$_.NoDefaultDriveLetter; Letter = [string]$_.DriveLetter } })
+}
+function Layout-Text($layout) { ($layout | ForEach-Object { "#$($_.Number)@$($_.Offset)+$($_.Size) $($_.Guid) $($_.Type) h=$($_.Hidden) n=$($_.NoDefault) $($_.Letter)" }) -join '; ' }
+function Find-Part([int]$disk, [int64]$offset) {
+  $all = @(Get-Partition -DiskNumber $disk)
+  $here = @($all | Where-Object { [int64]$_.Offset -eq $offset })
+  if ($here.Count -ne 1) { throw "LAYOUT: $($here.Count) partitions at offset $offset on disk $disk, not one: not touched." }
+  $p = $here[0]
+  if (@($all | Where-Object { $_.PartitionNumber -eq $p.PartitionNumber }).Count -ne 1) {
+    throw "LAYOUT: Windows' partition number $($p.PartitionNumber) names more than one partition on disk ${disk}: not touched."
+  }
+  $ids = @($all | ForEach-Object { [string]$_.Guid } | Where-Object { $_ })
+  if (@($ids | Select-Object -Unique).Count -ne $ids.Count) { throw "LAYOUT: two partitions on disk $disk share one ID: not touched. $(Layout-Text (Get-Layout $disk))" }
+  $p
+}
+# What changed on the disk between two layouts: '' when only the partition at $offset changed, and only in $change.
+function Compare-Layout($before, $after, [int64]$offset, [hashtable]$change, [switch]$Removed) {
+  $want = if ($Removed) { $before.Count - 1 } else { $before.Count }
+  if ($after.Count -ne $want) { return "$($after.Count) partitions after, $want expected" }
+  $ids = @($after | ForEach-Object { $_.Guid } | Where-Object { $_ })
+  if (@($ids | Select-Object -Unique).Count -ne $ids.Count) { return 'two partitions share one ID' }
+  foreach ($b in $before) {
+    $a = @($after | Where-Object { $_.Offset -eq $b.Offset })
+    if ($b.Offset -eq $offset -and $Removed) { if ($a.Count) { return 'the partition was not removed' }; continue }
+    if ($a.Count -ne 1) { return "the partition at $($b.Offset) is gone or doubled" }
+    $a = $a[0]
+    foreach ($k in 'Size', 'Guid', 'Type', 'Hidden', 'NoDefault') {
+      # The partition changed may differ in what was changed (Windows may report it a moment later); every other
+      # partition, and everything else of this one, must be as it was.
+      $from = @{ Type = 'GptType'; Hidden = 'IsHidden'; NoDefault = 'NoDefaultDriveLetter' }[$k]
+      if ($b.Offset -eq $offset -and $from -and $change -and $change.ContainsKey($from)) { continue }
+      if ([string]$a.$k -ne [string]$b.$k) { return "the partition at $($b.Offset): $k is '$($a.$k)', '$($b.$k)' before" }
+    }
+    if ($b.Letter -eq 'C' -and $a.Letter -ne 'C') { return 'C: moved' }
+  }
+  return ''
+}
+function Assert-Layout($before, $after, [int64]$offset, [hashtable]$change, [switch]$Removed) {
+  $why = Compare-Layout $before $after $offset $change -Removed:$Removed
+  if ($why) { throw "LAYOUT: the disk's partitions changed unexpectedly ($why). Before: $(Layout-Text $before). After: $(Layout-Text $after)" }
+}
+# A change to the partition at $offset (IsHidden, NoDefaultDriveLetter), checked as above. Never its type.
+function Set-Part([int]$disk, [int64]$offset, [hashtable]$change) {
+  if ($change.ContainsKey('GptType')) { throw 'A partition type is changed with Set-PartType only.' }
+  $before = Get-Layout $disk
+  $p = Find-Part $disk $offset
+  $p | Set-Partition @change
+  Assert-Layout $before (Get-Layout $disk) $offset $change
+}
+function Add-PartPath([int]$disk, [int64]$offset, [string]$path) {
+  $before = Get-Layout $disk
+  Find-Part $disk $offset | Add-PartitionAccessPath -AccessPath $path
+  Assert-Layout $before (Get-Layout $disk) $offset @{}
+}
+function Remove-PartPath([int]$disk, [int64]$offset, [string]$path) {
+  Find-Part $disk $offset | Remove-PartitionAccessPath -AccessPath $path
+}
+function Invoke-DiskPart([string[]]$lines) {
+  $file = [IO.Path]::GetTempFileName()
+  try {
+    [IO.File]::WriteAllLines($file, $lines)
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ }) } finally { $ErrorActionPreference = $eap }
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+  if ($code) { throw "diskpart ended with code $code ($($lines -join '; ')): $(($out | Select-Object -Last 4) -join ' ')" }
+  $out
+}
+# The type of the partition at $offset, by diskpart: its number for the partition is taken only when its own
+# "detail partition" reports that very byte offset (a plain number, in any language). Checked as above afterwards.
+function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
+  $before = Get-Layout $disk
+  $n = [int](Find-Part $disk $offset).PartitionNumber
+  $detail = Invoke-DiskPart @("select disk $disk", "select partition $n", 'detail partition')
+  if (-not ($detail -match "(^|\D)$offset(\D|$)")) {
+    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: its type is not changed. $(($detail | Select-Object -Last 12) -join ' | ')"
+  }
+  # On the Windows 11 virtual PC "set id" kept every ID and the other partitions as they were, but cleared this
+  # partition's no-default-letter attribute, and Set-Partition refuses a partition that is no longer a data partition.
+  # So the same diskpart run puts back the attributes it had (bit 63 no default letter, bit 62 hidden; TC_DATA has no
+  # other), and the check is strict again: only the type has changed.
+  $was = @($before | Where-Object { $_.Offset -eq $offset })[0]
+  $attr = [uint64]0
+  if ($was.NoDefault) { $attr += [uint64]9223372036854775808 }
+  if ($was.Hidden) { $attr += [uint64]4611686018427387904 }
+  $done = Invoke-DiskPart @("select disk $disk", "select partition $n", "set id=$($type.Trim('{', '}')) override",
+                            ('gpt attributes=0x{0:X16}' -f $attr), 'detail partition')
+  try { Update-Disk -Number $disk -ErrorAction SilentlyContinue } catch { }
+  # Windows reports hidden and no-letter as they really are for a data partition only (for any other type, such as
+  # the EFI partition, MSR or XBOOTLDR, it derives them): so diskpart's own "Attrib: 0X..." is checked as well, and for
+  # a type that is not a data partition the layout check leaves those two out for this partition.
+  $raw = @($done | Select-String -Pattern '0[xX]([0-9A-Fa-f]{16})' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+  if (-not $raw.Count -or [Convert]::ToUInt64($raw[-1], 16) -ne $attr) {
+    throw "LAYOUT: diskpart reports attributes $(if ($raw.Count) { $raw[-1] } else { 'none' }) for the partition at offset $offset, not $('{0:X16}' -f $attr)."
+  }
+  $change = @{ GptType = $type }
+  if ($type -ne '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}') { $change.IsHidden = $null; $change.NoDefaultDriveLetter = $null }
+  Assert-Layout $before (Get-Layout $disk) $offset $change
+  $now = [string](Find-Part $disk $offset).GptType
+  if ($now -ne $type) { throw "LAYOUT: the partition at offset $offset has type $now after diskpart, not $type." }
+}
+# Deletes the partition at $offset, only when its size is $size; nothing else on the disk may change.
+function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
+  $before = Get-Layout $disk
+  $p = Find-Part $disk $offset
+  if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
+  $p | Remove-Partition -Confirm:$false
+  Assert-Layout $before (Get-Layout $disk) $offset @{} -Removed
+}
+# ---- partitions by place, never by number: end ----
+
 # What an earlier setup left on this PC, found on the disk (P271): a record to undo, as install-thinclient.ps1 writes
 # one, with "found" listing what is there in words for the screen. Only what is certainly ours counts: a partition
 # labelled TC_DATA or of systemd-boot's XBOOTLDR type after C: on C:'s disk, our marked boot files on the EFI partition,
@@ -252,11 +380,13 @@ function Wipe-TcData($part, [string]$label) {
     Log 'TC_DATA has no file system label (never formatted, or locked by BitLocker): not wiped, deleted'
     return
   }
+  # P296: by its place on the disk, never by Windows' partition number ("partitions by place" above)
+  $at = [int64]$part.Offset
   $hidden = $part.IsHidden
-  if ($hidden) { Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -IsHidden $false }
   $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
   if (-not $letter) { throw 'No free drive letter for TC_DATA, so it could not be wiped' }
-  Add-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
+  if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
+  Add-PartPath $s.disk $at "$($letter):\"
   try {
     $bv = Get-TcBitLocker "$($letter):"
     if ($bv -and (([string]$bv.VolumeStatus -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') -or [string]$bv.LockStatus -eq 'Locked')) {
@@ -280,8 +410,8 @@ function Wipe-TcData($part, [string]$label) {
     }
     Say "Wiped $files files and all the free space of the thin client's data ($mb MB in all)"
   } finally {
-    Remove-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\" -ErrorAction SilentlyContinue
-    if ($hidden) { Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -IsHidden $true -ErrorAction SilentlyContinue }
+    try { Remove-PartPath $s.disk $at "$($letter):\" } catch { Log "the letter could not be taken from TC_DATA: $_" }
+    if ($hidden) { try { Set-Part $s.disk $at @{ IsHidden = $true } } catch { if ("$_" -like 'LAYOUT:*') { throw }; Log "TC_DATA could not be hidden again: $_" } }
   }
 }
 
@@ -297,11 +427,17 @@ if ($s.partition_offset -and -not $fromStick) {
   Say "Removing the thin client's data"
   $part = Get-Partition -DiskNumber $s.disk | Where-Object { $_.Offset -eq [int64]$s.partition_offset }
   if ($part) {
+    # P296: checked first (one partition there, its own number, no shared IDs on the disk) and, when the record
+    # has it, the size the setup made.
+    $part = Find-Part $s.disk ([int64]$s.partition_offset)
+    if ($s.partition_size -and [int64]$part.Size -ne [int64]$s.partition_size) {
+      throw "LAYOUT: the partition at the recorded place is $($part.Size) bytes, the record says $($s.partition_size): not removed."
+    }
     if ($part.GptType -eq '{bc13c2ff-59e6-4262-a352-b275fd6f7172}') {
       # P223: systemd-boot's XBOOTLDR type; Windows reads the volume only as a basic data partition
       Changing
-      Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
-      $part = Get-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber
+      Set-PartType $s.disk ([int64]$part.Offset) '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'   # P296: diskpart, by its place
+      $part = Find-Part $s.disk ([int64]$part.Offset)
     }
     $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
     # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place.
@@ -311,7 +447,7 @@ if ($s.partition_offset -and -not $fromStick) {
       throw "The wipe of TC_DATA failed ($($_.Exception.Message)). TC_DATA is not deleted and C: is not grown back; nothing else was changed in this step."
     }
     Changing
-    Remove-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
+    Remove-Part $s.disk ([int64]$part.Offset) ([int64]$part.Size)   # P296: only this partition; the disk checked after
   }
 }
 # Also at stage "started": a stop right after the shrink, before the record caught up, still gets C: back. Only to

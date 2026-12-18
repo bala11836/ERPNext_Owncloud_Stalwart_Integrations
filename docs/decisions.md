@@ -11464,3 +11464,31 @@ check themselves in keep their existing workflows.
   tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: the real scripts with every disk, boot and BitLocker
   command faked), `tests/test_thinclient_install.py` (`LinuxPartWayAndFailures`, `AlreadyOnThePC`). AI-assisted by
   Claude Code.
+
+### The Windows installers find a partition by its place, never by its number; its type changed by diskpart — P296 (19 December 2026)
+
+- **Why:** on a Windows 11 virtual PC (Recovery partition after C:, Setup's default) a setup died with
+  CRITICAL_PROCESS_DIED and Windows never started again: `Set-Partition -GptType` (XBOOTLDR) on TC_DATA, made between
+  C: and Recovery and numbered 5 though 4th on the disk, wrote the Recovery partition's ID into TC_DATA's entry. A probe
+  on the same virtual PC also showed Windows renumbering the partitions in disk order after a restart (TC_DATA 4,
+  Recovery 5), so a number kept from before names another partition.
+- **Decision:** no `-PartitionNumber` in either script. A partition is found by its offset and checked (one there,
+  Windows' number names it alone, no two partitions share an ID); the object itself goes to Set-Partition (hidden and
+  no-letter only), the access-path cmdlets and Remove-Partition; the whole disk's layout is compared before and after
+  every change (only that partition, only that change; C: keeps its letter), and anything else stops the script before
+  more is written. The type (XBOOTLDR at setup and upgrade, basic data at remove) is changed only by diskpart
+  `set id=... override` at a number diskpart first confirms by the byte offset it reports, and the same diskpart run
+  puts back the partition's attributes (it clears no-letter; Set-Partition refuses a partition that is no longer a data
+  partition), checked against diskpart's own `Attrib` value. Remove also requires the size the record names.
+- **Tested:** the setup and removal steps (shrink, new partition, no-letter, format, hide, mount, write, type to
+  XBOOTLDR; restart; type back, mount, read, delete, C: grown back) on the Windows 11 virtual PC (`fresh-bl-off`):
+  every ID distinct, EFI, MSR and Recovery unchanged, Windows started after the restart. The full install.cmd round is
+  the Windows-VM helper's retest.
+- **Alternatives set aside:** `New-Partition -GptType` XBOOTLDR at creation (Windows does not format or mount that
+  type, and the files are written before); Set-Partition by object for the type (the cmdlet itself wrote the wrong
+  entry on that layout).
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` and `uninstall-thinclient.ps1` (block "partitions
+  by place, never by number": `Find-Part`, `Get-Layout`, `Assert-Layout`, `Set-Part`, `Set-PartType`, `Add-PartPath`,
+  `Remove-PartPath`, `Remove-Part`); tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: a Windows 11 layout,
+  renumbering, fakes that refuse numbers, diskpart misnumbering, a change landing on Recovery). AI-assisted by Claude
+  Code.

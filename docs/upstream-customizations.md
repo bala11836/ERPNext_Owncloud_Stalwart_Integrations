@@ -1979,8 +1979,9 @@ every authentik upgrade.**
   `is_authenticated` is true), skips a mapping that raises but logs a `property_mapping_exception` for it, and
   keeps the list for an hour (`views/provider.py`, `get_claims_cached`, authentik 2026.8.7). Investigated
   18 December 2026 (P294): the errors seen on production came from that hourly evaluation and from people the
-  mail mapping refuses. Our `chat` mapping (`deployment/scope-mappings.example.json`) returns `{}` for that user, so
-  it logs nothing; the `office_mail` mapping still raises for it (not changed yet).
+  mail mapping refuses. Our `chat` and `office_mail` mappings (`deployment/scope-mappings.example.json`) return `{}` for
+  that user, so they log nothing (chat 18 December 2026, mail the same day); a signed-in person without a chat name
+  or a mailbox is still refused, and that refusal is still logged.
   **Upgrade: re-check** that the anonymous user's name is still `AnonymousUser` and discovery still skips errors.
 - **Upgrade:** **re-check.**
 

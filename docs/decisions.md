@@ -11062,3 +11062,50 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
   `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
   `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.
+
+## Thin clients: "Check PC compatibility to install Thin Client alongside your OS" from the stick, the install in the same session; "Make a new stick" finds a stick plugged in early (P293, 17 December 2026)
+
+- **Why:** on the old PC a stick plugged in before "Make a new stick" asked for one was never found ("Enter: Look
+  again" repeated); owner: "address this on your next delta". Installs next to Windows failed on PCs whose disks or
+  firmware could not take them (Intel RST, BitLocker, no room); owner: "lets build a 'verify compatibility of this pc to
+  run thinclient as an installed beside your windows' ... this could avoid failed runs"; "include virtualization
+  support and multiple desks in the report also. if all goes nice, you let me install in the same session".
+- **Decision:**
+  1. **"Make a new stick":** a thin-client stick in at the start is offered when the start knows which stick it came
+     from (P274's note, `result=own`, for the stick this runs from); only without that note is it still left out.
+     The agreed P264 texts are unchanged.
+  2. **"Check PC compatibility to install Thin Client alongside your OS"**, a line of the stick's start menu only (`tc_mode=check`, above "Install on this PC (keep
+     Windows)"): checks the disk controller and mode, the disks as the stick's install sees them (its own `classify`:
+     free space next to Windows, BitLocker, the layout), the start mode, Secure Boot, TPM, virtualization and the desks
+     P281's rules give, Wi-Fi, a wired link, Bluetooth and the graphics outputs; shows only the agreed texts (All fine /
+     Stick only / Can't run, with the reasons); on All fine "I: Install next to Windows" runs the install screens in
+     the same start. The full result (with tc-diag's sections) goes to `check-pc.txt` on the stick's TC_DATA and the
+     support report sends it once the PC is approved.
+  3. Two reasons the first table lacked (a BIOS start: "it starts the old way (BIOS): switch it to UEFI in the BIOS"; a
+     Windows disk without the UEFI layout: "Windows' disk is not set up the UEFI way"), proposed 17 December and agreed
+     by the owner on 18 December 2026. A third, "no disk was found
+     inside it" (Stick only), is **replaced** by the owner's own screen (18 December 2026): "No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator." (Enter: restart).
+  4. **Virtualization switched off** (owner, 18 December 2026: "somewhere in the dialogues, the user should be guided to
+     switch on virtualization in bios if its set to off"; the line agreed the same day): on every result screen when
+     the processor has
+     virtualization and the firmware switched it off, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."; replaces the informational reason "virtualization is
+     switched off in the BIOS: it runs one desk only". Nothing extra when the processor has none.
+  5. **No other way of installing is suggested** (owner, 18 December 2026): no screen, guide or SOP of this change
+     suggests erasing Windows or running the thin client only.
+  6. **The desks line is removed** (owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"). *Replaces* the agreed All fine line "It can run N
+     desks." of 17 December 2026; the count stays in the full result for the administrator.
+- **Alternatives set aside:** checking from Windows (`install.cmd`): it cannot see what the thin client's kernel sees
+  (the RST remapping, the drivers, the graphics outputs); a separate list of what can be installed: it would drift from
+  the install's own rule; showing the full result on the screen: the owner's rule keeps device names off it.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-check-pc`, `thinclient-install`,
+  `thinclient-make-stick`, `thinclient-support-report`, `rootfs/usr/local/lib/thinclient/tcsdboot.py`,
+  `templates/stick-grub.cfg`, the units' `tc_mode=check` lines, `customize.sh`; tests
+  `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py`; guide `docs/guides/thin-clients.md`
+  section 14; SOP `docs/sop/thin-client-check-pc.md`. AI-assisted by Claude Code.
+- **The menu line's words (owner, 18 December 2026):** "Check PC compatibility to install Thin Client alongside your
+  OS". *Replaces* "Check this PC" (the agreed table of 17 December 2026) on both start menus; the screen texts are
+  unchanged.
+- **Also in this change (P235 follow-up, owner, 17 December 2026: "yes add it to next update"):** when the server
+  address is already known (the PC is waiting for that server's approval code), the first-start page shows only
+  "Asking <address> for this PC's approval code…" and "Type another address", without "Type your company's server
+  address, as your administrator gave it."; with no address known the page is as before.

@@ -1012,9 +1012,9 @@ class Reset(unittest.TestCase):
         import tcsdboot
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
         self.assertNotIn('tc_mode=reset', ''.join(t for _, t in stick.values()), 'no longer a systemd-boot line')
-        cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')   # GRUB's way back on a desktop
-        self.assertIn('menuentry "Reset this thin client"', cfg)
-        self.assertIn('tc_mode=reset systemd.unit=thinclient-install.target', cfg)
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
+            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
+            self.assertNotIn('tc_mode=reset', cfg, name)
 
     def test_the_install_mode_hands_it_to_its_own_program(self):
         install = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

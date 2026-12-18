@@ -3,11 +3,11 @@
 **Status:** draft, applies when released (P233; built and tried on virtual PCs, 13 December 2026) · **Owner of this
 SOP:** operator · **Last reviewed:** 13 December 2026
 
-> **Changed by P296 (owner, 18 December 2026):** the line "Erase this PC and install the thin client only" is gone from
-> the start menus. The same screens now run only from **"Install the thin client on this PC"** on an **old BIOS PC whose
-> disk is blank** (the menu shows that line only then). A PC whose disk still holds an old system is not erased from the
-> stick any more: how such a disk is emptied first is an open question for the owner (recorded in the decision log,
-> P296). The steps below apply from step 3 on; step 2 is as changed.
+> **P296 (owner, 18 December 2026):** the line **"Erase this PC and install the thin client only"** is on the stick's
+> start menu (our own menu: Space while the stick starts, then Enter on "Started from: USB stick"; on an old BIOS PC
+> Space opens it at once), on UEFI and BIOS PCs, whenever a PC disk has something on it. It is not shown on a blank PC
+> ("Install the thin client on this PC" takes the whole disk there, with the same screens) and never on a start from the
+> PC's own disk. The screens and the two ERASE confirmations are unchanged.
 
 ## Purpose
 
@@ -46,9 +46,10 @@ wrong").
 
 1. Plug the stick into the PC and start it from the stick (an old BIOS PC: USB first in the BIOS setup's boot order,
    see "An old BIOS PC" in the [thin-client image SOP](thin-client-image.md)).
-2. Hold **Space** while the stick starts (on an old BIOS PC the start menu opens at once) and choose **"Install the thin
-   client on this PC"** (P296; before P296 the line was "Erase this PC and install the thin client only"). The screens
-   are titled "Install the thin client on this PC".
+2. Hold **Space** while the stick starts, press Enter on "Started from: USB stick" (on an old BIOS PC the start menu
+   opens at once) and choose **"Erase this PC and install the thin client only"** (after "Install the thin client on this
+   PC", or, when the thin client is installed on the PC, after the Remove lines). On a blank disk the line is "Install
+   the thin client on this PC" instead: the same screens, under that title.
 3. The screen shows the stick's version and its image check ("verified" is expected; "unverified" means the PC starts
    unchecked until its first update online: carry on only if no current stick is at hand).
 4. The screen lists the PC's **internal** disks only (the stick and every USB disk are never listed): each with its

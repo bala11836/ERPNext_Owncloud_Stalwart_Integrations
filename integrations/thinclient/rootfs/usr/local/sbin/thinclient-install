@@ -57,8 +57,8 @@ P296 (owner, 18 December 2026: "agreed, add both to next update"): the start men
 program, thinclient-menu. A start whose menu was opened runs thinclient-install.target with the mark
 /run/thinclient-menu and no tc_mode: this program hands over to it. The menu's tools come back here with tc_mode= on
 a command line of their own (THINCLIENT_CMDLINE) and show the screens above; "Erase this PC and install the thin
-client only" is no longer a line (an old BIOS PC's "Install the thin client on this PC", shown when a disk is blank,
-runs the same erase-install screens under that title).
+client only" is a line of the stick's menu (not on a blank PC, never on a disk start), and an old BIOS PC's "Install
+the thin client on this PC", shown when a disk is blank, runs the same erase-install screens under that title.
 Written with AI assistance (Claude Code).
 """
 import json

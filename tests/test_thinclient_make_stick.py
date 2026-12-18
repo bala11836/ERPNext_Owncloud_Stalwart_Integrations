@@ -311,11 +311,8 @@ class TheMenus(unittest.TestCase):
             self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
         self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
-        grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
-        body = grub.split('menuentry "Make a new stick"')[1].split('\n}')[0]
-        self.assertIn('live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ tc_mode=makestick', body)
-        self.assertNotIn('tc_slot', body)
-        self.assertLess(grub.index('menuentry "@NAME@"'), grub.index('menuentry "Make a new stick"'))
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
+            self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / name).read_text(encoding='utf-8'), name)
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

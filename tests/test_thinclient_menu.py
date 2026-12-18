@@ -35,7 +35,7 @@ AGREED = {
     'Thin client', 'Thin client (from this stick)', 'Thin client (installed on this PC)',
     'Check this PC', 'Install the thin client on this PC', 'Update the installed thin client from this stick',
     'Reset this thin client', 'Reset the installed thin client', 'Remove the installed thin client',
-    'Remove {} (keep the thin client)', 'Make a new stick',
+    'Remove {} (keep the thin client)', 'Make a new stick', 'Erase this PC and install the thin client only',
     "A thin-client stick is plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu "
     '(usually F12).',
     "Updating the installed thin client from this stick… Don't remove the stick.",
@@ -84,7 +84,7 @@ def system(name, kind='windows', key=WIN, ident=''):
 
 def found(case='stick', **kw):
     out = {'case': case, 'uefi': True, 'others': [], 'installed': None, 'state': {}, 'newer': False,
-           'stick_in': False, 'blank': False, 'running': '/dev/sdb'}
+           'stick_in': False, 'blank': False, 'used': True, 'running': '/dev/sdb'}
     out.update(kw)
     return out
 
@@ -105,24 +105,33 @@ class TheLines(unittest.TestCase):
                  and (' ' in value) and not value.startswith(('/', 'thinclient'))}
         texts |= set(self.mod.HEADING.values())
         self.assertEqual(texts, AGREED)
-        self.assertNotIn('Erase this PC', (SBIN / 'thinclient-menu').read_text(encoding='utf-8').split('"""', 2)[2])
 
     def test_a_start_from_the_pcs_own_disk(self):
         self.assertEqual(self.texts(found('disk', others=[system('Windows')])),
                          ['Thin client', 'Windows', 'Reset this thin client', 'Make a new stick'])
         self.assertEqual(self.texts(found('disk')), ['Thin client', 'Reset this thin client', 'Make a new stick'])
+        self.assertEqual(self.texts(found('disk', used=True)), self.texts(found('disk')), 'never erase on a disk start')
         self.assertEqual(self.mod.HEADING['disk'], 'Started from: this PC (installed thin client)')
 
     def test_a_stick_on_a_pc_with_nothing_installed(self):
         self.assertEqual(self.texts(found(others=[system('Windows')])),
                          ['Thin client (from this stick)', 'Windows', 'Check this PC',
-                          'Install the thin client on this PC', 'Make a new stick'])
+                          'Install the thin client on this PC', 'Erase this PC and install the thin client only',
+                          'Make a new stick'])
         self.assertEqual(self.mod.lines(found())[2][1], ('tool', 'install'))
+        self.assertEqual(self.mod.lines(found())[3][1], ('tool', 'erase'))
+        # a blank PC: the install takes the whole disk, so no erase line (owner, 18 December 2026)
+        self.assertEqual(self.texts(found(used=False, blank=True)),
+                         ['Thin client (from this stick)', 'Check this PC', 'Install the thin client on this PC',
+                          'Make a new stick'])
 
-    def test_an_old_bios_pc_offers_the_install_only_on_a_blank_disk(self):
-        self.assertNotIn('Install the thin client on this PC', self.texts(found(uefi=False)))
-        menu = self.mod.lines(found(uefi=False, blank=True))
-        self.assertIn(('Install the thin client on this PC', ('tool', 'erase')), menu)
+    def test_an_old_bios_pc_offers_the_install_on_a_blank_disk_and_the_erase_otherwise(self):
+        texts = self.texts(found(uefi=False))
+        self.assertNotIn('Install the thin client on this PC', texts)
+        self.assertIn('Erase this PC and install the thin client only', texts, 'the old-BIOS-PC way in')
+        menu = self.mod.lines(found(uefi=False, blank=True, used=False))
+        self.assertIn(('Install the thin client on this PC', ('tool', 'install-bios')), menu)
+        self.assertNotIn('Erase this PC and install the thin client only', [t for t, _ in menu])
 
     def test_a_stick_on_a_pc_with_the_thin_client_installed(self):
         facts = found(installed=SETUP, newer=True, others=[system('Windows'), system('Linux', 'linux', LNX)])
@@ -131,13 +140,14 @@ class TheLines(unittest.TestCase):
                           'Check this PC', 'Update the installed thin client from this stick',
                           'Reset the installed thin client', 'Remove the installed thin client',
                           'Remove Windows (keep the thin client)', 'Remove Linux (keep the thin client)',
-                          'Make a new stick'])
+                          'Erase this PC and install the thin client only', 'Make a new stick'])
         facts['newer'] = False
         self.assertNotIn('Update the installed thin client from this stick', self.texts(facts), 'only when newer')
         facts['others'] = []
         self.assertEqual(self.texts(facts),
                          ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Check this PC',
-                          'Reset the installed thin client', 'Remove the installed thin client', 'Make a new stick'])
+                          'Reset the installed thin client', 'Remove the installed thin client',
+                          'Erase this PC and install the thin client only', 'Make a new stick'])
 
     def test_the_stick_notice_shows_on_a_disk_start_only(self):
         self.assertEqual(self.mod.notice(found('disk', stick_in=True)), self.mod.STICK_IN)
@@ -175,6 +185,8 @@ class WhatThePCHas(unittest.TestCase):
                                                    '/dev/nvme0n1'), 'a USB disk that is not a thin-client stick')
 
     def test_a_blank_disk(self):
+        self.assertTrue(self.mod.used_disk([desktop_pc()]))
+        self.assertFalse(self.mod.used_disk([disk('/dev/sda', pttype='', tran='sata'), stick()]), 'a stick: never')
         self.assertTrue(self.mod.blank_disk([disk('/dev/sda', pttype='', tran='sata')]))
         self.assertFalse(self.mod.blank_disk([desktop_pc()]))
         self.assertFalse(self.mod.blank_disk([disk('/dev/sdc', pttype='', rm=True, tran='usb')]), 'never a stick')
@@ -227,9 +239,12 @@ class Tools(unittest.TestCase):
         self.run_tool(found(), ('tool', 'remove-os', system('Windows')))
         self.assertIn(f'tc_mode=remove systemd.unit=thinclient-install.target tc_os={WIN}',
                       (self.root / 'tool-cmdline').read_text())
-        _, calls = self.run_tool(found(uefi=False, blank=True), ('tool', 'erase'))
+        _, calls = self.run_tool(found(uefi=False, blank=True), ('tool', 'install-bios'))
         self.assertIn('tc_mode=erase', (self.root / 'tool-cmdline').read_text())
         self.assertEqual(calls[0][1]['THINCLIENT_SCREEN_TITLE'], 'Install the thin client on this PC')
+        _, calls = self.run_tool(found(), ('tool', 'erase'))   # its own screens and title, unchanged
+        self.assertIn('tc_mode=erase systemd.unit=thinclient-install.target', (self.root / 'tool-cmdline').read_text())
+        self.assertNotIn('THINCLIENT_SCREEN_TITLE', calls[0][1])
 
     def test_the_screens_take_only_their_agreed_titles(self):
         reset = (SBIN / 'thinclient-reset').read_text(encoding='utf-8')
@@ -482,6 +497,17 @@ class TheWiring(unittest.TestCase):
         self.assertIn('"$root/usr/local/sbin/thinclient-menu"', custom)
         self.assertIn('thinclient-menu-generator', custom)
         self.assertIn('systemctl enable thinclient-stick-staged.service', custom)
+
+    def test_the_desktops_grub_menu_has_the_one_line_and_its_other_systems(self):
+        cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
+        code = '\n'.join(line for line in cfg.splitlines() if not line.lstrip().startswith('#'))
+        self.assertIn('set tcstarted="Started from: this PC (installed thin client)"', code)
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', code)
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1', code)
+        self.assertIn('tc_loader=grub-efi $tcmenu; then', code)
+        for old in ('Make a new stick', 'Reset this thin client', 'tc_mode=makestick', 'tc_mode=reset', '@NAME@'):
+            self.assertNotIn(old, code)
+        self.assertIn('menuentry "Windows" --id tc-other', code, 'the admin\'s "other" default still needs it')
 
     def test_the_bios_menu_has_one_line_and_space_opens_ours(self):
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')

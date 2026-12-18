@@ -43,7 +43,7 @@ class Bundle(unittest.TestCase):
         self.assertIn("'^([Bb][Oo][Oo][Tt]|[Mm]icrosoft|thinclient|debian)$'", cfg, 'our own files and the fallback copy')
         self.assertIn('"$tclabel" != TC_EFI -a "$tclabel" != TC_INSTALL', cfg, "a stick's partitions are left out")
         self.assertIn('{ set root=$2; chainloader $3 }', cfg)
-        self.assertLess(cfg.index('menuentry "@NAME@"'), cfg.index('menuentry "Windows"'))
+        self.assertLess(cfg.index('menuentry "$tcstarted"'), cfg.index('menuentry "Windows"'))
 
     def test_the_wait_and_the_default_line_come_from_the_signed_settings(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
@@ -51,7 +51,7 @@ class Bundle(unittest.TestCase):
         # P249: menu_wait first; menu_seconds (written for menus from before P249) only without it
         self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait\nelif [ -n "$menu_seconds" ]; then '
                       'set timeout=$menu_seconds; fi', cfg)
-        self.assertIn('menuentry "@NAME@" --id thinclient {', cfg)
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)   # P296: the line, a submenu
         self.assertEqual(cfg.count('--id tc-other'), 2, 'only the first other system can be the default')
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
         self.assertIn('-z "$trial"', cfg.split('if [ "$menu_default" = other ]')[1], 'never while a trial is pending')
@@ -59,10 +59,10 @@ class Bundle(unittest.TestCase):
     def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
         # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
         # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
+        # P296 (owner, 18 December 2026): both GRUB menus' line says where the PC started from instead
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
-        self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)
         self.assertNotIn('menuentry "Thin client', cfg)
-        # P296 (owner, 18 December 2026): the stick's GRUB line says where the PC started from instead
         stick_cfg = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
         self.assertIn('submenu "$tctitle" --hotkey " " {', stick_cfg)
         desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')

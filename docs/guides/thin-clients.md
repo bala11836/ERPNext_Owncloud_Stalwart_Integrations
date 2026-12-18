@@ -1997,6 +1997,9 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
     "Desk N: press any key on the keyboard for this screen." while a free keyboard is plugged in, else "Desk N: plug
     in a keyboard and mouse for this screen." The other desks show no question until their turn, so a key press binds
     to the screen that asked. An asleep desk that asks has its monitor switched on, and the key starts it.
+  - Each of the host's texts on a desk's monitor fits that monitor's width (owner, 18 December 2026: the prompt was
+    cut off on narrower screens): one line, centred, the bar's 28-point font on a wide monitor, smaller on a narrow one
+    (never under 10 points; `tchost.bar_points`). The words are the agreed ones, unchanged.
   - A key on a free keyboard (one bound to no desk; the host reads only those, without taking them) binds it, and the
     mouse and the rest on the same hub or receiver, to the asking desk. A keyboard bound to another desk is its VM's
     alone and never read by the host: pressing it changes nothing, and the screen keeps asking.

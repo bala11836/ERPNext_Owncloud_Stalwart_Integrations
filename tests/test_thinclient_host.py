@@ -343,8 +343,8 @@ class Seats(unittest.TestCase):
     def test_prompts_on_the_screen(self):
         self.assertEqual(tchost.TEXT_PRESS_KEY.format(n=2), 'Desk 2: press any key on the keyboard for this screen.')
         self.assertEqual(tchost.TEXT_PLUG_KEYBOARD.format(n=2), 'Desk 2: plug in a keyboard and mouse for this screen.')
-        self.assertEqual(json.loads(tchost.bar_line(2, tchost.shown('running', tchost.PRESS_KEY), 1920)[:-1])[0]
-                         ['full_text'], tchost.TEXT_PRESS_KEY.format(n=2))
+        self.assertEqual(tchost.bar_text(tchost.bar_line(2, tchost.shown('running', tchost.PRESS_KEY), 1920)),
+                         tchost.TEXT_PRESS_KEY.format(n=2))
         self.assertEqual(tchost.shown('starting', tchost.PLUG_KEYBOARD), tchost.PLUG_KEYBOARD)
         self.assertEqual(tchost.shown('failed', tchost.PRESS_KEY), 'failed', '"could not start" wins')
         self.assertEqual(tchost.shown('running', ''), 'running')
@@ -528,10 +528,29 @@ class Screen(unittest.TestCase):
         self.assertNotIn('bindsym', text)
         self.assertNotIn('mode overlay', text, 'bars are hidden until the host shows a text')
 
+    def test_bar_text_fits_narrow_monitors(self):
+        # owner, 18 December 2026: the desk prompt was cut off on narrower screens; the agreed words stay, the size fits
+        for state, template in ((tchost.PRESS_KEY, tchost.TEXT_PRESS_KEY), (tchost.PLUG_KEYBOARD, tchost.TEXT_PLUG_KEYBOARD),
+                                ('starting', tchost.TEXT_STARTING), ('failed', tchost.TEXT_FAILED)):
+            text = template.format(n=4)
+            for width in (640, 800, 1024, 1280, 1366, 1920, 2560, 3840):
+                line = tchost.bar_line(4, state, width)
+                block = json.loads(line[:-1])[0]
+                self.assertEqual(tchost.bar_text(line), text, 'the agreed text, word for word')
+                self.assertEqual((block['markup'], block['min_width'], block['align']), ('pango', width, 'center'))
+                points = tchost.bar_points(text, width)
+                self.assertGreaterEqual(points, tchost.BAR_POINTS_MIN)
+                self.assertLessEqual(points, tchost.BAR_POINTS_MAX)
+                self.assertIn(f'size="{points * 1024}"', block['full_text'])
+                if points > tchost.BAR_POINTS_MIN:   # fits: at most 90% of the width at 0.6 em a character
+                    self.assertLessEqual(len(text) * 0.6 * points * 96 / 72, width * 0.9 + 1, (state, width))
+        self.assertEqual(tchost.bar_points(tchost.TEXT_PRESS_KEY.format(n=1), 1920), 28, 'wide monitors as before')
+        self.assertLess(tchost.bar_points(tchost.TEXT_PRESS_KEY.format(n=1), 1024), 28, 'a 1024-wide monitor: smaller')
+
     def test_bar_shows_only_the_agreed_texts(self):
-        self.assertEqual(json.loads(tchost.bar_line(2, 'starting', 1920)[:-1])[0]['full_text'], 'Desk 2 is starting…')
+        self.assertEqual(tchost.bar_text(tchost.bar_line(2, 'starting', 1920)), 'Desk 2 is starting…')
         failed = json.loads(tchost.bar_line(3, 'failed', 1920)[:-1])[0]
-        self.assertEqual(failed['full_text'], tchost.TEXT_FAILED.format(n=3))
+        self.assertEqual(tchost.bar_text(json.dumps([failed])), tchost.TEXT_FAILED.format(n=3))
         self.assertEqual((failed['min_width'], failed['align']), (1920, 'center'))
         for state in ('running', 'off', 'asleep', 'paused'):
             self.assertEqual(json.loads(tchost.bar_line(1, state, 1920)[:-1]), [])

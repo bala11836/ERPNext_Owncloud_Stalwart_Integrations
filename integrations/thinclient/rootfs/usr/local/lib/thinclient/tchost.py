@@ -612,15 +612,46 @@ def shown(state, prompt=''):
     return prompt if prompt in (PRESS_KEY, PLUG_KEYBOARD) and state != 'failed' else state
 
 
+BAR_POINTS_MAX = 28           # the bar's font (sway_config): the size on a wide monitor
+BAR_POINTS_MIN = 10           # never smaller, even on a very narrow monitor
+BAR_FILL = 0.9                # the text takes at most this share of the monitor's width
+BAR_EM_PER_CHAR = 0.6         # DejaVu Sans: a character is at most about 0.6 of the font size wide, on average
+
+
+def bar_points(text, width):
+    """The font size (points, 96 dpi, scale 1) at which one line of text fits across a monitor `width` pixels wide:
+    the bar's own 28 on a wide monitor, smaller on a narrow one (owner, 18 December 2026: the desk prompt was cut off
+    on narrower screens). A bar line cannot wrap, so the size follows the width instead."""
+    px_per_point = 96 / 72
+    fit = int(max(1, int(width)) * BAR_FILL / (max(1, len(text)) * BAR_EM_PER_CHAR * px_per_point))
+    return max(BAR_POINTS_MIN, min(BAR_POINTS_MAX, fit))
+
+
+def _pango_escape(text):
+    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
 def bar_line(desk, state, width):
     """One status line of desk N's bar (the i3bar protocol): the agreed text for its state (shown()), centred across
-    the monitor; nothing while the desk runs, sleeps or is off."""
+    the monitor, at a size that fits the monitor's width (bar_points); nothing while the desk runs, sleeps or is
+    off."""
     text = {'starting': TEXT_STARTING, 'failed': TEXT_FAILED, PRESS_KEY: TEXT_PRESS_KEY,
             PLUG_KEYBOARD: TEXT_PLUG_KEYBOARD}.get(state)
     if not text:
         return json.dumps([]) + ','
-    return json.dumps([{'full_text': text.format(n=desk), 'min_width': max(1, int(width)), 'align': 'center',
+    text = text.format(n=desk)
+    markup = f'<span size="{bar_points(text, width) * 1024}">{_pango_escape(text)}</span>'
+    return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
                         'separator': False, 'separator_block_width': 0}]) + ','
+
+
+def bar_text(line):
+    """The words a bar line shows (its markup taken off)."""
+    blocks = json.loads(line.rstrip(','))
+    if not blocks:
+        return ''
+    plain = re.sub(r'<[^>]+>', '', blocks[0]['full_text'])
+    return plain.replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
 
 
 def bar_shown(state):

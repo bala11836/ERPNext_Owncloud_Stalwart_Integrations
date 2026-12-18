@@ -546,8 +546,7 @@ class Priorities(unittest.TestCase):
             self.assertEqual(s['Slice']['CPUWeight'], s['Slice']['IOWeight'])
         self.assertEqual(weights, sorted(weights, reverse=True))
         self.assertEqual(len(set(weights)), 4)
-        build = unit('thinclient-host-build.slice')['Slice']
-        self.assertEqual((build['CPUWeight'], build['IOWeight'], build['MemoryLow']), ('idle', '1', '0'))
+        self.assertFalse((UNITS / 'thinclient-host-build.slice').exists(), "the build VM has P279's own slice")
         self.assertTrue((UNITS / 'thinclient-host.slice').exists())
 
     def test_memory_protection_and_oom_order(self):

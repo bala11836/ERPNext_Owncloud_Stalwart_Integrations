@@ -41,7 +41,8 @@ input); Bluetooth-only USB adapters and USB sound go to the desk whose seat they
 desk 1. A Wi-Fi + Bluetooth dongle, any USB network adapter and the PC's built-in Bluetooth stay with the PC.
 
 Priorities (systemd slices under thinclient-host.slice): desk 1 first (highest processor and disk weight, its memory
-protected), desk 2 next, then desks 3 and 4, the build VM (P279, thinclient-host-build.slice) last.
+protected), desk 2 next, then desks 3 and 4. The build VM (P279) is not under it: its own top-level tcbuildvm.slice
+(CPUWeight=idle) keeps it last against the kiosk and every desk.
 
 Every limit is in this module (the owner's rule: defaults and ranges in one place; the signed settings' ranges are in
 tcsettings). Used by thinclient-host. Written with AI assistance (Claude Code).
@@ -92,7 +93,7 @@ DESK_MEMORY_AUTO = (1536, 4096)   # the default share per desk stays within this
 MEMORY_SOLD_SHARE = 90        # a PC sold as N GB shows at least this share of it as MemTotal
 TEST_FLOOR_FILE = os.environ.get('THINCLIENT_HOST_TEST_FLOOR', '/etc/thinclient/host-test-floor-mb')
 TEST_MIN_MB = 2048            # a virtual PC's test image only: the memory floor is this (tc_host_test_mb= may lower it)
-DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeight and IOWeight (build VM: idle)
+DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeight and IOWeight (build VM: P279's own)
 DESK_OOM = {1: -600, 2: -300, 3: -100, 4: 0}               # the build VM's is 1000: it is ended first
 READY_SECONDS = 600           # a desk that has not shown its first page by then "could not start"
 WAKE_KEYS = True              # a key or button on an asleep desk's seat starts it again
@@ -103,7 +104,6 @@ GRAB_TOGGLE = 'ctrl-scrolllock'   # QEMU's key to hand a grabbed device back (ca
 #                                   ignores all input anyway, so the keys only pause that desk's keyboard or mouse
 SLICE = 'thinclient-host.slice'
 DESK_SLICE = 'thinclient-host-desk{}.slice'
-BUILD_SLICE = 'thinclient-host-build.slice'
 DESK_UNIT = 'thinclient-desk@{}.service'
 DESK_USER = 'tcdesk{}'
 AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
@@ -906,11 +906,11 @@ def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, output
 
 
 def slices_text(cgroup='/sys/fs/cgroup'):
-    """The priorities as the kernel holds them (cgroup v2): each VM slice's cpu.weight, io.weight and memory.low."""
+    """The priorities as the kernel holds them (cgroup v2): each desk slice's cpu.weight, io.weight and memory.low."""
     out = []
     # systemd nests slices by the dashes in their names: thinclient.slice/thinclient-host.slice/thinclient-host-desk1.slice
     parent = 'thinclient.slice/' + SLICE
-    names = [parent + '/' + DESK_SLICE.format(n) for n in range(1, DESKS_LIMIT + 1)] + [parent + '/' + BUILD_SLICE]
+    names = [parent + '/' + DESK_SLICE.format(n) for n in range(1, DESKS_LIMIT + 1)]
     for name in names:
         base = os.path.join(cgroup, name)
         if not os.path.isdir(base):

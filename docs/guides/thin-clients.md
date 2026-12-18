@@ -1994,8 +1994,9 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   hub), else to the first desk without one. USB sound goes the
   same way. The PC's own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
 - **Priorities** (systemd slices under `thinclient-host.slice`): processor and disk weights desk 1 1000, desk 2 400,
-  desk 3 200, desk 4 100, the build VM (P279, `thinclient-host-build.slice`) idle; memory protection (MemoryLow) desk 1
-  whole, desk 2 half, desks 3 and 4 none, the build VM none; when memory runs out the build VM is ended first, then
+  desk 3 200, desk 4 100; memory protection (MemoryLow) desk 1 whole, desk 2 half, desks 3 and 4 none. The build VM
+  (P279) is not under `thinclient-host.slice`: it runs in its own top-level `tcbuildvm.slice` (CPUWeight=idle,
+  shipped by P279), so it is last against the kiosk and every desk, and it has no memory protection; when memory runs out the build VM is ended first, then
   desk 4 … desk 1 last. Each desk's memory: `host.desk_memory_mb`, or the PC's memory less 1 GB shared out (1.5 to
   4 GB each); a desk gives unused memory back (balloon free page reporting).
 - **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
@@ -2038,7 +2039,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   "This PC" on a host's own page).
 - Units: `thinclient-host-mode.service`, `thinclient-host-screen.service` (sway as `tchost`; no [Install], started by the
   host service), `thinclient-host.service`, `thinclient-desk@.service`, `thinclient-host.slice`,
-  `thinclient-host-desk1..4.slice`, `thinclient-host-build.slice`, `thinclient-desk-env.service`,
+  `thinclient-host-desk1..4.slice`, `thinclient-desk-env.service`,
   `thinclient-desk.service`, `thinclient-stick-good.service.d/p281-host.conf`; the kiosk runs where
   `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
 - First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).

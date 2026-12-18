@@ -183,6 +183,8 @@ class TheNewStick(unittest.TestCase):
             self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
         with mock.patch.object(self.mod, 'block_devices', side_effect=OSError):
             self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=self.mod.Refused('lsblk -J failed')):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
         text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
         self.assertIn("for rel, blob in efi_files(info, case).items():", text)
         self.assertIn("fresh_state(info['version'], case)", text)

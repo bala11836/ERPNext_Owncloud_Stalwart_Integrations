@@ -554,7 +554,7 @@ def target_case(disk):
     """'stick' for a removable or USB disk, else 'disk' (a PC's own disk); 'stick' when it cannot be told."""
     try:
         dev = block_devices(disk)[0]
-    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, Refused):
         return 'stick'
     return 'stick' if flag(dev, 'rm') or (dev.get('tran') or '') == 'usb' else 'disk'
 
@@ -567,9 +567,9 @@ def write_stick(disk, info, src, code, case=None):
     """The stick, from nothing. Returns the image check's line on the new stick. case: 'stick' or 'disk' (P296: a PC's
     own disk gets the PC-disk boot screen from its first start); found from the disk when not given."""
     install_mb = info['install_mb']
-    case = case or target_case(disk)
     if src['kind'] == 'stick' and src['disk'] and not os.path.exists(src['disk']):
         raise Refused('the stick this PC started from was taken out')
+    case = case or target_case(disk)
     step('Clearing the disk...')
     for child in block_devices(disk)[0].get('children') or []:
         run(['wipefs', '-a', child['path']], check=False)

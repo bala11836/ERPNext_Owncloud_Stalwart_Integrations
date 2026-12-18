@@ -124,6 +124,8 @@ internal class RunParts(
     /** Closes a fingerprint question still open when the sign-in ends (its answer could no longer be sent). */
     val closePrompt: () -> Unit = {},
     val now: () -> Long = SystemClock::elapsedRealtime,
+    /** Starts the connect thread ([HybridRun.begin]); the tests make it fail to check that the gate opens again. */
+    val startThread: (Runnable, String) -> Unit = { work, name -> Thread(work, name).apply { isDaemon = true }.start() },
 ) {
     /**
      * The app's own key on this route: one fingerprint question each, the sign-in signed for a computer, so with an
@@ -216,7 +218,7 @@ class HybridRun internal constructor(private val session: Session, private val s
         worker.scheduleWithFixedDelay({ guarded { apply(session.check(now())) } }, 1, 1, TimeUnit.SECONDS)
         // The hard end: whatever the worker is doing then (a stalled write), the socket goes.
         main.postDelayed({ if (!ended) cut(HybridWords.TOO_SLOW) }, Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS)
-        Thread(::connect, "hybrid-connect").apply { isDaemon = true }.start()
+        parts.startThread(Runnable(::connect), "hybrid-connect")
     }
 
     /**

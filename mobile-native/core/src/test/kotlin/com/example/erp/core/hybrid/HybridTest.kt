@@ -309,6 +309,7 @@ class HybridTest {
      * prologue 0x01, fixed keys: the computer's static key 01..20, its ephemeral 21..40, the phone's ephemeral 41..60,
      * psk 61..80 (hex, counting up). Chromium's v2_handshake_unittest.cc has no fixed-key vector (only round trips).
      * The phone must answer with exactly the library's second message and get the library's two transport keys.
+     * Made again with `mobile-native/tools/noise_vector.py` (pinned versions and the exact P-256 adapter there).
      */
     @Test(timeout = 30_000)
     fun theHandshakeMatchesAnIndependentNoiseLibraryWithFixedKeys() {

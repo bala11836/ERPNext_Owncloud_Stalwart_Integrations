@@ -86,6 +86,8 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val onTest = hosts.filterValues { it in tests.values }.keys
     if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
     if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
+    // Owner's K11 review (17 Dec 2026): the QR route is for test builds only until the owner decides.
+    if (value("erpQrRoute") == "on") return "A production release must not have the QR route on (erpQrRoute) until the owner decides"
     return null
 }
 
@@ -121,6 +123,8 @@ tasks.register("checkProductionGuard") {
             Triple("sign-in host on the test sign-in host", good + ("erpTestSignInHost" to "SSO.example.com."), test),
             Triple("test sign-in host elsewhere", good + ("erpTestSignInHost" to "test-sso.example.com"), null),
             Triple("test sign-in host without a host", good + ("erpTestSignInHost" to web("/x")), noHost),
+            Triple("QR route on", good + ("erpQrRoute" to "on"), "QR route"),
+            Triple("QR route off", good + ("erpQrRoute" to "off"), null),
         )
         for ((name, values, want) in cases) {
             val got = productionProblem({ values[it].orEmpty().trim() }, "")

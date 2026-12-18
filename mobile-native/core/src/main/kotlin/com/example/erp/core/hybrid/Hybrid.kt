@@ -390,8 +390,10 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         return mine + sealed
     }
 
-    /** [checkAnswer] false only for the tests' attacker, who goes on with the keys it got even when the answer did not open. */
-    fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey, checkAnswer: Boolean = true): Channel {
+    fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey): Channel = finish(answer, computer, computerStatic, checkAnswer = true)
+
+    /** For the tests only (internal: not seen outside core): the attacker goes on with the keys it got even when the answer did not open. */
+    internal fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey, checkAnswer: Boolean): Channel {
         val theirs = answer.copyOf(65)
         mixHash(theirs)
         mixKey(theirs)

@@ -538,7 +538,7 @@ class HybridRunTest {
     }
 
     /** Parts that count what a run touches; nothing here connects anywhere. */
-    private class Counting(clock: () -> Long = { 1_000L }) {
+    private class Counting(clock: () -> Long = { 1_000L }, threads: Boolean = true, relayWaits: Boolean = false) {
         val states: MutableList<RunState> = Collections.synchronizedList(mutableListOf())
         @Volatile
         var relays = 0
@@ -546,9 +546,14 @@ class HybridRunTest {
         var adverts = 0
         val parts = RunParts(
             sign = { _: GetRequest, _ -> error("no fingerprint is asked here") },
-            relay = { _, _ -> relays++; throw java.io.IOException("no relay in this test") },
+            relay = { _, _ ->
+                relays++
+                if (relayWaits) Thread.sleep(5_000) // a relay that has not answered yet: the run stays open
+                throw java.io.IOException("no relay in this test")
+            },
             announce = { _, _ -> adverts++; {} },
             now = clock,
+            startThread = { work, name -> check(threads) { "a pretend fault starting a thread" }; Thread(work, name).apply { isDaemon = true }.start() },
         )
 
         fun ended() = states.filterIsInstance<RunState.Ended>().lastOrNull()
@@ -589,6 +594,24 @@ class HybridRunTest {
         assertNotNull(run)
         runs += run!!
         assertEquals(RunState.Connecting, next.states.first())
+    }
+
+    @Test
+    fun aFaultInsideBeginAbandonsTheRunAndOpensTheGate() { // Opus review of b130: the abandon path itself
+        val broken = Counting(threads = false) // begin() has scheduled its checks when the connect thread fails to start
+        assertNull(HybridRun.start(scope, Computer().qrText, broken.parts) { broken.states += it })
+        assertEquals(HybridWords.FAULT, broken.ended()!!.sentence)
+        val before = broken.states.size
+        val next = Counting(relayWaits = true)
+        val run = HybridRun.start(scope, Computer().qrText, next.parts) { next.states += it }
+        assertNotNull("the gate is open again", run)
+        runs += run!!
+        // The abandoned run's checks never run again: nothing of it ends later and opens the newer sign-in's gate.
+        Thread.sleep(2_500)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(before, broken.states.size)
+        assertNull("the newer sign-in is still open", next.ended())
+        assertEquals(HybridWords.BUSY, com.example.erp.core.hybrid.Gate.enter(com.example.erp.core.hybrid.Hybrid.parseQr(Computer().qrText)))
     }
 
     @Test

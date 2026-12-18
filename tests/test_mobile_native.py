@@ -2231,6 +2231,10 @@ class MobileNativeTests(unittest.TestCase):
         cases = build.split('tasks.register("checkProductionGuard")')[1].split('\n}\n')[0]
         for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host', 'sign-in host on the test sign-in host', 'test sign-in host without a host'):
             self.assertIn(f'Triple("{case}"', cases)
+        # Owner's K11 review: a production release refuses the QR route switched on, and checkAll runs that case.
+        self.assertIn('if (value("erpQrRoute") == "on") return "A production release must not have the QR route on (erpQrRoute) until the owner decides"', guard)
+        self.assertIn('Triple("QR route on", good + ("erpQrRoute" to "on"), "QR route")', cases)
+        self.assertNotIn('erpQrRoute', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
         # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
         self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)
         self.assertIn('hosts.filterValues { it in tests.values }', build)

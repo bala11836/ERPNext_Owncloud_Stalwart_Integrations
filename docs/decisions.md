@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
+
+- **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
+  handbook 4.2a and item 8). (1) A GET `/login` by a signed-out person whose `redirect-to` is the business system's
+  own OAuth authorize (`/api/method/frappe.integrations.oauth2.authorize`) for the phone app's client
+  (`cloud_native_app`, while `cloud_native_mobile_enabled` is on) goes straight on to the sign-in service with that
+  same address: relative or on the site's own https host, no user info or fragment, exactly one `client_id` equal to
+  the app's and `response_type=code`; the query passed on unchanged, so `state`, `code_challenge` and `redirect_uri`
+  come back to the authorize as the app sent them. Every other `/login` is unchanged (`logged_out=1`, the sign-out
+  landing, other clients and addresses, a person already signed in). The app keeps the standard authorize address.
+  (2) At every verified sign-in through the sign-in service the business system keeps the person's sign-in username
+  (`preferred_username`, plain text up to 150 characters, of the same subject) on their linked sign-in account (User
+  Social Login, provider `authentik`; Frappe itself stores only the subject for this provider), and `bootstrap`
+  answers it as `signin_user` (null until that person's next sign-in). Additive; the contract fingerprint is renewed,
+  no minimum app version raised.
+- **Why:** on 16 December 2026 the first phone key was made on the test Samsung and signed in, but the sign-in never
+  came back to the app: Frappe's authorize sends a signed-out caller to `/login`, which waits for a tap. The rule that
+  a signed-out browser never resumes a session by itself stays: the phone app's sign-in is the person's own choice in
+  the app, and the sign-in service still asks for the phone key. Without the username the app could not tell the ERP
+  user ID from its key's sign-in user and would wipe a real person's phone data as "a different person".
+- **Where:** `portal/sso.py` (`native_app_authorize_target`, `native_client_id`, `before_request`,
+  `remember_signin_username` in the callback), `portal/signin_name.py`, `custom_hr/api.py` (`bootstrap`),
+  `custom_hr/contract.py`, `custom_hr/API.md`; register FRAPPE-1 and FRAPPE-2; guide [sign-in](guides/sign-in.md);
+  tests `tests/test_app_signin_return.py`.
 ### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
 
 - **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
@@ -11093,6 +11117,23 @@ check themselves in keep their existing workflows.
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
 
+### Staff faces are registered like workers' faces — P285 (owner, 16 December 2026)
+
+- **Why:** face check-in is for everyone (K6/D3, 2 December 2026), but the phone's people list (`face_people`) showed
+  only the workers deployed on a site, from their Field Worker Assignment. A supervisor, an engineer, an HR Exec or a
+  project manager is a site member, never assigned as a worker, so nobody could ever register their face. Found on the
+  test site on 16 December 2026, when the test HR could not find the test supervisor to register him. Assigning staff
+  as workers was set aside: it makes them field-managed (their supervisor marks their attendance), which changes the
+  very check-in being tested.
+- **Decision (owner's "go", 16 December 2026):** the registrars see the project's staff members in the same list,
+  marked `staff`, never themselves; a staff member's face belongs to the site where they serve (the first by name
+  when several), so that site's HR Exec registers it and its project manager confirms it, as for a worker. Who may
+  register is unchanged (HR Exec of the site, HR Head, admin; an HR person's face by the HR Head or the admin; nobody
+  their own; no project manager). The list's `may_enrol` and `face_enrol` share one rule (`registrar_gap`).
+- **Not changed:** the phone contract (the change is in `face_service`, not in a call's signature); older apps show
+  staff members as workers.
+- **Where:** guide `docs/guides/field-attendance.md` (Faces: "Staff faces are registered the same way"); SOP
+  `docs/sop/` unchanged, because the registrar's manual steps are the same as for a worker.
 ## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
 
 - **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the

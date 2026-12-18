@@ -22,8 +22,11 @@ class HrRequestsTest {
     @Test
     fun hq1_onlyAServerWithTheCallsOrANewerOne() {
         assertTrue(HrRequests.server("fedeecfdd66f") && "fedeecfdd66f" in SignIn.KNOWN_CONTRACTS)
-        assertTrue(HrRequests.server("55af09bef38d") && "55af09bef38d" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
-        for (served in listOf(AdminPhone.server("55af09bef38d"), LeaveSend.served("55af09bef38d"), BoundaryWalk.takesSeq("55af09bef38d"), Zones.zonesServer("55af09bef38d"), HrWrites.server("55af09bef38d"))) assertTrue(served)
+        assertTrue(HrRequests.server("ca564738c547") && "ca564738c547" in SignIn.KNOWN_CONTRACTS)  // no_employee (17 Dec)
+        // The owner's main after #407 (P284): known, with #383's HR writes, without HR's requests for other people.
+        assertTrue("4eb884e227ec" in SignIn.KNOWN_CONTRACTS && HrWrites.server("4eb884e227ec"))
+        assertFalse(HrRequests.server("4eb884e227ec"))
+        for (served in listOf(AdminPhone.server("ca564738c547"), LeaveSend.served("ca564738c547"), BoundaryWalk.takesSeq("ca564738c547"), Zones.zonesServer("ca564738c547"), HrWrites.server("ca564738c547"))) assertTrue(served)
         assertTrue(HrRequests.server("ffffffffffff"))
         assertFalse(HrRequests.server("215c6c8cbc7d"))
         assertFalse(HrRequests.server(null))

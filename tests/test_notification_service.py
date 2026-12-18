@@ -84,7 +84,7 @@ class Site:
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
         self.trying, self.pending, self.events, self.no_mail = set(), set(), [], set()
-        self.commits = []   # P292: how many pushes had gone out at each commit (the claim commits before sending)  # P292: phones Google does not take now; their records
+        self.commits = []   # P293: how many pushes had gone out at each commit (the claim commits before sending)  # P293: phones Google does not take now; their records
         self.locked_reads, self.during_push = 0, None  # N28: what happens while an alert is on its way
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
@@ -109,7 +109,7 @@ class Site:
     def push(self, users, kind, about=None, marks=None, extra=None, seqs=None, record=None):
         self.events.append(record)
         if record and any(u in self.trying for u in users):
-            self.pending.add(record)  # P292: the phone channel keeps it and tries again
+            self.pending.add(record)  # P293: the phone channel keeps it and tries again
         reached = [u for u in users if u in self.phones and u not in self.trying]
         if reached:
             self.pushes.append((reached, kind, about, marks, extra))
@@ -190,7 +190,7 @@ class Site:
         return Doc()
 
     def enqueue(self, method, **job):
-        # P292: one job per record, the first and the sweep's with the same job id, so the two never both send it
+        # P293: one job per record, the first and the sweep's with the same job id, so the two never both send it
         assert job.pop('deduplicate') is True and job.pop('job_id') == 'notification_deliver:' + job['records'][0]
         if 'enqueue_after_commit' in job:  # the sweep's jobs are for records already committed
             assert job.pop('enqueue_after_commit') is True, 'nothing goes out before the save is committed'
@@ -466,7 +466,7 @@ class Decided(unittest.TestCase):
         self.assertEqual(len(site.pushes), 1)
         own = {'pm@x': mark('pm@x', 'Purchase Order', 'PO-1')}
         self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)] * 2,
-                         'the closing saw "sending" and removes it (P292); the sending job, finding it closed, removes '
+                         'the closing saw "sending" and removes it (P293); the sending job, finding it closed, removes '
                          'it again: the same removal twice changes nothing on the phone')
         self.assertEqual(site.sequences[-1][2], site.sequences[0][2], 'with the alert\'s own sequence')
         self.assertEqual(site.locked_reads, 3, 'the claim, the close\'s read of the channel, and the job\'s re-read')
@@ -627,7 +627,7 @@ class Reminders(unittest.TestCase):
 
 
 class NotReachedYet(unittest.TestCase):
-    """P292 (S2 on #225): a phone Google did not take the alert for yet is tried again by the phone channel; the mail
+    """P293 (S2 on #225): a phone Google did not take the alert for yet is tried again by the phone channel; the mail
     goes only when those tries end, about an hour later, and the hourly reminder includes the record."""
 
     def waiting(self):
@@ -1054,7 +1054,7 @@ class Surface(unittest.TestCase):
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.purge', hooks.scheduler_events['daily'])
-        self.assertIn(base + 'service.sweep', hooks.scheduler_events['cron']['* * * * *'])  # P292
+        self.assertIn(base + 'service.sweep', hooks.scheduler_events['cron']['* * * * *'])  # P293
 
     def test_logs_and_the_removal_signal_carry_no_content(self):
         source = (HERE / 'service.py').read_text(encoding='utf-8')

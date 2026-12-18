@@ -2646,12 +2646,12 @@ What the app does with it:
   the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
-### `alert_id`: one alert, shown once (P292, 17 December 2026)
+### `alert_id`: one alert, shown once (P293, 17 December 2026)
 
 The name is `alert_id`, not `event_id`: chat pushes carry `event_id`, and the app reads a push with `event_id` as a
 chat message.
 
-Since P292 the server tries a message again when Google did not take it (no network, Google busy) for up to an
+Since P293 the server tries a message again when Google did not take it (no network, Google busy) for up to an
 hour. If Google took a try but its answer was lost, the phone can get the same message twice. So **every message**
 (every kind, a `remove` included) carries `alert_id` in `data`: up to 32 characters of hex text, the same in every
 try of one alert and different for each new alert (for a waiting record it is fixed by the record, so even a second

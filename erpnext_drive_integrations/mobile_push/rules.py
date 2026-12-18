@@ -32,7 +32,7 @@ QUIET_KINDS = ('remove', 'read')
 # holds unsent work runs its sending at once (custom_hr/send_token.wake_job). Google keeps it for a day, so a phone
 # that comes back into signal within it is woken then. Every other kind is kept an hour.
 SEND_WAKE = 'send_wake'
-# P292 (S3 on #225, 17 December 2026): an alert that asks the person to decide something (approve, verify, approve
+# P293 (S3 on #225, 17 December 2026): an alert that asks the person to decide something (approve, verify, approve
 # on the phone) or tells them their entry was returned is kept a day too, so a phone switched off or in a tunnel for
 # more than an hour still gets it (Firebase: hours to a day for an actionable alert). Every other kind keeps an hour.
 DAY = '86400s'
@@ -54,7 +54,7 @@ def message(token, kind, about=None, mark=None, extra=None, seq=None, alert=None
     notification service's own short fields (what the message needs, a count); it can never replace the fields
     above or bring in a document or a site. `seq` (S5 on #225), sent only beside a mark, is the order of this
     message among the messages for that mark, as digits: the phone ignores a `remove` whose `seq` is lower than the
-    alert it shows for the mark (a late removal of an earlier alert). `alert_id` (P292) names this one alert, the
+    alert it shows for the mark (a late removal of an earlier alert). `alert_id` (P293) names this one alert, the
     same in every retry of it, so the phone shows a repeat only once."""
     data = {'v': '2', 'kind': kind}
     if alert:
@@ -98,7 +98,7 @@ def recipients(users, actor):
     return sorted({u for u in users if u and u not in ('Guest', 'Administrator', actor)})
 
 
-# P292 (S1 on #225, 17 December 2026): retrying a send the way Firebase documents it ("Best practices when sending FCM
+# P293 (S1 on #225, 17 December 2026): retrying a send the way Firebase documents it ("Best practices when sending FCM
 # messages at scale", "ErrorCode"): only 429, 500, 503 and network trouble are tried again; 400, 401, 403 and 404
 # never. The waits grow with some random spread, the first at least 10 s, after a 429 at least 60 s, never shorter than
 # Google's Retry-After; after 60 minutes the send is given up (Google: still failing then is an outage or a wrong

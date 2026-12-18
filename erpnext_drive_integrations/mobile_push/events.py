@@ -11,7 +11,7 @@ def clean_up():
     now = frappe.utils.now_datetime()
     for name in rules.stale([dict(r) for r in rows], now):
         frappe.delete_doc('Mobile Device', name, ignore_permissions=True, force=True, delete_permanently=True)
-    # P292: sends that were given up are kept a week for a look, then removed (they hold no address)
+    # P293: sends that were given up are kept a week for a look, then removed (they hold no address)
     import datetime
     frappe.db.delete('Mobile Push Send', {'state': rules.FAILED, 'modified': ['<', now - datetime.timedelta(days=7)]})
 

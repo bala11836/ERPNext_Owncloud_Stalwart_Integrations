@@ -8,7 +8,7 @@
   "sort_field": "modified",
   "sort_order": "DESC",
   "in_create": 1,
-  "description": "P292: phone alerts Google has not taken yet, tried again until 60 minutes have passed (Firebase's rules), kept in the database so a worker or queue restart loses none. A row is deleted once Google takes the alert.",
+  "description": "P293: phone alerts Google has not taken yet, tried again until 60 minutes have passed (Firebase's rules), kept in the database so a worker or queue restart loses none. A row is deleted once Google takes the alert.",
   "field_order": [
     "state",
     "user",

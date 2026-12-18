@@ -11310,6 +11310,14 @@ check themselves in keep their existing workflows.
 - **A desk approved before P295** (the old PC's desk 1): it has no desk name kept, so it asks for a key and logs in
   again with it on its own machine key; Headscale keeps the node (its number and address) and the service renames it.
   Checked on the test trial (v0.29.8) on 18 December 2026: the same node, its key and hostname updated.
+- **Accepted by the owner (18 December 2026):** any approved thin client may ask for up to 4 desk keys named after
+  itself (host mode cannot be proved from outside; the nodes have no more rights than the PC and its next report
+  deletes the ones it does not have). The server side goes live before the thin-client update that carries the desks'
+  side.
+- **Fixed with it (owner, 18 December 2026):** a PC that ran one desk because of its kept host settings
+  (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
+  brought the desks back. The PC now keeps its host settings every time the settings service applies them
+  (`thinclient-host keep-settings`), host or not.
 - **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
   new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
   client shows before it has joined).

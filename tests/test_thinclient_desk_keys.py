@@ -508,6 +508,56 @@ class HostSync(unittest.TestCase):
             self.assertEqual(self.host.cmd_desks_sync(), 0)
 
 
+@unittest.skipUnless(os.name == 'posix', 'thinclient-host needs a POSIX system')
+class KeptSettings(unittest.TestCase):
+    """P295 (owner, 18 December 2026): a PC that runs one desk because of its kept host settings picks up newly
+    published ones, so publishing the setting back brings its desks back at the next start."""
+
+    def setUp(self):
+        self.host = load('thinclient_host_p295_keep', RFS / 'usr/local/sbin/thinclient-host')
+        mock.patch.object(self.host, 'log').start()
+        self.addCleanup(mock.patch.stopall)
+        self.tmp = Path(tempfile.mkdtemp())
+        self.mount = self.tmp / 'desks'
+        self.mount.mkdir()
+        self.applied = self.tmp / 'host.json'
+        self.kept = self.mount / 'host-settings.json'
+        self.kept.write_text(json.dumps(dict(copy_defaults(), desks_max=1)), encoding='utf-8')
+
+    def keep(self, applied, mounted=True, line='boot=live quiet'):
+        self.applied.write_text(json.dumps(applied), encoding='utf-8')
+        with mock.patch.object(self.host, 'HOST_FILE', str(self.applied)), \
+                mock.patch.object(self.host.tchost, 'DESKS_MOUNT', str(self.mount)), \
+                mock.patch.object(self.host.os.path, 'ismount', return_value=mounted), \
+                mock.patch.object(self.host.tchost, 'cmdline', return_value=line):
+            return self.host.cmd_keep_settings()
+
+    def kept_value(self, key):
+        return json.loads(self.kept.read_text(encoding='utf-8'))[key]
+
+    def test_one_desk_by_its_settings_takes_the_new_ones_and_decides_with_them(self):
+        self.assertEqual(self.keep({'desks_max': 2}), 0)
+        self.assertEqual(self.kept_value('desks_max'), 2)
+        self.assertEqual(tchost.settings(str(self.kept))['desks_max'], 2, 'the next start decides with 2 desks')
+        self.keep({'enabled': False})
+        self.assertFalse(self.kept_value('enabled'))
+        self.keep({})
+        self.assertTrue(self.kept_value('enabled'), 'published back: the host is on again')
+
+    def test_nothing_kept_in_a_desk_an_install_start_without_tc_desks_or_with_bad_settings(self):
+        for kwargs in ({'line': 'boot=live tc_desk=1'}, {'line': 'boot=live tc_mode=makestick'}, {'mounted': False}):
+            self.keep({'desks_max': 3}, **kwargs)
+            self.assertEqual(self.kept_value('desks_max'), 1, kwargs)
+        self.keep({'desks_max': 9})
+        self.assertEqual(self.kept_value('desks_max'), 1, 'a value out of range is never kept')
+
+
+def copy_defaults():
+    import copy
+    import tcsettings
+    return copy.deepcopy(tcsettings.DEFAULTS['host'])
+
+
 class Units(unittest.TestCase):
     def test_the_desk_channel_starts_before_the_enrolment_and_the_pc_syncs_after_each_join(self):
         desk = (RFS / 'etc/systemd/system/thinclient-desk.service').read_text(encoding='utf-8')

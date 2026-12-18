@@ -2096,6 +2096,15 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
      (fewer desks, or the PC is no longer a host) is deleted; when the PC's own node is deleted or replaced (a new
      stick), its desks are deleted at the service's next sweep (15 minutes).
   While a desk waits for its key it shows what any thin client shows before it has joined; no new text.
+  - **Accepted (owner, 18 December 2026):** the service cannot see that a PC is really a host, so any approved thin
+    client may ask for up to 4 desk keys named after itself. Those nodes carry no more rights than the PC itself, and
+    its next report of its desks deletes the ones it does not have.
+  - **Order (owner, 18 December 2026):** the server side (the service, the gate's port 8088, the policy line) goes
+    live before the thin-client update that carries the desks' side.
+- **Host settings while the PC runs one desk (P295 fix, owner, 18 December 2026):** the PC keeps its host settings on
+  TC_DESKS every time its settings service applies them (`thinclient-host keep-settings`, also while it runs one
+  desk). Before, only the host service kept them, so a PC that ran one desk because of `host.desks_max: 1` or
+  `host.enabled: false` never saw them published back; now the next start decides with the newly published ones.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -2307,7 +2316,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `ExecStartPost`, after every join); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
   in `thinclient-enrol`: `from_host`; in `thinclient-desk`: `wants`. Constants in `tchost.py`: `DESK_ASKS`,
   `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600); in `thinclient-host`
-  `KEY_RETRY_SECONDS` (60: a desk the service refused is asked for again after this). `thinclient-desk.service` starts
+  `KEY_RETRY_SECONDS` (60: a desk the service refused is asked for again after this); `keep_host_settings` and the
+  command `keep-settings` (`thinclient-settings.service` `ExecStartPost` and the settings service's `host` action). `thinclient-desk.service` starts
   before `thinclient-enrol.service`. A PC whose name Headscale numbered (`<name>-1`, a second node with the same name)
   is still a PC; its desks are `<name>-1-d<N>`.
 - The service: `integrations/headscale/thinclient_desks.py` with `systemd/headscale-thinclient-desks.service`; the gate's

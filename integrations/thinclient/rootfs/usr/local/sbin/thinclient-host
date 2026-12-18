@@ -25,6 +25,9 @@
   thinclient-host desks-sync     after every join of this PC (thinclient-tailnet.service): tell the desks' keys service
                                  which desks this PC has now (none when it is not a host), so the nodes of desks it no
                                  longer has are deleted (P295)
+  thinclient-host keep-settings  after the settings service applied this PC's settings: keep its host settings on
+                                 TC_DESKS, also while it runs one desk, so a newly published setting decides the next
+                                 start (P295)
 
 Nothing here writes to a person's screen except the agreed texts (tchost.TEXT_*). Written with AI assistance (Claude
 Code).
@@ -541,13 +544,9 @@ class Host:
     def keep_settings(self):
         """This PC's own host settings, as its settings service last applied them: kept on TC_DESKS for the next start's
         decision; pins apply at once."""
-        got = tchost.checked_settings(tchost.read_json(HOST_FILE))
+        got = keep_host_settings()
         if not got:
             return
-        path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
-        if tchost.read_json(path) != got:
-            tchost.write_json(path, got, 0o600)
-            log('new host settings kept (the number of desks and their memory apply at the next start)')
         self.cfg = got
         self.bt.hold_seconds = got.get('bluetooth_hold_seconds', tcbt.HOLD_SECONDS)
 
@@ -1089,6 +1088,33 @@ def cmd_wait_ready():
     return 1
 
 
+def keep_host_settings(host_file=None, desks_mount=None):
+    """This PC's own host settings as the settings service applied them (host.json), kept on TC_DESKS for the next
+    start's decision. Returns them, or None when there are none that pass. P295 (owner, 18 December 2026): also on a PC
+    that runs one desk because of these very settings (host.desks_max 1, host.enabled false), where the host service
+    does not run: before, its kept copy was never refreshed there, so publishing the setting back never brought the
+    desks back."""
+    got = tchost.checked_settings(tchost.read_json(host_file or HOST_FILE))
+    mount = desks_mount or tchost.DESKS_MOUNT
+    if not got or not os.path.ismount(mount):
+        return got
+    path = os.path.join(mount, SETTINGS_KEPT)
+    if tchost.read_json(path) != got:
+        tchost.write_json(path, got, 0o600)
+        log('new host settings kept (the number of desks and their memory apply at the next start)')
+    return got
+
+
+def cmd_keep_settings():
+    """After the settings service applied this PC's settings (at the start, and when host.json changes): keep them on
+    TC_DESKS when it is mounted (an installed PC, host or one desk). Never in a desk VM or an install start."""
+    line = tchost.cmdline()
+    if tchost.cmdline_value(line, 'tc_desk') is not None or tchost.cmdline_value(line, 'tc_mode') is not None:
+        return 0
+    keep_host_settings()
+    return 0
+
+
 def desks_sync(desks):
     """Tell the desks' keys service which desks this PC has (P295); it deletes the nodes of the others."""
     try:
@@ -1148,6 +1174,8 @@ def main(argv):
         return cmd_report()
     if cmd == 'desks-sync':
         return cmd_desks_sync()
+    if cmd == 'keep-settings':
+        return cmd_keep_settings()
     print(__doc__)
     return 2
 

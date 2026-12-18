@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** One test per row of the path table of NewFaces (FaceRegistration.kt, N rows). */
 class NewFacesTest {
-    private val p290 = "59aeb792f3be"
+    private val p290 = "cc8870aac3e3"
     private val base = mapOf<String, Any?>(
         "employee" to "HR-EMP-1", "employee_name" to "Worker One", "site" to "qndsirq6it", "site_label" to "Site A", "registered_at" to "2026-12-17 11:43:00",
         "registered_by" to "hr@example.com", "registered_by_name" to "Meena", "registered_by_role_word" to "HR Exec",
@@ -22,6 +22,12 @@ class NewFacesTest {
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(NewFaces.CONTRACTS))
         assertTrue("newer: tried, the server decides", NewFaces.server("ffffffffffff"))
         assertFalse("the owner's main before P290", NewFaces.server("ca1b57b0b8a3"))
+        // The owner's main after #407 (P284, 18 Dec 2026): everything of that main, but not P290's list.
+        val p284 = "4eb884e227ec"
+        assertFalse(NewFaces.server(p284))
+        assertTrue(SignIn.KNOWN_CONTRACTS.contains(p284))
+        assertTrue(p284 in BoundaryWalk.SEQ_CONTRACTS && p284 in Zones.ZONE_CONTRACTS && p284 in LeaveSend.CONTRACTS && p284 in AdminPhone.ADMIN_CONTRACTS && p284 in HrWrites.CONTRACTS)
+        assertFalse("never released", "59aeb792f3be" in SignIn.KNOWN_CONTRACTS)
         assertFalse(NewFaces.server(null))
         // P290's server carries all of the owner's main 462bbf62: leave, seq, zones, the admin's jobs and HR's writes.
         assertTrue(BoundaryWalk.takesSeq(p290) && p290 in BoundaryWalk.SEQ_CONTRACTS)

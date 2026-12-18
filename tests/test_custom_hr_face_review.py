@@ -936,6 +936,11 @@ class P290SolePm(Base):
     """P290 (owner, 17 December 2026, on #225): the first face of a site's only project manager is decided by the HR
     Head, with the full gate; in that one case only."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.real_worker_site = staticmethod(cls.m.face_service.worker_site)
+
     def setUp(self):
         super().setUp()
         fs, f = self.m.face_service, self.frappe
@@ -956,6 +961,21 @@ class P290SolePm(Base):
         self.assertFalse(self.may('EMP-PM', 'exec@x'), 'an HR Exec is not the HR Head')
         self.assertFalse(self.may('EMP-PM', 'pmonly@x'), 'nobody decides their own face')
         self.assertFalse(self.may('EMP-PM', 'head@x', registrar='head@x'), 'nor the face they registered')
+
+    def test_with_p285_a_project_managers_own_face_is_at_the_site_where_they_serve(self):
+        # P285 (#410): a staff member's face belongs to their staff site, so the sole project manager's own first face
+        # has a site and the HR Head path is reached through the real worker_site (no team assignment of their own).
+        fs, f = self.m.face_service, self.frappe
+        self.patched = [p for p in self.patched if p[1] != 'worker_site']
+        setattr(fs, 'worker_site', type(self).real_worker_site)
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'setup_site', lambda employee: None)
+        self.patch(fs, 'staff_rows', lambda sites=None, user=None: [Row(employee='EMP-PM', site='SITE-1')] if user == 'pmonly@x' else [])
+        users = {'EMP-PM': 'pmonly@x'}
+        f.db.get_value = lambda doctype, name, field=None, **k: users.get(name) if (doctype, field) == ('Employee', 'user_id') else None
+        self.assertEqual(fs.worker_site('EMP-PM'), 'SITE-1')
+        self.assertTrue(self.may('EMP-PM', 'head@x'))
+        self.assertFalse(self.may('EMP-PM', 'pmonly@x'))
 
     def test_only_for_that_worker_and_that_kind(self):
         self.assertFalse(self.may('EMP-W', 'head@x'), 'any other worker: the project manager decides')

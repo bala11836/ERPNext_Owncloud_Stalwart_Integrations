@@ -506,7 +506,19 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     once_only(signature, user, sent['request_id'], window, resend, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
+        _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+MADE_OFFLINE_LOCAL = 'p217_made_offline'
+
+
+def made_offline_at():
+    """Q8 (owner's answer on #383): when the phone made the decision of this request, as `YYYY-MM-DD HH:MM` in the
+    site's time, if the app sent it late (kept without signal or after a lost answer, its fingerprint older than
+    `decision_signature_seconds`); else None."""
+    moment = _local(MADE_OFFLINE_LOCAL)
+    return moment.strftime('%Y-%m-%d %H:%M') if moment else None
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
@@ -519,8 +531,9 @@ def decides(doctype, name, field=None, protective=False):
     """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
     Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
     document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
-    `modified`. `protective`: a call that only takes access away (an Undo) is never stale, so a late automatic resend
-    of it always goes through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    `modified`. `protective`: a call that only takes access away (an Undo), or a create that overwrites nothing (HR's
+    leave request and marked day, custom_hr/hr_writes.py), is never stale, so a late automatic resend of it always goes
+    through (fifth review, Q; the signature, its one use and the resend window still apply)."""
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 

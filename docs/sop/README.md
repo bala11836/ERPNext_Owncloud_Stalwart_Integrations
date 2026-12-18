@@ -71,6 +71,7 @@ private companion.
 | B15 | Approving a waiting thin client: the person at the PC phones the admin and reads the code; the admin finds it on the page "Thin clients waiting", types its last six characters and approves; refusing an entry nobody expected and checking for a lost stick; the typed-code command as the fallback; installing the approval service and rotating its secret and key (P234) | person at the PC, admin, operator | a new or moved PC, 30 days passed | designed | [approving a thin client](thin-client-approval.md) | yes |
 | B16 | Sign a phone app release with the owner's key: making the key once, building the release from `main`, signing on the owner's computer, the yearly backup check (P228) | owner | once; each release; yearly | designed | [app signing](app-signing.md) | yes |
 | B17 | Removing Windows or Linux from a thin-client PC: the last user's written agreement, the files saved, "Remove Windows from this PC" with ERASE typed twice, the check afterwards (P266) | operator; last user or manager agrees | a PC next to Windows to become a thin client only | built, not released | [remove the other system](thin-client-remove-other-system.md) | no |
+| B18 | Looking inside a thin client: the admin's SSH key in the signed settings, the PC started from a stick and approved, `ssh root@<address> tc-diag` over the private network, reading the PC, its disk controllers and the Windows installer's notes; every session logged (P287) | admin; operator keeps the keys | a PC that will not install or start, sends no report, or behaves oddly | built, not released | [look inside](thin-client-look-inside.md) | no |
 
 ### C. Attendance and HR
 
@@ -162,6 +163,8 @@ private companion.
 | H11 | Promoters exempt from check-in: the admin's list (P172) | admin, owner | promoter set up or removed; quarterly | designed | [promoters exemption](promoters-check-in-exemption.md) | no |
 | H12 | Recording a site's boundary by walking its edge; inviting someone to do it (P177) | admin, site engineer, project manager | new site, changed site, wrong boundary | designed | [site boundary](site-boundary.md) | yes |
 | H13 | A reported or found infected file; files that came in while the scanner was down (P273) | employee, admin, operator | a report, a refused file, the scanner alert resolved | designed | [infected file](infected-file-report.md) | no |
+| H14 | HR acting for someone: leave, leave days, days and contact details on the key phone, with a reason (#383, P282) | HR | a person asks HR | decided | [HR acting for someone](hr-acting-for-someone.md) | no |
+| H15 | Second approver for leave allocations above the owner's limit (#383, P282) | owner, HR Managers | a waiting allocation | decided | [second approver](hr-allocation-second-approver.md) | no |
 
 ### I. Records and publication
 

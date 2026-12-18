@@ -1277,6 +1277,81 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-9 One mobile and one mail per person, and the maker of a leave never approves it (#383, 15 December 2026)
+
+- **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
+  verified by the Employee's mobile, so one number belongs to one person on every path; and the person who made a
+  leave for someone else (HR on their behalf) never approves it (Q11), on the Desk as on the phone. No change to
+  ERPNext or HRMS: two `doc_events` hooks of our app.
+- **Relies on:** the Employee field `cell_number` and `status` (`Active`); Frappe's `Document.has_value_changed`
+  (compared with the document before the save; a new document counts as changed); the Leave Application's `owner`
+  (who made it), `employee`, `status` (`Approved`) and the Employee's `user_id`; HRMS approving a leave by saving it
+  with status Approved and submitting it (`validate`, then `before_submit`).
+- **How:** `custom_hr/hr_writes.py` (`one_number_one_person` and `tell_contact_changed` on Employee `validate`:
+  a taken mobile or personal mail refused, a change mailed to the old addresses through Frappe's `sendmail`;
+  `maker_never_approves` on Leave Application `validate` and `before_submit`; `not_their_approver` on Leave
+  Application `validate`: a new leave whose `leave_approver` is the one making it for someone else;
+  the second-approver rule, with our custom fields `custom_waits_second_approver` and `custom_second_approver_pending`
+  (made at migrate): `carry_second_mark` on Leave Allocation `before_insert` (an amendment keeps the mark),
+  `keep_second_mark` on `validate`, `second_approver_only` on `before_submit` (sets a request flag for that
+  allocation's own ledger entries) and `submitted` on `on_submit` (clears it), `comp_off_starts` / `comp_off_done` on
+  Compensatory Leave Request `before_submit` / `on_submit` (HRMS's `create_additional_leave_ledger_entry` marks
+  nothing on the entry), `ledger_rule` on Leave Ledger Entry `before_insert`, the one place every way of giving
+  days passes (HRMS writes a ledger entry for a submit, for `allocate_leaves_manually`, which itself saves with
+  `db_set`, for an update after submit, and for a Leave Adjustment, `transaction_type` "Leave Adjustment" with its
+  allocation in `leave_allocation`), and `refresh_pending` on its `after_insert` (the employee's drafts counted
+  again, deferred with `frappe.enqueue(..., enqueue_after_commit=True)` to `recount_drafts`); `assignment_rule` /
+  `assignment_done` on Leave Policy Assignment `before_submit` / `on_submit` (HRMS makes and submits the allocations,
+  with `leave_policy_assignment` set, inside the assignment's `on_submit`; the Leave Control Panel submits
+  assignments or makes allocations; the earned-leave scheduler `allocate_earned_leaves` adds entries with
+  `create_additional_leave_ledger_entry` as Administrator); HRMS's `get_carry_forwarded_leaves` (an
+  assignment's projection) and the Leave Type's `is_carry_forward`; the Leave Policy Detail's
+  `annual_allocation`; the Earned Leave Schedule rows (`parent`, `number_of_leaves`, `attempted`, `failed`,
+  `is_allocated`) and the Leave
+  Type's `is_earned_leave` (earned leave still to come); the allocation's `leave_policy_assignment`, `leave_policy` and
+  `earned_leave_schedule` (`assignment_links` on Leave Allocation `before_insert` and `validate`; tried on the test
+  ERPNext); `assignment_draft` on Leave Policy Assignment `validate`; HRMS's `retry_failed_allocations` (recognised by the
+  form's `run_doc_method` request with `method` `retry_failed_allocations`; passes while given + entry + rows not
+  attempted stay within all the schedule rows; the same retry through the API v2 document-method route has another
+  request shape and stays refused above the setting, on purpose: retry from the form); every counted row is read with
+  `LOCK IN SHARE MODE` after the employee's lock, in plain SQL because Frappe 16's `get_all` has no `for_update`
+  (**Loud** if a table or column is renamed); a document method call (`run_doc_method` with `docs`) builds the allocation from the
+  browser's copy, so `ledger_rule` compares the entry's `employee` and `leave_type` with the stored allocation (tried
+  on the test ERPNext with `allocate_leaves_manually`); the Leave Control Panel's `allocate_leave` request (`dt` / `docs`) for its own
+  sentence; every positive entry counts, whatever its type; the employee's row is locked
+  (`SELECT ... FOR UPDATE`) before counting, after the allocation's own row (Frappe's order); a clash at the
+  same moment reaches the Desk as "This employee's leave changed at the same moment. Try again." and stays a server
+  error on the phone's calls (it resends by itself); the background recount locks each draft's row, never the Employee, in the job's one transaction; a deadlock
+  or a lock wait timeout is still possible (two requests at once, MariaDB's snapshot isolation) and is handled by a
+  rollback: the Desk shows that sentence, the phone (`X-App-Version`) answers busy or resends, and the recount queues
+  itself again, at most twice; never during a migration, a patch or an install (it re-raises); Frappe 16 lets an update
+  write `owner` without a Version, so the maker check also reads the stored `owner` and `modified_by`, the Version
+  rows (`ref_doctype`, `docname`, `owner`) and our Activity Log line (`reference_doctype`, `reference_name`, `user`),
+  and a draft's `owner` change is refused; a rejected draft is
+  kept with Frappe's `Document.discard` (v16: `docstatus` 2 by `db_set`, `before_discard` / `on_discard` hooks; Leave
+  Allocation has none) and a Comment; relying on the ledger entry's
+  `transaction_type`,
+  `transaction_name`, `employee`, `leave_type`, `from_date`, `to_date`, `leaves` and `docstatus`, HRMS deleting a
+  cancelled allocation's entries, the allocation's `new_leaves_allocated`, `unused_leaves`, `from_date`, `to_date`,
+  and a draft allocation being deletable), registered in
+  `custom_hr/hooks.py`. Also relies on `Document.get_doc_before_save`, `is_new`, the Employee's `personal_email` and
+  `company_email`, and the User's `email`.
+- **Upgrade:** **re-check** on test: save an Employee with another active employee's mobile on the Desk (refused
+  `mobile_taken`); as HR, make a leave for someone and try to approve it on the Desk (refused `raised_by_you`); with
+  the setting on, a phone allocation above it cannot be submitted or topped up with "Allocate leaves" by its maker,
+  and a Leave Policy Assignment still makes and submits its allocations; "Allocate leaves" above the setting is
+  refused for every HR manager, and so is a Leave Adjustment (Allocate) above it; a Desk allocation above the
+  setting waits for a second HR manager (and shows on the phone's list); a Compensatory Leave Request still adds its
+  days. **Loud** if HRMS renames the Leave Adjustment's `leave_allocation` (its entries are then refused
+  `not_found`). The deploy order: migrate before
+  the setting is raised above 0; until migrate makes the two fields, the ledger refuses only entries above the setting
+  (`second_approver_not_ready`) and lets everything else through. **Loud** if HRMS stops writing a Leave Ledger Entry
+  for each allocation and top-up, or renames its `transaction_type`, `transaction_name` or `leaves`. **Silent** if
+  HRMS starts keeping a cancelled allocation's ledger entries (they would be counted: safe side) or writes a
+  Compensatory Leave Request's days outside its submit (they would be refused).
+  **Loud** if HRMS renames those fields or approves a leave without saving its status.
+- **Tests:** `tests/test_custom_hr_hr_writes.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
@@ -1938,7 +2013,9 @@ every authentik upgrade.**
   refused), so the rule holds either way.
 - **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly;
   look for a setting that requires PKCE and switch it on when one appears. On every Traefik upgrade, repeat the
-  proof above with the new image (cases in the record of 2 December).
+  proof above with the new image (cases in the record of 2 December). Repeated on Traefik 3.8.2 (P292, 17 December
+  2026, through the test proxy): the good S256 GET and HEAD pass to authentik; no PKCE, `plain`, `s256`, S256 without
+  a challenge, a short challenge, two methods, `;` in the query and POST are refused (403).
 - **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
 
 ### AUTHENTIK-16 The business system makes phone sign-up invitations and reads passkeys through the API (P82)
@@ -2063,7 +2140,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261205-desk11.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261217-p277.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2114,6 +2191,20 @@ re-checked on the test site from main before that release, and again for the fin
   re-check** the Preferences highlight, the narrow width (640 px), the view buttons (their classes and
   `aria-pressed`) and the search route;
   **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
+- **File tabs (P277, 16 December 2026; checked on oCIS 9.0.0-rc.3):** a block of the same script, inside the Desk
+  only. It reaches ownCloud Web's router (vue-router 4) through the Vue app on `#owncloud`
+  (`__vue_app__.config.globalProperties.$router`, set by Vue on the element it is mounted on; not a documented
+  interface) and adds a `beforeEach` guard: once the Desk has said it keeps file tabs, a navigation to an editor route
+  (`/external-onlyoffice/…`, `/external/…`, `/text-editor/…`, also under `/vault/`) of another file than the one open
+  is held and offered to the Desk, which answers "open here" or "elsewhere"; the router's first navigation is never
+  held. The file is told apart by the route's `fileId` query. It reports the page's address and, for the text editor,
+  whether `#app-save-action` is enabled (unsaved), and presses it before the Desk closes the file. It wraps
+  `window.open`: a same-origin editor address or `/f/<id>` link (Drive's Open dialog, P275's recent files) goes to
+  the Desk as a file tab; a Drive page inside a Drive page (the dialog's file list) hands it to its parent page
+  (`window.__ufOpenFile`); anything else, or without the Desk, opens as before. **Upgrade:
+  re-check** opening a second file from inside an open one (the tab row appears, the first file stays alive), the
+  route names and the `fileId` query; **silent** if `__vue_app__` or the router go (files then open in place as
+  before P277, one replacing the other). Test: `tests/test_desk_file_tabs.py` (node, with a stand-in router).
 
 - **The Open dialog over the editor (P275, owner, 16 December 2026; made against oCIS 9.0.0-rc.3, Web of that
   release):** Drive's "Open" in the editor's file menu shows Drive's own file list in embed mode inside a modal
@@ -2348,6 +2439,16 @@ on the pinned image 26 November 2026).
   `/var/www/onlyoffice/documentserver/web-apps/apps/api/wopi/editor-wopi.ejs`. Injects
   CSS and DOM changes into the editor frame by element ID and uses `Asc` sheet-view
   APIs.
+- **Saving state for the Desk's file tabs** (P277, 16 December 2026): `onDocumentStateChange` is always registered
+  (upstream registers it only when the WOPI host asks for edit notifications, and our handler still sends those only
+  then); it posts `{source: 'cloud-editor-ui', type: 'saving', value}` to Drive (true while changes are saving,
+  false once saved). **Re-apply** with the page; **silent** if the event stops firing (a × then closes at once).
+- **File-tab keys in the other editors** (P277, 16 December 2026): in text documents, presentations, PDFs and diagrams
+  (spreadsheets: the "Visible cells" add-on, P275) the page listens on the editor frame's window, before ONLYOFFICE,
+  for Alt+PageUp / Alt+PageDown, posts `{source: 'cloud-editor-keys', type: 'file-tab', step}` to `window.top` and
+  swallows the Alt release that follows (else ONLYOFFICE's key tips come up). **Re-apply** with the page;
+  **re-check** that the keys still move between file tabs and no key tips appear; **silent** if the frame's name
+  (`frameEditor`) or the editor path (`spreadsheeteditor`) change.
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the
@@ -2514,7 +2615,8 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test
+site (P292, 17 December 2026).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -2526,6 +2628,8 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
 - **Upgrade:** **re-check** on an isolated server or the test server. Loud. Re-checked on 1.2.2 (P163), which
   needed a one-time role permission step (`STALWART_UPDATE_ROLE_PERMISSIONS=true` for one start) and adds the
   Exchange protocols, kept off by `exchange_off` (`x:Exchange`).
+  1.3.0 removed the directory setting `trustedProvider`; the set-up no longer sends it (P292). A directory without a
+  tenant reaches its issuer as before. Re-checked on 1.3.1 (P292): the set-up ran with no change to make, 13 accounts.
 - **Tests:** none (runs during test refresh, `tools/restore_test_data.py`).
 
 ### MAIL-2 Sender-only service accounts
@@ -2548,6 +2652,9 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
 - **Upgrade:** **re-check** certificate renewal dates; **re-check** that no new Stalwart path that accepts a password
   is routed publicly without the P168 rule, and that a public admin call is refused (401 from the proxy is wrong,
   403 is right).
+  - 1.3.0 reserves `/book`, `/poll`, `/rsvp` and `/video` for public booking, poll and RSVP pages. They are not routed
+    to Stalwart (they reach the webmail, 404), so those features stay unreachable from outside. Checked on 1.3.1
+    (P292): `/.well-known/jmap` 307, a password on the public host 403, `/admin` 403.
 - **Tests:** `tests/test_rebuild_templates.py`.
 
 ### MAIL-4 Stalwart behaviour to check after restarts
@@ -2577,12 +2684,13 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
   `.well-known/openid-configuration` up to `MAIL_SIGNIN_WAIT_SECONDS` (300). After that it starts anyway, so mail keeps
   flowing, and ends the server once the metadata answers; the restart policy starts it again.
 - **Upgrade:** **re-check** the image's entrypoint and command (`/usr/local/bin/stalwart --config
-  /etc/stalwart/config.json`) and that `curl` is in the image.
+  /etc/stalwart/config.json`) and that `curl` is in the image. Same in 1.3.1 (Debian 13, `/usr/bin/curl`; P292).
 
 ### MAIL-5 Mail store backed up as an opaque database
 
 - **What:** stopped and copied for backup and export; not scrambled on test.
-- **Upgrade:** **re-check** the restore drill.
+- **Upgrade:** **re-check** the restore drill. P292: the cold copy from before the upgrade started in a throwaway 1.2.4
+  with the 1.2.4 roles, so the way back works.
 - **Tests:** `tests/backup/test_backup.py`.
 
 ### MAIL-6 People use mail only through our own clients (P18; made against Stalwart 1.1.1)
@@ -2620,6 +2728,12 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
 
   1.2 adds the Exchange protocols: `exchange_off` keeps them off at every set-up, and the "User" role's permission
   names are compared before and after each upgrade (P163, 1.2.2).
+  - **1.3.1 (P292, 17 December 2026):** no permission renamed or removed, no new protocol. The role step added the
+    booking, poll and video permissions (`calendarBookingPublish`, `calendarPollInvite`, `calendarPollPublicLink`,
+    `sysBooking*`, `sysBookingPage*`, `sysBookingProfile*`, `sysBookingSlot*`, `sysPoll*`, `sysPollResponse*`,
+    `sysVideoProviderGet`/`Query`) to User and Group, and the administrator ones to the two administrator roles. None
+    destroys mail. The User role keeps its 55 denials. Left on: their pages are not routed (MAIL-3). EWS, MAPI and
+    Autodiscover answer 404 or 400 inside the server, as before.
   - **Exchange off:** `exchange_off` sets `x:Exchange` `enable` to false and the set-up restarts the server when it
     changed it. Stalwart 1.1 has no such object and is left alone.
 - **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
@@ -2641,7 +2755,8 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
   end-to-end checks in PR #69: a journal copy for each path, a refused permanent delete,
   the reader's read-only access, the log on the data volume. **Silent** if a new
   protocol or permission can destroy mail: 1.2 adds the Exchange protocols, kept off (MAIL-6), and its permission
-  step never re-adds a permission listed in `disabledPermissions`.
+  step never re-adds a permission listed in `disabledPermissions`. P292 (1.3.1): `retention.py status` no problems
+  (13 accounts); a message over SMTP got its journal copy in the archive account; no new destroying permission.
 - **Tests:** `tests/test_mail_retention.py` (fake server).
 
 ### MAIL-9 Incoming mail handed to the virus scanner's mail filter at DATA (P273; made against Stalwart 1.2.4)
@@ -2659,6 +2774,9 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2
   and its `RejectMsg`. Filters run only on SMTP sessions: the test server has no SMTP listener (MAIL-6), so the test
   round adds one for the test and the set-up removes it again.
 - **Upgrade:** **re-check** (1.3.0 renames settings; the object's field names and the resolve-at-load behaviour).
+  Re-checked on 1.3.1 (P292, 17 December 2026): `MtaMilter` has the same fields and the loading code
+  (`session.rs`) is unchanged; no "Unable to resolve milter hostname" line; over a temporary SMTP listener a clean
+  message got 250, the EICAR test 550 5.7.1, and both 451 4.3.5 while the scanner was stopped.
   **Silent** if the filter is dropped: check the mail server's start-up log for "Unable to resolve milter hostname".
 - **Tests:** `tests/test_virus_scanning.py`.
 
@@ -2978,6 +3096,15 @@ Made against: 3.4.2.
 
 ## Traefik (Coolify's proxy)
 
+Moved from 3.8.0 to 3.8.2 and re-checked on the test site (P292, 17 December 2026). Every route the test proxy serves
+(52 requests on 13 hosts, from the containers' labels and the dynamic files) answered the same before and after the
+restart: status, redirect target, framing headers, `Alt-Svc`, and a valid certificate per host; the same 13 hosts
+from outside through the relay. The sign-in gate redirects to sign-in with or without a spoofed identity header; the
+dashboard and API are reachable on no host and on no port (8080 does not answer); the private alert route answers
+the ERP's own refusal over the tailnet and the proxy's 403 from the internet (PROXY-7); `/health` on the vpn host 200
+(PROXY-8); the forwarded-header trust flag is kept (PROXY-4, -4b); no configuration refused (PROXY-5). The relay
+part on the production proxy (PROXY-3, -6) and certificate renewals are checked on production after promotion.
+
 ### PROXY-1 Response headers rewritten so apps open inside the portal
 
 - **What:** X-Frame-Options removed for Drive, ONLYOFFICE and Mail; the DMS CSP replaced
@@ -3035,7 +3162,7 @@ Made against: 3.4.2.
     challenge (proxy flags from `tools/coolify_proxy_tls_resolver.py`; it shares the
     ACME storage), so their port-80 challenges keep reaching the test host.
   - **Relies on:** Traefik skips any name that a loaded certificate covers, without
-    checking its expiry date (`getUncheckedDomains` in 3.7.20, unchanged in 3.8.0). So no copied
+    checking its expiry date (`getUncheckedDomains` in 3.7.20, unchanged in 3.8.0 and 3.8.2). So no copied
     certificate may be loaded for these names. The challenge handler answers only its
     own tokens.
   - The manual live item, removing the copied wildcard from production, is in the

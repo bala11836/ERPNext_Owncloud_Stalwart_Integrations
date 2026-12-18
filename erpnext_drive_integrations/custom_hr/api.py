@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, late_save, leave, request_log, service, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, hr_writes, late_save, leave, request_log, service, teams
 
 
 def data(value):
@@ -996,3 +996,92 @@ def presence_incident_decide(name, decision, reason, version=None, request_id=No
     return request_log.once('presence_incident_decide', request_id,
                             lambda: presence.decide_incident(name, decision, reason, version), name,
                             content=dict(name=name, decision=decision, reason=reason, version=version))
+
+
+# ---------- HR's work for other people from the key phone (P2xx, R29; custom_hr/hr_writes.py) ----------
+# Every write: HR only, never one's own record, a signed decision, a reason, once per `request_id`.
+
+@frappe.whitelist(methods=['POST'])
+def hr_leave_apply(employee, payload, reason=None, request_id=None):
+    """HR asks for leave for an employee: a new Open Leave Application, decided by their leave approver. Refusals:
+    not_allowed, own_record, owner_record, not_found, leave_type_needed, leave_dates_needed, leave_dates_invalid,
+    leave_approver_invalid, you_are_their_approver, reason_needed, reason_too_long, payroll_done, refused (Frappe HR's
+    own sentence), the signature's."""
+    return request_log.once('hr_leave_apply', request_id, lambda: hr_writes.leave_apply(employee, payload, reason),
+                            content=dict(employee=employee, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_leave_allocate(employee, payload, reason=None, request_id=None):
+    """HR gives an employee days of a kind of leave for a period (a submitted Leave Allocation; owner's answer Q5 on
+    #383); when the employee's counted total (every allocation of any kind whose period overlaps, with these days) is
+    above `leave_allocation_second_approver_days` (0: off) it stays a draft for a second HR Manager (`pending_second`
+    true, `custom_second_approver_pending` on the draft, `hr_leave_allocation_decide`). Refusals: second_approver_not_ready, not_allowed, own_record,
+    owner_record, not_found, leave_type_needed, leave_dates_needed, leave_dates_invalid, days_invalid, reason_needed,
+    reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    return request_log.once('hr_leave_allocate', request_id, lambda: hr_writes.leave_allocate(employee, payload, reason),
+                            content=dict(employee=employee, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_leave_allocation_decide(name, decision, modified=None, reason=None, request_id=None):
+    """A second HR Manager approves or rejects a leave allocation waiting for them (`pending_second`, the setting
+    `leave_allocation_second_approver_days`; Q5 on #383). Refusals: not_allowed, raised_by_you, own_record,
+    owner_record, not_found, not_pending, decision_unknown, changed, reason_needed, reason_too_long, refused, the
+    signature's."""
+    return request_log.once('hr_leave_allocation_decide', request_id,
+                            lambda: hr_writes.allocation_decide(name, decision, modified, reason),
+                            name, reference_doctype=hr_writes.ALLOCATION,
+                            content=dict(name=name, decision=decision, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_leave_cancel(name, modified=None, reason=None, request_id=None):
+    """HR withdraws an Open leave request or cancels a submitted one (Frappe's Cancel permission decides). Answers
+    `already` true when it was cancelled already. Refusals: not_found, own_record, owner_record, changed, leave_decided, not_allowed,
+    reason_needed, payroll_done, refused."""
+    return request_log.once('hr_leave_cancel', request_id, lambda: hr_writes.leave_cancel(name, modified, reason),
+                            name, reference_doctype=hr_writes.LEAVE,
+                            content=dict(name=name, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_attendance_mark(employee, attendance_date, status, reason=None, request_id=None):
+    """HR marks an office employee's day (a submitted Attendance), only while the owner's `hr_attendance_on_phone` is
+    yes. Refusals: hr_attendance_off, field_managed, attendance_exists (with `attendance_record`), day_invalid,
+    status_unknown, wfh_not_approved, own_record, owner_record, not_found, reason_needed, payroll_done, status_changed,
+    refused."""
+    return request_log.once('hr_attendance_mark', request_id,
+                            lambda: hr_writes.attendance_mark(employee, attendance_date, status, reason),
+                            content=dict(employee=employee, attendance_date=attendance_date, status=status,
+                                         reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_attendance_correct(name, status, modified=None, reason=None, request_id=None):
+    """HR corrects a submitted day: cancelled and amended with the new status, only while the owner's
+    `hr_attendance_on_phone` is yes. Refusals: hr_attendance_off, field_managed, not_submitted, nothing_to_do, changed,
+    status_unknown, wfh_not_approved, own_record, owner_record, not_found, reason_needed, payroll_done, status_changed,
+    refused."""
+    return request_log.once('hr_attendance_correct', request_id,
+                            lambda: hr_writes.attendance_correct(name, status, modified, reason),
+                            name, reference_doctype=hr_writes.ATTENDANCE,
+                            content=dict(name=name, status=status, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['GET'])
+def hr_employee_contact(employee):
+    """An employee's emergency contact, addresses, mobile and personal mail with `modified`, `own` and `owner_record`,
+    read as HR."""
+    return hr_writes.contact(employee)
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_employee_contact_save(employee, modified=None, values=None, reason=None, request_id=None):
+    """HR changes an employee's emergency contact, addresses, mobile and personal mail (only hr_writes.CONTACT_FIELDS);
+    a changed mobile answers `number_check_needed`. Refusals: field_not_allowed, too_long, mobile_invalid,
+    mobile_taken, email_invalid, mail_taken, nothing_to_do, changed, own_record, owner_record, not_found, reason_needed, refused."""
+    return request_log.once('hr_employee_contact_save', request_id,
+                            lambda: hr_writes.contact_save(employee, modified, values, reason),
+                            employee, reference_doctype=hr_writes.EMPLOYEE,
+                            content=dict(employee=employee, modified=modified, values=values, reason=reason))

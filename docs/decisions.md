@@ -28,6 +28,206 @@ discussion that led to a decision is not repeated here.
   `remember_signin_username` in the callback), `portal/signin_name.py`, `custom_hr/api.py` (`bootstrap`),
   `custom_hr/contract.py`, `custom_hr/API.md`; register FRAPPE-1 and FRAPPE-2; guide [sign-in](guides/sign-in.md);
   tests `tests/test_app_signin_return.py`.
+### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
+
+- **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
+  proxy from Traefik 3.8.0 to `v3.8.2`, both pinned by digest, tested on the test site and released together in the
+  18 December batch.
+- **Why, Stalwart:** GHSA-m4r2-2mw2-rcfv (high: memory amplification while parsing message headers) and
+  GHSA-6v92-3hf7-wpfg (high: outbound SMTP skips certificate checks for MTA-STS domains whose TLSA records are
+  unusable) affect 1.2.4 and are fixed only in 1.3.1. 1.3.1 also closes every medium and low advisory open at 1.2.4:
+  GHSA-gxwx-4rmh-4h2r, -gc5x-8gpx-4ch5, -8ph4-gxp2-47mm, -wvr2-9rch-wjf5, -qwhw-69fg-jr4w, -whgm-9wf9-v2hh,
+  -j8q8-7gp2-3fvx, -38gc-j5wg-226f, -qx7r-2j72-4q9f, -ghcg-xp2h-7pw4 (medium) and -gm3m-m78r-xcg4, -m86w-pqvx-8hh4,
+  -9p88-m4rm-chmq, -595p-p23g-vmww (low). None is open at 1.3.1 (GitHub advisories and OSV, 17 December).
+- **Why, Traefik:** 3.8.0 is affected by four high advisories fixed in 3.8.1: GHSA-h422-c34x-hh7w (TLS options
+  shared across routers), GHSA-m3gr-xf9r-m4pm (an unreadable CA file silently turns client-certificate checks off),
+  GHSA-mr26-95m4-7g93 (WASM plugin mounts) and GHSA-wggr-xpvg-397w (Kubernetes providers). We use none of mTLS, CA
+  files, plugins or Kubernetes, so our exposure was low, but the proxy is in front of every public address.
+  - **3.8.2, not 3.8.3:** 3.8.3 was released on 17 December but has no official Docker image yet; 3.8.2 is the
+    newest image, carries the same fixes, and 3.8.3 adds no security fix. Re-checked before production.
+  - **The five "upgrade now" Traefik highs in the digest since about 6 December were false positives:**
+    GHSA-3rh5-223h-cpwr, -ccgh-9g52-6vwg, -cp28-5662-543f, -p956-6gvv-mxqp and -x5pf-cqh3-2gv8 affect only 3.8.0
+    release candidates (`>= v3.8.0-rc.1, <= v3.8.0-rc.3` and similar), and 3.8.0 itself is fixed. The watch dropped
+    the pre-release label and read the bound as 3.8.0. Fixed in `tools/upstream_watch.py` (`in_range`: a release is
+    after its own pre-releases), with tests. The four real ones were in the weekly digest only.
+- **Code change:** the mail set-up no longer sends `trustedProvider`, which 1.3.0 removed. Our directory has no
+  tenant, so it still reaches its sign-in issuer without `tenantTrustedDestinations` (1.3.1 source,
+  `TrustedDestinations::tenant_access`).
+- **Left as upstream ships it (no new setting):** the role step adds booking, poll and video permissions to the
+  built-in User and Group roles. Their public pages (`/book`, `/poll`, `/rsvp`, `/video`) are not routed to the mail
+  server (only `/jmap`, `/dav` and `/.well-known/` are, MAIL-3) and our clients do not offer them, so they stay
+  unreachable for people. Denying them in MAIL-6 is possible later if those features are ever routed.
+- **Checked:** release notes 1.3.0 and 1.3.1, Traefik 3.8.1 to 3.8.3 and the migration notes (WASM mounts, unreadable
+  CA files, post-quantum warnings, servers transport TLS options: none of them in our configuration;
+  `getUncheckedDomains`, which PROXY-6 relies on, is identical in 3.8.0 and 3.8.2); licences (Stalwart's
+  `LICENSES/` folder identical at 1.2.4 and 1.3.1, `AGPL-3.0-only OR LicenseRef-SEL`; Traefik's `LICENSE.md` MIT,
+  same blob at 3.8.0 and 3.8.2); provenance (`gh attestation verify`: Stalwart's `ci.yml` at `refs/tags/v1.3.1`);
+  same image variant as before (Debian 13 with `curl`).
+- **Gap found, not changed here:** our own copy (P124) holds the Stalwart image but not the Traefik image. The proxy
+  is a host component in the watch, so `tools/upstream_copies.py` never sees the digest in
+  `deployment/coolify-proxy.json`. The rollback image is saved on each host by hand until that is decided.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tools/upstream_watch.py`, `erpnext_drive_integrations/portal/components.json`;
+  register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
+  `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
+
+### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
+
+- **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
+  name).** The owner's decisions: (1) the second approver for leave allocations: yes, one HR person makes the
+  allocation and another approves it; (2) the three Desk rules: yes to all three (the same mobile or mail is refused on
+  a second Employee; the person gets a mail when their contact details change; a leave approver may not create leave
+  for their own approvees); (3) HR may change a person's mobile and mail: **risk accepted** (a dishonest HR person
+  could redirect a sign-up), because the person is mailed at their old addresses at once; (4) the texts in
+  [hr-writes-texts](guides/hr-writes-texts.md): agreed as written.
+
+- **Decided (the MD's answers on #383, 15 December 2026; accepted by the owner, 16 December 2026):** every HR write for
+  another person stays a signed decision with a reason (Q1); cancelling an approved leave follows Frappe's Cancel
+  permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
+  longer verified at once (the number check compares the number on record), so the person verifies the new number.
+  One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
+  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
+  phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
+  hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
+  deciding; a second person approving large changes is left as an option for the owner. The owner's records
+  (`custom_hr_owners`) are refused for HR writes (Q10, `owner_record`). The HR person who made a leave for someone
+  cannot decide it (Q11, `raised_by_you` in `approval_decide`; `own_document` already covers every other path). Late
+  resends stay 24 hours under the same request ID (Q8, Q12), and a write sent late is marked "made offline at
+  <time>" in its Activity Log line and its answer (`made_offline_at`). Days after payroll stay refused, the pay put
+  right in the next payroll (Q9); a draft slip does not block (Q14). No work from home on a leave HR makes (Q7).
+  Compensatory leave, attendance requests and shift assignments (Q6) come in their own pull request.
+- **On every path, not only the phone (the MD's "no duplication allowed", 15 December 2026):** an Employee
+  `validate` hook (`hr_writes.one_number_one_person`) refuses a mobile another active Employee has (last ten digits),
+  on the Desk, an import or the phone, only when the mobile changes (older records are not blocked on other edits);
+  a Leave Application `validate` and `before_submit` hook (`hr_writes.maker_never_approves`) refuses a move to
+  Approved by the person who made the leave for someone else (`raised_by_you`), on the Desk too (installs,
+  migrations, patches and Administrator excepted; an import is checked). Odoo-style second approval of large
+  allocations (Q5): built after the owner's agent agreed (below).
+- **The owner's agent's review agreed all 14 answers (15 December 2026), with one addition for Q5, decided (owner,
+  16 December 2026: yes):** an admin setting
+  `leave_allocation_second_approver_days` (0, off, by default). Above it, a leave allocation made on the phone stays a
+  draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
+  its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
+  review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
+  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
+  second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
+  Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
+  kind of leave, whose period overlaps the new allocation's (so 10 + 10 + 10 in separate windows, or Casual 10 + Sick
+  10 + Privilege 10, need the second approver from the point the total is above the setting); the phone decides "wait
+  for a second HR manager" from the same total. The rule is applied everywhere, on the phone and on the Desk alike
+  (the owner's standing rule: the app and the web work the same); the setting 0 turns it off. Every allocation a person
+  submits whose total is above the setting needs the second approver, the Desk's own and a Leave Policy Assignment's
+  included (within the setting they pass); installs, migrations, patches, the scheduler and Administrator are exempt.
+  Any other entry that gives days ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave
+  Adjustment) and takes the total above the setting is refused for everyone (`not_allowed`): larger amounts go through
+  cancel and amend, so a second HR manager approves them. Only the entries of an allocation's own approved submit and
+  those of a Compensatory Leave Request pass; an entry whose allocation does not exist is refused. On a waiting draft
+  nobody but its owner changes the days, kind, period, employee or carry-forward. Two people at the same moment wait
+  on the employee's row. The maker is matched both ways (`same_human` of the approver against the maker's employee,
+  and of the maker against the approver's). Deployed before migrate, the phone refuses to give days rather than make
+  an unmarked one, and the ledger refuses only entries above the setting (`second_approver_not_ready`); the app shows
+  the waiting list (drafts counted above the setting, `custom_second_approver_pending`, counted again whenever days
+  are given and when one is decided) only to an HR Manager and never the rows they asked for.
+  After the fourth Opus recheck: the total is counted over a fixed window, never the allocation's own dates, so monthly
+  allocations of 30 under a limit of 30 need the second approver from the second month on. While the setting is on,
+  nobody but a draft's owner changes its days, kind, period, employee or carry-forward (setup work exempt). A Leave
+  Policy Assignment is judged as a whole when it is submitted: every policy detail's annual allocation (an
+  earned-leave kind at its full annual amount) plus the counted days; above the setting it is saved by one HR manager
+  and submitted by another ("Save the assignment; another HR manager submits it."). The allocations Frappe HR makes
+  inside that submit then pass, and the scheduler's later earned-leave additions are exempt because their full annual
+  amount was approved at the assignment (the scheduler runs as Administrator, which is setup work). The Leave Control
+  Panel submits assignments (judged the same way) or makes allocations directly (judged by the allocation rule). For
+  the owner: a Compensatory Leave Request stays exempt because its days are capped by the holidays actually worked,
+  and the Administrator account stays exempt (installs, migrations, the scheduler), so it must not be shared with
+  people who do HR work. After the fifth Opus recheck: the total also counts earned leave still to come (each
+  submitted allocation's Earned Leave Schedule rows not attempted yet; without a schedule, an earned-leave kind's
+  policy annual amount minus what it has been given), so an earned-leave assignment of 30 under a limit of 30 leaves no
+  room for 27 more days in April. An
+  allocation that sets a leave policy assignment, a leave policy or earned-leave schedule rows is refused unless it is
+  made inside that assignment's own approved submit (nobody borrows an approved assignment's pass). On a draft Leave
+  Policy Assignment nobody but its owner changes the policy, employee, basis, period, dates or carry-forward. Frappe
+  HR's earned-leave retry on the Desk passes while an approved assignment's allocation stays within its policy's annual
+  amount. The Leave Control Panel's refusal says "Create this assignment by hand and save it; another HR manager
+  submits it." (it is the error Frappe HR logs for that employee). After the sixth Opus recheck: the window is the
+  rolling 12 months ending at the allocation's end; chosen because it cannot be edited and does not count two leave
+  years (it starts at the earlier of the allocation's first day and its last day less a year plus a day; Leave
+  Periods and Fiscal Years play no part). Before any pass, a ledger entry's employee and kind must be its allocation's own as stored (a
+  document method call sends the document from the browser), and the lock is taken on that employee. The
+  earned-leave retry allowance covers only an earned-leave kind of a submitted assignment, up to its schedule rows
+  that failed and are not allocated yet, which are counted as still to come. An assignment's projection adds the
+  unused days Frappe HR would carry forward (its `get_carry_forwarded_leaves`). An amended allocation that came from
+  an assignment, or a top-up of one, is refused with "This allocation came from a leave policy assignment. Cancel the
+  assignment and make a new one." For the owner: allocations linked to an assignment while the setting was 0 keep
+  being trusted as they are (their earned leave and retries follow the rules above from now on). After the seventh
+  Opus recheck: the window is every 12 months that touch the allocation (from the earlier of its first day and its
+  last day less a year plus a day, to the later of its last day and its first day plus a year less a day), so
+  monthly allocations add up in whatever order they are made, and a yearly one starting on its leave year's first
+  day still gets a fresh count. The retry allowance holds only for Frappe HR's "Retry failed allocations" request
+  and only while what was given, the entry and the rows still to come stay within all the schedule rows (the amount
+  approved at the assignment), so a failed row is never given twice. An entry dated outside its allocation's dates
+  is refused like one with another employee. No date, no count: Frappe reports the missing date itself. After the eighth Opus recheck: every row the limit counts is
+  read with a locking read (`LOCK IN SHARE MODE`) after the employee's lock, because at REPEATABLE READ a plain read
+  answers from the request's early snapshot. Tried on the test ERPNext with two connections: the second, after the
+  first committed 20 days, saw 0 with a plain read and was refused "Record has changed since last read" with the
+  locking read (MariaDB's snapshot isolation), so it never counts the old total. "Allocate leaves" without a start
+  date on a future allocation is refused with "Give these days with a start date inside the allocation." After the
+  Opus review's follow-up: the locks are taken in Frappe's own order (the allocation's row, then the Employee); on
+  the Desk a clash at the same moment reads "This employee's leave changed at the same moment. Try again.", while on
+  the phone's own calls it stays the server error the phone resends by itself. Polish after the last review: a rejected
+  allocation draft is kept (Frappe's Discard, `docstatus` 2) with the reason as a Comment HR can read on the allocation (only HR reads allocations) and in
+  the Activity Log, never deleted; a lock wait timeout reads plainly on the Desk too; the recount never runs or rolls
+  back during a migration, a patch or an install. After the Q6 review (Frappe 16 lets an update rewrite `owner`, and
+  no Version records it): a draft allocation's or assignment's `owner` is never changed, also while the setting is 0
+  so the rule cannot be sidestepped before it is turned on (`not_allowed`; setup work and the Administrator exempt), and the maker who may not approve is everyone who had a
+  hand in the draft: its owner, the stored owner and `modified_by`, every user with a Version row on it, and the user
+  on our own "leave given" Activity Log line for one made on the phone. One who only changed it (a Version row or
+  `modified_by`) is told "You changed this draft, so another HR manager approves it." (`raised_by_you` too). A mail of an unlinked sign-in is refused with "link that sign-in to the employee
+  first".
+- **Opus review of #383 (15 December 2026):** nobody makes a leave for someone whose leave approver they are
+  (`you_are_their_approver`, Leave Application `validate`, a project manager included; HR's call refuses it first);
+  a personal mail another active employee or another user has is refused (`mail_taken`, the no-duplication rule); a
+  changed mobile or personal mail is told to the person at their old addresses, with no new value, name or reason
+  (`hr_writes.tell_contact_changed`); a record made Active again is checked for a taken mobile or mail; the Activity
+  Log says "phone says made offline at"; the app says "made at <time>" and "made offline" only from the server.
+- **The owner's agent's review (16 December 2026), decided (owner, 16 December 2026):** Frappe's read permission on the Employee is checked
+  first (`hr_writes.may_read`, as #391), so a missing, unreadable or empty employee gets one answer, `not_allowed`,
+  before "not found", "own" or "owner" could tell whether someone exists. HR people therefore need no "own Employee
+  only" User Permission (setup checklist in the guide).
+- **Why:** checked against Frappe HR, Odoo, Zoho People, Keka, greytHR, SuccessFactors and Workday: where ours is
+  stricter (the signature, the switch, one number per person, the maker never deciding) it is because the phone can
+  be lost and the mobile is how a person is matched and verified.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/presence.py` (`made_offline_at`), `custom_hr/app_settings.py`
+  (`hr_attendance_on_phone`), `notifications/approvals.py` (`raised_for_someone`), `custom_hr/hooks.py`, register
+  HRMS-9 in `docs/upstream-customizations.md`, `custom_hr/API.md` "HR's work for other people", `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; guides
+  [HR acting for someone](guides/hr-writes.md), [texts](guides/hr-writes-texts.md), [phone app](guides/phone-app.md);
+  SOPs [HR acting for someone](sop/hr-acting-for-someone.md), [second approver](sop/hr-allocation-second-approver.md).
+
+### HR does its work for other people on the key phone, each act a signed decision (P282, 14 December 2026)
+
+- **Decided (owner, 16 December 2026; developer's R29 of the developer's web-only gaps):** HR (HR Manager, HR User)
+  asks for leave for an employee (`hr_leave_apply`), withdraws or cancels it (`hr_leave_cancel`), marks an office
+  employee's day (`hr_attendance_mark`), corrects a submitted day by Frappe's cancel and amend
+  (`hr_attendance_correct`), and changes five safe fields of an employee's record: emergency contact and addresses
+  (`hr_employee_contact`, `hr_employee_contact_save`). Each call runs as the HR person, so Frappe HR's permissions and
+  rules decide as on the Desk; never on one's own record.
+- **Why signed:** acting on someone else's record is treated like an approval: the key phone, one fingerprint
+  (`presence.guard('approve')`, P217), a reason in the Activity Log, one request ID. A lighter path for leave and
+  contact details is the owner's question (OWNER-AGENT in `custom_hr/hr_writes.py`).
+- **The field rules stay:** a field worker's attendance comes only from the site's marking and its approvals
+  (`guards.validate_attendance`, owner, 1 December 2026); a rejected field day only through
+  `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
+  (`field_managed`).
+- **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
+  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
+  resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
+- **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
+  bank, pay, salary, roles, user, status; Leave Allocation; work from home on a leave HR makes. No money edits.
+- **Where:** `custom_hr/hr_writes.py`, `custom_hr/api.py`, `custom_hr/API.md` "HR's work for other people",
+  `tests/test_custom_hr_hr_writes.py`; guides [HR acting for someone](guides/hr-writes.md),
+  [phone app](guides/phone-app.md); SOP [HR acting for someone](sop/hr-acting-for-someone.md).
 
 ### Virus scanning: one shared ClamAV for Drive, mail, chat and documents (P273, 16 December 2026)
 
@@ -10599,6 +10799,39 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Editor: tabs for the files open at once — P277 (owner, 16 December 2026)
+
+- **Why:** in the Desk (PC and thin client) a second file opened in the editor covered the first one; the only way
+  back was to close it (owner, 16 December 2026, photo).
+- **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
+  bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
+  name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  screen text.
+- **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
+  opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
+  (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
+  for browsing Drive is made again only when needed. The editor's start page now always reports its document state
+  (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and in the editor (message
+  `{source:'cloud-editor-keys', type:'file-tab', step}` to the Desk: in spreadsheets from P275's add-on, in the other
+  editors from the editor's start page). Drive's script gets a new file name
+  (`workspace-20261217-p277.js`), so browsers load the new one.
+- **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
+  reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
+  opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
+- **Limit (owner on #405, 16 December 2026: agreed, default 4):** at most `files_open_max` files open at once, an
+  admin setting (Desk File Tab Settings, default 4, range 2 to 12, checked on save, changes logged). One more is
+  refused: the file does not open and the tab row says "Close a file first: up to 4 files can be open at once." (the
+  number is the setting's). Why: every open file keeps its own Drive page and editor in memory, and 4 GB thin clients
+  are the tight case (measured: about 0.8 GB with one file, 35 to 80 MB for each further empty file).
+- **Screen-reader labels** (not shown on the screen): "Open files" and "Close <file name>", agreed by the owner on
+  #405 (16 December 2026).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `portal/file_tabs.py`, doctype `desk_file_tab_settings`, `www/place_holder.py`,
+  `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
+  `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
 ### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
 
 - **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
@@ -10717,3 +10950,59 @@ check themselves in keep their existing workflows.
   (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
+
+## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
+
+- **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the
+  same symptom as an earlier PC with Intel RST). Started from a stick and approved, it joined as the bare name
+  `thinclient` and sent no support report. Owner: "ya, fix it. more imp. you should be able to probe and see inside
+  without waiting forever. add this in fix too"; no model numbers will come from the PC's user ("you should be able to
+  pull whatever you need on the private network. the best i can do is boot off usb.key and give you the code"); then
+  "dont have time buddy. need to do it earlier and faster ... dont limit yourself. those are company owned computers
+  and we can do whatever is needed. internal policy is what should be the limit". The same day the owner's HP laptop
+  (Intel RST) stopped `install.cmd` at once with `Exception setting "version": The property 'version' cannot be found
+  on this object`.
+- **Decision:**
+  1. **Name:** the wired card's address as before (no PC that has one is renamed); else the built-in Wi-Fi card's
+     permanent address; else six hex digits of a hash of the PC's first strong ID (product UUID, board serial, internal
+     disk serial, a stick PC's USB serial); else a random end kept on `TC_DATA`. Never the bare prefix. The source, by
+     label, goes to the log and the report.
+  2. **Report:** a run waits for the sign-in gate and the settings address as it waits for the join (a Universal
+     Client's first run came before its enrolment, gave up, and the next was an hour later); every join starts a run.
+  3. **SSH for the admins:** OpenSSH's server in every image, started only by `thinclient-ssh` while the signed
+     settings name an admin key (`admin.ssh_keys`, 0 to 10, default none: nothing listens); on the private-network
+     address only, with an nftables rule dropping port 22 elsewhere; public keys only, root by key only, only root;
+     `LogLevel VERBOSE` (every session's key, source and time in the journal and the support report); each PC's own
+     host keys (kept in its vault), none in the image; Debian's own `ssh.service` and `ssh.socket` masked. The policy
+     template adds `tag:admin -> tag:thinclient:22`.
+  4. **tc-diag:** one read-only command for everything a support person needs: dmidecode (no serials), a fresh report,
+     storage controllers and their mode (`lspci -nnk`), `lsblk`/`blkid`, `efibootmgr -v`, our services' and the SSH
+     sessions' logs, the Windows installer's notes and the EFI boot record from partitions mounted read-only in a mount
+     space of its own.
+  5. **Windows installer:** its own transcript (`install-log.txt`) and notes (`install-checks.txt`: the PC, its disk
+     controllers with PCI IDs, class and driver, the disks, Secure Boot, BitLocker, the outcome) in
+     `C:\ProgramData\ThinClient`; no new screen text. Every field of a read note is set through `Set-Field`, so a note
+     without `version` (an older installer's, or the P271 clean-up's) gives the existing "already on this PC" choices.
+- **Advisories (17 December 2026, Debian security tracker and OSV, Debian 13 at snapshot 20261216T000000Z):**
+  `openssh` 1:10.0p1-7+deb13u4 has 20 open entries without a Debian fix, none rated yet (not "high" in Debian's
+  tracker): GSSAPI (CVE-2026-106553, -106555, -55654, -59998, -60000), compression (CVE-2026-106582, -106585),
+  forwarding and tunnels (CVE-2026-59999, -73283, -106586), "none" read as a file name (CVE-2026-106587), the
+  authentication delay (CVE-2026-60001), internal-sftp's arguments (CVE-2026-59997), and client-side `ssh`, `scp`,
+  `sftp` and `ssh-agent` issues (CVE-2026-106552, -106583, -59995, -59996, -60002, -73281, -73282), which the thin
+  client does not run. The server's configuration turns GSSAPI, compression, forwarding and tunnels off. `pciutils`:
+  none; `dmidecode`: none open. Re-checked at every thin-client release.
+- **Replaced the same day:** a read-only, signed-request endpoint (port 8771, an admin key's SSH signature over a
+  single-use challenge, fixed sections only). Built and unit-tested first; replaced on the owner's word before any
+  image carried it, for speed and full access ("dont limit yourself").
+- **Alternatives set aside:** passwords for SSH (a key leaves no secret on the thin client and is easy to revoke in the
+  signed settings); SSH on every interface (the office network would reach it); a host key built into the image (every
+  PC would share it); naming a PC by a random end first (an existing PC with a wired card would be renamed); sending
+  the report only from the timer, more often (the first report after an enrolment would still depend on timing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`),
+  `thinclient-support-report` (`send`, `name_source`), `thinclient-ssh`, `tc-diag`,
+  `rootfs/etc/ssh/sshd_config.d/thinclient.conf`, `rootfs/etc/systemd/system/thinclient-ssh.service`,
+  `thinclient-tailnet.service`, `tcsettings.py` (`admin`), `thinclient.py` (`CORE_PACKAGES`), `thinclient-settings`,
+  `customize.sh`, `windows/install-thinclient.ps1`, `integrations/headscale/policy.hujson`; tests
+  `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
+  `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
+  `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.

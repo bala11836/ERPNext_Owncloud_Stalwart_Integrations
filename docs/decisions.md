@@ -11400,6 +11400,10 @@ check themselves in keep their existing workflows.
   BIOS PC) with no way to be erased and installed from the stick, is closed by the erase line's return (below).
 - **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
   the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Found on the virtual PC (19 December 2026), fixed:** a disk written by "Erase this PC and install the thin client
+  only" showed the stick's heading at its first start (now written with the disk); and Enter did not open the menu in
+  a virtual machine, because systemd-boot sets no `LoaderTime*` variables under a hypervisor (src/boot/ticks.c, systemd
+  257): a known limit of virtual machines only, logged by the generator; the virtual-PC tests hide the hypervisor flag.
 - **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
   on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
   (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and

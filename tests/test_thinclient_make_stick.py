@@ -168,6 +168,29 @@ class TheNewStick(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_a_pcs_own_disk_gets_the_pc_disk_boot_screen_from_its_first_start(self):
+        # P296 (the virtual PC, 19 December 2026): erase-install's disk showed "Started from: USB stick" at its first
+        # start; the PC-disk heading and GRUB's tc_case are written with the disk now
+        disk = self.mod.efi_files(self.info, 'disk')['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', disk)
+        stick = self.mod.efi_files(self.info)['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: USB stick\n', stick)
+        self.assertEqual(self.mod.fresh_state('v9', 'disk')['tc_case'], 'disk')
+        self.assertNotIn('tc_case', self.mod.fresh_state('v9'))
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': False, 'tran': 'nvme'}]):
+            self.assertEqual(self.mod.target_case('/dev/nvme0n1'), 'disk')
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': True, 'tran': 'usb'}]):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=OSError):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=self.mod.Refused('lsblk -J failed')):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        self.assertIn("for rel, blob in efi_files(info, case).items():", text)
+        self.assertIn("fresh_state(info['version'], case)", text)
+        erase = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
+        self.assertIn("ms.write_stick(dev['path'], info, src, code, case='disk')", erase)
+
     def test_its_efi_partition_is_build_stick_sh_s_with_the_new_line(self):
         files = self.mod.efi_files(self.info)
         self.assertEqual(files['EFI/BOOT/BOOTX64.EFI'], b'shim')

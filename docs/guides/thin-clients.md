@@ -2306,8 +2306,10 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host`: `key_ask`, `keys_round`, `desks_sync` and the command `desks-sync` (thinclient-tailnet.service's
   `ExecStartPost`, after every join); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
   in `thinclient-enrol`: `from_host`; in `thinclient-desk`: `wants`. Constants in `tchost.py`: `DESK_ASKS`,
-  `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600). `thinclient-desk.service` starts
-  before `thinclient-enrol.service`.
+  `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600); in `thinclient-host`
+  `KEY_RETRY_SECONDS` (60: a desk the service refused is asked for again after this). `thinclient-desk.service` starts
+  before `thinclient-enrol.service`. A PC whose name Headscale numbered (`<name>-1`, a second node with the same name)
+  is still a PC; its desks are `<name>-1-d<N>`.
 - The service: `integrations/headscale/thinclient_desks.py` with `systemd/headscale-thinclient-desks.service`; the gate's
   port 8088 (`signin-gate-nginx.conf`, PROXY protocol to the service; `signin-gate.compose.yml` `DESK_KEYS_ADDRESS`); the
   policy line `tag:thinclient` to `tag:signin-gate:8088`. Refusal codes: `not_allowed_from`, `no_private_address`,

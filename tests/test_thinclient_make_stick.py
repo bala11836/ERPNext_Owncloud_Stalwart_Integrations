@@ -620,6 +620,51 @@ class TheAgreedScreens(unittest.TestCase):
         self.assertFalse(self.mod.start_known(self.src, {'result': 'by-name', 'reason': 'the loader named no partition'}))
         self.assertFalse(self.mod.start_known(self.src, self.mod.own_device(os.path.join(folder, 'missing'))))
 
+    def test_each_look_logs_every_disk_and_why_it_was_not_offered(self):
+        """P296 (18 December 2026, the old PC): a stick plugged in before the menu choice was never offered and the log
+        could not say why. Each look now logs every disk, how it is connected and why it was or was not offered; an
+        Enter with nothing changed adds no lines. Nothing of it reaches the screen."""
+        early = dict(disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B']), vendor='SanDisk', model='Cruzer',
+                     serial='OLD1')
+        self.assertEqual(self.screens(['', '', '', 'q', 'q'], [[self.started_stick, self.own, early]]), 1)
+        looks = [n for n in self.notes if n.startswith('look:')]
+        self.assertEqual(len(looks), 1, 'the same look twice is logged once')
+        text = looks[0]
+        self.assertIn('0 offered, 0 too small, 3 not shown', text)
+        self.assertIn('/dev/sdb', text)
+        self.assertIn('[usb, removable, thin-client stick]: a thin-client stick that was in at the start', text)
+        self.assertIn('/dev/sda', text)
+        self.assertIn('never written', text)
+        self.assertIn('[nvme, fixed]: not a removable (USB) disk', text)
+        self.assertNotIn('in at the start', self.shown())
+        self.assertNotIn('/dev/', self.shown())
+
+    def test_a_changed_look_is_logged_again(self):
+        self.screens(['', '', '', 'q', 'q'], [[self.started_stick], [self.started_stick],
+                                              [self.started_stick, self.new], [self.started_stick, self.new]])
+        looks = [n for n in self.notes if n.startswith('look:')]
+        self.assertEqual(len(looks), 2)
+        self.assertIn('1 offered', looks[1])
+        self.assertIn('/dev/sdb', looks[1])
+
+    def test_the_start_facts_say_which_disk_the_system_runs_from_and_how_it_is_connected(self):
+        """A BIOS that starts a USB stick plugged in at power-on instead of the PC's own disk shows in the log: the
+        system then runs from a removable USB disk."""
+        line = 'boot=live tc_mode=makestick tc_loader=grub-pc tc_esp=0000aaaa-0000-0000-0000-000000000001'
+        note = {'result': 'own', 'disk': 'sdb', 'loader': 'grub'}
+        usb = dict(disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B']), serial='STK')
+        src = dict(self.src, disk='/dev/sdb')
+        text = self.mod.start_facts(src, {'/dev/sdb'}, {'/dev/sda', '/dev/sdb'}, note=note, line=line,
+                                    devices=[self.own, usb])
+        self.assertIn('loader=grub-pc tc_esp given', text)
+        self.assertIn('own-device: disk=sdb loader=grub result=own', text)
+        self.assertIn('runs from: /dev/sdb', text)
+        self.assertIn('[usb, removable, thin-client stick]', text)
+        self.assertIn('in at the start: /dev/sda, /dev/sdb', text)
+        none = self.mod.start_facts(self.src, set(), set(), note={}, line='boot=live', devices=[])
+        self.assertIn('own-device: no note', none)
+        self.assertIn('no tc_esp', none)
+
     def test_too_small(self):
         small = dict(self.new, size=4 * GB + 10)
         self.assertEqual(self.screens(['', 'q', 'q'], [[self.started_stick, small]]), 1)

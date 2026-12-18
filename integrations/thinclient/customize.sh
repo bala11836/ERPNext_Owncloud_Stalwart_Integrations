@@ -142,6 +142,8 @@ echo "$TC_TIMEZONE" > "$root/etc/timezone"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
 echo "== services"
+# P296: the log kept across restarts on TC_DATA (thinclient-journal), at a normal start and in the menu's tool modes
+in_root systemctl enable thinclient-journal.service
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then
@@ -270,5 +272,8 @@ rm -f "$root/etc/apt/sources.list" "$root"/etc/apt/sources.list.d/*
 rm -rf "$root"/var/lib/apt/lists/* "$root"/var/cache/apt/* "$root"/var/cache/debconf/*-old "$root"/tmp/* \
   "$root"/var/tmp/*
 find "$root/var/log" -type f -delete
+# P296: /var/log/journal exists only once thinclient-journal mounted the journal file from TC_DATA there (Storage=auto);
+# a folder left in the image would make journald write the log into memory under another cap
+rm -rf "$root/var/log/journal"
 : > "$root/etc/machine-id"
 rm -f "$root/var/lib/dbus/machine-id"

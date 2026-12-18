@@ -418,8 +418,11 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
       restart writes bytes with `os.write` only; with the stick gone Python could not load a text codec, and the
       restart stopped with "LookupError: unknown encoding: ascii" (test `TheKernelRestartNeedsNoCodec`).
     - **Noted for the support report:** each run adds a line to `make-stick.log` on this thin client's TC_DATA (time,
-      version, the disk's model, size and serial, written or failed and why; the last 50 kept); the support report
-      sends the last 10 at the next normal start.
+      version, the disk's model, size and serial, written or failed and why; the last 200 lines kept); the support
+      report sends the last 10 at the next normal start. P296 (18 December 2026): it also notes the start's facts (the
+      loader, the start-up image's own-device note, the disk the system runs from with how it is connected, the disks
+      in at the start) and, at each look, every disk with how it is connected and why it was or was not offered (a
+      look that found the same as the one before adds no lines). Never on the screen.
     - **An office desktop** offers it too; it has no install bundle in its slot, so the new stick's TC_INSTALL stays
       empty until the new stick's first update (it starts, updates and works; Install and Remove need that update).
     - **The start code in the protective MBR** now rides in the boot set (`i386-pc/boot.img`, already set to load
@@ -912,6 +915,7 @@ client](../sop/thin-client-approval.md).
 |:--|:--|
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): the disk list (`listed`, `refusal`, `held`), what is on each disk read-only (`systems`, `look_inside`, `found_in`), the words (`choose_kind`, `confirmed`), the erase (`quick_erase`, `full_erase`, `overwrite`), the boot entry (`firmware_entry`), the stick taken out (`wait_for_stick_out`); writes with `thinclient-make-stick`'s `write_stick`; started by `thinclient-install` for `tc_mode=erase`; `thinclient-stick`'s `fixed_disk` keeps an installed disk's partition table as written; tests `tests/test_thinclient_erase.py` |
 | `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): the facts (`firmware`, `storage`, `disks`, `virtualization`, `memory_mb`, `graphics`, `network`), the result (`decide`, `desk_count`, `screen_lines`), `check-pc.txt` on TC_DATA (`keep`); started by `thinclient-install` for `tc_mode=check`, exit 10 hands over to the install screens; tests `tests/test_thinclient_check_pc.py` (section 14) |
+| `rootfs/usr/local/sbin/thinclient-journal`, `rootfs/etc/systemd/system/thinclient-journal.service`, `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | The log kept across restarts on TC_DATA (P296, section 15); tests `tests/test_thinclient_journal.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
@@ -2374,5 +2378,55 @@ Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py
 1. The stick carries an update with P293 (its start menu shows "Check PC compatibility to install Thin Client alongside your OS" above "Install on this PC").
 2. On a test PC: "Check PC compatibility to install Thin Client alongside your OS" ends on one of the four results; on
    "All fine", I leads to the install screens.
+
+
+## 15. The log kept across restarts (P296)
+
+Owner, 18 December 2026 ("agreed, add it to next update"): the admin needs the logs of earlier starts. Before, the log
+lived in memory only (P166) and every restart lost it, including the log of a menu tool run such as "Make a new stick".
+
+### Workflow
+
+- Nobody does anything. At each start (a normal one, and the menu's tool modes) the thin client keeps its log in a
+  small file on its own TC_DATA when there is room; nothing is shown on the screen.
+- The admin reads earlier starts over the private network (SOP [Looking inside a thin client](../sop/thin-client-look-inside.md)):
+  `journalctl -D /var/log/journal --list-boots`, then `journalctl -D /var/log/journal -b -1`.
+
+### Logic
+
+- **Where:** `journal.img` on this device's TC_DATA (a stick's on the disk the start came from, P274; an office
+  desktop's by the ID its menu passed), an ext4 file system mounted at `/var/log/journal`. Never a plugged-in stick's.
+- **How large (at most 50 MB, the owner's cap):** 32 MB on a stick (its TC_DATA is 64 MB; 16 MB stay free beside
+  it), 48 MB on an office desktop, where TC_DATA must still hold one more version of today's size plus 256 MB after
+  it, so an update always fits. Without that room (at least 12 MB) nothing is made and the log stays in memory, as
+  before. These are fixed in the code (`STICK_MB`, `STICK_RESERVE_MB`, `DESKTOP_MB`, `DESKTOP_MARGIN_MB`, `MIN_MB`),
+  not settings: they follow the partition sizes.
+- **This start and earlier ones:** journald keeps at most 16 MB for this start (`SystemMaxUse`). The live system gets
+  a new machine ID at every start, so each start writes its own folder and journald trims only its own; the oldest
+  earlier starts are removed by `thinclient-journal` until 18 MB is free for this one. That is why `-D` is used to
+  read them.
+- **Never stops a start:** a damaged file is repaired (`e2fsck -p`) or made again; any failure leaves the log in
+  memory (`Storage=auto`: journald writes to `/var/log/journal` only when it exists, and the image has no such
+  folder). At shutdown journald goes back to memory and the file is unmounted.
+- **What it holds:** the same lines as the log in memory (no secret values are logged). TC_DATA is not encrypted:
+  someone holding the stick can read the log of its earlier starts, as they can read `make-stick.log` and the update
+  log there today.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-journal` | `size_mb` (the room rules), `make_image`, `trim` (earlier starts), `start` and `stop` |
+| `rootfs/etc/systemd/system/thinclient-journal.service` | runs it at a normal start and in `thinclient-install.target` |
+| `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | `Storage=auto`, `RuntimeMaxUse=32M`, `SystemMaxUse=16M`, `SystemMaxFileSize=4M`, `SystemKeepFree=1M` |
+| `customize.sh` | enables the unit; removes `/var/log/journal` from the image |
+
+Tests: `tests/test_thinclient_journal.py`.
+
+### Setup checklist
+
+1. The thin client carries an update with P296.
+2. After two restarts, `journalctl -D /var/log/journal --list-boots` over SSH lists more than one start;
+   `journalctl -u thinclient-journal` says "the log is kept on TC_DATA".
 
 Written with AI assistance (Claude Code).

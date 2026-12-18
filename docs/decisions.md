@@ -11305,3 +11305,22 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### The thin client's log kept across restarts, and "Make a new stick" logs why each disk was left out — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's promise for the next update ("agreed, add it to next update"): the admin needs earlier starts'
+  logs. On the old PC (installed on its own disk, 20261218-01d5e0b) "Make a new stick" kept saying "No new USB stick
+  found" for a stick plugged in before the menu choice, and neither the log in memory (gone at the restart) nor
+  `make-stick.log` (one line per run) could say why.
+- **Decision:** the log is kept in a file of at most 50 MB on this device's TC_DATA where there is room (32 MB on a
+  stick, 48 MB on an office desktop that keeps room for one more version), in memory otherwise, as before. Earlier
+  starts are trimmed oldest first so this start always has 18 MB. "Make a new stick" notes the start's facts and, at
+  each look, every disk with why it was or was not offered. No screen text changes.
+- **Alternatives set aside:** a plain folder on TC_DATA (an office desktop's TC_DATA is FAT32, where journald's
+  files and their caps are not reliable; a file system of its own caps the size by itself); the vault (sealed to the
+  normal start: the menu's tool runs, whose logs matter most, never open it); a stable machine ID (it would change
+  how the PC is known on the network; out of scope).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-journal`, `thinclient-journal.service`,
+  `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
+  `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
+  `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.

@@ -163,6 +163,7 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/lib/thinclient/tcchunks.py` | P240: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick` and `tc_mode=erase` to `thinclient-erase-install`. |
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
+| `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): from the stick's menu only; the disk controller and mode, the disks as the stick's install sees them, BitLocker, the start mode, Secure Boot, TPM, virtualization and the desks P281 would give, Wi-Fi, a wired link, Bluetooth, the graphics outputs; only the agreed texts (below); the full result to `check-pc.txt` on TC_DATA (sent by the support report); on "All fine", "Install next to Windows" goes on to the install screens in the same start. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; shows only the agreed texts (P264, below) and only the sticks it can write; never the stick the PC started from (known again by its serial if re-plugged), the PC's own disks or the floppy; YES typed; read back; any failure ends on "Failed"; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
@@ -444,6 +445,57 @@ at a start can mix their systems and boot files), and a stick whose write failed
 After Done (or Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
 (`kernel_restart` writes bytes with `os.write`, so it needs nothing more from the missing stick: the HP of
 15 December 2026 stopped there with "LookupError: unknown encoding: ascii").
+
+A stick plugged in before this screen asked for one (P293; owner, 17 December 2026, the old PC: "Enter: look again"
+only repeated) is offered like any other once the start knows which stick it came from (P274's
+`/run/thinclient-own-device` says `result=own` for the stick this runs from). Only a start without that note (a menu
+from before P274) still leaves out a thin-client stick that was in at the start. The texts above are unchanged.
+
+### "Check PC compatibility to install Thin Client alongside your OS": what the screen says (P293, owner, 17 December 2026)
+
+A line of the stick's start menu only (`tc_mode=check`; never on a PC's own disk or an office desktop), above "Install
+on this PC (keep Windows)". `thinclient-check-pc` checks the PC and shows one result:
+
+| Situation | Text | Choices |
+|---|---|---|
+| Shift menu on the stick | Check PC compatibility to install Thin Client alongside your OS (owner, 18 December 2026; replaces "Check this PC") | |
+| Checking | Checking this PC… about one minute. | none |
+| All fine | **This PC is ready.** The thin client can be installed next to Windows. (The line "It can run N desks." was removed, owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"; the count stays in the full result.) | I: Install next to Windows (the install screens of "Install on this PC (keep Windows)", in the same start) · Enter: restart |
+| Stick only | This PC can run the thin client from the stick, but it can't be installed next to Windows yet: <reason>. | Enter: restart |
+| No disk (owner, 18 December 2026; replaces Stick only with "no disk was found inside it") | No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator. | Enter: restart |
+| Can't run | This PC can't run the thin client: <reason>. | Enter: restart |
+| Virtualization off (owner, 18 December 2026), on every result above the last line | Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk. | |
+| Last line of every result | The full result goes to your administrator once this PC is approved. | |
+
+Reasons: "the disk uses Intel RST: switch the storage mode to AHCI in the BIOS"; "only N GB free next to Windows; it
+needs at least M GB"; "BitLocker is on: turn it off first, or have the recovery key ready"; "no Wi-Fi driver for this
+PC's Wi-Fi: use a network cable or a USB Wi-Fi adapter"; "no network found". Several reasons are joined with "; ".
+Agreed by the owner on 18 December 2026 (situations the first table had none for): "it starts the old way (BIOS):
+switch it to UEFI in the BIOS"; "Windows' disk is not set up the UEFI way" (an MBR disk, or no EFI partition); and the
+virtualization line above, which replaces the informational reason
+"virtualization is switched off in the BIOS: it runs one desk only" (owner, 18 December 2026: "somewhere in the
+dialogues, the user should be guided to switch on virtualization in bios if its set to off"). The line is shown only
+when the processor has virtualization and the firmware switched it off; nothing extra when it has none.
+
+How it decides (one rule with the install it leads to: `thinclient-install`'s `classify`):
+- **Can't run:** no Wi-Fi interface and no cable in a wired card (a wired card that is off is switched on for up to
+  6 seconds to see its carrier, then off again). With a Wi-Fi card or USB adapter that has no working driver, the Wi-Fi
+  reason; else "no network found".
+- **Stick only:** the PC started the BIOS way; Intel RST (an Intel controller in RAID mode with NVMe disks remapped
+  behind it, VMD without its driver, or RAID mode with no disk that can take the thin client); BitLocker on a disk; no
+  disk that "Install on this PC (keep Windows)" can use: less than 2056 MB (shown as 2.2 GB) unallocated next to
+  Windows' EFI partition, an MBR disk or one without an EFI partition. A blank second disk, or a disk that has the
+  thin client already (upgrade or remove), counts as usable.
+- **No disk:** none of the PC's own disks seen (and no Intel RST to explain it): the No disk screen; any other reason
+  (a BIOS start) goes to the full result only.
+- **All fine:** otherwise. Desks, for the full result only (P281's rules): virtualization on (`/dev/kvm`), at least 8 GB as sold (90 % of it as
+  MemTotal), capped by the monitors the graphics drive at once, `host.desks_max`'s default (2) and 4; else 1.
+- Secure Boot, TPM, Bluetooth and the graphics outputs are in the full result only.
+- Every fact, the result and what was shown, then tc-diag's `hardware`, `storage`, `disks`, `boot` and `windows`
+  sections, go to `check-pc.txt` on the stick's `TC_DATA` (the last check, up to 256 KB) and one line per check to
+  `check-pc.log`; the support report carries both (the first 48 KB of the result) at the stick's next normal start, so
+  the administrator sees it once the PC is approved. A check that breaks gives its cautious value (no network, no disk)
+  and is named in the result.
 
 ## The private network and the support screen (P194, owner, 7 December 2026)
 

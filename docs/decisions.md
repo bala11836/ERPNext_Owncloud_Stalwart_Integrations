@@ -76,6 +76,50 @@ theirs; the rest was the agent's proposal, accepted with it.
   `amend_doctypes`, `amend_refusal`, `deciding_roles`, `judged_amount`, `NOT_MONEY`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+
+### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
+
+- **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
+  proxy from Traefik 3.8.0 to `v3.8.2`, both pinned by digest, tested on the test site and released together in the
+  18 December batch.
+- **Why, Stalwart:** GHSA-m4r2-2mw2-rcfv (high: memory amplification while parsing message headers) and
+  GHSA-6v92-3hf7-wpfg (high: outbound SMTP skips certificate checks for MTA-STS domains whose TLSA records are
+  unusable) affect 1.2.4 and are fixed only in 1.3.1. 1.3.1 also closes every medium and low advisory open at 1.2.4:
+  GHSA-gxwx-4rmh-4h2r, -gc5x-8gpx-4ch5, -8ph4-gxp2-47mm, -wvr2-9rch-wjf5, -qwhw-69fg-jr4w, -whgm-9wf9-v2hh,
+  -j8q8-7gp2-3fvx, -38gc-j5wg-226f, -qx7r-2j72-4q9f, -ghcg-xp2h-7pw4 (medium) and -gm3m-m78r-xcg4, -m86w-pqvx-8hh4,
+  -9p88-m4rm-chmq, -595p-p23g-vmww (low). None is open at 1.3.1 (GitHub advisories and OSV, 17 December).
+- **Why, Traefik:** 3.8.0 is affected by four high advisories fixed in 3.8.1: GHSA-h422-c34x-hh7w (TLS options
+  shared across routers), GHSA-m3gr-xf9r-m4pm (an unreadable CA file silently turns client-certificate checks off),
+  GHSA-mr26-95m4-7g93 (WASM plugin mounts) and GHSA-wggr-xpvg-397w (Kubernetes providers). We use none of mTLS, CA
+  files, plugins or Kubernetes, so our exposure was low, but the proxy is in front of every public address.
+  - **3.8.2, not 3.8.3:** 3.8.3 was released on 17 December but has no official Docker image yet; 3.8.2 is the
+    newest image, carries the same fixes, and 3.8.3 adds no security fix. Re-checked before production.
+  - **The five "upgrade now" Traefik highs in the digest since about 6 December were false positives:**
+    GHSA-3rh5-223h-cpwr, -ccgh-9g52-6vwg, -cp28-5662-543f, -p956-6gvv-mxqp and -x5pf-cqh3-2gv8 affect only 3.8.0
+    release candidates (`>= v3.8.0-rc.1, <= v3.8.0-rc.3` and similar), and 3.8.0 itself is fixed. The watch dropped
+    the pre-release label and read the bound as 3.8.0. Fixed in `tools/upstream_watch.py` (`in_range`: a release is
+    after its own pre-releases), with tests. The four real ones were in the weekly digest only.
+- **Code change:** the mail set-up no longer sends `trustedProvider`, which 1.3.0 removed. Our directory has no
+  tenant, so it still reaches its sign-in issuer without `tenantTrustedDestinations` (1.3.1 source,
+  `TrustedDestinations::tenant_access`).
+- **Left as upstream ships it (no new setting):** the role step adds booking, poll and video permissions to the
+  built-in User and Group roles. Their public pages (`/book`, `/poll`, `/rsvp`, `/video`) are not routed to the mail
+  server (only `/jmap`, `/dav` and `/.well-known/` are, MAIL-3) and our clients do not offer them, so they stay
+  unreachable for people. Denying them in MAIL-6 is possible later if those features are ever routed.
+- **Checked:** release notes 1.3.0 and 1.3.1, Traefik 3.8.1 to 3.8.3 and the migration notes (WASM mounts, unreadable
+  CA files, post-quantum warnings, servers transport TLS options: none of them in our configuration;
+  `getUncheckedDomains`, which PROXY-6 relies on, is identical in 3.8.0 and 3.8.2); licences (Stalwart's
+  `LICENSES/` folder identical at 1.2.4 and 1.3.1, `AGPL-3.0-only OR LicenseRef-SEL`; Traefik's `LICENSE.md` MIT,
+  same blob at 3.8.0 and 3.8.2); provenance (`gh attestation verify`: Stalwart's `ci.yml` at `refs/tags/v1.3.1`);
+  same image variant as before (Debian 13 with `curl`).
+- **Gap found, not changed here:** our own copy (P124) holds the Stalwart image but not the Traefik image. The proxy
+  is a host component in the watch, so `tools/upstream_copies.py` never sees the digest in
+  `deployment/coolify-proxy.json`. The rollback image is saved on each host by hand until that is decided.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tools/upstream_watch.py`, `erpnext_drive_integrations/portal/components.json`;
+  register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
+  `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
@@ -10804,6 +10848,39 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Editor: tabs for the files open at once — P277 (owner, 16 December 2026)
+
+- **Why:** in the Desk (PC and thin client) a second file opened in the editor covered the first one; the only way
+  back was to close it (owner, 16 December 2026, photo).
+- **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
+  bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
+  name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  screen text.
+- **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
+  opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
+  (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
+  for browsing Drive is made again only when needed. The editor's start page now always reports its document state
+  (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and in the editor (message
+  `{source:'cloud-editor-keys', type:'file-tab', step}` to the Desk: in spreadsheets from P275's add-on, in the other
+  editors from the editor's start page). Drive's script gets a new file name
+  (`workspace-20261217-p277.js`), so browsers load the new one.
+- **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
+  reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
+  opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
+- **Limit (owner on #405, 16 December 2026: agreed, default 4):** at most `files_open_max` files open at once, an
+  admin setting (Desk File Tab Settings, default 4, range 2 to 12, checked on save, changes logged). One more is
+  refused: the file does not open and the tab row says "Close a file first: up to 4 files can be open at once." (the
+  number is the setting's). Why: every open file keeps its own Drive page and editor in memory, and 4 GB thin clients
+  are the tight case (measured: about 0.8 GB with one file, 35 to 80 MB for each further empty file).
+- **Screen-reader labels** (not shown on the screen): "Open files" and "Close <file name>", agreed by the owner on
+  #405 (16 December 2026).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `portal/file_tabs.py`, doctype `desk_file_tab_settings`, `www/place_holder.py`,
+  `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
+  `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
 ### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
 
 - **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
@@ -10922,3 +10999,59 @@ check themselves in keep their existing workflows.
   (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
+
+## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
+
+- **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the
+  same symptom as an earlier PC with Intel RST). Started from a stick and approved, it joined as the bare name
+  `thinclient` and sent no support report. Owner: "ya, fix it. more imp. you should be able to probe and see inside
+  without waiting forever. add this in fix too"; no model numbers will come from the PC's user ("you should be able to
+  pull whatever you need on the private network. the best i can do is boot off usb.key and give you the code"); then
+  "dont have time buddy. need to do it earlier and faster ... dont limit yourself. those are company owned computers
+  and we can do whatever is needed. internal policy is what should be the limit". The same day the owner's HP laptop
+  (Intel RST) stopped `install.cmd` at once with `Exception setting "version": The property 'version' cannot be found
+  on this object`.
+- **Decision:**
+  1. **Name:** the wired card's address as before (no PC that has one is renamed); else the built-in Wi-Fi card's
+     permanent address; else six hex digits of a hash of the PC's first strong ID (product UUID, board serial, internal
+     disk serial, a stick PC's USB serial); else a random end kept on `TC_DATA`. Never the bare prefix. The source, by
+     label, goes to the log and the report.
+  2. **Report:** a run waits for the sign-in gate and the settings address as it waits for the join (a Universal
+     Client's first run came before its enrolment, gave up, and the next was an hour later); every join starts a run.
+  3. **SSH for the admins:** OpenSSH's server in every image, started only by `thinclient-ssh` while the signed
+     settings name an admin key (`admin.ssh_keys`, 0 to 10, default none: nothing listens); on the private-network
+     address only, with an nftables rule dropping port 22 elsewhere; public keys only, root by key only, only root;
+     `LogLevel VERBOSE` (every session's key, source and time in the journal and the support report); each PC's own
+     host keys (kept in its vault), none in the image; Debian's own `ssh.service` and `ssh.socket` masked. The policy
+     template adds `tag:admin -> tag:thinclient:22`.
+  4. **tc-diag:** one read-only command for everything a support person needs: dmidecode (no serials), a fresh report,
+     storage controllers and their mode (`lspci -nnk`), `lsblk`/`blkid`, `efibootmgr -v`, our services' and the SSH
+     sessions' logs, the Windows installer's notes and the EFI boot record from partitions mounted read-only in a mount
+     space of its own.
+  5. **Windows installer:** its own transcript (`install-log.txt`) and notes (`install-checks.txt`: the PC, its disk
+     controllers with PCI IDs, class and driver, the disks, Secure Boot, BitLocker, the outcome) in
+     `C:\ProgramData\ThinClient`; no new screen text. Every field of a read note is set through `Set-Field`, so a note
+     without `version` (an older installer's, or the P271 clean-up's) gives the existing "already on this PC" choices.
+- **Advisories (17 December 2026, Debian security tracker and OSV, Debian 13 at snapshot 20261216T000000Z):**
+  `openssh` 1:10.0p1-7+deb13u4 has 20 open entries without a Debian fix, none rated yet (not "high" in Debian's
+  tracker): GSSAPI (CVE-2026-106553, -106555, -55654, -59998, -60000), compression (CVE-2026-106582, -106585),
+  forwarding and tunnels (CVE-2026-59999, -73283, -106586), "none" read as a file name (CVE-2026-106587), the
+  authentication delay (CVE-2026-60001), internal-sftp's arguments (CVE-2026-59997), and client-side `ssh`, `scp`,
+  `sftp` and `ssh-agent` issues (CVE-2026-106552, -106583, -59995, -59996, -60002, -73281, -73282), which the thin
+  client does not run. The server's configuration turns GSSAPI, compression, forwarding and tunnels off. `pciutils`:
+  none; `dmidecode`: none open. Re-checked at every thin-client release.
+- **Replaced the same day:** a read-only, signed-request endpoint (port 8771, an admin key's SSH signature over a
+  single-use challenge, fixed sections only). Built and unit-tested first; replaced on the owner's word before any
+  image carried it, for speed and full access ("dont limit yourself").
+- **Alternatives set aside:** passwords for SSH (a key leaves no secret on the thin client and is easy to revoke in the
+  signed settings); SSH on every interface (the office network would reach it); a host key built into the image (every
+  PC would share it); naming a PC by a random end first (an existing PC with a wired card would be renamed); sending
+  the report only from the timer, more often (the first report after an enrolment would still depend on timing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`),
+  `thinclient-support-report` (`send`, `name_source`), `thinclient-ssh`, `tc-diag`,
+  `rootfs/etc/ssh/sshd_config.d/thinclient.conf`, `rootfs/etc/systemd/system/thinclient-ssh.service`,
+  `thinclient-tailnet.service`, `tcsettings.py` (`admin`), `thinclient.py` (`CORE_PACKAGES`), `thinclient-settings`,
+  `customize.sh`, `windows/install-thinclient.ps1`, `integrations/headscale/policy.hujson`; tests
+  `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
+  `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
+  `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.

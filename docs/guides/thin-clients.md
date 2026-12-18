@@ -1015,6 +1015,8 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
   first start with the address and one approval code, the reset, the refusals).
 - SOP: [Approving a thin client](../sop/thin-client-approval.md) (on the page, over the phone, or with the typed code; P234).
 - SOP: [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md) (P266).
+- SOP: [Looking inside a thin client](../sop/thin-client-look-inside.md) (P287: the admins' SSH on the private network,
+  by key, and `tc-diag`).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
@@ -1819,5 +1821,95 @@ Tests: `tests/test_thinclient_own_device.py`.
 1. Nothing to set: the update brings it.
 2. After the update, a stick's support report (`thinclient-stick status`, the boot log) shows `partition IDs: this
    stick has its own now` once; `/run/thinclient-own-device` says `result=own`.
+
+Written with AI assistance (Claude Code).
+
+## 13. The support report always arrives, each PC has its own name, and the admins look inside over SSH (P287)
+
+Owner, 17 December 2026: a second Lenovo did not install from Windows ("restarted abruptly saying some problem with
+boot disk"). Started from a stick it was approved, but it joined as the bare name `thinclient` and sent no support
+report. "Ya, fix it. More imp. you should be able to probe and see inside without waiting forever. Add this in fix
+too." The PC's user gives no model numbers ("you should be able to pull whatever you need on the private network. the
+best i can do is boot off usb.key and give you the code"). Then, on speed: "dont limit yourself. those are company
+owned computers and we can do whatever is needed. internal policy is what should be the limit." The same day the HP
+laptop's `install.cmd` stopped at once on a note without "version".
+
+### Workflow
+
+1. **Day one (operator):** put each admin's SSH public key in the deployment profile's `admin.ssh_keys`, then sign and
+   publish the thin-client settings (SOP [thin-client image](../sop/thin-client-image.md)). The private network's
+   policy carries `tag:admin -> tag:thinclient:22` (rendered from `integrations/headscale/policy.hujson`); the admin's
+   machine is a `tag:admin` node (or its user is in `group:admins`).
+2. **A PC that will not install or behaves oddly:** the person at the PC starts it from the stick and reads out the
+   approval code (as for any new PC). Once it has joined and has its settings, the admin runs, from the admin machine,
+   `ssh root@<its 100.x address> tc-diag > pc.txt` and reads it, or works in the shell as needed (SOP
+   [Looking inside a thin client](../sop/thin-client-look-inside.md)). Nothing is asked of the person at the PC.
+3. **Every PC** sends its support report within about a minute of each join, so also right after its enrolment, and
+   then every `support.report_minutes` as before.
+
+### Logic
+
+- **The name (owner, 17 December 2026).** The name was the prefix and the end of the first wired card's address; a PC
+  with no wired card (most laptops) got the bare prefix, so two such PCs would share one name and one report. Now:
+  the wired card as before (so no PC with one is renamed); else the built-in Wi-Fi card's permanent address (a USB
+  adapter moves between PCs and is left out; a made-up "locally administered" address too); else six hex digits of a
+  hash of the PC's first strong ID (product UUID, board serial, internal disk serial, or on a stick PC its USB serial;
+  never the ID itself); else a random end kept on `TC_DATA`. Never the bare prefix. The source is in the log and the
+  report (`name from:`). A node already registered keeps its name on the control server until it is renamed there
+  (`headscale nodes rename`); its reports use the new name at once.
+- **The report (owner, 17 December 2026).** A Universal Client has no sign-in gate and no settings address until it is
+  enrolled. The run four minutes after the start came before that, gave up at once, and the next run was an hour later,
+  so a newly enrolled PC sent nothing for an hour (or, switched off before that, nothing at all). The run now waits up to
+  10 minutes for the settings as it waits for the join, and every join starts a run (`thinclient-tailnet.service`).
+- **SSH for the admins (owner, 17 December 2026: "internal policy is what should be the limit").** Full access for the
+  admins, fast, with the company's own limits: the private network only (it listens on the node's private-network
+  address, an nftables rule drops port 22 on every other interface, and the policy lets only `tag:admin` reach it), by
+  key only (no passwords, no keyboard-interactive, root by key only, only root), the keys only from the signed
+  settings (none: nothing listens), every session in the journal and the support report (who by key fingerprint, from
+  where, when). Each PC has its own host keys (kept in its vault); the image ships none. This replaces the read-only,
+  signed-request endpoint built first the same day ("dont have time buddy. need to do it earlier and faster").
+- **tc-diag:** everything a support person needs in one command, read-only: the PC (dmidecode, no serials), a fresh
+  report, the disk controllers and their mode (`lspci -nnk`, sysfs: AHCI, Intel RST RAID, VMD, NVMe), `lsblk`/`blkid`,
+  `efibootmgr -v`, our services' and the SSH sessions' logs, the Windows installer's notes and the EFI boot record from
+  partitions mounted read-only in a mount space of its own.
+- **The Windows installer keeps its own notes.** `install-log.txt` (what it showed) and `install-checks.txt` (the PC,
+  its disk controllers with their PCI IDs, class and driver, the disks and their bus, Secure Boot, BitLocker, and how
+  the setup ended) in `C:\ProgramData\ThinClient`. No new screen text.
+- **A note without "version" no longer stops the installer** (owner's HP laptop, 17 December 2026: `Exception setting
+  "version": The property 'version' cannot be found on this object`). A note written by an older installer, or by the
+  P271 clean-up, has no `version`; the installer set that field directly and PowerShell refuses to set a field an object
+  lacks. Every field of a read note is now set through `Set-Field`; such a PC gets the existing "already on this PC"
+  choices.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`, `wired_suffix`, `wifi_suffix`, `ids_suffix`, `kept_suffix`, `hostname`) | The node's name and where it came from (`/run/thinclient/node-name-source`) |
+| `rootfs/usr/local/sbin/thinclient-support-report` (`send`, `destination`, `name_source`) | Waits for the gate and the settings address; `name from:`; carries `thinclient-ssh`'s lines |
+| `rootfs/etc/systemd/system/thinclient-tailnet.service` | After every join: a report, and SSH restarted on the new address |
+| `rootfs/usr/local/sbin/thinclient-ssh`, `rootfs/etc/systemd/system/thinclient-ssh.service`, `rootfs/etc/ssh/sshd_config.d/thinclient.conf` | sshd on the private-network address only, the nftables rule `inet thinclient_ssh`, the PC's own host keys; key only, root only, `LogLevel VERBOSE` |
+| `customize.sh` | `openssh-server`, `pciutils`, `dmidecode` in every image; `ssh.service`/`ssh.socket` masked; the build's host keys removed |
+| `rootfs/usr/local/sbin/tc-diag` | The bundle; sections `hardware`, `report`, `storage`, `disks`, `boot`, `journal`, `windows` |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`, `admin_errors`), `thinclient.py`, `rootfs/usr/local/sbin/thinclient-settings` | The setting, its check, `/etc/thinclient/admin_authorized_keys`, a restart on change |
+| `integrations/headscale/policy.hujson` | `tag:admin -> tag:thinclient:22` |
+| `windows/install-thinclient.ps1` (`Note`, `Note-Pc`, `Set-Field`, `Start-Transcript`) | The installer's own notes; safe fields |
+
+| Setting | Default | Range | Who changes it |
+|:--|:--|:--|:--|
+| `admin.ssh_keys` | `[]` (nothing listens) | 0 to 10 SSH public key lines (ed25519, ecdsa, sk-, rsa), each once; no options, never a private key | the operator, in the deployment profile, signed with the thin-client settings |
+
+Tests: `tests/test_thinclient_admin_ssh.py`, `tests/test_thinclient_tailnet.py` (`NodeName`),
+`tests/test_thinclient_report.py`, `tests/test_thinclient_desktop.py` (`RecordFields`).
+
+### Setup checklist
+
+1. Each admin has an SSH key on the machine they connect from (`ssh-keygen -t ed25519`); its `.pub` line goes in
+   `admin.ssh_keys`; the thin-client settings are signed and published.
+2. The control server's policy has the P287 line (render and apply as in the private-network SOP); the admin's machine
+   is `tag:admin` or its user is in `group:admins`.
+3. On one thin client: `ssh root@<address> tc-diag hardware` answers; with another key, or from a machine that is not
+   an admin's, it is refused; `journalctl -u thinclient-ssh` on the thin client shows both.
+4. A node registered before P287 under the bare prefix: rename it on the control server.
 
 Written with AI assistance (Claude Code).

@@ -13,9 +13,10 @@ ID, for example one still in its "driver CD" mode), and this
 start's log lines of the thin client's own services (never iwd's, which name the networks it sees). It goes to the settings server's /thinclient/reports/<node
 name>/report.txt with an HTTP PUT, through the sign-in gate on the private network (tailnet.signin_address), never over
 the internet: the server takes a report only from the gate's address, so only an approved thin client can send one.
-Nothing is sent when the gate is not set or support.report_minutes is 0. A node that has not joined yet, or a send that
-fails, is tried again every RETRY_SECONDS for up to WAIT_SECONDS (P205, 10 December 2026: the first report of a new
-laptop was due a few seconds before its node joined, was skipped, and the next try was an hour later).
+Nothing is sent while the gate is not set, or when support.report_minutes is 0. A node that has not joined yet, settings
+that have not named the gate yet (P287), or a send that fails, is tried again every RETRY_SECONDS for up to WAIT_SECONDS
+(P205, 10 December 2026: the first report of a new laptop was due a few seconds before its node joined, was skipped,
+and the next try was an hour later). Besides the timer, thinclient-tailnet.service starts a report after every join.
 """
 import json
 import os
@@ -41,7 +42,8 @@ MAX_BYTES = 200 * 1024        # the server takes at most 256 KB
 UNITS = ('thinclient-wifi-restore', 'thinclient-wifi', 'thinclient-vault', 'thinclient-tailnet', 'thinclient-settings',
          'thinclient-kiosk', 'thinclient-stick-update', 'thinclient-stick-good', 'thinclient-report',
          'thinclient-bluetooth-on@*', 'thinclient-enrol', 'thinclient-enrol-page',   # P235: the enrolment and migration
-         'thinclient-power')   # P251
+         'thinclient-power',   # P251
+         'thinclient-ssh')   # P287: every admin SSH session: the key, the source, the time
 NODE = re.compile(r'^[a-z][a-z0-9-]{0,62}$')
 WAIT_SECONDS = 600            # how long one run waits for the node to join, or for a send that failed to go through
 RETRY_SECONDS = 30
@@ -235,6 +237,18 @@ def hardware_ids():
     return line if IDS_LINE.match(line) else 'hardware IDs found: not shown (the note is not in the expected form)'
 
 
+NAME_SOURCES = re.compile(r'^(wired card|Wi-Fi card|hardware ID [a-z_]+|random, kept on the data partition|'
+                          r'random, for this start only)$')
+
+
+def name_source():
+    """P287: where this start's node name came from (thinclient-tailnet notes it, by label only)."""
+    got = read_text(os.path.join(RUN, 'node-name-source'))
+    if not got:
+        return 'name from: not noted at this start (not joined yet, or a system from before P287)'
+    return 'name from: ' + (got if NAME_SOURCES.match(got) else '(not in the expected form)')
+
+
 def report(name):
     parts = [f'node: {name or "(not joined)"}', 'time: ' + time.strftime('%Y-%m-%dT%H:%M:%S%z')]
     try:
@@ -249,6 +263,7 @@ def report(name):
     if os.path.exists('/usr/local/sbin/thinclient-enrol'):   # P235: the Universal Client's company (nothing secret)
         parts.append('enrolment: ' + run(['/usr/local/sbin/thinclient-enrol', 'status']).strip())
     parts.append(hardware_ids())
+    parts.append(name_source())
     note = os.path.join(DATA, NOTE)
     parts.append('\n== Wi-Fi start note (wifi-start.log, the last starts) ==')
     try:
@@ -298,25 +313,37 @@ class GateConnection(HTTPSConnection):
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
-def send():
-    if read_json(SUPPORT).get('report_minutes', 60) == 0:
-        return 0
+def destination():
+    """(the sign-in gate's private address, the settings server's name); either is '' until the settings name it."""
     gate = read_json(TAILNET).get('signin_address') or ''
     url = read_json(SOURCE).get('url') or ''
     host = urlsplit(url).hostname if url.startswith('https://') else ''
-    if not gate or not host:
-        print('support report: not sent (no sign-in gate or no settings address)')
-        return 0
+    return gate, host or ''
+
+
+def send():
+    """P287 (17 December 2026): a Universal Client has no gate and no settings address until it is enrolled and its
+    first settings arrive. The run at four minutes came before that, gave up at once, and the next was an hour later,
+    so a newly enrolled PC sent nothing for that hour. A missing gate or address is now waited for like a node that has
+    not joined, and thinclient-tailnet.service starts a report after every join (so after the enrolment too)."""
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
+        if read_json(SUPPORT).get('report_minutes', 60) == 0:
+            return 0
+        gate, host = destination()
         name = node_name()
-        why = put(host, gate, name) if name else 'the node has not joined yet'
+        if not gate or not host:
+            why = 'no sign-in gate or no settings address yet (the settings have not arrived)'
+        elif not name:
+            why = 'the node has not joined yet'
+        else:
+            why = put(host, gate, name)
         if why is None:
             print(f'support report: sent as {name}')
             return 0
         if time.monotonic() + RETRY_SECONDS > deadline:
             print(f'support report: not sent ({why}); the timer tries again later', file=sys.stderr)
-            return 0 if not name else 1
+            return 0 if not (name and gate and host) else 1
         print(f'support report: not sent yet ({why}); trying again in {RETRY_SECONDS} s')
         time.sleep(RETRY_SECONDS)
 

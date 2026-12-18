@@ -232,10 +232,119 @@ function Write-EspEntries($espRoot) {
   Get-ChildItem (Join-Path $here 'efi\esp-entries') -Filter 'tc-*.conf' -File -ErrorAction SilentlyContinue |
     ForEach-Object { Write-Text "$espRoot\loader\entries\$($_.Name)" ([IO.File]::ReadAllText($_.FullName)) }
 }
+# ---- partitions by place, never by number: begin (P296, 19 December 2026; the same in both scripts) ----
+# A Windows 11 virtual PC (Recovery partition after C:, Setup's default) stopped with CRITICAL_PROCESS_DIED during a
+# setup and never started again: TC_DATA, made between C: and Recovery, is 4th on the disk but Windows numbered it 5,
+# and the change of its type, made by partition number, wrote over the Recovery partition's entry (two partitions with
+# one ID; Windows lost C:). So a partition is never named by its number here: it is found by its place on the disk
+# (its offset), checked (exactly one there, Windows' number names it alone, no two partitions share an ID), and the
+# object itself is handed to Set-Partition, Add-/Remove-PartitionAccessPath and Remove-Partition. Every change is
+# checked against the whole disk's layout before and after it: only that partition, only that change. Anything else
+# stops the script (the agreed failure text; the details in the log).
+# The Windows virtual PC's probes then showed Set-Partition -GptType itself writes the Recovery partition's ID into
+# TC_DATA's entry on that layout, and that diskpart's "set id=... override" changes the type alone. So the type is
+# changed by diskpart only (Set-PartType), at a partition number diskpart first confirms by the byte offset it reports
+# for it; Set-Partition is used for the hidden and no-letter attributes only, each change checked as above.
+function Get-Layout([int]$disk) {
+  @(Get-Partition -DiskNumber $disk | Sort-Object { [int64]$_.Offset } | ForEach-Object {
+    [pscustomobject]@{ Number = [int]$_.PartitionNumber; Offset = [int64]$_.Offset; Size = [int64]$_.Size
+                       Guid = [string]$_.Guid; Type = [string]$_.GptType; Hidden = [bool]$_.IsHidden
+                       NoDefault = [bool]$_.NoDefaultDriveLetter; Letter = [string]$_.DriveLetter } })
+}
+function Layout-Text($layout) { ($layout | ForEach-Object { "#$($_.Number)@$($_.Offset)+$($_.Size) $($_.Guid) $($_.Type) h=$($_.Hidden) n=$($_.NoDefault) $($_.Letter)" }) -join '; ' }
+function Find-Part([int]$disk, [int64]$offset) {
+  $all = @(Get-Partition -DiskNumber $disk)
+  $here = @($all | Where-Object { [int64]$_.Offset -eq $offset })
+  if ($here.Count -ne 1) { throw "LAYOUT: $($here.Count) partitions at offset $offset on disk $disk, not one: not touched." }
+  $p = $here[0]
+  if (@($all | Where-Object { $_.PartitionNumber -eq $p.PartitionNumber }).Count -ne 1) {
+    throw "LAYOUT: Windows' partition number $($p.PartitionNumber) names more than one partition on disk ${disk}: not touched."
+  }
+  $ids = @($all | ForEach-Object { [string]$_.Guid } | Where-Object { $_ })
+  if (@($ids | Select-Object -Unique).Count -ne $ids.Count) { throw "LAYOUT: two partitions on disk $disk share one ID: not touched. $(Layout-Text (Get-Layout $disk))" }
+  $p
+}
+# What changed on the disk between two layouts: '' when only the partition at $offset changed, and only in $change.
+function Compare-Layout($before, $after, [int64]$offset, [hashtable]$change, [switch]$Removed) {
+  $want = if ($Removed) { $before.Count - 1 } else { $before.Count }
+  if ($after.Count -ne $want) { return "$($after.Count) partitions after, $want expected" }
+  $ids = @($after | ForEach-Object { $_.Guid } | Where-Object { $_ })
+  if (@($ids | Select-Object -Unique).Count -ne $ids.Count) { return 'two partitions share one ID' }
+  foreach ($b in $before) {
+    $a = @($after | Where-Object { $_.Offset -eq $b.Offset })
+    if ($b.Offset -eq $offset -and $Removed) { if ($a.Count) { return 'the partition was not removed' }; continue }
+    if ($a.Count -ne 1) { return "the partition at $($b.Offset) is gone or doubled" }
+    $a = $a[0]
+    foreach ($k in 'Size', 'Guid', 'Type', 'Hidden', 'NoDefault') {
+      # The partition changed may differ in what was changed (Windows may report it a moment later); every other
+      # partition, and everything else of this one, must be as it was.
+      $from = @{ Type = 'GptType'; Hidden = 'IsHidden'; NoDefault = 'NoDefaultDriveLetter' }[$k]
+      if ($b.Offset -eq $offset -and $from -and $change -and $change.ContainsKey($from)) { continue }
+      if ([string]$a.$k -ne [string]$b.$k) { return "the partition at $($b.Offset): $k is '$($a.$k)', '$($b.$k)' before" }
+    }
+    if ($b.Letter -eq 'C' -and $a.Letter -ne 'C') { return 'C: moved' }
+  }
+  return ''
+}
+function Assert-Layout($before, $after, [int64]$offset, [hashtable]$change, [switch]$Removed) {
+  $why = Compare-Layout $before $after $offset $change -Removed:$Removed
+  if ($why) { throw "LAYOUT: the disk's partitions changed unexpectedly ($why). Before: $(Layout-Text $before). After: $(Layout-Text $after)" }
+}
+# A change to the partition at $offset (IsHidden, NoDefaultDriveLetter), checked as above. Never its type.
+function Set-Part([int]$disk, [int64]$offset, [hashtable]$change) {
+  if ($change.ContainsKey('GptType')) { throw 'A partition type is changed with Set-PartType only.' }
+  $before = Get-Layout $disk
+  $p = Find-Part $disk $offset
+  $p | Set-Partition @change
+  Assert-Layout $before (Get-Layout $disk) $offset $change
+}
+function Add-PartPath([int]$disk, [int64]$offset, [string]$path) {
+  $before = Get-Layout $disk
+  Find-Part $disk $offset | Add-PartitionAccessPath -AccessPath $path
+  Assert-Layout $before (Get-Layout $disk) $offset @{}
+}
+function Remove-PartPath([int]$disk, [int64]$offset, [string]$path) {
+  Find-Part $disk $offset | Remove-PartitionAccessPath -AccessPath $path
+}
+function Invoke-DiskPart([string[]]$lines) {
+  $file = [IO.Path]::GetTempFileName()
+  try {
+    [IO.File]::WriteAllLines($file, $lines)
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ }) } finally { $ErrorActionPreference = $eap }
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+  if ($code) { throw "diskpart ended with code $code ($($lines -join '; ')): $(($out | Select-Object -Last 4) -join ' ')" }
+  $out
+}
+# The type of the partition at $offset, by diskpart: its number for the partition is taken only when its own
+# "detail partition" reports that very byte offset (a plain number, in any language). Checked as above afterwards.
+function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
+  $before = Get-Layout $disk
+  $n = [int](Find-Part $disk $offset).PartitionNumber
+  $detail = Invoke-DiskPart @("select disk $disk", "select partition $n", 'detail partition')
+  if (-not ($detail -match "(^|\D)$offset(\D|$)")) {
+    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: its type is not changed. $(($detail | Select-Object -Last 12) -join ' | ')"
+  }
+  Invoke-DiskPart @("select disk $disk", "select partition $n", "set id=$($type.Trim('{', '}')) override") | Out-Null
+  try { Update-Disk -Number $disk -ErrorAction SilentlyContinue } catch { }
+  Assert-Layout $before (Get-Layout $disk) $offset @{ GptType = $type }
+  $now = [string](Find-Part $disk $offset).GptType
+  if ($now -ne $type) { throw "LAYOUT: the partition at offset $offset has type $now after diskpart, not $type." }
+}
+# Deletes the partition at $offset, only when its size is $size; nothing else on the disk may change.
+function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
+  $before = Get-Layout $disk
+  $p = Find-Part $disk $offset
+  if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
+  $p | Remove-Partition -Confirm:$false
+  Assert-Layout $before (Get-Layout $disk) $offset @{} -Removed
+}
+# ---- partitions by place, never by number: end ----
 # P223: TC_DATA as a basic data partition while we write to it ($to = $basicType), XBOOTLDR again after ($xbootldrType)
 function Set-TcDataType($r, $to) {
   $p = Get-Partition -DiskNumber $r.disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
-  if ($p -and $p.GptType -ne $to) { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -GptType $to }
+  if ($p -and $p.GptType -ne $to) { Set-PartType $r.disk ([int64]$r.partition_offset) $to }
 }
 function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1 }
 # P296 (owner, 18 December 2026): TC_DATA never keeps a drive letter, not even while a setup runs. A laptop whose setup
@@ -243,24 +352,26 @@ function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -no
 # removal then stopped on BitLocker's own files. So TC_DATA gets no default letter from the moment it is made, is hidden
 # right after it is formatted, and a step that writes to it mounts it at a letter for that step only, hiding it again
 # in a finally block (Mount-TcData ... finally Hide-TcData), also when the step fails.
+# Both take the partition (or anything with its DiskNumber and Offset) and find it again by its place (above).
 function Hide-TcData($p) {
-  $p = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
-  Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -NoDefaultDriveLetter $true
-  $dl = [string]$p.DriveLetter
-  if ($dl -match '^[A-Za-z]$') {
-    Remove-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath "$($dl):\"
-  }
+  $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
+  Set-Part $disk $at @{ NoDefaultDriveLetter = $true }
+  $dl = [string](Find-Part $disk $at).DriveLetter
+  if ($dl -match '^[A-Za-z]$') { Remove-PartPath $disk $at "$($dl):\" }
   # Hidden from Windows (GPT attribute), so nobody formats it by mistake; the thin client finds it by its ID.
-  try { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -IsHidden $true }
-  catch { Note "TC_DATA could not be marked hidden (it has no drive letter, which is enough): $_" }
+  try { Set-Part $disk $at @{ IsHidden = $true } }
+  catch {
+    if ("$_" -like 'LAYOUT:*') { throw }
+    Note "TC_DATA could not be marked hidden (it has no drive letter, which is enough): $_"
+  }
 }
 # TC_DATA at a free letter for one step: returns "X:". The caller hides it again (Hide-TcData) in a finally block.
 function Mount-TcData($p) {
-  $p = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
-  if ($p.IsHidden) { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -IsHidden $false }
+  $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
+  if ((Find-Part $disk $at).IsHidden) { Set-Part $disk $at @{ IsHidden = $false } }
   $letter = Free-Letter
   if (-not $letter) { throw 'No free drive letter for TC_DATA.' }
-  Add-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath "$($letter):\"
+  Add-PartPath $disk $at "$($letter):\"
   "$($letter):"
 }
 # The copy of the record on the EFI partition (P218, 11 December 2026), where the stick finds a setup made in Windows.
@@ -303,10 +414,7 @@ function Grow-TcData($r) {
       Say "The thin client's data is $mb MB and keeps its size: C: cannot give $([math]::Round($delta / 1MB)) MB more. It holds two versions of today's size."
       return
     }
-    $hidden = $part.IsHidden
-    if ($hidden) { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $false }
-    $letter = Free-Letter
-    Add-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
+    $letter = (Mount-TcData $part).Substring(0, 1)   # P296: by its place, hidden again below
     try {
       $vol = Get-Volume -DriveLetter $letter
       if ($vol.FileSystemLabel -ne 'TC_DATA') { throw "The partition at the recorded place is '$($vol.FileSystemLabel)', not TC_DATA: not touched." }
@@ -324,8 +432,7 @@ function Grow-TcData($r) {
         if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $copy $rel)).Hash) { throw "The copy of $rel on C: does not match: TC_DATA is left as it was." }
       }
     } finally {
-      Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\" -ErrorAction SilentlyContinue
-      if ($hidden) { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $true -ErrorAction SilentlyContinue }
+      Hide-TcData $part
     }
     $r | Add-Member -Force regrow_offset ([string]([int64]$r.partition_offset - $delta))
     $r | Add-Member -Force stage 'regrow-copied'; Save-Upgrade $r
@@ -335,7 +442,7 @@ function Grow-TcData($r) {
     if ($part) {
       $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
       if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
-      Remove-Partition -DiskNumber $r.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
+      Remove-Part $r.disk ([int64]$part.Offset) ([int64]$part.Size)   # P296: by its place, nothing else touched
     }
     $r | Add-Member -Force stage 'regrow-deleted'; Save-Upgrade $r
   }
@@ -345,9 +452,10 @@ function Grow-TcData($r) {
     if (($c.Offset + $c.Size) -gt $newOffset) { Say "Shrinking C: for the larger thin client's data"; Resize-Partition -DriveLetter C -Size ($newOffset - $c.Offset) }
     $new = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq $newOffset }
     if (-not $new) { $new = New-Partition -DiskNumber $r.disk -Offset $newOffset -Size ([int64]($growToMB - 1) * 1MB) }
-    # P296: no drive letter, hidden right after the format (as a new setup)
-    Set-Partition -DiskNumber $new.DiskNumber -PartitionNumber $new.PartitionNumber -NoDefaultDriveLetter $true
-    Format-Volume -Partition $new -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false | Out-Null
+    $newOffset = [int64]$new.Offset
+    # P296: no drive letter, hidden right after the format (as a new setup); by its place, never its number
+    Set-Part $r.disk $newOffset @{ NoDefaultDriveLetter = $true }
+    Format-Volume -Partition (Find-Part $r.disk $newOffset) -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false | Out-Null
     Hide-TcData $new
     Set-Field $r partition_offset $newOffset
     $r | Add-Member -Force partition_size ([int64]$new.Size)
@@ -396,7 +504,10 @@ function Read-RunningVersion($r) {
     } finally { Set-TcDataType $r $type }
     $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
     return (Plain-Version $boot["version_$($good.ToLower())"])
-  } catch { Note "the running version could not be read: $_"; return '' }
+  } catch {
+    if ("$_" -like 'LAYOUT:*') { throw }   # the disk did not look as expected: stop, never go on
+    Note "the running version could not be read: $_"; return ''
+  }
 }
 function Ask-Choice($prompt, $allowed) {
   $answer = (Read-Host $prompt).Trim()
@@ -558,10 +669,7 @@ if ($upgrade) {
   Grow-TcData $upgrade
   $part = Get-Partition -DiskNumber $upgrade.disk | Where-Object { $_.Offset -eq [int64]$upgrade.partition_offset }
   if (-not $part) { throw 'The TC_DATA partition is not at the place the record names: not touched.' }
-  $hidden = $part.IsHidden
-  if ($hidden) { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $false }
-  $letter = Free-Letter
-  Add-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
+  $letter = (Mount-TcData $part).Substring(0, 1)   # P296: by its place, never its number; hidden again below
   try {
     $d = "$($letter):"
     $label = (Get-Volume -DriveLetter $letter).FileSystemLabel
@@ -632,8 +740,7 @@ if ($upgrade) {
     $boot['trial'] = $idle; $boot['tries'] = '2'; $boot["version_$($idle.ToLower())"] = $version
     Write-GrubEnv $envPath $boot
   } finally {
-    Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
-    if ($hidden) { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $true }
+    Hide-TcData $part
   }
   if ($upgrade.entry) {
     & bcdedit /set $upgrade.entry description $bootName | Out-Null   # an entry made before P206 is renamed
@@ -730,10 +837,18 @@ try {
   $c = Get-Partition -DriveLetter C
   $offset = [int64][math]::Ceiling(($c.Offset + $c.Size) / 1MB) * 1MB
   # P296: no drive letter from the start (no -AssignDriveLetter, no default letter), hidden right after the format.
+  # P296 (19 December 2026): from here TC_DATA is found by its place on the disk only, never by Windows' partition
+  # number (see "partitions by place"), and the disk's other partitions (EFI, MSR, C:, Recovery) are checked unchanged
+  # after every step.
+  $layout = Get-Layout $c.DiskNumber
   $part = New-Partition -DiskNumber $c.DiskNumber -Offset $offset -Size ([int64]($PartitionMB - 1) * 1MB)
   $rec.partition_offset = $part.Offset; $rec.partition_size = $part.Size; $rec.stage = 'partition'; Save-Record
-  Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -NoDefaultDriveLetter $true
-  $vol = Format-Volume -Partition $part -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false
+  $tcAt = [int64]$part.Offset
+  Assert-Layout $layout @(Get-Layout $c.DiskNumber | Where-Object { $_.Offset -ne $tcAt }) 0 @{}
+  Set-Part $c.DiskNumber $tcAt @{ NoDefaultDriveLetter = $true }
+  $layout = Get-Layout $c.DiskNumber
+  $vol = Format-Volume -Partition (Find-Part $c.DiskNumber $tcAt) -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false
+  Assert-Layout $layout (Get-Layout $c.DiskNumber) $tcAt @{}
   Hide-TcData $part
   $d = Mount-TcData $part
   try {
@@ -759,7 +874,7 @@ try {
     Hide-TcData $part   # P296: the letter goes and it is hidden again, also when a step above failed
   }
   # P223: systemd-boot's XBOOTLDR partition (its type), where systemd-boot reads its lines and the system's kernel
-  Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -GptType $xbootldrType
+  Set-PartType $c.DiskNumber $tcAt $xbootldrType   # P296: diskpart, by its place, the disk checked after
 
   # ---- 4. boot files on the EFI partition ----
   $letter = Free-Letter

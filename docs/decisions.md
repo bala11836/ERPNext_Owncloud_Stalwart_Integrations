@@ -11120,6 +11120,13 @@ check themselves in keep their existing workflows.
 - **Limits on record:** the office desktop option runs one desk; no touchpads or touch screens in desks; the host does
   not dim an idle desk's monitor; sound only with sound drivers in the image; the P258 restart notice is not shown in
   desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).
+- **Update, 18 December 2026** (owner, the correction agreed with exception PP23 for QEMU's open issues: "switch off
+  the QEMU parts the desks don't use"): `-global kvm-apic.vapic=false` on every desk; QEMU's optional modules no desk or
+  build VM loads are taken out of the image (PipeWire, PulseAudio, JACK, SDL, OSS and D-Bus audio; USB redirection;
+  the smart-card reader; SDL, curses, D-Bus and EGL-headless screens; braille; s390x; UEFI variables; the setuid bridge
+  helper; vhost-user-gpu). 9p, the SD card controller and the guest agent were never in a desk (`-nodefaults`; no
+  qemu-guest-agent package). Kept, because the desks use them: the user network (slirp), virgl, USB host passthrough,
+  ALSA and GTK. Guide `docs/guides/thin-clients.md` section 14 ("Only what the desks use").
 - **Alternatives set aside:** two seats in one screen manager (lighter, weaker separation, no per-desk identity);
   splitting the graphics chip (GVT-g, SR-IOV, vGPU: unmaintained, out-of-tree or paid); a bridged network for desks
   (needs the host's network rebuilt, does not work over Wi-Fi); SPICE or VNC viewers on the host (another layer to

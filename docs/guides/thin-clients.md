@@ -2207,6 +2207,13 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   4 GB each); a desk gives unused memory back (balloon free page reporting).
 - **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
   PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
+- **Only what the desks use** (owner, 18 December 2026, the correction of exception PP23): a desk's QEMU has only the
+  devices named in `tchost.qemu_command` (`-nodefaults`: no 9p file sharing, SD card, smart card or QXL; no guest
+  agent; VAPIC off), and the image carries none of QEMU's optional parts that no desk or build VM loads (the other
+  audio outputs such as PipeWire, USB redirection, the smart-card reader, the other screens, the bridge helper;
+  `customize.sh`). Kept because the desks use them: the user network (slirp: the desk's only network), virtio
+  graphics with virgl (3D when the PC has a render node; a desk that fails with it starts without), USB host
+  passthrough (each seat's keyboard, mouse, Bluetooth and sound), ALSA sound (desk 1) and the GTK screen.
 - **The screens (agreed with the owner, 17 December 2026; no other text is shown):**
 
 | Situation | Text | Choices |

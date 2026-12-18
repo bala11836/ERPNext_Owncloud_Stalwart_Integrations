@@ -520,10 +520,12 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
     controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
     host (virtio-serial, agent), its Bluetooth channel (bt: the PC's controller while the host lends it to this desk,
     tcbt.py) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
-    and runs under its seccomp sandbox. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
+    and runs under its seccomp sandbox. Nothing else: -nodefaults leaves out every device not named here (no 9p file
+    sharing, SD card, smart card, QXL or sound but desk 1's), VAPIC is off and there is no guest agent. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
     a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
     cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
+           '-global', 'kvm-apic.vapic=false',   # no VAPIC option ROM (PP23's correction; APIC virtualisation does it)
            '-smp', str(cpus), '-m', f'{mem_mb}M', '-nodefaults', '-no-user-config',
            '-uuid', ids['uuid'],
            '-smbios', f"type=1,manufacturer=Unformat,product=Thin client desk {desk},serial={ids['system_serial']}",

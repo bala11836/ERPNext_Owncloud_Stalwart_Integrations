@@ -446,6 +446,13 @@ class DeskVM(unittest.TestCase):
         self.assertIn('virtio-vga-gl', self.command(gl=True))
         self.assertEqual(cmd[cmd.index('-name') + 1], 'desk-2,process=thinclient-desk-2')
         self.assertNotIn('hostfwd', joined, 'nothing of the desk is reachable through the host')
+        # PP23's correction (owner, 18 December 2026): only the devices named; no VAPIC, 9p, SD card, smart card,
+        # USB redirection, guest agent or other audio
+        self.assertEqual(cmd[cmd.index('-global') + 1], 'kvm-apic.vapic=false')
+        self.assertIn('-nodefaults', cmd)
+        for absent in ('virtfs', '9p', 'sdhci', 'usb-ccid', 'usb-redir', 'qxl', 'guest-agent', 'qga', 'pipewire', 'pa,',
+                       'spice', 'vhost-user'):
+            self.assertNotIn(absent, ' '.join(self.command(audio=True, gl=True, bt='/run/b.sock')))
         self.assertEqual(cmd[cmd.index('-serial') + 1], 'none', 'no console on a real thin client')
         test = self.command(console_log='/run/thinclient/host/desk2-console.log')
         self.assertEqual(test[test.index('-serial') + 1], 'file:/run/thinclient/host/desk2-console.log')
@@ -735,6 +742,13 @@ class Units(unittest.TestCase):
                        'qemu-system-x86_64'):
             self.assertIn(needed, text)
         self.assertNotIn('enable thinclient-host-screen', text)
+        # PP23's correction: QEMU's unused parts are taken out of the image, the ones the desks use are checked
+        for gone in ('audio-pipewire', 'audio-pa', 'audio-jack', 'hw-usb-redirect', 'hw-usb-smartcard', 'ui-sdl',
+                     'qemu-bridge-helper', 'vhost-user-gpu'):
+            self.assertIn(gone, text[text.index('for m in audio-pipewire'):text.index('for m in audio-alsa')])
+        kept = text[text.index('for m in audio-alsa'):]
+        for needed in ('audio-alsa', 'ui-gtk', 'ui-opengl', 'hw-usb-host', 'hw-display-virtio-vga-gl'):
+            self.assertIn(needed, kept[:kept.index('done')])
         self.assertIn('qemu-system-gui', tc.CORE_PACKAGES)
         self.assertIn('qemu-system-x86', tc.CORE_PACKAGES)
 

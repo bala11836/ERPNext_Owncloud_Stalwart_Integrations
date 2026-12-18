@@ -97,6 +97,22 @@ echo "== the host for desk VMs (P281): the host screen's user and each desk's QE
 chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
 in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P281)" >&2; exit 1; }
 in_root test -e /usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so || { echo "customize.sh: QEMU's screen (qemu-system-gui) is missing (P281)" >&2; exit 1; }
+# QEMU's optional parts the desks and the build VM never load, taken out so their flaws cannot apply (owner, 18 December
+# 2026, PP23's correction): the other audio outputs (PipeWire, PulseAudio, JACK, SDL, OSS, D-Bus; the desks use ALSA),
+# USB redirection over the network and the smart-card reader (the desks take whole USB devices, hw-usb-host), the other
+# screens (SDL, curses, D-Bus, EGL headless; the desks use GTK), the braille display, s390x and UEFI variables (direct
+# kernel boot), the network bridge helper (setuid; the desks use QEMU's user network) and the external GPU process.
+# Kept: ALSA, GTK and OpenGL, the virtio graphics (virgl when the PC has a render node), USB host passthrough.
+QEMU_MODULES=/usr/lib/x86_64-linux-gnu/qemu
+for m in audio-pipewire audio-pa audio-jack audio-sdl audio-oss audio-dbus hw-usb-redirect hw-usb-smartcard \
+         ui-sdl ui-curses ui-dbus ui-egl-headless chardev-baum hw-s390x-virtio-gpu-ccw hw-uefi-vars; do
+  rm -f "$root$QEMU_MODULES/$m.so"
+done
+rm -f "$root/usr/lib/qemu/qemu-bridge-helper" "$root/usr/lib/qemu/vhost-user-gpu"
+for m in audio-alsa ui-gtk ui-opengl hw-usb-host hw-display-virtio-vga hw-display-virtio-vga-gl hw-display-virtio-gpu \
+         hw-display-virtio-gpu-gl hw-display-virtio-gpu-pci hw-display-virtio-gpu-pci-gl; do
+  in_root test -e "$QEMU_MODULES/$m.so" || { echo "customize.sh: QEMU's $m is missing (P281)" >&2; exit 1; }
+done
 in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
   --groups video,render tchost
 for n in 1 2 3 4; do

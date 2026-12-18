@@ -10996,7 +10996,8 @@ check themselves in keep their existing workflows.
 - **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
   bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
   name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
-  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. ~~Same on PC and thin client~~
+  (*replaced* 18 December 2026: thin clients only, see "Editor: file tabs on thin clients only" below); no other
   screen text.
 - **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
   opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
@@ -11450,3 +11451,27 @@ check themselves in keep their existing workflows.
   address is already known (the PC is waiting for that server's approval code), the first-start page shows only
   "Asking <address> for this PC's approval code…" and "Type another address", without "Type your company's server
   address, as your administrator gave it."; with no address known the page is as before.
+
+### Editor: file tabs on thin clients only; a PC opens each file in a new browser tab — P277 (owner, 18 December 2026)
+
+- **Why:** the owner's correction of P277 (18 December 2026): "tabbed editor i asked only in thinstation. looks like
+  miscommunication. on OS browser dont need it". P277 had been built and released for PCs and thin clients alike.
+- **Decision (owner, answer "A"):** the Desk's file tabs (tab row, ▦ tiles, Alt+PageUp / Alt+PageDown) appear only
+  on thin clients, known by P219's mark (`?thinclient=1`, kept in that browser), the one the Web button uses; no new
+  mark. On a PC each file Drive opens from its page in the Desk goes to a new browser tab at Drive's own address for
+  it, and Drive's page stays where it was; the browser's own tabs do the switching. On a PC Alt+PageUp / Alt+PageDown
+  do nothing in the Desk. Thin clients keep everything as it was. No new screen text. *Replaces* P277's "Same on PC
+  and thin client" (16 December 2026).
+- **How:** the Desk runs its P277 block only on a thin client; on a PC it tells Drive's page once, when that page is
+  ready, "new-tabs". Drive's router guard (`beforeEach`) then opens a file in a new browser tab itself, in the check
+  that runs on the person's click, so pop-up blockers let it through, and cuts the new tab's `opener`. If the browser
+  gives no tab back (blocked anyway), the file opens in Drive's page as before P277. Drive never waits for the Desk
+  on a PC (no two-second fallback). Drive's script gets a new file name (`workspace-20261218-p277b.js`).
+- **Alternatives set aside:** the Desk opening the new tab on Drive's "open-file" question (the click happened in
+  Drive's frame, so a tab opened by the Desk after a round of messages can be blocked as a pop-up); Drive asking the
+  Desk each time (a wait on every open, and the same blocker risk).
+- **Not changed:** the editor still takes Alt+PageUp / Alt+PageDown on a PC (P275: they no longer switch sheets) and
+  only tells the page around it, which on a PC does nothing with them.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
+  DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.

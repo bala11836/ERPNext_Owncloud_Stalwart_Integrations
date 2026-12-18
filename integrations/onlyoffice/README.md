@@ -87,7 +87,7 @@ Editor (this module, `editor-wopi.ejs`):
   recently (Drive's `workspace.js`, register DRIVE-1).
 - **Sheet keys (P275):** Alt+Home / Alt+End previous and next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
   lists, pick from list, filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the
-  editor for its file tabs (P277); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
+  editor for its file tabs (P277; thin clients only since 18 December 2026, on a PC they do nothing); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
   not in ONLYOFFICE; guide `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):

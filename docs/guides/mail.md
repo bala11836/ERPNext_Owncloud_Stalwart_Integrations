@@ -117,6 +117,10 @@ through sender-only service accounts. Every message is kept in an archive.
 - **Stalwart 1.2.4** (owner, 14 December 2026, P254: "no waiting"): two high-severity flaws in reading inbound
   report mails are fixed there. The upgrade adds two administrator permissions through one start with the
   role-permission update; people's permissions do not change. Six medium and low flaws stay open until 1.3.0.
+- **Stalwart 1.3.1** (owner, 17 December 2026, P292: "ok", released in the 18 December batch): two high-severity flaws
+  (reading message headers; certificate checks on outgoing mail for some MTA-STS domains) and every medium and low
+  flaw open at 1.2.4 are fixed there. One start with the role-permission update adds booking, poll and video
+  permissions; their public pages are not reachable through our addresses, and people's mail use does not change.
 - **No password from the internet** (P168; owner, 4 December 2026, "include 245"): the mail server accepts a
   password only over the private network. People and our apps sign in with tokens and are not affected; the
   administrator's way in stays on the private entry point.

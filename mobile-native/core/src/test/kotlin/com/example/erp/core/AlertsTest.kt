@@ -444,4 +444,57 @@ class AlertsTest {
         assertEquals("one went and one came", "2 waiting for you", Alerts.missed(setOf(mark(1), mark(3)), AlertState(), two))
         assertEquals(null, Alerts.missed(emptySet(), AlertState(), emptySet()))
     }
+
+    // b129: "Remind me later" for one thing on its own.
+
+    @Test
+    fun b129_aSnoozeIsKeptAsMarkTimeAndSort_andAnUnreadableOneIsDropped() {
+        val one = Snooze(mark(1), 1_765_000_000_000, About.ATTENDANCE)
+        assertEquals("${mark(1)}=1765000000000=attendance", Snoozes.write(one))
+        assertEquals(mapOf(mark(1) to one), Snoozes.read(setOf(Snoozes.write(one))))
+        assertEquals(Snooze(mark(2), 5, null), Snoozes.read(setOf("${mark(2)}=5=")).values.single())
+        // Not a server mark, no time, a damaged time, too many parts: dropped (the thing still waits in Inbox).
+        assertEquals(emptyMap<String, Snooze>(), Snoozes.read(setOf("sheet:FAE-2=5=", "${mark(3)}==", "${mark(3)}=-5=", "${mark(3)}=99999999999999999999=", "${mark(3)}=5=a=b", "${mark(3)}=0=")))
+        // More than the most: the soonest are kept.
+        val many = (1..Snoozes.MAX + 1).map { Snoozes.write(Snooze(mark(it), it.toLong())) }.toSet()
+        assertEquals((1..Snoozes.MAX).map { mark(it) }.toSet(), Snoozes.read(many).keys)
+    }
+
+    @Test
+    fun b129_addingKeepsEachThingApart_movesTheSameOne_andStopsAtTheMost() {
+        val first = Snoozes.add(emptyMap(), mark(1), 10, null)!!
+        val second = Snoozes.add(first, mark(2), 20, About.LEAVE)!!
+        assertEquals(setOf(mark(1), mark(2)), second.keys)
+        assertEquals(30L, Snoozes.add(second, mark(1), 30, null)!![mark(1)]!!.at)
+        assertEquals(null, Snoozes.add(emptyMap(), "not-a-mark", 10, null))
+        assertEquals(null, Snoozes.add(emptyMap(), null, 10, null))
+        val full = (1..Snoozes.MAX).associate { mark(it) to Snooze(mark(it), it.toLong()) }
+        assertEquals(null, Snoozes.add(full, mark(99), 10, null))
+        assertEquals(5L, Snoozes.add(full, mark(1), 5, null)!![mark(1)]!!.at)
+    }
+
+    @Test
+    fun b129_aRemovalEndsTheThingsReminder_aLateOrDamagedOneDoesNot() {
+        val waiting = AlertState(deciding = setOf(mark(1)), seqs = mapOf(mark(1) to 200L))
+        fun ended(data: Map<String, String>, before: AlertState = waiting) = Snoozes.endedBy(data, before, Alerts.handle(data, before).first)
+        assertEquals(mark(1), ended(remove(1)))
+        assertEquals("a late removal", null, ended(remove(1) + ("seq" to "100")))
+        assertEquals("a damaged seq", null, ended(remove(1) + ("seq" to "x")))
+        assertEquals("a thing the phone had no alert for", mark(2), ended(remove(2)))
+        assertEquals(null, ended(remove(2) + ("seq" to "x")))
+        assertEquals(null, ended(approval(1)))
+    }
+
+    @Test
+    fun b129_theReminderOfOneThingRingsWithFixedWordsAndOpensIt() {
+        val show = Snoozes.due(Snooze(mark(1), 5, About.PAYMENT))
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Reminder: an approval is still waiting", Strength.RING, item = mark(1), about = About.PAYMENT), show)
+    }
+
+    @Test
+    fun b129_ringsAgainSaysTheTime_andTheDayWhenItIsNotToday() {
+        val now = java.time.LocalDateTime.of(2026, 12, 17, 13, 40)
+        assertEquals("Rings again at 15:40", Snoozes.ringsAgain(now.plusHours(2), now))
+        assertEquals("Rings again on 18 Dec 00:40", Snoozes.ringsAgain(now.plusHours(11), now))
+    }
 }

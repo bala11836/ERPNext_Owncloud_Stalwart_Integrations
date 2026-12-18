@@ -170,6 +170,10 @@ object AlertCenter {
     const val ACTION_STOP = "com.example.erp.app.ALERT_STOP"
     const val ACTION_REMIND = "com.example.erp.app.ALERT_REMIND"
     const val ACTION_REMIND_DUE = "com.example.erp.app.ALERT_REMIND_DUE"
+
+    /** b129: one thing's own reminder came due; its mark is the intent's data (one alarm per mark). */
+    const val ACTION_SNOOZE_DUE = "com.example.erp.app.ALERT_SNOOZE_DUE"
+    private const val SNOOZE_SCHEME = "snooze"
     const val OPEN_ITEM = "open-item"
     const val OPEN_START = "open-start"
     const val ITEM = "item"
@@ -191,11 +195,18 @@ object AlertCenter {
     /** A test build waits minutes, not hours ([remindMs]): its buttons and notes say so (walk F8). */
     fun remindShort(hours: Int = SettingsInUse.now.remindHours): String = if (BuildConfig.DEBUG) "Remind in ${minutes(hours)} (test)" else Alerts.remindShort(hours)
 
+    /** The ring page's button: a test build says it waits minutes ("Remind in 2 minutes (test)"); a real build's words stay. */
+    fun remindLabel(hours: Int = SettingsInUse.now.remindHours): String = if (BuildConfig.DEBUG) remindShort(hours) else Alerts.remindLabel(hours)
+
     fun remindNote(hours: Int): String = Alerts.remindNote(hours) + if (BuildConfig.DEBUG) " Test build: it comes back after ${minutes(hours)}." else ""
 
     private fun minutes(hours: Int) = if (hours == 1) "1 minute" else "$hours minutes"
     private const val REMIND_AT = "remind-at"
     private const val REMIND_ASKED = "remind-asked"
+    private const val SNOOZES = "snoozes"
+
+    /** b129: the one thing the approvals' ringing entry rings for now ("" for several, or none). */
+    private const val RINGING = "ringing-item"
     private const val TOKEN = "token"
     private const val REFUSED = "refused-asks"
     private const val ASK_SEEN = "ask-seen"
@@ -369,6 +380,7 @@ object AlertCenter {
         manager.notify(entryId(alert), entry(context, alert).build())
         if (alert.strength != Strength.RING) return
         manager.notify(ringId(alert), ring(context, alert).build())
+        if (!alert.test && alert.slot == Slot.DECIDE) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putString(RINGING, alert.item.orEmpty()) }
         // A locked or dark phone gets the full page from the phone itself. A phone in use gets only the banner,
         // unless the person allowed this app to open over other apps: then the same page is opened here.
         if (page && onTop(context) == true && inUse(context) && pageDue(context)) runCatching { context.startActivity(page(context, alert)) }
@@ -418,6 +430,8 @@ object AlertCenter {
             putStringSet("seqs", after.seqs.map { (mark, seq) -> "$mark=$seq" }.toSet())
             putString("several", after.several)
         }
+        // b129: a thing taken off what waits takes its own reminder with it.
+        com.example.erp.core.Snoozes.endedBy(data, before, after)?.let { unsnooze(context, it) }
         val manager = NotificationManagerCompat.from(context)
         when (action) {
             is AlertAction.Remove -> {
@@ -502,7 +516,8 @@ object AlertCenter {
     private fun ring(context: Context, alert: AlertAction.Show): NotificationCompat.Builder {
         val id = ringId(alert)
         val page = PendingIntent.getActivity(context, id, page(context, alert), FLAGS)
-        fun tap(action: String) = PendingIntent.getBroadcast(context, id, Intent(context, AlertReceiver::class.java).setAction(action).putExtra(SLOT, alert.slot.name).putExtra(TEST, alert.test), FLAGS)
+        // b129: "Remind" carries the one thing that rang (none when several did), so it is reminded of on its own.
+        fun tap(action: String) = PendingIntent.getBroadcast(context, id, Intent(context, AlertReceiver::class.java).setAction(action).putExtra(SLOT, alert.slot.name).putExtra(TEST, alert.test).putExtra(ITEM, alert.item).putExtra(ABOUT, alert.about?.code), FLAGS)
         val builder = NotificationCompat.Builder(context, AlertKind.APPROVALS.id)
             .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(alert.words)
@@ -541,6 +556,7 @@ object AlertCenter {
     private fun noReminders(context: Context): Boolean {
         if (remindOffered()) return false
         stopReminding(context)
+        for (mark in snoozed(context).keys) unsnooze(context, mark)
         return true
     }
 
@@ -630,11 +646,17 @@ object AlertCenter {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove(REMIND_AT); remove(REMIND_ASKED) }
     }
 
-    /** "Remind me later" (B47): the ringing stops now and comes back, again and again, until nothing waits. */
+    /**
+     * "Remind me later" (B47): the ringing stops now and comes back, again and again, until nothing waits. b129: when
+     * one thing rang ([item], the server's mark), it is reminded of on its own and its reminder opens it; several
+     * (no [item]), or more than [com.example.erp.core.Snoozes.MAX] kept already: the list's one reminder, as before.
+     */
     @Synchronized
-    fun remindLater(context: Context, slot: Slot, asked: Boolean = false) {
-        stopRing(context, slot)
+    fun remindLater(context: Context, slot: Slot, asked: Boolean = false, item: String? = null, about: About? = null) {
+        // b129: a reminder of one thing stops only that thing's ringing: a newer alert ringing now keeps ringing.
+        if (item == null || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(RINGING, null) == item) stopRing(context, slot)
         if (noReminders(context)) return
+        if (slot == Slot.DECIDE && snooze(context, item, about)) return
         if (asked) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(REMIND_ASKED, true) }
         setReminder(context, System.currentTimeMillis() + remindMs())
     }
@@ -652,12 +674,73 @@ object AlertCenter {
         if (waiting.deciding.isEmpty() && waiting.several == null) stopReminding(context) else setReminder(context, System.currentTimeMillis() + remindMs())
     }
 
-    /** The phone forgets its alarms when it restarts: a reminder that was running is set again. */
+    /** The phone forgets its alarms when it restarts: a reminder that was running is set again, and each thing's own. */
     @Synchronized
     fun afterRestart(context: Context) {
         if (noReminders(context)) return
         val at = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(REMIND_AT, 0L)
         if (at > 0L) setReminder(context, maxOf(at, System.currentTimeMillis() + 60_000L))
+        for (one in snoozed(context).values) alarm(context, one.mark, maxOf(one.at, System.currentTimeMillis() + 60_000L))
+    }
+
+    /** b129: the things reminded of one by one, by their mark ([com.example.erp.core.Snoozes]). */
+    @Synchronized
+    fun snoozed(context: Context): Map<String, com.example.erp.core.Snooze> =
+        com.example.erp.core.Snoozes.read(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(SNOOZES, emptySet()).orEmpty())
+
+    private fun keepSnoozes(context: Context, kept: Map<String, com.example.erp.core.Snooze>) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet(SNOOZES, kept.values.map(com.example.erp.core.Snoozes::write).toSet()) }
+
+    /** One alarm per mark: the phone tells them apart by the intent's data. */
+    private fun snoozeAlarm(context: Context, mark: String) =
+        PendingIntent.getBroadcast(context, 401, Intent(context, AlertReceiver::class.java).setAction(ACTION_SNOOZE_DUE).setData(android.net.Uri.fromParts(SNOOZE_SCHEME, mark, null)), FLAGS)
+
+    private fun alarm(context: Context, mark: String, at: Long) =
+        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, snoozeAlarm(context, mark))
+
+    /** b129: [mark] rings again after the set hours (minutes in a test build); false when it cannot be kept on its own. */
+    @Synchronized
+    fun snooze(context: Context, mark: String?, about: About?): Boolean {
+        if (!remindOffered() || mark == null) return false
+        val at = System.currentTimeMillis() + remindMs()
+        val kept = com.example.erp.core.Snoozes.add(snoozed(context), mark, at, about) ?: return false
+        keepSnoozes(context, kept)
+        alarm(context, mark, at)
+        return true
+    }
+
+    /** b129: [mark] is decided or no longer waits: its own reminder goes. */
+    @Synchronized
+    fun unsnooze(context: Context, mark: String) {
+        val kept = snoozed(context)
+        context.getSystemService(AlarmManager::class.java).cancel(snoozeAlarm(context, mark))
+        if (mark in kept) keepSnoozes(context, kept - mark)
+    }
+
+    /**
+     * b129: Inbox read the whole list now: a reminder of a thing not in it goes (decided elsewhere, its removal lost).
+     * Only one already set, at the same time, when the reading began ([before]): one set or moved since may be newer.
+     */
+    @Synchronized
+    fun keepSnoozedOnly(context: Context, before: Map<String, Long>, listed: Set<String>) {
+        for ((mark, one) in snoozed(context)) if (mark !in listed && before[mark] == one.at) unsnooze(context, mark)
+    }
+
+    /**
+     * b129: one thing's reminder came due: it rings for that thing (its tap opens it). As [remindDue]: a thing the phone
+     * knows to be waiting (an alert came for it, no removal since) is reminded of again and again; one asked for inside
+     * the app that the phone has no alert for rings once and ends, since the phone cannot learn when it is decided.
+     */
+    @Synchronized
+    fun snoozeDue(context: Context, mark: String?) {
+        if (noReminders(context) || mark == null) return
+        val one = snoozed(context)[mark] ?: return
+        if (!PhoneLock.hasKey(context)) return unsnooze(context, mark)
+        show(context, com.example.erp.core.Snoozes.due(one), page = true) // the person asked for this reminder
+        if (mark !in state(context).deciding) return unsnooze(context, mark)
+        val next = System.currentTimeMillis() + remindMs()
+        keepSnoozes(context, snoozed(context) + (mark to one.copy(at = next)))
+        alarm(context, mark, next)
     }
 
     /** Sign-out and a lost key: every alert goes, and what was remembered about them. */
@@ -665,6 +748,7 @@ object AlertCenter {
     fun clear(context: Context) {
         RingActivity.close(null)
         context.getSystemService(AlarmManager::class.java).cancel(reminder(context))
+        for (mark in snoozed(context).keys) context.getSystemService(AlarmManager::class.java).cancel(snoozeAlarm(context, mark))
         NotificationManagerCompat.from(context).cancelAll()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         changedAt.clear()
@@ -826,8 +910,9 @@ class AlertReceiver : BroadcastReceiver() {
         when (intent.action) {
             AlertCenter.ACTION_SHOW -> AlertCenter.receive(context, AlertCenter.scheduled(intent))
             AlertCenter.ACTION_STOP -> if (intent.getBooleanExtra(AlertCenter.TEST, false)) AlertCenter.stopTest(context) else slot?.let { AlertCenter.stopRing(context, it) }
-            AlertCenter.ACTION_REMIND -> slot?.let { AlertCenter.remindLater(context, it, asked = true) }
+            AlertCenter.ACTION_REMIND -> slot?.let { AlertCenter.remindLater(context, it, asked = true, intent.getStringExtra(AlertCenter.ITEM), About.of(intent.getStringExtra(AlertCenter.ABOUT))) }
             AlertCenter.ACTION_REMIND_DUE -> AlertCenter.remindDue(context)
+            AlertCenter.ACTION_SNOOZE_DUE -> AlertCenter.snoozeDue(context, intent.data?.schemeSpecificPart)
             Intent.ACTION_BOOT_COMPLETED -> AlertCenter.afterRestart(context)
         }
     }

@@ -1107,4 +1107,22 @@ class ServerApprovalsTest {
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
+
+    /** b129: on a payment's page the look and the server's actions are at the foot, on screen; a decision done is in "Done today". */
+    @Test
+    fun b129_thePaymentsDecisionsAreInTheBar_andADecisionDoneIsInDoneToday() {
+        openItem()
+        absent("with your fingerprint")
+        compose.onNode(hasText("I have looked at everything above") and hasClickAction()).assertIsDisplayed().performClick()
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).assertIsDisplayed()
+        // Not offered by this frame (no reminders given): no reminder on the page.
+        absent(AlertCenter.remindLabel())
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).performClick()
+        waitSent(1)
+        waitFor("Done: Approve.")
+        tap("Back to the list")
+        waitFor("Done today")
+        shown("Approved ")
+        absent("Reject with your fingerprint")
+    }
 }

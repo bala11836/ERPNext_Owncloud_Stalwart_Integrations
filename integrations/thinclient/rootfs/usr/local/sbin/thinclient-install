@@ -459,12 +459,12 @@ def choose(found, bundle):
         say(f"The thin client is on {describe(found['disk'])} ({ORIGINS.get(found['origin'], 'set up')}).")
         say(f"  Installed: {found['version'] or 'unknown'} \u00b7 This stick: {mine}")
     if found['bitlocker']:
-        say('This PC uses BitLocker: nothing is changed from the stick. Start Windows, open the stick\'s TC_INSTALL drive '
+        say('This PC uses BitLocker: nothing is changed from the stick. Start Windows, open the installer stick '
             'and run install.cmd as administrator: it offers the same choice (and suspends BitLocker for one restart).')
         return 1
     if found['part'] is None:
-        say('Its TC_DATA partition was not found: nothing is changed from the stick. Remove it inside the PC\'s own '
-            'system with the uninstaller on the stick\'s TC_INSTALL drive.')
+        say('The thin client\'s data was not found: nothing is changed from the stick. Remove it inside the PC\'s own '
+            'system with the uninstaller on the installer stick.')
         return 1
     if part_way:
         say()
@@ -561,9 +561,9 @@ def do_install(devices, medium, bundle):
     say()
     say(f'On {describe(dev)}:')
     if kind == 'blank':
-        say(f'  - a new GPT partition table, an EFI partition ({ESP_MB} MB) and TC_DATA ({size} MB)')
+        say(f'  - a new GPT partition table, an EFI partition ({ESP_MB} MB) and the thin client\'s data ({size} MB)')
     else:
-        say(f'  - TC_DATA ({size} MB) in the unallocated space; the EFI partition is used as it is')
+        say(f'  - the thin client\'s data ({size} MB) in the unallocated space; the EFI partition is used as it is')
     if size < PARTITION_MB:
         say(f'    ({size} MB holds two versions of today\'s size; a later, larger version may need it set up again)')
     say('  - the signed boot files in \\EFI\\thinclient (systemd-boot), its settings in \\loader\\loader.conf')

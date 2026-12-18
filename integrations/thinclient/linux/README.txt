@@ -66,7 +66,8 @@ If something goes wrong
   stopped part-way. It has to be removed before it can be set up again." and offers 1 Remove or 2 Cancel (P296);
   Remove undoes only what was made. The uninstall above does the same.
 - Failures show one line: "It did not work. Nothing was changed.", "The update did not finish. The thin client still
-  starts its previous version.", or "The removal did not finish. Run it again to complete it." The details, and the
+  starts its previous version." (both followed by "Run the installer again, or tell IT."), or "The removal did not
+  finish. Run it again to complete it." The details, and the
   tools' own error output, are in install-errors.log beside the record (/var/lib/thinclient). A dry run shows them.
 - After a system update the PC starts Linux again: a small service (thinclient-bootorder) puts the thin client first
   again when Linux starts; the restart after that is the thin client.

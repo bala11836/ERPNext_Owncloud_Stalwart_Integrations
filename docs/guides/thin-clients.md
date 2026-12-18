@@ -350,12 +350,16 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   | Situation | On the screen | Next step |
   |---|---|---|
   | A setup stopped part-way (record stage not `done`, or a damaged record with leftovers); Windows, Linux and the stick | "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again." then "1. Remove (the PC starts Windows as before)" (Linux and the stick: "...its own system as before") and "2. Cancel"; "Type 1 or 2" | 1 removes it; 2 or anything else: "Stopped. Nothing was changed." Never Upgrade. |
-  | A failure before anything changed, or a setup that failed and was undone | "It did not work. Nothing was changed." | Windows: "Run install.cmd again, or tell IT." |
-  | An upgrade that failed | "The update did not finish. The thin client still starts its previous version." | Windows: "Run install.cmd again, or tell IT." |
-  | An upgrade that failed while a larger TC_DATA was being made, after the old one was deleted (P222; the version before does not start until it is run again) | "The update did not finish." | "Run install.cmd again, or tell IT." |
+  | A failure before anything changed, or a setup that failed and was undone | "It did not work. Nothing was changed." | Windows: "Run install.cmd again, or tell IT."; Linux: "Run the installer again, or tell IT." |
+  | An upgrade that failed | "The update did not finish. The thin client still starts its previous version." | Windows: "Run install.cmd again, or tell IT."; Linux: "Run the installer again, or tell IT." |
+  | An upgrade that failed while a larger TC_DATA was being made, after the old one was deleted (P222, Windows only: Linux grows it in place; the version before does not start until it is run again) | "The update did not finish. Run install.cmd again, or tell IT." (owner's text, 18 December 2026) | (in the text) |
   | A removal that stopped part-way, finishing in Windows a removal started from the stick, or the undo of a failed setup | "The removal did not finish. Run it again to complete it." | (in the text) |
 
-  Progress lines say "the thin client's data", not TC_DATA, and name no device, drive or folder. What failed, the
+  Every on-screen "TC_DATA" says "the thin client's data", and "TC_INSTALL" "the installer stick" (owner, 18 December
+  2026), the stick's install screen (its choice of a disk, its install summary and the part-way screen) and the Linux
+  dry run's own lines included; the stick keeps "TC_INSTALL drive" where it names the drive a person sees in Windows (a dry run shows its log lines with
+  those words; its "would run" lines print the commands as they are); progress lines name no device, drive or folder.
+  The logs keep the technical names. What failed, the
   script's line and the record's stage go to `C:\ProgramData\ThinClient\install-errors.log` (Linux: the same name
   beside the record, `/var/lib/thinclient`, or `/run/thinclient-install` from the stick), with the undo's lines and
   the tools' own error output; `install.cmd` sends PowerShell's error stream there too and shows the general text if

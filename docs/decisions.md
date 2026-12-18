@@ -11443,10 +11443,13 @@ check themselves in keep their existing workflows.
     `System Volume Information`, `$RECYCLE.BIN` and files Windows holds open (logged).
   - The installed version compared with the bundle is the one the PC starts (the good slot in TC_DATA's grubenv), not
     the record; the record is put right.
-- **Open for the owner:** an upgrade that fails while a larger TC_DATA is being made, after the old one was deleted,
-  cannot truthfully say "The thin client still starts its previous version" (it does not until install.cmd is run
-  again): it shows only "The update did not finish." and the next step. Linux has no agreed next-step line, so its
-  failures show the text alone. Text checks for the screen apply to real runs; a Linux dry run shows its details.
+- **Settled by the owner the same day** (after the first build of this): an upgrade that fails while a larger
+  TC_DATA is being made, after the old one was deleted, shows "The update did not finish. Run install.cmd again, or
+  tell IT." (Linux would say "...Run the installer again, or tell IT.", but it grows TC_DATA in place, so the case does
+  not arise there). Linux's next step, wherever Windows shows its own: "Run the installer again, or tell IT." A damaged
+  earlier setup keeps the same Remove/Cancel screen. Every on-screen TC_DATA is "the thin client's data" and TC_INSTALL
+  "the installer stick" (the stick's install screen and the Linux dry run's lines too); the logs keep the names.
+  Pausing an encryption in progress on TC_DATA before deleting it is accepted.
 - **Alternatives set aside:** keeping P271's "Clean up and start again" (a second part-way screen besides the agreed
   one); pausing and wiping a BitLocker TC_DATA (owner: it is removed anyway); comparing versions by the record only.
 - **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Show-Failure`, `$phase`, `Ask-PartWay`,

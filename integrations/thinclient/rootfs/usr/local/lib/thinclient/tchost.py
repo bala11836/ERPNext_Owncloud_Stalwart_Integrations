@@ -35,7 +35,10 @@ approval, private-network node (admin SSH, tc-diag, the build VM's port) and set
 first-start and approval pages on monitor 1, labelled "This PC"; an already-installed PC keeps its enrolment, node and
 vault as the host. The desks start once the host has joined.
 
-Desk N starts when its monitor is connected (desk 1 always): a desk with nothing connected takes no resources. Its
+Desk N starts when its monitor is connected (desk 1 always): a desk with nothing connected takes no resources. A
+keyboard belongs to the desk whose screen asked for it (owner, 18 December 2026: bound by a key press, not by the order
+things are plugged in): a desk's monitor without a keyboard shows "Desk N: press any key on the keyboard for this
+screen."; a key on a free keyboard binds it, with the mouse and the rest on its hub or receiver, to that desk. Its
 keyboards and mice are passed to its VM only (the VM takes them whole, evdev grab; the host's own screen ignores every
 input); Bluetooth-only USB adapters and USB sound go to the desk whose seat they are on; the PC's own sound goes to
 desk 1. A Wi-Fi + Bluetooth dongle, any USB network adapter and the PC's built-in Bluetooth stay with the PC; the PC's
@@ -118,6 +121,10 @@ TEXT_FAILED = 'Desk {n} could not start. The other desks keep working. Restart t
 TEXT_LABEL = 'Desk {n}'
 TEXT_SUGGEST = 'This PC can run more desks. Ask your administrator to install the thin client on it.'
 TEXT_THIS_PC = 'This PC'   # owner, 17 December 2026: the host's own first-start and approval pages carry this label
+# Binding a keyboard to a desk by a key press (owner, 18 December 2026; decision log "P281 keyboards by key press").
+TEXT_PRESS_KEY = 'Desk {n}: press any key on the keyboard for this screen.'
+TEXT_PLUG_KEYBOARD = 'Desk {n}: plug in a keyboard and mouse for this screen.'
+PRESS_KEY, PLUG_KEYBOARD = 'press-key', 'plug-keyboard'   # a desk's prompt (thinclient-host writes desk{N}.prompt)
 
 # The host is a thin client of its own too (owner, 17 December 2026: "The PC joins too"): its own enrolment, approval,
 # private-network node and settings. Until it has joined, its monitor 1 shows its own first-start or approval page (the
@@ -599,10 +606,17 @@ def sway_config(desk_output, modes, test=False):
     return '\n'.join(lines) + '\n'
 
 
+def shown(state, prompt=''):
+    """What desk N's bar shows: its prompt for a keyboard (PRESS_KEY, PLUG_KEYBOARD) over "starting" and a running
+    desk; "could not start" over the prompt."""
+    return prompt if prompt in (PRESS_KEY, PLUG_KEYBOARD) and state != 'failed' else state
+
+
 def bar_line(desk, state, width):
-    """One status line of desk N's bar (the i3bar protocol): the agreed text for its state, centred across the monitor;
-    nothing while the desk runs, sleeps or is off."""
-    text = {'starting': TEXT_STARTING, 'failed': TEXT_FAILED}.get(state)
+    """One status line of desk N's bar (the i3bar protocol): the agreed text for its state (shown()), centred across
+    the monitor; nothing while the desk runs, sleeps or is off."""
+    text = {'starting': TEXT_STARTING, 'failed': TEXT_FAILED, PRESS_KEY: TEXT_PRESS_KEY,
+            PLUG_KEYBOARD: TEXT_PLUG_KEYBOARD}.get(state)
     if not text:
         return json.dumps([]) + ','
     return json.dumps([{'full_text': text.format(n=desk), 'min_width': max(1, int(width)), 'align': 'center',
@@ -610,7 +624,7 @@ def bar_line(desk, state, width):
 
 
 def bar_shown(state):
-    return state in ('starting', 'failed')
+    return state in ('starting', 'failed', PRESS_KEY, PLUG_KEYBOARD)
 
 
 # ---------- seats: keyboards, mice, Bluetooth, sound ----------
@@ -748,14 +762,19 @@ def pinned_desk(port, pins, desks):
 
 
 def assign_seats(devices, desks, pins=(), previous=None, builtin_seat=False):
-    """{device_key: desk} for keyboards, mice, Bluetooth adapters and USB sound. In order: a pin (host.seats); the
-    desk a device had (it keeps it while it stays plugged in); devices not on USB and the PC's own Bluetooth go to
-    desk 1; a group (one hub, or one receiver) that already has a desk brings its other devices there; then the complete
-    groups (a keyboard and a mouse on one hub or receiver), in port order, each take the first desk that has neither;
-    then a loose keyboard, mouse, Bluetooth adapter or sound
-    device takes the first desk without one of its kind (desk 1 counts as having the PC's own sound); anything left
-    goes to desk 1. builtin_seat: the PC has a built-in panel (a laptop), so its own keyboard and touchpad are desk 1's
-    seat; on a desktop they are not counted (many show a PS/2 keyboard that is not there)."""
+    """{device_key: desk} for keyboards, mice, Bluetooth adapters and USB sound (owner, 18 December 2026: keyboards are
+    bound to desks by a key press, not by the order they are plugged in). In order:
+      1. a pin (host.seats) always wins;
+      2. a device keeps the desk it was bound to while it stays plugged in (previous: a key press bound it, see
+         Host.bind; unplugging frees it);
+      3. devices not on USB and the PC's own Bluetooth go to desk 1 (a laptop's own keyboard is desk 1's seat; a
+         desktop's PS/2 keyboard and mouse, often shown though nothing is plugged in, do not count as a seat);
+      4. a hub or receiver with a bound member brings its other devices to that desk;
+      5. desk 1 binds by itself when it has no keyboard and exactly one keyboard group (a hub, a receiver or a loose
+         keyboard) is plugged in, so a one-monitor host and a first start need no key press;
+      6. a loose mouse, Bluetooth adapter or sound device (not beside a keyboard) goes to the first desk that has a
+         keyboard and none of its kind (desk 1 counts as having the PC's own sound).
+    Every other keyboard stays free (not in the result) until a key on it binds it to the desk that asks."""
     previous = previous or {}
     out = {}
     order = sorted(devices, key=lambda d: (_natural(d['usb']), d['kind'], d.get('name', '')))
@@ -769,37 +788,70 @@ def assign_seats(devices, desks, pins=(), previous=None, builtin_seat=False):
         elif not dev['usb'] or (dev['kind'] == 'bluetooth' and dev.get('fixed')):
             out[key] = 1
 
+    groups = {}
+    for dev in order:
+        if dev['usb']:
+            groups.setdefault(group_of(dev['usb']), []).append(dev)
+
+    def follow():
+        for _group, members in sorted(groups.items(), key=lambda g: _natural(g[0])):
+            taken = {out[device_key(d)] for d in members if device_key(d) in out}
+            if taken:
+                desk = min(taken)
+                for dev in members:
+                    out.setdefault(device_key(dev), desk)
+
+    follow()
+    keyboard_groups = [g for g, members in groups.items() if any(d['kind'] == 'keyboard' for d in members)]
+    if 1 not in keyboard_desks(out, devices, builtin_seat) and len(keyboard_groups) == 1:
+        members = groups[keyboard_groups[0]]
+        if not any(device_key(d) in out for d in members):
+            for dev in members:
+                out[device_key(dev)] = 1
+    follow()
+
     def kinds_of(desk):
-        # A desktop's own (not USB) keyboard and mouse do not count: many show a PS/2 keyboard that is not there
-        # (virtual PC, 18 December 2026: the first USB hub went to desk 2 because desk 1 seemed to have a seat).
         have = {d['kind'] for d in devices if out.get(device_key(d)) == desk and (d['usb'] or builtin_seat)}
         if desk == 1:
             have.add('sound')
         return have
 
-    groups = {}
-    for dev in order:
-        groups.setdefault(group_of(dev['usb']), []).append(dev)
-    for group, members in sorted(groups.items(), key=lambda g: _natural(g[0])):
-        taken = {out[device_key(d)] for d in members if device_key(d) in out}
-        if taken:
-            desk = min(taken)
-            for dev in members:
-                out.setdefault(device_key(dev), desk)
-            continue
-        kinds = {d['kind'] for d in members}
-        if {'keyboard', 'mouse'} <= kinds:
-            free = [n for n in range(1, desks + 1) if not kinds_of(n) & {'keyboard', 'mouse'}]
-            if free:
-                for dev in members:
-                    out[device_key(dev)] = free[0]
+    with_keyboard = sorted(keyboard_desks(out, devices, builtin_seat))
     for dev in order:
         key = device_key(dev)
-        if key in out:
-            continue
-        free = [n for n in range(1, desks + 1) if dev['kind'] not in kinds_of(n)]
-        out[key] = free[0] if free else 1
+        if key in out or dev['kind'] == 'keyboard' or group_of(dev['usb']) in keyboard_groups:
+            continue                  # a device beside a free keyboard waits for that keyboard's key press
+        free = [n for n in with_keyboard if dev['kind'] not in kinds_of(n)]
+        if free:
+            out[key] = free[0]
     return out
+
+
+def keyboard_desks(seats, devices, builtin_seat=False):
+    """The desks that have a keyboard (a USB one bound to them, or a laptop's own keyboard on desk 1)."""
+    return {seats[device_key(d)] for d in devices
+            if d['kind'] == 'keyboard' and device_key(d) in seats and (d['usb'] or builtin_seat)}
+
+
+def free_keyboards(seats, devices):
+    """USB keyboards bound to no desk yet: a key on one binds it to the desk that asks."""
+    return [d for d in devices if d['kind'] == 'keyboard' and d['usb'] and device_key(d) not in seats]
+
+
+def asking_desk(seats, devices, active, builtin_seat=False):
+    """The desk whose screen asks for a keyboard, or None: the lowest-numbered desk among active (running, its monitor
+    connected) that has no keyboard. One desk asks at a time, so a key press binds to the screen that shows the
+    question; the next desk asks once it is bound."""
+    have = keyboard_desks(seats, devices, builtin_seat)
+    for desk in sorted(active):
+        if desk not in have:
+            return desk
+    return None
+
+
+def prompt_for(seats, devices):
+    """The asking desk's prompt: PRESS_KEY when a free keyboard is plugged in, else PLUG_KEYBOARD."""
+    return PRESS_KEY if free_keyboards(seats, devices) else PLUG_KEYBOARD
 
 
 # ---------- the channel between a desk and the host ----------

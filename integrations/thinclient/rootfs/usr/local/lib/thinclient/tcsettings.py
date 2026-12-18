@@ -161,7 +161,8 @@ DEFAULTS = {
         'desk_memory_mb': 0,         # each desk VM's memory; 0: shared out by the PC's memory (tchost.desk_memory)
         # Devices and monitors pinned to a desk: {"desk": 1-4, "usb": "1-2.3"} (a USB port path, as the support report
         # lists it: every device on that port or a hub behind it) or {"desk": 1-4, "output": "HDMI-A-2"} (a monitor
-        # port). [] = the default: monitors in port order, keyboards and mice by the hub they share, else first come.
+        # port). [] = the default: monitors in port order, keyboards bound by a key press on the screen that asks
+        # (desk 1 by itself with one keyboard), mice and the rest following their keyboard's hub or receiver.
         'seats': [],
         # Bluetooth shared between the desks (owner, 18 December 2026: one Bluetooth adapter per PC; "switch BT to the
         # desk that requires login"; "after 2 minutes"): the longest one desk holds the PC's controller for a phone

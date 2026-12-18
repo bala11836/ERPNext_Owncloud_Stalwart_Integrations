@@ -47,6 +47,7 @@ import tcpower  # noqa: E402
 RUN = tchost.RUN
 SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: this PC's own host settings as last applied (for the next start)
 SECRET = 'secret'                      # on TC_DESKS, root only: the desks' IDs are derived from it
+SEATS_KEPT = 'seats.json'              # on TC_DESKS: which desk each keyboard, mouse and the rest are bound to
 HOST_FILE = '/etc/thinclient/host.json'   # this PC's own host settings (thinclient-settings, tcsettings.files)
 REPORT_FILE = os.path.join(RUN, 'report.txt')
 REPORT_SECONDS = 240                   # how often the host's report file is written (the support report reads it)
@@ -279,6 +280,19 @@ def read_state(desk):
     return (tchost.read_json(os.path.join(RUN, f'desk{desk}.json'), {}) or {}).get('state', 'off')
 
 
+def write_prompt(desk, prompt):
+    """Desk N's question for a keyboard (tchost.PRESS_KEY, PLUG_KEYBOARD) or '' (none)."""
+    tchost.write_json(os.path.join(RUN, f'desk{desk}.prompt.json'), {'prompt': prompt})
+
+
+def read_prompt(desk):
+    return (tchost.read_json(os.path.join(RUN, f'desk{desk}.prompt.json'), {}) or {}).get('prompt', '')
+
+
+def shown(desk):
+    return tchost.shown(read_state(desk), read_prompt(desk))
+
+
 def desk_paths(desk):
     return {'disk': os.path.join(tchost.DESKS_MOUNT, f'desk{desk}.img'),
             'agent': os.path.join(RUN, f'desk{desk}.agent'), 'qmp': os.path.join(RUN, f'desk{desk}.qmp'),
@@ -354,7 +368,7 @@ def cmd_bar(desk, width):
     print('[', flush=True)
     last = None
     while True:
-        state = read_state(desk)
+        state = shown(desk)
         if state != last:
             print(tchost.bar_line(desk, state, width), flush=True)
             last = state
@@ -380,7 +394,11 @@ class Host:
         self.agents = {}          # desk -> (socket, buffer)
         self.qmp = {}             # desk -> QMP
         self.passed = {}          # desk -> {object id: device}
-        self.seats = tchost.read_json(os.path.join(RUN, 'seats.json'), {}) or {}
+        # Keyboards bound by a key press, kept on TC_DESKS so the desks keep them at the next start (unplugging frees)
+        self.seats = (tchost.read_json(os.path.join(RUN, 'seats.json')) or
+                      tchost.read_json(os.path.join(tchost.DESKS_MOUNT, SEATS_KEPT), {}) or {})
+        self.asking = None        # the desk whose screen asks for a keyboard
+        self.devices = []
         self.wake = {}            # fd -> desk
         self.all_asleep_since = None
         self.last_report = 0.0
@@ -441,7 +459,10 @@ class Host:
         if read_state(desk) == state:
             return
         write_state(desk, state)
-        swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(state) else 'invisible')
+        self.show_bar(desk)
+
+    def show_bar(self, desk):
+        swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(shown(desk)) else 'invisible')
 
     # -- monitors --
     def connected(self):
@@ -457,8 +478,7 @@ class Host:
         if mark != self.screen_mark:
             self.screen_mark = mark
             for desk in range(1, self.desks + 1):
-                state = read_state(desk)
-                swaymsg('bar', f'desk{desk}', 'mode', 'overlay' if tchost.bar_shown(state) else 'invisible')
+                self.show_bar(desk)
 
     # -- the PC's own enrolment and approval --
     def host_round(self):
@@ -616,10 +636,12 @@ class Host:
     # -- seats --
     def pass_devices(self):
         devices = tchost.input_devices() + tchost.usb_devices()
+        self.devices = devices
         seats = tchost.assign_seats(devices, self.desks, self.cfg['seats'], self.seats, self.laptop)
         if seats != self.seats:
             self.seats = seats
-            tchost.write_json(os.path.join(RUN, 'seats.json'), seats)
+            self.keep_seats()
+        self.prompts()
         for desk in range(1, self.desks + 1):
             if self.want.get(desk) not in ('run', 'paused') or self.unit_state(desk)[0] != 'active':
                 continue
@@ -647,6 +669,47 @@ class Host:
                 if ok:
                     have[oid] = dev
                     log(f'desk {desk}: {dev["kind"]} {dev["usb"] or dev["event"]} passed')
+
+    def keep_seats(self):
+        tchost.write_json(os.path.join(RUN, 'seats.json'), self.seats)
+        if os.path.isdir(tchost.DESKS_MOUNT):
+            try:
+                tchost.write_json(os.path.join(tchost.DESKS_MOUNT, SEATS_KEPT), self.seats, 0o600)
+            except OSError as exc:
+                log(f'the seats could not be kept on TC_DESKS: {exc}')
+
+    # -- keyboards bound by a key press (owner, 18 December 2026) --
+    def prompts(self):
+        """One desk at a time asks for its keyboard: the lowest-numbered running (or asleep) desk without one. Its
+        monitor shows "Desk N: press any key on the keyboard for this screen." while a free keyboard is plugged in,
+        else "Desk N: plug in a keyboard and mouse for this screen."; every other desk shows no question."""
+        active = [d for d in range(1, self.desks + 1) if self.want.get(d) in ('run', 'asleep')]
+        asking = tchost.asking_desk(self.seats, self.devices, active, self.laptop)
+        if asking != self.asking:
+            log(f'desk {asking}: its screen asks for a keyboard' if asking else 'every desk has its keyboard')
+            if asking and self.want.get(asking) == 'asleep' and self.outputs.get(asking):
+                swaymsg('output', self.outputs[asking], 'power', 'on')   # the question must be seen
+        self.asking = asking
+        for desk in range(1, self.desks + 1):
+            prompt = tchost.prompt_for(self.seats, self.devices) if desk == asking else ''
+            if read_prompt(desk) != prompt:
+                write_prompt(desk, prompt)
+                self.show_bar(desk)
+
+    def bind(self, dev):
+        """A key on a free keyboard: it, and its hub or receiver, belong to the desk that asks."""
+        desk = self.asking
+        key = tchost.device_key(dev)
+        if not desk or key in self.seats:
+            return
+        self.seats[key] = desk
+        self.seats = tchost.assign_seats(self.devices, self.desks, self.cfg['seats'], self.seats, self.laptop)
+        self.keep_seats()
+        log(f"desk {desk}: keyboard {dev['usb']} bound by a key press")
+        if self.want.get(desk) == 'asleep':
+            self.start(desk)
+        self.prompts()
+        self.pass_devices()
 
     def hand_over(self, desk, dev):
         """The device's node becomes desk N's QEMU user's only (QEMU opens it after dropping to that user)."""
@@ -806,13 +869,19 @@ class Host:
 
     # -- asleep desks: a key wakes them --
     def wake_fds(self):
+        """The keyboards the host listens to: an asleep desk's (a key wakes it) and the free ones while a desk asks
+        (a key binds it; desk None). A bound keyboard of a running desk is its VM's only (grabbed), never read here."""
         wanted = {}
+        devices = tchost.input_devices()
         for desk in range(1, self.desks + 1):
             if self.want.get(desk) != 'asleep':
                 continue
-            for dev in tchost.input_devices():
+            for dev in devices:
                 if self.seats.get(tchost.device_key(dev)) == desk:
                     wanted[f"/dev/input/{dev['event']}"] = desk
+        if self.asking:
+            for dev in tchost.free_keyboards(self.seats, devices):
+                wanted[f"/dev/input/{dev['event']}"] = None
         for fd, (path, _desk) in list(self.wake.items()):
             if path not in wanted:
                 os.close(fd)
@@ -833,6 +902,14 @@ class Host:
             data = os.read(fd, 24 * 64)
         except OSError:
             data = b''
+        if desk is None:
+            pressed = any(struct.unpack_from('<qqHHi', data, i)[2] == tchost.EV_KEY and
+                          struct.unpack_from('<qqHHi', data, i)[4] == 1 for i in range(0, len(data) - 23, 24))
+            dev = next((d for d in self.devices if d.get('event') and f"/dev/input/{d['event']}" == path), None)
+            if pressed and dev:
+                self.bind(dev)
+                self.wake_fds()
+            return
         for i in range(0, len(data) - 23, 24):
             _sec, _usec, kind, _code, value = struct.unpack_from('<qqHHi', data, i)
             if kind == tchost.EV_KEY and value == 1 and self.want.get(desk) == 'asleep':
@@ -870,6 +947,7 @@ class Host:
                              self.seats, self.outputs, self.info.get('desk_memory_mb', 0), self.bt_text())
         text += '\nthis PC set up (own enrolment and approval): ' + ('yes' if self.ready_host else
                                                                      'no: monitor 1 shows its own page ("This PC")')
+        text += '\nasking for a keyboard: ' + (f'desk {self.asking}' if self.asking else 'no desk')
         text += '\n' + tchost.slices_text()
         with open(REPORT_FILE, 'w', encoding='utf-8') as handle:
             handle.write(text + '\n')
@@ -880,6 +958,7 @@ class Host:
         run(['nft', '-f', '-'], data=tchost.firewall_rules(uids))
         for desk in range(1, self.desks + 1):
             write_state(desk, 'off')
+            write_prompt(desk, '')
         next_round = 0.0
         while True:
             if time.monotonic() >= next_round:

@@ -10940,8 +10940,8 @@ check themselves in keep their existing workflows.
   text.
 - **How:** the host screen is sway as an unprivileged user showing each desk's QEMU window (GTK display) full screen on
   its monitor and taking no input; each keyboard and mouse is passed whole to one desk (QEMU input-linux, added over
-  QMP as devices come and go), USB Bluetooth and sound by `usb-host`; seats by hub or receiver, then first come, with
-  `host.seats` pins. A desk tells the host only its version and that its first page is up (virtio-serial). The host
+  QMP as devices come and go), USB Bluetooth and sound by `usb-host`; ~~seats by hub or receiver, then first come~~
+  (replaced 18 December 2026 by "keyboards by key press", below), with `host.seats` pins. A desk tells the host only its version and that its first page is up (virtio-serial). The host
   updates its slot itself and marks a new version good only once desk 1 shows its first page.
 - **Defaults chosen by the agent (operational, settings):** desk memory = PC memory less 1 GB shared out, 1.5-4 GB each
   (owner's sizing: about 3-4 GB a desk); processor and disk weights 1000/400/200/100/idle; MemoryLow desk 1 whole,
@@ -10970,6 +10970,16 @@ check themselves in keep their existing workflows.
   Debian 13 desk VMs (grant, busy, switch with reset, hold time); the real dongle's Wi-Fi while its Bluetooth is held
   and a real phone's sign-in are still to try on a PC. Fallbacks the owner accepted, not built: move the whole dongle
   (with a network cable) or a Bluetooth-only dongle between desks over QMP.
+- **P281 keyboards by key press (owner, 18 December 2026, agreed with its table):** keyboards are bound to desks by a
+  key press, not by the order they are plugged in. A desk's monitor without a keyboard shows "Desk N: press any key on
+  the keyboard for this screen." (a free keyboard is plugged in) or "Desk N: plug in a keyboard and mouse for this
+  screen." (none is); only these texts. A key on a free keyboard binds it and its hub or receiver (the group rule) to
+  that desk; a keyboard bound to another desk is ignored and the screen keeps asking; unplugging frees it; `host.seats`
+  pins win; desk 1 binds by itself when exactly one keyboard group is present (a one-monitor host, a first start);
+  every other case asks. The shared Bluetooth follows the binding. Chosen by the agent (operational): one desk asks at a
+  time, the lowest-numbered running or asleep one, so a key binds to the screen that shows the question (two screens
+  asking at once could not tell which one the key was meant for); the binding is kept on TC_DESKS for the next start.
+  Replaces "seats by hub or receiver in port order, then first come" (17 December 2026).
 - **Limits on record:** the office desktop option runs one desk; no touchpads or touch screens in desks; the host does
   not dim an idle desk's monitor; sound only with sound drivers in the image; the P258 restart notice is not shown in
   desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).

@@ -1989,11 +1989,27 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   desk tells the host only its version, that its first page is up, and that it is shutting down by itself (then the
   host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once.
 - **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
-  host screen ignores all input). Default seats: a hub or receiver with a keyboard and a mouse is one seat and takes a
-  desk first, in port order; loose keyboards and mice then fill the desks in port order, one of each per desk; a laptop's
-  own keyboard (not USB) and anything left go to desk 1. A desktop's own PS/2 keyboard and mouse (often shown though
-  nothing is plugged in) go to desk 1 but do not count as its seat, so the first USB hub still goes to desk 1. A device keeps its desk while it stays plugged in. Touchpads
-  and touch screens are not passed in this version.
+  host screen ignores all input).
+- **Keyboards are bound by a key press** (owner, 18 December 2026; replaces "a hub with a keyboard and a mouse takes a
+  desk first, in port order; loose ones fill the desks in port order" of 17 December 2026, which bound the wrong
+  keyboard to a screen whenever the ports' order did not match the desks'):
+  - One desk asks at a time: the lowest-numbered desk that runs (or sleeps) and has no keyboard. Its monitor shows
+    "Desk N: press any key on the keyboard for this screen." while a free keyboard is plugged in, else "Desk N: plug
+    in a keyboard and mouse for this screen." The other desks show no question until their turn, so a key press binds
+    to the screen that asked. An asleep desk that asks has its monitor switched on, and the key starts it.
+  - A key on a free keyboard (one bound to no desk; the host reads only those, without taking them) binds it, and the
+    mouse and the rest on the same hub or receiver, to the asking desk. A keyboard bound to another desk is its VM's
+    alone and never read by the host: pressing it changes nothing, and the screen keeps asking.
+  - Desk 1 binds by itself when it has no keyboard and exactly one keyboard group (a hub, a receiver or a loose
+    keyboard) is plugged in, so a one-monitor host and a first start need no key press. Every other case asks.
+  - A binding is kept while the device stays plugged in, and on TC_DESKS (`seats.json`) for the next start.
+    Unplugging a keyboard frees it; plugged in again on a hub whose other devices are bound, it joins that hub's desk,
+    else it is free until a key binds it. `host.seats` pins always win.
+  - A loose mouse, Bluetooth-only adapter or sound device (not beside a keyboard) goes to the first desk that has a
+    keyboard and none of its kind (desk 1 counts as having the PC's own sound). A laptop's own keyboard (not USB) is
+    desk 1's; a desktop's PS/2 keyboard and mouse (often shown though nothing is plugged in) go to desk 1 but do not
+    count as a keyboard. Touchpads and touch screens are not passed in this version.
+  - The PC's shared Bluetooth follows the binding: the desk whose sign-in asks gets it (below).
 - **Bluetooth and sound** (phone sign-in): a Wi-Fi + Bluetooth dongle (one TP-Link dongle per PC, such as 0bda:c820),
   any USB network adapter and the PC's own built-in Bluetooth stay with the PC and are never passed to a desk (passing
   the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
@@ -2056,6 +2072,9 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
 | A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
 | A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
+| A desk's monitor has no keyboard bound and a free keyboard is plugged in (owner, 18 December 2026) | "Desk 2: press any key on the keyboard for this screen." (with its number; one desk asks at a time) | press a key on the keyboard for that screen |
+| A desk's monitor has no keyboard bound and no free keyboard is plugged in | "Desk 2: plug in a keyboard and mouse for this screen." | plug in a keyboard and mouse |
+| A key on a keyboard already bound to another desk | nothing changes; the screen keeps asking | press a key on a free keyboard |
 | A desk's sign-in asks for the phone and the PC's Bluetooth is free (owner, 18 December 2026) | nothing new: the browser's passkey prompt as on any thin client | as today |
 | A desk's sign-in asks for the phone while another desk is signing in | "Phone sign-in is in use on another desk. It will be free in a moment." on the sign-in page; the page tries again by itself | wait |
 | A desk's sign-in asks for the phone and the PC's Bluetooth is not working | "Phone sign-in is not available on this PC right now. Ask your administrator." on the sign-in page | ask the administrator |
@@ -2073,9 +2092,10 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 
 - `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`: every rule and limit (`decide`, `host_ready`,
   `desk_count`, `desk_memory`, `desk_cpus`, `outputs`, `capacity`, `desk_outputs`, `input_devices`, `usb_devices`,
-  `assign_seats`, `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`,
+  `assign_seats`, `keyboard_desks`, `free_keyboards`, `asking_desk`, `prompt_for`, `shown`, `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`,
   `slices_text`, `firewall_rules`, `parse_agent_line`, `report`; the agreed texts `TEXT_STARTING`, `TEXT_FAILED`,
-  `TEXT_LABEL`, `TEXT_THIS_PC`, `TEXT_SUGGEST`).
+  `TEXT_LABEL`, `TEXT_THIS_PC`, `TEXT_SUGGEST`, `TEXT_PRESS_KEY`, `TEXT_PLUG_KEYBOARD`). In `thinclient-host`:
+  `prompts`, `bind`, `wake_fds` (free keyboards while a desk asks), `keep_seats` (TC_DESKS `seats.json`).
 - `rootfs/usr/local/lib/thinclient/tcbt.py`: the shared Bluetooth (`H4Reader`, `controllers`, `shared_controller`,
   `open_user_channel`, `Broker`: one desk at a time and the hold time, `Share`: the host's forwarding thread,
   `DeskRelay`: the desk's `/dev/vhci` controller; the agreed texts `TEXT_BUSY`, `TEXT_UNAVAILABLE`). In

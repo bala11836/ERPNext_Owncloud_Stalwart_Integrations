@@ -30,7 +30,9 @@ GUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
 line=$(cat "$CMDLINE" 2>/dev/null)
 value() { for w in $line; do case "$w" in "$1"=*) echo "${w#*=}"; return 0 ;; esac; done; return 1; }
 say() { printf '<5>thinclient-menu-generator: %s\n' "$*" > "$KMSG" 2>/dev/null || :; }
-usec() { [ -r "$EFIVARS/$1-$GUID" ] || return 1; tail -c +5 "$EFIVARS/$1-$GUID" | tr -d '\000' | tr -cd '0-9'; }
+# efivarfs files cannot be seeked ("tail: cannot seek to relative offset 4: Illegal seek", found on a virtual PC on
+# 19 December 2026): read through a pipe only, never tail/head/dd on the file itself.
+usec() { [ -r "$EFIVARS/$1-$GUID" ] || return 1; cat "$EFIVARS/$1-$GUID" 2>/dev/null | tail -c +5 | tr -d '\000' | tr -cd '0-9'; }
 
 value tc_slot >/dev/null || exit 0
 value tc_mode >/dev/null && exit 0

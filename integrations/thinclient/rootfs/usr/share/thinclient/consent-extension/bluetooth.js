@@ -21,7 +21,9 @@
     }
     if (!host) {
       host = document.createElement('div');
-      host.style.cssText = 'all:initial;position:fixed;z-index:2147483646;left:0;right:0;top:0;pointer-events:none';
+      // At the bottom: the browser's own passkey prompt opens at the top centre and covered the text there (seen in the
+      // virtual-PC round of 18 December 2026).
+      host.style.cssText = 'all:initial;position:fixed;z-index:2147483646;left:0;right:0;bottom:0;pointer-events:none';
       const root = host.attachShadow({mode: 'closed'});
       const style = document.createElement('style');
       style.textContent = '.bar{margin:16px auto;max-width:640px;background:#1f2937;color:#fff;border-radius:10px;' +

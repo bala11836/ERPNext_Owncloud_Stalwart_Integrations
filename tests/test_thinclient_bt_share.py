@@ -121,6 +121,10 @@ class Rules(unittest.TestCase):
         script = (EXTENSION / 'bluetooth.js').read_text(encoding='utf-8')
         self.assertIn(json.dumps(tcbt.TEXT_BUSY)[1:-1], script)
         self.assertIn(json.dumps(tcbt.TEXT_UNAVAILABLE)[1:-1], script)
+        # At the bottom of the page: the browser's passkey prompt opens at the top centre and covered it there
+        # (virtual-PC round, 18 December 2026).
+        self.assertIn('bottom:0;', script)
+        self.assertNotIn('top:0;', script)
 
     def test_setting(self):
         self.assertEqual(tcsettings.DEFAULTS['host']['bluetooth_hold_seconds'], tcbt.HOLD_SECONDS)

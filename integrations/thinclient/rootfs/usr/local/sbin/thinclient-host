@@ -402,6 +402,7 @@ class Host:
         self.wake = {}            # fd -> desk
         self.all_asleep_since = None
         self.last_report = 0.0
+        self.report_mark = None   # what the report file last showed of the Bluetooth, the keyboards and this PC
         self.ready_host = False
         self.screen_mark = None
         self.pids = {}            # desk -> QEMU's process id as systemd last said
@@ -746,9 +747,20 @@ class Host:
         self.report_text_maybe()
 
     def report_text_maybe(self):
-        if time.monotonic() - self.last_report > REPORT_SECONDS:
+        """The report file every REPORT_SECONDS, and at once when what it shows changes: at the start, when the PC's
+        Bluetooth is taken, lent or taken back, when a keyboard is bound or freed, when this PC is set up (the virtual-PC
+        round of 18 December 2026 read "not taken yet (no desk has asked)" minutes after desks had borrowed it, and
+        only the mode line in the first 4 minutes)."""
+        mark = self.report_state()
+        if mark != self.report_mark or time.monotonic() - self.last_report > REPORT_SECONDS:
+            self.report_mark = mark
             self.last_report = time.monotonic()
             self.report_text()
+
+    def report_state(self):
+        share = self.bt_share
+        return (share.ctl is None, share.error, self.bt.holder, self.asking, self.ready_host,
+                json.dumps(self.seats, sort_keys=True))
 
     def close_agent(self, desk):
         entry = self.agents.pop(desk, None)

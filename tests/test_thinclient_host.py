@@ -843,5 +843,40 @@ class Cli(unittest.TestCase):
         self.assertIn('desk 2: off; monitor (none)', text)
 
 
+
+class ReportFile(unittest.TestCase):
+    """The host's report file is rewritten at once when what it shows changes (virtual-PC round of 18 December 2026:
+    "not taken yet (no desk has asked)" minutes after the desks had borrowed the PC's Bluetooth, and only the mode line
+    in the first 4 minutes), else every REPORT_SECONDS."""
+
+    def test_rewritten_when_the_bluetooth_or_the_keyboards_change(self):
+        import time
+        host = object.__new__(host_cli.Host)
+        host.bt = host_cli.tcbt.Broker(120)
+        host.bt_share = type('Share', (), {'ctl': None, 'error': '', 'stats': {}})()
+        host.asking, host.ready_host, host.seats = 1, True, {}
+        host.last_report, host.report_mark = time.monotonic(), None
+        written = []
+        host.report_text = lambda: written.append(1)
+        host.report_text_maybe()
+        self.assertEqual(len(written), 1, 'at the start')
+        host.report_text_maybe()
+        self.assertEqual(len(written), 1, 'nothing changed: not again before REPORT_SECONDS')
+        host.bt_share.ctl = object()
+        host.bt.want(1)
+        host.report_text_maybe()
+        self.assertEqual(len(written), 2, 'the Bluetooth taken and lent to desk 1')
+        host.bt.done(1)
+        host.report_text_maybe()
+        self.assertEqual(len(written), 3, 'taken back')
+        host.seats = {'keyboard|1-2.1|x': 1}
+        host.asking = None
+        host.report_text_maybe()
+        self.assertEqual(len(written), 4, 'a keyboard bound')
+        host.last_report -= host_cli.REPORT_SECONDS + 1
+        host.report_text_maybe()
+        self.assertEqual(len(written), 5, 'and every REPORT_SECONDS')
+
+
 if __name__ == '__main__':
     unittest.main()

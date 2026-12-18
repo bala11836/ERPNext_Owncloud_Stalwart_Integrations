@@ -2101,13 +2101,14 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `DeskRelay`: the desk's `/dev/vhci` controller; the agreed texts `TEXT_BUSY`, `TEXT_UNAVAILABLE`). In
   `thinclient-host`: `bt_ask`, `bt_round`, `bt_controller`, `bt_text` (the report's "Bluetooth" line).
 - Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
-  `bluetooth.js` (the agreed texts), `background.js` (type `bluetooth`); its helper `thinclient-consent-host`
-  (`bluetooth_answer`).
+  `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
+  top centre), `background.js` (type `bluetooth`); its helper `thinclient-consent-host` (`bluetooth_answer`).
 - `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
   condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
   screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`
   (thinclient-desk@N.service: the desk's disk, then QEMU), `bar`, `wait-ready` (thinclient-stick-good's drop-in),
-  `report` (the support report's "Desks" section).
+  `report` (the support report's "Desks" section; the host rewrites it at once when the PC's Bluetooth is taken, lent
+  or taken back, a keyboard is bound or freed, or this PC is set up, else every 4 minutes).
 - `rootfs/usr/local/sbin/thinclient-desk`: `env` (thinclient-desk-env.service, in a desk), `run`
   (thinclient-desk.service, in a desk; also the sign-in page's Bluetooth asks, class `Bluetooth`), `bt`
   (thinclient-desk-bt.service, in a desk, images with Bluetooth on), `label` and `show-label` (the kiosk's sway bar `desk`: "Desk N" in a desk,

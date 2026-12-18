@@ -3,6 +3,7 @@ small file on this device's TC_DATA (at most 50 MB), where there is room; withou
 import importlib.machinery
 import importlib.util
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -120,6 +121,46 @@ class Wiring(unittest.TestCase):
             raise OSError(5, 'Input/output error')
         mod.start = broken
         self.assertEqual(mod.main(['thinclient-journal', 'start']), 0)
+
+
+class NoSecretsInTheLog(unittest.TestCase):
+    """P296 (owner, 18 December 2026): the log is now kept across restarts on TC_DATA, which is not encrypted, so no
+    thin-client unit or script may write a secret into it: keys, tokens, Wi-Fi passwords, approval or join codes.
+    The review of 18 December 2026 found none; this keeps it so. A line that prints a value whose name says it is
+    secret fails; passing a secret to a program on its command line (where a failure message would show it) fails."""
+    SECRET = re.compile(r'(password|passphrase|psk|auth_?key|authkey|join_?key|token|secret|private_?key|'
+                        r'single_?use|vault_?key)', re.I)
+    LOGS = re.compile(r'\b(log|print|say|logger|echo|sys\.stderr\.write)\b')
+
+    def sources(self):
+        roots = [MODULE / 'rootfs/usr/local/sbin', MODULE / 'rootfs/usr/local/lib/thinclient',
+                 MODULE / 'rootfs/usr/local/bin', MODULE / 'rootfs/usr/lib/systemd/system-generators',
+                 MODULE / 'rootfs/etc/systemd/system', MODULE / 'rootfs/usr/lib/live/boot']
+        for root in roots:
+            for path in sorted(root.rglob('*')):
+                if path.is_file() and '__pycache__' not in path.parts and path.suffix not in ('.pyc', '.png', '.svg'):
+                    yield path, path.read_text(encoding='utf-8', errors='replace')
+
+    def test_no_line_logs_a_secret_value(self):
+        found = []
+        for path, text in self.sources():
+            for number, line in enumerate(text.splitlines(), 1):
+                code = line.split('#', 1)[0] if path.suffix != '.py' else line
+                if not self.LOGS.search(code):
+                    continue
+                for value in re.findall(r'\{([^{}]+)\}|\$\{?([A-Za-z_][A-Za-z0-9_]*)', code):
+                    name = value[0] or value[1]
+                    if self.SECRET.search(name):
+                        found.append(f'{path.name}:{number}: {line.strip()[:120]}')
+        self.assertEqual(found, [])
+
+    def test_secrets_go_to_programs_through_files_not_command_lines(self):
+        tailnet = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
+        self.assertIn("f'--auth-key=file:{key}'", tailnet)
+        wifi = (MODULE / 'rootfs/usr/local/sbin/thinclient-wifi').read_text(encoding='utf-8')
+        self.assertIn('never logged or put on a command line', wifi)
+        buildvm = (MODULE / 'rootfs/usr/local/lib/thinclient/tcbuildvm.py').read_text(encoding='utf-8')
+        self.assertIn("f'name={FW_CFG_JOIN},file={join}'", buildvm)
 
 
 if __name__ == '__main__':

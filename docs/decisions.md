@@ -11375,3 +11375,37 @@ check themselves in keep their existing workflows.
   `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
   `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
   `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### The start menu: one line on the loader's screen, our own menu with only the lines that apply — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's words for the next update ("agreed, add it to next update", "agreed, add both to next update",
+  and the texts agreed the same day). The old menus were the loader's own lists, written at the stick's normal starts:
+  a stick showed what the PC it last started on had (start it once first), the lines were long, an old PC installed
+  on its own disk showed the stick's menu, and "Erase this PC and install the thin client only" sat next to "Install".
+- **Decision:** Space shows ONE line saying where the PC started from ("Started from: USB stick", "Started from: this
+  PC (installed thin client)"); Enter opens our own menu (`thinclient-menu`) in that same start, which looks at the PC
+  first and shows only the agreed lines that apply (guide section 15.2, the table there). Old BIOS PCs (GRUB): the same
+  one line, Space straight to our menu. The tools run in that start through `thinclient-install`; Windows, Linux and
+  the installed thin client start once at the next start (the firmware's BootNext; GRUB's `tc_once` on BIOS). New:
+  "Update the installed thin client from this stick" (only when the stick is newer; the installed thin client's next
+  start seals its vault for it and restarts, so two restarts, accepted by the owner). "Erase this PC and install the
+  thin client only" is gone; an old BIOS PC with a blank disk gets "Install the thin client on this PC" (the
+  erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
+  checked for logging secrets now that the log is kept on TC_DATA; none found; a test keeps it so.
+- **Alternatives set aside:** keeping the tools as systemd-boot lines (no way to show only what applies without a
+  normal start first, and the long list was what the owner asked to end); starting each tool once through a
+  one-time loader entry and a restart (the earlier draft of this work: an extra restart for every tool, and nothing
+  like it on BIOS); a curses screen (a new library in the image for a list of lines).
+- **Open, for the owner:** a PC whose disk still holds an old system (Windows 7 on a BIOS PC) can no longer be erased
+  and installed from the stick: the BIOS install line shows only on a blank disk, and "Erase ..." is gone. The SOP
+  "Turning an old PC into a thin client" says so.
+- **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
+  the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu`, `thinclient-menu-generator`,
+  `tcsdboot.py`, `templates/stick-grub.cfg`, `thinclient-install`, `thinclient-install.service`, `thinclient-stick`
+  (`staged`), `thinclient-stick-staged.service`, `thinclient-reset`, `thinclient-erase-install`, `customize.sh`; guide
+  `docs/guides/thin-clients.md` section 15.2 (section 11 marked replaced); SOPs `thin-client-image.md`,
+  `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
+  `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
+  AI-assisted by Claude Code.
+

@@ -62,6 +62,13 @@ class Scripts(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, f'{path.name}: {done.stderr.strip()}')
         self.assertGreater(found, 3)
 
+    def test_our_files_never_carry_the_source_modes(self):
+        """cp -a put a tarball's group-writable folder modes on /etc/ssh, and sshd refused every key (18 December 2026)."""
+        text = (BUILDVM / 'customize_builder.sh').read_text(encoding='utf-8')
+        self.assertNotIn('cp -a "$here/rootfs', text)
+        self.assertIn('--no-preserve=mode,ownership', text)
+        self.assertIn('chmod 755 "$root/etc" "$root/etc/ssh"', text)
+
 
 class Manifest(unittest.TestCase):
     def build(self, folder, version='20261218-abc1234'):

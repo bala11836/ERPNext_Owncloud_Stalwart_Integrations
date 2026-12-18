@@ -181,7 +181,10 @@ class Decision(unittest.TestCase):
                          (cfg(), ready_facts(build_part='', free_bytes=100 * GB, internal=False)),
                          (cfg(), ready_facts(build_part='', free_bytes=100 * GB, kvm=False)),
                          (cfg(skip_machines=['1a2b3c']), ready_facts(build_part='', free_bytes=100 * GB,
-                                                                     selected=False))):
+                                                                     selected=False)),
+                         # no admin key or too little memory: nobody could use it, so no disk space is taken
+                         (cfg(admin_keys=[]), ready_facts(build_part='', free_bytes=100 * GB, image=None)),
+                         (cfg(memory_percent=25), ready_facts(build_part='', free_bytes=100 * GB, mem_mb=4096))):
             self.assertFalse(tcbuildvm.wants_partition(c, facts), facts)
 
     def test_off_looks_at_nothing(self):

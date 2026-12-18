@@ -935,7 +935,8 @@ journal and the support report.
   the same disk, at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`, P287); at least 1024 MB for the VM
   within the memory share; the VM's system on `TC_BUILD`. The first that fails is the reason
   (`/run/thinclient/buildvm/status.json`, root only; the journal; the report), and nothing listens.
-- **`TC_BUILD` is made by the check** when it is the first thing missing and the disk's largest free space (a GPT disk;
+- **`TC_BUILD` is made by the check** when everything else but the VM's system holds (an admin key and enough memory
+  included: a PC nobody could use gives up no disk space) and the disk's largest free space (a GPT disk;
   P266's "Remove Windows" frees Windows' space) holds `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
   there (type 8300, name `TC_BUILD`), `partx --add` tells the running kernel of that one partition (the running
   system's own partitions are never re-read), then `mkfs.ext4 -L TC_BUILD`. No other partition is moved, resized or

@@ -10977,7 +10977,8 @@ check themselves in keep their existing workflows.
   1. **One list of admin keys:** the build VM takes P287's `admin.ssh_keys` (the same keys as the admins' SSH into the
      thin client); `builds.admin_keys` was never released and is removed. A change of `admin` decides the build VM again.
      Why: one place to add and remove an admin; a leaver's key goes once.
-  2. **`TC_BUILD` made by the thin client:** when it is the first thing missing, one GPT entry of exactly
+  2. **`TC_BUILD` made by the thin client:** when everything else but the VM's system holds (an admin key and enough
+     memory included, so a PC nobody could use gives up no disk space), one GPT entry of exactly
      `builds.disk_gb` in the disk's largest free space (`sgdisk --new`, `partx --add` for that one partition,
      `mkfs.ext4`); nothing else is moved, resized or written, a partition with any filesystem is never formatted.
   3. **The VM's own system** (Debian 13, user `build` without sudo, SSH by key only, rootless Podman, Temurin JDK 17 and

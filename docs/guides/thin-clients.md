@@ -1953,7 +1953,7 @@ build VM last) for one update.
   on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
   the same disk and at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`); at least 1024 MB for the VM;
   the VM's system on `TC_BUILD`.
-- `TC_BUILD` is made only when it is the first thing missing, and only in free space: one GPT entry of exactly
+- `TC_BUILD` is made only when everything else but the VM's system holds (an admin key and enough memory included, so a PC nobody could use gives up no disk space; 18 December 2026), and only in free space: one GPT entry of exactly
   `builds.disk_gb` in the disk's largest free space; nothing else is moved, resized or written, and a partition with
   any filesystem is never formatted (17 December 2026; replaces "made later, by hand" of 16 December).
 - The VM's system is fetched only when every other condition holds, so a PC that cannot run it never downloads it:

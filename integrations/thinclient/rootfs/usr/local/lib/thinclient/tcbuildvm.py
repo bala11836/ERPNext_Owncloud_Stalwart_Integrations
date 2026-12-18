@@ -12,7 +12,8 @@ signed settings, thinclient-buildvm check decides (decide), in this order:
      Windows), never from a stick or another USB disk (P274's own-device lookup: tcown.own_disk);
   3. the PC has virtualization (/dev/kvm) and QEMU is in the image;
   4. its disk, a partition of our own named TC_BUILD on that same disk, is there and at least builds.disk_gb big. When
-     it is missing, thinclient-buildvm check makes it (plan_partition): exactly builds.disk_gb, in the disk's largest
+     it is missing and every other condition but the VM's system holds (5 included), thinclient-buildvm check makes it
+     (plan_partition): exactly builds.disk_gb, in the disk's largest
      free space only (a GPT disk; P266's "Remove Windows" frees Windows' space), with no other partition moved, resized
      or written. Without enough free space the report says how much there is;
   5. at least one admin SSH key is in the signed settings (admin.ssh_keys, P287: the same keys as the admins' SSH into
@@ -422,12 +423,14 @@ def qualifies(cfg, facts):
 
 
 def wants_partition(cfg, facts):
-    """True when TC_BUILD is the first missing condition and the disk's free space holds builds.disk_gb."""
+    """True when TC_BUILD is all that is missing besides the VM's system (an admin key and enough memory included: a PC
+    nobody could use never gives up disk space) and the disk's free space holds builds.disk_gb."""
     if facts.get('build_part') or facts.get('free_bytes') is None:
         return False
-    state, reason = decide(cfg, facts)
-    return state == REFUSED and reason.startswith(f'no build VM disk ({PART})') and \
-        facts['free_bytes'] >= -(-cfg['disk_gb'] * GB // MIB) * MIB
+    size = -(-cfg['disk_gb'] * GB // MIB) * MIB
+    if facts['free_bytes'] < size:
+        return False
+    return qualifies(cfg, dict(facts, build_part='(to be made)', build_bytes=size))
 
 
 def decide(cfg, facts):

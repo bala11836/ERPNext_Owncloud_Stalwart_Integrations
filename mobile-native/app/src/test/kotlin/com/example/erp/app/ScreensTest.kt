@@ -1037,7 +1037,7 @@ class ScreensTest {
         shown("3 approvals waiting")
         shown("Open the app to see it, behind its lock.")
         checkLayout("ring page")
-        tap("Remind me in 2 hours")
+        tap("Remind in 2 minutes (test)")  // b129: a test build waits minutes, and its page says so
         tap("Open")
         assertEquals(listOf("remind", "open"), taps)
         // The page cannot know which of the three is meant.
@@ -1058,7 +1058,7 @@ class ScreensTest {
         tap("Approve")
         tap("Reject")
         tap("Delegate")
-        tap("Remind me in 2 hours")
+        tap("Remind in 2 minutes (test)")
         assertEquals(listOf("approve", "reject", "delegate", "remind"), taps)
         absent("Open")
     }
@@ -1067,7 +1067,7 @@ class ScreensTest {
     fun theFullPageOfATestCanOnlyBeOpenedOrStopped() {
         compose.setContent { ErpTheme(Palettes.DARK) { RingPage("Test alert. This is how an approval rings.", test = true, onOpen = {}, onRemind = {}) } }
         shown("Stop")
-        absent("Remind me in 2 hours")
+        absent("Remind")
         absent("Approve")
         checkLayout("ring page, test")
     }
@@ -1266,7 +1266,7 @@ class ScreensTest {
         }
         shown("Machinery working waiting")
         checkLayout("ring page, outdoor, double font")
-        reach(compose.onNode(hasText("Remind me in 2 hours") and hasClickAction())).assertIsDisplayed()
+        reach(compose.onNode(hasText("Remind in 2 minutes (test)") and hasClickAction())).assertIsDisplayed()
     }
 
     /** b11: a real build has no "Remind me" yet (handbook 4.13): its full page stops the ringing instead. */

@@ -46,6 +46,8 @@ class AlertActions(
     val noLongerWaiting: (KnownAlerts) -> Unit = {},
     /** "Try again": Google is asked for the address again if it gave none, and the server is told again. */
     val registerAgain: () -> Unit = {},
+    /** b129: each thing's own "Remind me later", for Inbox. */
+    val reminders: Reminders = Reminders(),
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */

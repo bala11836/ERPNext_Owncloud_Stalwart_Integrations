@@ -217,4 +217,21 @@ class FacesInInboxTest {
         waitFor("A new face is confirmed under More, Faces to check, by the project manager of the worker's site.")
         absent("Registrations to confirm")
     }
+
+    /** b129: a face row the person asked to be reminded of waits under "Reminding later" and opens Faces to check. */
+    @Test
+    fun aRemindedFaceRowOpensFacesToCheck() {
+        var opened = 0
+        val face = "fedcba9876543210fedcba9876543210"
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                ServerInboxScreen(ServerInbox(reader, none, Tracer()) { null }, { _, done -> done(true, null) }, onFaceChecks = { opened++ },
+                    reminders = Reminders(read = { mapOf(face to System.currentTimeMillis() + 3_600_000L) }))
+            }
+        }
+        waitFor("Reminding later")
+        waitFor("New face to confirm")
+        compose.onNode(hasText("Decide now") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
 }

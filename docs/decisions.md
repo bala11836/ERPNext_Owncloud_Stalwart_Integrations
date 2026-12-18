@@ -10951,6 +10951,26 @@ check themselves in keep their existing workflows.
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
 
+### Test site: the firewall lets the test ERP reach Google's push service, and nothing else of Google's — P289 (owner, 17 December 2026)
+
+- **Why:** the first alert test on the test phones rang nothing. The test ERP had no push key; once the owner's key was
+  in place, Google's sign-in for the key still timed out, because the test workspace's outgoing firewall
+  (`tools/test_egress.py`) lets the test apps reach only themselves, the sign-in service, the test mail account, the
+  camera recorder and this host's own proxy.
+- **Decision (owner, 17 December 2026: "Shall I open the test firewall for Google's two push addresses only? ok"):**
+  with the test profile's `test_push.enabled` (off by default), the firewall also accepts HTTPS (443) to the IPv4
+  addresses of `oauth2.googleapis.com` (the key's sign-in) and `fcm.googleapis.com` (the send call), looked up when the
+  tool runs, as the sign-in service's are. Nothing else of Google's, no other port. Because Google's addresses change,
+  the tool runs again on a timer; each run replaces the chain atomically and now removes its earlier staging chains.
+- **Alternatives set aside:** allowing all outgoing HTTPS for the ERP's workers (it would end the isolation); Google's
+  published address ranges (thousands of addresses, every Google service); a forward proxy limited to the two names
+  (a new component on the host, and the ERP containers would need a proxy setting).
+- **Limits:** the two names share Google front-end addresses with other Google services, so the rule admits what
+  else answers on those addresses; between a change of Google's addresses and the next run, a send can fail and the
+  sender retries.
+- **Where:** `tools/test_egress.py` (`PUSH_HOSTS`, `allowed_push_addresses`, `stale_staging_chains`),
+  `deployment/test-runtime.example.json` (`test_push`), `tests/test_cameras.py`; guide
+  [operating the test site](guides/operations-test-site.md), step 7.
 ### Staff faces are registered like workers' faces — P285 (owner, 16 December 2026)
 
 - **Why:** face check-in is for everyone (K6/D3, 2 December 2026), but the phone's people list (`face_people`) showed

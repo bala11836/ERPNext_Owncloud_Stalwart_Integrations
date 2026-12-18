@@ -4,6 +4,27 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Who has which mailbox is one list: the person's `office_mailbox` in the sign-in service (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go for option B):** the mailbox a person signs in to Mail as is the attribute
+  `office_mailbox` on the person in the sign-in service. The `office_mail` scope mapping reads it (and refuses a
+  person without it), replacing its hand-written table; the ERP reads the same attribute, first, for the Desk's "no
+  mailbox" message and the phone app's `has_mailbox`, and falls back to the mail server's list with
+  `cloud_mail_logins` only when the sign-in service cannot tell. Giving a mailbox is setting that field (SOP
+  mailboxes-and-membership step 3). Which mailbox other people get stays the owner's decision, person by person.
+- **Why:** three copies (the mapping's table, `cloud_mail_logins`, the mail server's list) could disagree, and the
+  ERP could not read the first, so on the live site `has_mailbox` was false for everyone. With one field the Desk's
+  message is shown exactly to the people the webmail sign-in refuses.
+- **Account:** the ERP uses its existing issuing account in the sign-in service (`cloud_signup_authentik`, P82),
+  which already holds `view_user` (it reads people's `app_keys`). No new account, token or right was needed. This
+  corrects the entry below, which said reading the sign-in service's answer would need a new permission.
+- **Alternatives set aside:** (a) copy the table into `cloud_mail_logins` and roll out the mail server's
+  account-listing login on production: a third copy to keep in step; (c) leave it: `has_mailbox` stays false.
+- **Where:** `custom_hr/mail_reach.py`, `deployment/scope-mappings.example.json`,
+  `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
+  [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
+  register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
+
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous

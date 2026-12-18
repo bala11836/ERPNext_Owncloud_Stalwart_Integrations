@@ -2103,6 +2103,29 @@ every authentik upgrade.**
   `docs/guides/sign-in.md`. The profiles (with the deployment's name and the live flow names) are in the private
   companion.
 
+### AUTHENTIK-20 Who has which mailbox: the person's `office_mailbox` attribute, read by the mail mapping and the ERP (P294)
+
+- **What and why:** one list (owner, 18 December 2026, option B). The mailbox a person signs in to Mail as is the
+  attribute `office_mailbox` on the person in the sign-in service, set in its admin screens (Directory, Users, the
+  person, Attributes). The `office_mail` scope mapping returns it as the claim `office_mailbox` and refuses a
+  signed-in person without it (`deployment/scope-mappings.example.json`, `integrations/authentik/configuration.json`);
+  before, the live mapping held a hand-written table keyed by mail address, which the ERP could not read. The ERP reads
+  the same attribute (`custom_hr/mail_reach.signin_login`) for the Desk's "no mailbox" message and the phone app's
+  `has_mailbox`.
+- **How:** a setting on each person (made by hand, on the owner's word: SOP
+  [mailboxes-and-membership](sop/mailboxes-and-membership.md)) and the mapping's expression. The ERP calls
+  `GET /api/v3/core/users/?username=` (the sign-in username P284 keeps, then the ERP address in small letters) and
+  `?email=` with the issuing account of AUTHENTIK-16 (`cloud_signup_authentik`), which already has `view_user`; no new
+  account, token or right. The answer is kept five minutes per person.
+- **Relies on:** `User.attributes` in the user list's answer and the `email` filter of the user list (authentik
+  2026.8.7, `core/api/users.py` `UsersFilter`); the mapping's `request.user.attributes`.
+- **Upgrade:** **re-check** on the test site: a person with `office_mailbox` signs in to webmail and the phone app
+  gets `has_mailbox` true; a person without it is refused at webmail and sees the Desk's message. A renamed field
+  makes the ERP's answer "not known" (webmail as before), never a wrong mailbox.
+- **Files:** `erpnext_drive_integrations/custom_hr/mail_reach.py`, `deployment/scope-mappings.example.json`,
+  `integrations/authentik/configuration.json`, `tests/test_mailbox_attribute.py`. Which person has which mailbox is
+  in the private companion.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of

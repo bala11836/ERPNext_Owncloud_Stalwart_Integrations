@@ -47,11 +47,11 @@ $global:ThinClientRemoveChanged = $false
 function Changing { $global:ThinClientRemoveChanged = $true }
 trap {
   $err = $_
-  if ($FromInstaller) { break }   # install-thinclient.ps1 logs it and shows the text
   $line = "failed: $($err.Exception.Message)"
   if ($err.InvocationInfo) { $line += " | line $($err.InvocationInfo.ScriptLineNumber): $(([string]$err.InvocationInfo.Line).Trim())" }
   if ($err.ScriptStackTrace) { $line += " | $($err.ScriptStackTrace -replace '\r?\n', ' <- ')" }
   Log $line
+  if ($FromInstaller) { break }   # install-thinclient.ps1 shows the text (and logs it too)
   if ($global:ThinClientRemoveChanged) { Say 'The removal did not finish. Run it again to complete it.' }
   else { Say 'It did not work. Nothing was changed.'; Say 'Run install.cmd again, or tell IT.' }
   exit 2
@@ -88,6 +88,11 @@ function Read-Record($path) {
 # TC_DATA's entry on that layout, and that diskpart's "set id=... override" changes the type alone. So the type is
 # changed by diskpart only (Set-PartType), at a partition number diskpart first confirms by the byte offset it reports
 # for it; Set-Partition is used for the hidden and no-letter attributes only, each change checked as above.
+# Details for the log: the uninstaller's Log, the installer's Note (install-checks.txt).
+function Part-Note([string]$text) {
+  if (Get-Command Log -CommandType Function -ErrorAction SilentlyContinue) { Log $text }
+  elseif (Get-Command Note -CommandType Function -ErrorAction SilentlyContinue) { Note $text }
+}
 function Get-Layout([int]$disk) {
   @(Get-Partition -DiskNumber $disk | Sort-Object { [int64]$_.Offset } | ForEach-Object {
     [pscustomobject]@{ Number = [int]$_.PartitionNumber; Offset = [int64]$_.Offset; Size = [int64]$_.Size
@@ -146,6 +151,13 @@ function Add-PartPath([int]$disk, [int64]$offset, [string]$path) {
   Find-Part $disk $offset | Add-PartitionAccessPath -AccessPath $path
   Assert-Layout $before (Get-Layout $disk) $offset @{}
 }
+# Every drive letter of the partition ("X:\"): a partition can have more than one (Windows' or a person's, and ours).
+function Part-Letters($p) {
+  $paths = @($p.AccessPaths | Where-Object { [string]$_ -match '^[A-Za-z]:\\$' } | ForEach-Object { [string]$_ })
+  $dl = [string]$p.DriveLetter
+  if ($dl -match '^[A-Za-z]$' -and $paths -notcontains "$($dl):\") { $paths += "$($dl):\" }
+  $paths
+}
 function Remove-PartPath([int]$disk, [int64]$offset, [string]$path) {
   Find-Part $disk $offset | Remove-PartitionAccessPath -AccessPath $path
 }
@@ -162,13 +174,19 @@ function Invoke-DiskPart([string[]]$lines) {
 }
 # The type of the partition at $offset, by diskpart: its number for the partition is taken only when its own
 # "detail partition" reports that very byte offset (a plain number, in any language). Checked as above afterwards.
-function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
-  $before = Get-Layout $disk
+# diskpart's number for the partition at $offset: Windows' number, taken only when diskpart's own "detail partition"
+# reports that very byte offset for it (a plain number, in any language).
+function DiskPart-Number([int]$disk, [int64]$offset) {
   $n = [int](Find-Part $disk $offset).PartitionNumber
   $detail = Invoke-DiskPart @("select disk $disk", "select partition $n", 'detail partition')
   if (-not ($detail -match "(^|\D)$offset(\D|$)")) {
-    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: its type is not changed. $(($detail | Select-Object -Last 12) -join ' | ')"
+    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: not touched. $(($detail | Select-Object -Last 12) -join ' | ')"
   }
+  $n
+}
+function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
+  $before = Get-Layout $disk
+  $n = DiskPart-Number $disk $offset
   # On the Windows 11 virtual PC "set id" kept every ID and the other partitions as they were, but cleared this
   # partition's no-default-letter attribute, and Set-Partition refuses a partition that is no longer a data partition.
   # So the same diskpart run puts back the attributes it had (bit 63 no default letter, bit 62 hidden; TC_DATA has no
@@ -198,7 +216,18 @@ function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
   $before = Get-Layout $disk
   $p = Find-Part $disk $offset
   if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
-  $p | Remove-Partition -Confirm:$false
+  # Its drive letters go first (one Windows or a person gave it: a removal stopped on a TC_DATA mounted as T:).
+  foreach ($path in @(Part-Letters $p)) { Remove-PartPath $disk $offset $path }
+  try { Find-Part $disk $offset | Remove-Partition -Confirm:$false }
+  catch {
+    # Windows may refuse to delete a volume BitLocker protects (a removal stopped there on a Windows 11 PC):
+    # diskpart's "delete partition override" deletes it at the number it confirms by the offset (above).
+    Part-Note "Remove-Partition refused the partition at offset $offset ($($_.Exception.Message)): deleting it with diskpart"
+    $n = DiskPart-Number $disk $offset
+    $out = Invoke-DiskPart @("select disk $disk", "select partition $n", 'delete partition override')
+    Part-Note "diskpart delete partition override: $(($out | Select-Object -Last 2) -join ' ')"
+  }
+  try { Update-Disk -Number $disk -ErrorAction SilentlyContinue } catch { }
   Assert-Layout $before (Get-Layout $disk) $offset @{} -Removed
 }
 # ---- partitions by place, never by number: end ----
@@ -372,14 +401,11 @@ function Run-Quiet([scriptblock]$program) {
 function Get-TcBitLocker([string]$mount) {
   try { Get-BitLockerVolume -MountPoint $mount -ErrorAction SilentlyContinue } catch { $null }
 }
-function Wipe-TcData($part, [string]$label) {
+# P296 (19 December 2026): TC_DATA is mounted first, and only then its label read: hidden, it has no volume Windows
+# can name, so its label read before came back empty, and a TC_DATA was taken for one never formatted and deleted
+# without a wipe. Returns after the checks; throws (before anything is deleted) when the volume is not TC_DATA.
+function Wipe-TcData($part) {
   $mb = [int64]($part.Size / 1MB)
-  if (-not $label) {
-    # A setup that stopped before the format: no file system, so nothing of the thin client was ever written there.
-    # (A volume BitLocker has locked shows no label either: it is deleted as it is, as below.) Logged, not shown.
-    Log 'TC_DATA has no file system label (never formatted, or locked by BitLocker): not wiped, deleted'
-    return
-  }
   # P296: by its place on the disk, never by Windows' partition number ("partitions by place" above)
   $at = [int64]$part.Offset
   $hidden = $part.IsHidden
@@ -388,6 +414,10 @@ function Wipe-TcData($part, [string]$label) {
   if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
   Add-PartPath $s.disk $at "$($letter):\"
   try {
+    $vol = Get-Volume -DriveLetter $letter -ErrorAction SilentlyContinue
+    $label = [string]$vol.FileSystemLabel
+    Log "TC_DATA at offset $at mounted at $($letter): label '$label', file system '$($vol.FileSystem)'"
+    if ($label -and $label -ne 'TC_DATA') { throw "LAYOUT: the partition at the recorded place is '$label', not TC_DATA: not removed." }
     $bv = Get-TcBitLocker "$($letter):"
     if ($bv -and (([string]$bv.VolumeStatus -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') -or [string]$bv.LockStatus -eq 'Locked')) {
       Log "TC_DATA has BitLocker ($($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)): not wiped, deleted as it is"
@@ -396,6 +426,11 @@ function Wipe-TcData($part, [string]$label) {
         $paused = Run-Quiet { & manage-bde.exe -pause "$($letter):" }
         Log "manage-bde -pause: $($paused -join ' ')"
       }
+      return
+    }
+    if (-not $label) {
+      # No file system: a setup that stopped before the format (nothing of the thin client was ever written there).
+      Log 'TC_DATA has no file system label (never formatted): not wiped, deleted'
       return
     }
     Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
@@ -439,10 +474,9 @@ if ($s.partition_offset -and -not $fromStick) {
       Set-PartType $s.disk ([int64]$part.Offset) '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'   # P296: diskpart, by its place
       $part = Find-Part $s.disk ([int64]$part.Offset)
     }
-    $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
-    # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place.
-    if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
-    try { Wipe-TcData $part $label }
+    # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place. The
+    # label is read once TC_DATA is mounted (in Wipe-TcData), and a volume that is not TC_DATA stops it there.
+    try { Wipe-TcData $part }
     catch {
       throw "The wipe of TC_DATA failed ($($_.Exception.Message)). TC_DATA is not deleted and C: is not grown back; nothing else was changed in this step."
     }

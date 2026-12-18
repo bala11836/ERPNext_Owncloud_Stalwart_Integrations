@@ -245,6 +245,11 @@ function Write-EspEntries($espRoot) {
 # TC_DATA's entry on that layout, and that diskpart's "set id=... override" changes the type alone. So the type is
 # changed by diskpart only (Set-PartType), at a partition number diskpart first confirms by the byte offset it reports
 # for it; Set-Partition is used for the hidden and no-letter attributes only, each change checked as above.
+# Details for the log: the uninstaller's Log, the installer's Note (install-checks.txt).
+function Part-Note([string]$text) {
+  if (Get-Command Log -CommandType Function -ErrorAction SilentlyContinue) { Log $text }
+  elseif (Get-Command Note -CommandType Function -ErrorAction SilentlyContinue) { Note $text }
+}
 function Get-Layout([int]$disk) {
   @(Get-Partition -DiskNumber $disk | Sort-Object { [int64]$_.Offset } | ForEach-Object {
     [pscustomobject]@{ Number = [int]$_.PartitionNumber; Offset = [int64]$_.Offset; Size = [int64]$_.Size
@@ -303,6 +308,13 @@ function Add-PartPath([int]$disk, [int64]$offset, [string]$path) {
   Find-Part $disk $offset | Add-PartitionAccessPath -AccessPath $path
   Assert-Layout $before (Get-Layout $disk) $offset @{}
 }
+# Every drive letter of the partition ("X:\"): a partition can have more than one (Windows' or a person's, and ours).
+function Part-Letters($p) {
+  $paths = @($p.AccessPaths | Where-Object { [string]$_ -match '^[A-Za-z]:\\$' } | ForEach-Object { [string]$_ })
+  $dl = [string]$p.DriveLetter
+  if ($dl -match '^[A-Za-z]$' -and $paths -notcontains "$($dl):\") { $paths += "$($dl):\" }
+  $paths
+}
 function Remove-PartPath([int]$disk, [int64]$offset, [string]$path) {
   Find-Part $disk $offset | Remove-PartitionAccessPath -AccessPath $path
 }
@@ -319,13 +331,19 @@ function Invoke-DiskPart([string[]]$lines) {
 }
 # The type of the partition at $offset, by diskpart: its number for the partition is taken only when its own
 # "detail partition" reports that very byte offset (a plain number, in any language). Checked as above afterwards.
-function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
-  $before = Get-Layout $disk
+# diskpart's number for the partition at $offset: Windows' number, taken only when diskpart's own "detail partition"
+# reports that very byte offset for it (a plain number, in any language).
+function DiskPart-Number([int]$disk, [int64]$offset) {
   $n = [int](Find-Part $disk $offset).PartitionNumber
   $detail = Invoke-DiskPart @("select disk $disk", "select partition $n", 'detail partition')
   if (-not ($detail -match "(^|\D)$offset(\D|$)")) {
-    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: its type is not changed. $(($detail | Select-Object -Last 12) -join ' | ')"
+    throw "LAYOUT: diskpart's partition $n on disk $disk does not report offset $offset`: not touched. $(($detail | Select-Object -Last 12) -join ' | ')"
   }
+  $n
+}
+function Set-PartType([int]$disk, [int64]$offset, [string]$type) {
+  $before = Get-Layout $disk
+  $n = DiskPart-Number $disk $offset
   # On the Windows 11 virtual PC "set id" kept every ID and the other partitions as they were, but cleared this
   # partition's no-default-letter attribute, and Set-Partition refuses a partition that is no longer a data partition.
   # So the same diskpart run puts back the attributes it had (bit 63 no default letter, bit 62 hidden; TC_DATA has no
@@ -355,7 +373,18 @@ function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
   $before = Get-Layout $disk
   $p = Find-Part $disk $offset
   if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
-  $p | Remove-Partition -Confirm:$false
+  # Its drive letters go first (one Windows or a person gave it: a removal stopped on a TC_DATA mounted as T:).
+  foreach ($path in @(Part-Letters $p)) { Remove-PartPath $disk $offset $path }
+  try { Find-Part $disk $offset | Remove-Partition -Confirm:$false }
+  catch {
+    # Windows may refuse to delete a volume BitLocker protects (a removal stopped there on a Windows 11 PC):
+    # diskpart's "delete partition override" deletes it at the number it confirms by the offset (above).
+    Part-Note "Remove-Partition refused the partition at offset $offset ($($_.Exception.Message)): deleting it with diskpart"
+    $n = DiskPart-Number $disk $offset
+    $out = Invoke-DiskPart @("select disk $disk", "select partition $n", 'delete partition override')
+    Part-Note "diskpart delete partition override: $(($out | Select-Object -Last 2) -join ' ')"
+  }
+  try { Update-Disk -Number $disk -ErrorAction SilentlyContinue } catch { }
   Assert-Layout $before (Get-Layout $disk) $offset @{} -Removed
 }
 # ---- partitions by place, never by number: end ----
@@ -374,8 +403,7 @@ function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -no
 function Hide-TcData($p) {
   $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
   Set-Part $disk $at @{ NoDefaultDriveLetter = $true }
-  $dl = [string](Find-Part $disk $at).DriveLetter
-  if ($dl -match '^[A-Za-z]$') { Remove-PartPath $disk $at "$($dl):\" }
+  foreach ($path in @(Part-Letters (Find-Part $disk $at))) { Remove-PartPath $disk $at $path }
   # Hidden from Windows (GPT attribute), so nobody formats it by mistake; the thin client finds it by its ID.
   try { Set-Part $disk $at @{ IsHidden = $true } }
   catch {

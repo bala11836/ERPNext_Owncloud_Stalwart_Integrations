@@ -381,6 +381,10 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   TC_DATA's type was set by its number): both Windows scripts find a partition by its offset, check the whole disk
   before and after every change, and change its type only with diskpart at a number confirmed by its offset; a disk that
   does not look as expected stops the script (the agreed failure text; `LAYOUT:` and both layouts in the log).
+  A TC_DATA that Windows or a person gave a drive letter, or that BitLocker protects, is removed too: every letter goes
+  first, and when Windows refuses to delete it, diskpart deletes it (`delete partition override`, at the number confirmed
+  by the offset), the reason in `install-errors.log`. Its label is read once it is mounted (hidden, Windows names no
+  volume for it). `install.cmd` no longer holds `install-errors.log` open while the scripts write to it.
   **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
   installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
   and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version

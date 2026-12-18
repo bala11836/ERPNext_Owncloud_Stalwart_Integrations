@@ -11397,3 +11397,26 @@ check themselves in keep their existing workflows.
   `Remove-PartPath`, `Remove-Part`); tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: a Windows 11 layout,
   renumbering, fakes that refuse numbers, diskpart misnumbering, a change landing on Recovery). AI-assisted by Claude
   Code.
+
+### Remove on a TC_DATA that BitLocker encrypted, every letter taken away, and install-errors.log written again — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round ("eenc": TC_DATA encrypted with BitLocker, protection on, mounted as T:, the
+  real laptop's case) stopped at "Removing the thin client's data" with "The removal did not finish": TC_DATA, C: and
+  the record were left, and install-errors.log was empty. Two more findings in the code: install.cmd's `2>>` held
+  install-errors.log open, so every line the scripts wrote there was refused ("being used by another process", tried
+  on Windows); and the label was read while TC_DATA was hidden, when Windows names no volume for it, so a TC_DATA was
+  taken for one never formatted and deleted without a wipe (no "Wiping" lines in either run).
+- **Decision:** `Remove-Part` takes every drive letter of the partition away first (`AccessPaths`: a partition can have
+  Windows' or a person's letter and ours), then `Remove-Partition`; when Windows refuses, diskpart's
+  `delete partition override` at the number confirmed by the offset, with the reason in the log; the layout check
+  after it as before. `Hide-TcData` takes every letter away too. The uninstaller mounts TC_DATA first and reads its
+  label then (not TC_DATA: stopped before anything is deleted). install.cmd writes PowerShell's error output to a file
+  of its own and adds it to install-errors.log afterwards. The uninstaller logs its failure itself, also when the
+  installer runs it. A second run after a removal that stopped (boot entry gone, record still "done") finishes.
+- **Tested:** the Windows flow tests (a TC_DATA protected and mounted as T: that Remove-Partition refuses; a second run
+  after diskpart also failed; a hidden TC_DATA now wiped; a partition labelled otherwise never deleted); the cmd lock
+  and its fix on a Windows laptop with a scratch file. Not yet on the virtual PC (no memory free on the build VM):
+  the probe is ready for the Windows-VM helper.
+- **Where:** `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
+  (`Part-Letters`, `DiskPart-Number`, `Remove-Part`, `Wipe-TcData`, the trap); tests `tests/test_thinclient_desktop.py`
+  (`WindowsFlows`). AI-assisted by Claude Code.

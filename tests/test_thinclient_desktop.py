@@ -621,27 +621,41 @@ function diskpart.exe {
       $out += ('Attrib  : 0X{0:X16}' -f $v); $out += "Offset in Bytes: $($sel.Offset)" }
     elseif ($l -match '^set id=(\S+) override$') { Fake "diskpart set id $($sel.Name) $($Matches[1])"; $sel.GptType = '{' + $Matches[1] + '}'
       $sel.NoDefaultDriveLetter = $false }   # as on the Windows 11 virtual PC (19 December 2026)
+    elseif ($l -eq 'delete partition override') {
+      if ($global:TF.diskpartDeleteFails) { $global:LASTEXITCODE = 2; return @('Virtual Disk Service error:', 'The volume is in use.') }
+      Fake "diskpart delete $($sel.Name)"; $global:TF.parts = @($global:TF.parts | Where-Object { $_ -ne $sel }) }
     elseif ($l -match '^gpt attributes=0x([0-9A-F]{16})$') { Fake "diskpart attributes $($sel.Name) $($Matches[1])"
       $v = [Convert]::ToUInt64($Matches[1], 16)
       $sel.NoDefaultDriveLetter = [bool]($v -band [uint64]9223372036854775808); $sel.IsHidden = [bool]($v -band [uint64]4611686018427387904) }
   }
   $global:LASTEXITCODE = 0; $out }
 function Update-Disk { param($Number, $ErrorAction) }
+# As on Windows: a hidden partition has no volume Windows can name; a mounted one has its own label.
 function Get-Volume { param($Partition, $DriveLetter, $ErrorAction)
-  if ($DriveLetter) { return [pscustomobject]@{ FileSystemLabel = 'TC_DATA'; Size = 4095 * $MB; SizeRemaining = 4000 * $MB } }
+  if ($DriveLetter) {
+    $m = $global:TF.mounted["$DriveLetter"]
+    $label = if ($m) { $m.Label } else { 'TC_DATA' }
+    return [pscustomobject]@{ FileSystemLabel = $label; FileSystem = $(if ($label) { 'FAT32' } else { '' }); Size = 4095 * $MB; SizeRemaining = 4000 * $MB } }
+  if ($Partition.IsHidden) { return $null }
   [pscustomobject]@{ FileSystemLabel = $Partition.Label } }
 function Add-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
-  process { No-Number $PartitionNumber; Fake "mount $($InputObject.Name)"; Map-Letter $AccessPath.Substring(0, 1) $global:TF.data } }
+  process { No-Number $PartitionNumber; Fake "mount $($InputObject.Name)"; $global:TF.mounted[$AccessPath.Substring(0, 1)] = $InputObject
+            $InputObject.AccessPaths = @(@($InputObject.AccessPaths) + $AccessPath | Where-Object { $_ })
+            if (-not $InputObject.DriveLetter) { $InputObject.DriveLetter = $AccessPath.Substring(0, 1) }
+            Map-Letter $AccessPath.Substring(0, 1) $global:TF.data } }
 function Remove-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
   process {
     No-Number $PartitionNumber
     Fake "unmount $($InputObject.Name) $($AccessPath.Substring(0, 1))"
-    if ($InputObject.DriveLetter -eq $AccessPath.Substring(0, 1)) { $InputObject.DriveLetter = $null }
+    $InputObject.AccessPaths = @(@($InputObject.AccessPaths) | Where-Object { $_ -and $_ -ne $AccessPath })
+    $InputObject.DriveLetter = $(if ($InputObject.AccessPaths.Count) { $InputObject.AccessPaths[0].Substring(0, 1) } else { $null })
     Unmap-Letter $AccessPath.Substring(0, 1) } }
 function Remove-Partition { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, [switch]$Confirm)
   process {
     No-Number $PartitionNumber
     if ($global:TF.removeFails) { throw 'fake: the volume is in use' }
+    if ($InputObject.DriveLetter) { throw "fake: the partition still has its letter $($InputObject.DriveLetter)" }
+    if ($InputObject.Protected) { throw 'fake: The operation is not supported on a BitLocker-protected volume' }
     Fake "Remove-Partition $($InputObject.Name)"
     $global:TF.parts = @($global:TF.parts | Where-Object { $_ -ne $InputObject }) } }
 function Resize-Partition { param($DriveLetter, $Size)
@@ -679,7 +693,7 @@ function New-Partition { param($DiskNumber, $Offset, $Size, [switch]$AssignDrive
   # Windows may still give a new partition a letter by itself (automount): the installer must take it away.
   # Windows numbers the new partition 5 (the next free entry), though it is 4th on the disk, before Recovery (4).
   $p = [pscustomobject]@{ Name = 'TC'; PartitionNumber = 5; Offset = $Offset; Size = $Size; GptType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
-                          Label = ''; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = 'Q'
+                          Label = ''; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = 'Q'; AccessPaths = @('Q:\')
                           Guid = '{55555555-0000-0000-0000-000000000005}' }
   $global:TF.parts = @($global:TF.parts) + $p; $p }
 function Format-Volume { param($Partition, $FileSystem, $NewFileSystemLabel, $Confirm)
@@ -749,6 +763,7 @@ $global:TF = @{{}}
 foreach ($p in $s.PSObject.Properties) {{ $global:TF[$p.Name] = $p.Value }}
 $F = $global:TF
 $F.answers = @($s.answers)
+$F.mounted = @{{}}
 $MB = 1048576
 # A Windows 11 disk as Setup makes it: EFI, MSR, C:, then Recovery at the end; TC_DATA between C: and Recovery is
 # numbered 5 by Windows, though it is 4th on the disk.
@@ -761,6 +776,13 @@ $F.parts = @(
   [pscustomobject]@{{ Name = 'TC'; PartitionNumber = 5; Offset = [int64]$s.tc_offset; Size = 4095 * $MB; GptType = '{{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}}'; Label = 'TC_DATA'; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = $null; Guid = '{{55555555-0000-0000-0000-000000000005}}' }},
   [pscustomobject]@{{ Name = 'Recovery'; PartitionNumber = 4; Offset = [int64]$s.tc_offset + 4096 * $MB; Size = 750 * $MB; GptType = '{{de94bba4-06d1-4d40-a16a-bfd50179d6ac}}'; Label = 'Recovery'; IsHidden = $true; NoDefaultDriveLetter = $true; DiskNumber = 0; DriveLetter = $null; Guid = '{{44444444-0000-0000-0000-000000000004}}' }})
 if ($s.noTc) {{ $F.parts = @($F.parts | Where-Object {{ $_.Name -ne 'TC' }}) }}
+foreach ($q in $F.parts) {{ $q | Add-Member -Force AccessPaths @($(if ($q.DriveLetter) {{ "$($q.DriveLetter):\" }})) }}
+foreach ($q in $F.parts) {{ if ($q.Name -eq 'TC') {{
+  $q | Add-Member -Force Protected ([bool]$s.tcProtected)
+  if ($s.tcLetter) {{ $q.DriveLetter = $s.tcLetter; $q.AccessPaths = @("$($s.tcLetter):\") }}
+  if ($s.tcHidden) {{ $q.IsHidden = $true; $q.NoDefaultDriveLetter = $true }}
+  if ($s.tcType) {{ $q.GptType = $s.tcType }}
+  if ($null -ne $s.tcLabel) {{ $q.Label = $s.tcLabel }} }} }}
 $F.bitlocker = {"[pscustomobject]@{ VolumeStatus = '" + bitlocker + "'; ProtectionStatus = 'Off'; LockStatus = 'Unlocked' }" if bitlocker else '$null'}
 {FAKES}
 $held = @()
@@ -857,7 +879,7 @@ Write-Host '---- end'
 
     def test_a_removal_that_stops_part_way_says_so_and_a_re_run_finishes_it(self):
         self.record()
-        screen, code_, calls, log = self.install(answers=['1'], removeFails=True)
+        screen, code_, calls, log = self.install(answers=['1'], removeFails=True, diskpartDeleteFails=True)
         self.assertEqual(code_, 2)
         self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
         self.assertIn('fake: the volume is in use', log, 'the details go to the log')
@@ -919,7 +941,8 @@ Write-Host '---- end'
                                   '[thin client] Run install.cmd again, or tell IT.'])
         self.assertIn('is missing', log)
         self.record()
-        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here), removeFails=True)
+        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here), removeFails=True,
+                                                diskpartDeleteFails=True)
         self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
 
     def grubenv(self, **values):
@@ -1082,3 +1105,56 @@ Write-Host '---- end'
         block = lambda t: t[t.index('# ---- partitions by place, never by number: begin'):
                             t.index('# ---- partitions by place, never by number: end')]
         self.assertEqual(block(install), block(uninstall), 'one block, the same in both scripts')
+
+    # P296 (19 December 2026), from the Windows 11 virtual PC round: Remove stopped on a TC_DATA that Windows had
+    # encrypted with BitLocker and mounted as T: (the real laptop's case), and install-errors.log stayed empty.
+    def test_remove_finishes_on_a_bitlocker_protected_tc_data_mounted_as_t_and_logs_why(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        flags = dict(bitlocker='FullyEncrypted', tcLetter='T', tcProtected=True)
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], **flags)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(screen[-1], '[thin client] Done. The PC starts Windows as before. Delete its node on the private '
+                                     'network server.')
+        self.assertNotIn('Wiping', '\n'.join(screen), 'BitLocker on TC_DATA: deleted as it is')
+        self.assertIn('unmount TC T', calls, 'its letter T: is taken away')
+        self.assertLess(calls.index('unmount TC T'), calls.index('diskpart delete TC'))
+        self.assertIn('diskpart delete TC', calls, "diskpart deletes it when Remove-Partition refuses")
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)
+        self.assertIn('Remove-Partition refused the partition', log)
+        self.assertIn('BitLocker-protected', log, 'the real reason is in the log')
+        self.assertIn('TC_DATA has BitLocker (FullyEncrypted', log)
+        self.assertFalse(self.state.exists())
+
+    def test_a_second_remove_after_one_that_stopped_finishes_and_both_log_why(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        flags = dict(bitlocker='FullyEncrypted', tcLetter='T', tcProtected=True)
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], diskpartDeleteFails=True, **flags)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertIn('The volume is in use', log, 'the reason is logged')
+        self.assertIn('TC:{55555555-0000-0000-0000-000000000005}', self.parts)
+        self.assertTrue(self.state.exists(), 'the record is kept, still "done"')
+        # The boot entry and the boot files are gone already; the record still says "done".
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], **flags)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertFalse(self.state.exists())
+
+    def test_a_hidden_tc_data_is_wiped_its_label_read_once_mounted(self):
+        # Hidden, TC_DATA has no volume Windows can name: its label was read as empty, and it was deleted unwiped.
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcHidden=True,
+                                                 tcType='{bc13c2ff-59e6-4262-a352-b275fd6f7172}')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
+                      screen)
+        self.assertLess(calls.index('cipher /w:Z:\\'), calls.index('Remove-Partition TC'))
+        self.assertIn("label 'TC_DATA'", log)
+
+    def test_a_partition_that_is_not_tc_data_is_never_deleted(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcHidden=True, tcLabel='PHOTOS')
+        self.assertEqual(code_, 2, screen)
+        self.assertIn("is 'PHOTOS', not TC_DATA", log)
+        self.assertFalse([c for c in calls if 'Remove-Partition' in c or 'diskpart delete' in c])

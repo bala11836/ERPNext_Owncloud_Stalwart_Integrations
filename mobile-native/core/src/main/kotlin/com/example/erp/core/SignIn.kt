@@ -379,9 +379,9 @@ object SignIn {
         // Q13: leave days, mobile and mail, the owner's switch for marking, made offline). Replaces the unmerged
         // 56a8fce8a43e, 664b93eadcd8, 75e736c8345b, 5fc08c9617a6, 376d24e9eab2, a55aac3de641 and 6ca52315dac9 (the Opus reviews; Q5's second approver).
         "ca1b57b0b8a3",
-        // 17 Dec 2026, P293 on the owner's main 462bbf62 (additive): 6afdd42b4def, every phone alert carries `alert_id`; retries,
+        // 17 Dec 2026, P293 on the owner's main 462bbf62 (additive): 3048e22cb2b4 on the owner's main with P284 (4eb884e227ec, also kept), every phone alert carries `alert_id`; retries,
         // a day's life for approval alerts, the push queue (server only). Carries everything of ca1b57b0b8a3.
-        "6afdd42b4def",
+        "4eb884e227ec", "3048e22cb2b4",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

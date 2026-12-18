@@ -86,15 +86,18 @@ class Config(unittest.TestCase):
         lines = config_lines()
         # P251 adds the power-off notice's bar, hidden too until thinclient-power shows it.
         bars = [line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')]
-        self.assertEqual(bars, ['bar {', 'bar {'], lines)
+        # P281 adds the desk label's bar ("Desk 1" in a desk VM), hidden too until thinclient-desk shows it in a desk VM.
+        self.assertEqual(bars, ['bar {', 'bar {', 'bar {'], lines)
         blocks = {}
         for start in [i for i, line in enumerate(lines) if line == 'bar {']:
             block = lines[start:]
             blocks[block[1]] = block[:block.index('colors {')]
-        self.assertEqual(sorted(blocks), ['id personal', 'id power'])
-        for bar, command in (('id personal', 'tcpersonal-bar'), ('id power', 'tcpower-bar')):
+        self.assertEqual(sorted(blocks), ['id desk', 'id personal', 'id power'])
+        for bar, command in (('id personal', '/usr/local/lib/thinclient/tcpersonal-bar'),
+                             ('id power', '/usr/local/lib/thinclient/tcpower-bar'),
+                             ('id desk', '/usr/local/sbin/thinclient-desk label')):
             for line in ('mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',
-                         'status_command /usr/local/lib/thinclient/' + command):
+                         'status_command ' + command):
                 self.assertIn(line, blocks[bar])
         self.assertEqual([line for line in lines if line.startswith('workspace ')], ['workspace desk output *'])
         self.assertIn('default_floating_border none', lines)

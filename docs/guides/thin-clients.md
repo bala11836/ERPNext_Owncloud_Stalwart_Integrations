@@ -2056,6 +2056,244 @@ Tests: `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.
 
 Written with AI assistance (Claude Code).
 
+## 14. Several desks on one PC: each desk its own thin client in a VM (P281)
+
+Owner, 16 December 2026: two people share one PC, each with their own monitor, keyboard and mouse; "can we run
+thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min. so
+give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
+resources"; "yes, capped by graphic ports" (up to 4 desks; the number an admin setting, default 2, range 1-4). 17
+December 2026: "i need next thinclient build.. the one with multiple desks and build.vm"; the screen texts agreed as a
+table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client of its own on a host.
+
+### Workflow
+
+- **A new PC to share:** the admin installs the thin client on the PC's own disk ("Erase this PC and install the thin
+  client only", from a stick). At its next start the PC checks itself (below). When every condition holds it becomes a
+  host. First, monitor 1 shows the PC's own first-start page and then its approval code, labelled "This PC"; the admin
+  approves it once in "Thin clients waiting". Then the host screen takes over: desk 1 appears on monitor 1 and desk 2 on
+  monitor 2 as soon as it is plugged in, each showing the first-start page of a new thin client. Each desk is set up
+  like any thin client: its company's server, its own approval code and approval, its own sign-in.
+- **A PC already installed on its disk** (enrolled and approved before P281): after the update it keeps its own
+  enrolment, private-network node and vault as the host ("This PC"), with no new approval; desk 1 and desk 2 are new
+  thin clients, each with its own first-start page and approval.
+- **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
+  ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
+  the thin client on it." Nothing else changes; it runs one desk directly, as before.
+- **Phone sign-in on a shared PC** (owner, 18 December 2026): the PC has one Bluetooth adapter (built in, or the
+  Wi-Fi + Bluetooth dongle). When a desk's sign-in page asks for the phone, the host lends that desk the PC's Bluetooth;
+  the person scans the QR code with the phone as on any thin client. If another desk is signing in at that moment, the
+  page says "Phone sign-in is in use on another desk. It will be free in a moment." and tries again by itself. The
+  Bluetooth comes back to the PC when the sign-in finishes, or after 2 minutes (`host.bluetooth_hold_seconds`). If the
+  PC has no Bluetooth that works, the page says "Phone sign-in is not available on this PC right now. Ask your
+  administrator." (the support report's "Desks" section says why).
+- **Daily use:** each person uses their own desk as a thin client. A desk that sits at its sign-in page long enough
+  powers itself off (P251 inside the desk); a key on its keyboard starts it again ("Desk 2 is starting…"). When every
+  desk is asleep and nothing is being written, the PC powers off.
+- **A monitor plugged in later:** that desk starts by itself and shows its first-start page (or its sign-in page when
+  it was set up before). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
+  the monitor comes back.
+- **A desk that cannot start:** its monitor shows "Desk 2 could not start. The other desks keep working. Restart the
+  PC, or tell IT."; the other desks are not affected. The reason is in the PC's own support report ("Desks (P281)").
+- **The admin:** sets `host.*` in the thin-client settings (the PC's own settings); reads the "Desks (P281)" section of
+  the PC's support report (mode and why, each desk's state, monitor and devices, the priorities as the kernel holds
+  them); reaches the host itself over SSH and tc-diag (P287) on the PC's own private-network address; pins a keyboard,
+  mouse or monitor to a desk with `host.seats` when the default order does not fit. If the PC's own approval runs out,
+  monitor 1 shows its approval page again ("This PC") until it is approved; the desks stop meanwhile (their windows
+  are on the host screen) and start again once it is approved.
+- **Updates:** the host fetches each update itself (its own update address) into its spare slot, as one thin client
+  does. The new version starts at the PC's next start, for every desk at once (they all run the host's slot). It is
+  marked good only when desk 1 shows its first page.
+
+### Logic
+
+- **Host or one desk** (`tchost.decide`, at every start, before the kiosk): host when `host.enabled`; not a desk VM
+  itself and not an install/erase/remove/reset/new-stick start; started from this PC's own disk (P274's own-device
+  lookup; not a stick or USB disk); not the office desktop option next to Windows (its system lives on TC_DATA, which
+  a desk VM cannot share safely in this version); virtualization (`/dev/kvm`) and QEMU; memory at least
+  `host.min_memory_gb` as sold (MemTotal at least 90 % of it); graphics that drive at least two monitors at once
+  (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
+  space on the same GPT disk, never another system's space). Otherwise one desk directly on the PC, as before P281,
+  and the reason goes to the journal and the support report.
+- **The PC joins too** (owner, 17 December 2026): on a host the PC is a thin client of its own: its own enrolment,
+  approval, private-network node (admin SSH and tc-diag, P287; the build VM's port, P279), settings, updates and
+  support report. Until it has joined its private network (or its settings give it none), monitor 1 is the kiosk's
+  (the PC's own first-start or approval page, labelled "This PC") and no desk starts (`tchost.host_ready`). Once it has
+  joined, it never waits for that again at a later start (TC_DESKS `host-joined`), unless it needs its enrolment or
+  approval again. Nothing of the PC's identity goes into a desk.
+- **Desks:** `host.desks_max` (default 2), capped by the monitors the graphics drive at once and by 4. Desk N's
+  monitor is the N-th port in port order (a built-in panel first), unless `host.seats` pins a port. Desk 1 always
+  starts; desk N starts when its monitor is connected ("a desk with nothing connected takes no resources").
+- **Each desk is its own thin client:** the same system as the PC (the slot it runs, read-only: an update reaches
+  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment, approval, private-network
+  node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
+  (root only), so its vault (bound to its IDs: a VM has no TPM) and its private-network name are its own. Inside, the
+  stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`). The
+  desk tells the host only its version, that its first page is up, and that it is shutting down by itself (then the
+  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once.
+- **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
+  host screen ignores all input).
+- **Keyboards are bound by a key press** (owner, 18 December 2026; replaces "a hub with a keyboard and a mouse takes a
+  desk first, in port order; loose ones fill the desks in port order" of 17 December 2026, which bound the wrong
+  keyboard to a screen whenever the ports' order did not match the desks'):
+  - One desk asks at a time: the lowest-numbered desk that runs (or sleeps) and has no keyboard. Its monitor shows
+    "Desk N: press any key on the keyboard for this screen." while a free keyboard is plugged in, else "Desk N: plug
+    in a keyboard and mouse for this screen." The other desks show no question until their turn, so a key press binds
+    to the screen that asked. An asleep desk that asks has its monitor switched on, and the key starts it.
+  - Each of the host's texts on a desk's monitor fits that monitor's width (owner, 18 December 2026: the prompt was
+    cut off on narrower screens): one line, centred, the bar's 28-point font on a wide monitor, smaller on a narrow one
+    (never under 10 points; `tchost.bar_points`). The words are the agreed ones, unchanged.
+  - A key on a free keyboard (one bound to no desk; the host reads only those, without taking them) binds it, and the
+    mouse and the rest on the same hub or receiver, to the asking desk. A keyboard bound to another desk is its VM's
+    alone and never read by the host: pressing it changes nothing, and the screen keeps asking.
+  - Desk 1 binds by itself when it has no keyboard and exactly one keyboard group (a hub, a receiver or a loose
+    keyboard) is plugged in, so a one-monitor host and a first start need no key press. Every other case asks.
+  - A binding is kept while the device stays plugged in, and on TC_DESKS (`seats.json`) for the next start.
+    Unplugging a keyboard frees it; plugged in again on a hub whose other devices are bound, it joins that hub's desk,
+    else it is free until a key binds it. `host.seats` pins always win.
+  - A loose mouse, Bluetooth-only adapter or sound device (not beside a keyboard) goes to the first desk that has a
+    keyboard and none of its kind (desk 1 counts as having the PC's own sound). A laptop's own keyboard (not USB) is
+    desk 1's; a desktop's PS/2 keyboard and mouse (often shown though nothing is plugged in) go to desk 1 but do not
+    count as a keyboard. Touchpads and touch screens are not passed in this version.
+  - The PC's shared Bluetooth follows the binding: the desk whose sign-in asks gets it (below).
+- **Bluetooth and sound** (phone sign-in): a Wi-Fi + Bluetooth dongle (one TP-Link dongle per PC, such as 0bda:c820),
+  any USB network adapter and the PC's own built-in Bluetooth stay with the PC and are never passed to a desk (passing
+  the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
+  A Bluetooth-only USB adapter on a desk's seat still goes to that desk whole. USB sound goes the same way. The PC's
+  own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
+- **The PC's Bluetooth, lent to one desk at a time** (owner, 18 December 2026: one network connection per PC;
+  "password sign-in is NOT acceptable"; only one Bluetooth adapter per PC; "we need to find a way to switch BT to the
+  desk that requires login"; back after the sign-in or after 2 minutes; `tcbt.py`). Replaces "desks need their own
+  Bluetooth-only USB adapter" of 18 December 2026.
+  - The host takes the PC's Bluetooth controller from the PC's own Bluetooth service the first time a desk asks (the
+    kernel's HCI user channel on hciN: nothing else on the PC uses it while the host holds it) and keeps it while it
+    runs. The Wi-Fi of a combo dongle is another USB interface with its own driver and network device: it keeps
+    working (only the Bluetooth interface's controller is taken; tried on a real dongle still to do, see below).
+  - Each desk VM has a second channel to the host (virtio-serial port `in.unformat.bt`). While a desk holds the
+    Bluetooth, the host forwards the controller's packets (HCI, in the H4 framing of a serial Bluetooth chip) between
+    the controller and that channel; inside the desk, `thinclient-desk bt` (`thinclient-desk-bt.service`) turns the
+    channel into a Bluetooth controller of the desk's own (`/dev/vhci`), which the desk's Bluetooth service and
+    Chromium use as they would a built-in one. When the host takes it back, the desk's controller goes away. Between
+    two desks the host resets the controller (HCI_Reset), so nothing of one desk's connections reaches the next.
+  - The trigger is the page itself: when a page asks for a passkey (`navigator.credentials.get` with `publicKey`; not
+    the address bar's passkey suggestions), the consent extension's `bluetooth-main.js` first asks the desk for the
+    Bluetooth (`bluetooth.js` -> the extension's helper -> `thinclient-desk run` on `/run/thinclient/desk-bt.sock` ->
+    `{"bluetooth": "want"}` over the desk's channel). The browser's own passkey prompt opens once the desk's
+    controller is on (usually within 2 seconds); when the prompt ends (signed in, cancelled or failed) the page says
+    `{"bluetooth": "done"}` and the host takes it back. The host takes it back anyway after
+    `host.bluetooth_hold_seconds` (120), and when the desk stops, sleeps or restarts.
+  - One desk at a time: a second desk asking meanwhile gets "busy" and its page asks again every 3 seconds. A desk
+    with its own Bluetooth-only USB adapter does not ask the host. On a PC with one desk (not a host) nothing changes:
+    there is no desk socket, the answer is "none" and the prompt opens at once.
+  - "Not available" when the PC has no controller it can share, the controller cannot be taken, or the desk's
+    controller does not come up within 15 seconds after the host lent it; the prompt still opens (a security key
+    still works).
+  - A page in the kiosk could ask for the Bluetooth without a sign-in; it holds it at most `host.bluetooth_hold_seconds`
+    and only allowed sites open in the kiosk.
+  - Fallbacks the owner accepted if this route fails on a real PC (not built in this version): with a network cable,
+    the whole dongle moves to the desk signing in (QMP `device_del`/`device_add usb-host`) and back; or separate
+    Wi-Fi-only and Bluetooth-only dongles, the Bluetooth one moving the same way.
+  - **Tried on the build VM (18 December 2026):** a virtual controller on the host (BlueZ `btvirt`), two Debian 13
+    desk VMs (kernel 6.12, BlueZ 5.82) under QEMU 10.2: desk 1's page asked and had a powered controller with the
+    host's controller address within 2 seconds (LE scan started); desk 2's page got "busy", then the controller 3 seconds
+    after desk 1's page said done (one reset between them); with no "done", the host took it back when the hold time
+    ran out and desk 2's controller went away. **Still to try on a real PC:** the TP-Link 0bda:c820 dongle (Realtek
+    RTL8821CU: its Wi-Fi while the host holds its Bluetooth, and its firmware after a reset), and Chromium's phone
+    sign-in with a real phone in a desk.
+- **Priorities** (systemd slices under `thinclient-host.slice`): processor and disk weights desk 1 1000, desk 2 400,
+  desk 3 200, desk 4 100; memory protection (MemoryLow) desk 1 whole, desk 2 half, desks 3 and 4 none. The build VM
+  (P279) is not under `thinclient-host.slice`: it runs in its own top-level `tcbuildvm.slice` (CPUWeight=idle,
+  shipped by P279), so it is last against the kiosk and every desk, and it has no memory protection; when memory runs out the build VM is ended first, then
+  desk 4 … desk 1 last. Each desk's memory: `host.desk_memory_mb`, or the PC's memory less 1 GB shared out (1.5 to
+  4 GB each); a desk gives unused memory back (balloon free page reporting).
+- **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
+  PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
+- **Only what the desks use** (owner, 18 December 2026, the correction of exception PP23): a desk's QEMU has only the
+  devices named in `tchost.qemu_command` (`-nodefaults`: no 9p file sharing, SD card, smart card or QXL; no guest
+  agent; VAPIC off), and the image carries none of QEMU's optional parts that no desk or build VM loads (the other
+  audio outputs such as PipeWire, USB redirection, the smart-card reader, the other screens, the bridge helper;
+  `customize.sh`). Kept because the desks use them: the user network (slirp: the desk's only network), virtio
+  graphics with virgl (3D when the PC has a render node; a desk that fails with it starts without), USB host
+  passthrough (each seat's keyboard, mouse, Bluetooth and sound), ALSA sound (desk 1) and the GTK screen.
+- **The screens (agreed with the owner, 17 December 2026; no other text is shown):**
+
+| Situation | Text | Choices |
+|---|---|---|
+| Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
+| A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
+| Every desk's screens in host mode (sign-in, approval code, Desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
+| A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
+| A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
+| A desk's monitor has no keyboard bound and a free keyboard is plugged in (owner, 18 December 2026) | "Desk 2: press any key on the keyboard for this screen." (with its number; one desk asks at a time) | press a key on the keyboard for that screen |
+| A desk's monitor has no keyboard bound and no free keyboard is plugged in | "Desk 2: plug in a keyboard and mouse for this screen." | plug in a keyboard and mouse |
+| A key on a keyboard already bound to another desk | nothing changes; the screen keeps asking | press a key on a free keyboard |
+| A desk's sign-in asks for the phone and the PC's Bluetooth is free (owner, 18 December 2026) | nothing new: the browser's passkey prompt as on any thin client | as today |
+| A desk's sign-in asks for the phone while another desk is signing in | "Phone sign-in is in use on another desk. It will be free in a moment." on the sign-in page; the page tries again by itself | wait |
+| A desk's sign-in asks for the phone and the PC's Bluetooth is not working | "Phone sign-in is not available on this PC right now. Ask your administrator." on the sign-in page | ask the administrator |
+
+- **Limits of this version (on record):** the office desktop option (next to Windows) runs one desk; touchpads and touch
+  screens are not passed to desks; the host does not turn a monitor off for a desk that is only idle (the desk's own
+  power setting powers the desk off after its wait); one desk's sound needs sound drivers in the image and a USB sound
+  device for the other desks; the PC's Bluetooth serves one desk's phone sign-in at a time (the others wait);
+  the restart notice after an update (P258) is not shown inside desks (the update starts at the PC's next start);
+  3D graphics in a desk (virgl) is used only where the PC has a render node, and a desk that fails with it at once
+  starts without it next time; when the host screen itself restarts (or gives way to the PC's own page), the desks
+  restart too and their sessions end.
+
+### Code
+
+- `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`: every rule and limit (`decide`, `host_ready`,
+  `desk_count`, `desk_memory`, `desk_cpus`, `outputs`, `capacity`, `desk_outputs`, `input_devices`, `usb_devices`,
+  `assign_seats`, `keyboard_desks`, `free_keyboards`, `asking_desk`, `prompt_for`, `shown`, `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`,
+  `slices_text`, `firewall_rules`, `parse_agent_line`, `report`; the agreed texts `TEXT_STARTING`, `TEXT_FAILED`,
+  `TEXT_LABEL`, `TEXT_THIS_PC`, `TEXT_SUGGEST`, `TEXT_PRESS_KEY`, `TEXT_PLUG_KEYBOARD`). In `thinclient-host`:
+  `prompts`, `bind`, `wake_fds` (free keyboards while a desk asks), `keep_seats` (TC_DESKS `seats.json`).
+- `rootfs/usr/local/lib/thinclient/tcbt.py`: the shared Bluetooth (`H4Reader`, `controllers`, `shared_controller`,
+  `open_user_channel`, `Broker`: one desk at a time and the hold time, `Share`: the host's forwarding thread,
+  `DeskRelay`: the desk's `/dev/vhci` controller; the agreed texts `TEXT_BUSY`, `TEXT_UNAVAILABLE`). In
+  `thinclient-host`: `bt_ask`, `bt_round`, `bt_controller`, `bt_text` (the report's "Bluetooth" line).
+- Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
+  `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
+  top centre), `background.js` (type `bluetooth`); its helper `thinclient-consent-host` (`bluetooth_answer`).
+- `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
+  condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
+  screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`
+  (thinclient-desk@N.service: the desk's disk, then QEMU), `bar`, `wait-ready` (thinclient-stick-good's drop-in),
+  `report` (the support report's "Desks" section; the host rewrites it at once when the PC's Bluetooth is taken, lent
+  or taken back, a keyboard is bound or freed, or this PC is set up, else every 4 minutes).
+- `rootfs/usr/local/sbin/thinclient-desk`: `env` (thinclient-desk-env.service, in a desk), `run`
+  (thinclient-desk.service, in a desk; also the sign-in page's Bluetooth asks, class `Bluetooth`), `bt`
+  (thinclient-desk-bt.service, in a desk, images with Bluetooth on), `label` and `show-label` (the kiosk's sway bar `desk`: "Desk N" in a desk,
+  "This PC" on a host's own page).
+- Units: `thinclient-host-mode.service`, `thinclient-host-screen.service` (sway as `tchost`; no [Install], started by the
+  host service), `thinclient-host.service`, `thinclient-desk@.service`, `thinclient-host.slice`,
+  `thinclient-host-desk1..4.slice`, `thinclient-desk-env.service`,
+  `thinclient-desk.service`, `thinclient-stick-good.service.d/p281-host.conf`; the kiosk runs where
+  `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
+- First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
+- Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
+  `host.min_memory_gb` (8, 8-64), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
+  `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
+  Bluetooth for a phone sign-in). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
+  the number of desks and memory apply at the next start, pins within seconds.
+- Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
+  and `tcdesk1..4` in `customize.sh`.
+- Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the label bar); `tests/test_thinclient_bt_share.py`
+  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node).
+
+### Setup checklist
+
+1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
+2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
+3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
+4. Desk 1 then shows its first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
+5. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
+6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
+   If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
+7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
+
+Written with AI assistance (Claude Code).
+
 ## 14. "Check PC compatibility to install Thin Client alongside your OS" from the stick, with the install in the same session (P293)
 
 Owner, 17 December 2026: on the old PC a stick plugged in before "Make a new stick" asked for it was not found ("Enter:

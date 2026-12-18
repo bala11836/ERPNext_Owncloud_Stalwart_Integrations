@@ -1554,11 +1554,12 @@
       "used_in": [
         "P166",
         "P279",
+        "P281",
         "thinclient"
       ],
       "status": "adopted",
-      "note": "thin clients: the virtual machine that tries each image on the test VM (P166, testing), and since P279 (owner, 16 December 2026) shipped in every thin-client image for the build VM, with KVM, on demand and for the admin only; P279 adds no screen, sound, USB-redirection or SPICE module (no Recommends) and the build VM never opens a screen; P281's desks add qemu-system-gui. Alternative on record: Firecracker or Cloud Hypervisor (not in Debian 13 as packages; would add a download to pin and patch)",
-      "not_watched": "a Debian 13 package (qemu-system-x86 1:10.0.13+ds-0+deb13u1, with SeaBIOS and iPXE ROMs) from the thin-client image's pinned snapshot, not an image or a lock entry: its Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)"
+      "note": "thin clients: the virtual machine that tries each image on the test VM (P166, testing); shipped in every thin-client image since P279 (the build VM, no screen) and P281 (owner, 16-17 December 2026: each desk a thin client in a VM, shown full screen on its own monitor through QEMU's GTK screen, qemu-system-gui; input-linux, usb-host, virtio-gpu). Alternatives on record: Firecracker or Cloud Hypervisor (not in Debian 13 as packages, no screen for desks)",
+      "not_watched": "Debian 13 packages (qemu-system-x86 and qemu-system-gui 1:10.0.13+ds-0+deb13u1, with SeaBIOS and iPXE ROMs) from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)"
     },
     {
       "name": "zxing-cpp",

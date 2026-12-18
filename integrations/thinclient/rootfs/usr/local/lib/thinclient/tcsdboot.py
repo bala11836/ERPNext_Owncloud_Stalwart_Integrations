@@ -321,7 +321,9 @@ def main(argv):
       tcsdboot.py stick FOLDER VERSION NAME CMDLINE-FILE
       tcsdboot.py desktop FOLDER VERSION NAME CMDLINE-FILE   (with @DATA_UUID@ left for the installer)
 
-    A desktop's FOLDER also gets esp-entries/ (P249): Windows' line, for the PC's EFI partition (\\loader\\entries\\).
+    A desktop's FOLDER also gets esp-entries/ (P249), for the PC's EFI partition (\\loader\\entries\\): empty since P296
+    (owner, 18 December 2026: ONE line on systemd-boot's screen from the very first start; Windows is our menu's line,
+    and the running thin client writes Windows' own line only when the admin's boot_menu.default is "other").
     TC_MENU_SECONDS: the desktop's wait (default 0: hidden).
     """
     if len(argv) != 6 or argv[1] not in ('stick', 'desktop'):
@@ -337,9 +339,7 @@ def main(argv):
     else:
         entries = desktop_entries(state, {'A': cmdline}, name, '@DATA_UUID@', {'A': version})
         conf = loader_conf(int(os.environ.get('TC_MENU_SECONDS', '0')))
-        os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)
-        with open(os.path.join(folder, ESP_ENTRIES, WINDOWS_ID + '.conf'), 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(windows_entry())
+        os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)   # kept, empty: the installers copy what is in it
     os.makedirs(os.path.join(folder, ENTRIES), exist_ok=True)
     with open(os.path.join(folder, LOADER_CONF), 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(conf)

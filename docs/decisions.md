@@ -11404,6 +11404,10 @@ check themselves in keep their existing workflows.
   only" showed the stick's heading at its first start (now written with the disk); and Enter did not open the menu in
   a virtual machine, because systemd-boot sets no `LoaderTime*` variables under a hypervisor (src/boot/ticks.c, systemd
   257): a known limit of virtual machines only, logged by the generator; the virtual-PC tests hide the hypervisor flag.
+- **Found on the Windows 11 virtual PC (19 December 2026), fixed:** before the thin client had started once, Space
+  showed a second line, "Windows", copied by the installer from the bundle; the bundle carries none now, and the
+  installers' upgrade lines keep the bundle's words. With "start Windows by default" Space shows the heading and
+  "Windows" (systemd-boot needs that line to start Windows by itself); recorded in guide section 15.2.
 - **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
   on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
   (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and

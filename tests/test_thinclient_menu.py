@@ -498,6 +498,23 @@ class TheWiring(unittest.TestCase):
         self.assertIn('thinclient-menu-generator', custom)
         self.assertIn('systemctl enable thinclient-stick-staged.service', custom)
 
+    def test_the_installers_write_the_same_one_line_layout(self):
+        # 19 December 2026, Windows 11 virtual PC: before the thin client had ever started, Space showed the heading and
+        # "Windows" (the installer copied the bundle's Windows line). The bundle's esp-entries is empty now, and the
+        # installers' upgrade lines take the bundle's own words (no "(new version)", no "(GRUB)").
+        ps1 = (MODULE / 'windows/install-thinclient.ps1').read_text(encoding='utf-8')
+        sh = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        for text in (ps1, sh):
+            self.assertNotIn('(new version)', text)
+            self.assertNotIn('(GRUB)', text)
+        self.assertIn("(Sd-Entry $idle $uuid $version '')", ps1)
+        self.assertIn('sd_entry "$idle" "$uuid" "$version" \'\' >', sh)
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', build, 'the folder is still made')
+        lib = (LIB / 'tcsdboot.py').read_text(encoding='utf-8')
+        main = lib[lib.index('def main(argv):'):]
+        self.assertNotIn('windows_entry()', main, 'no Windows line in a new bundle')
+
     def test_the_desktops_grub_menu_has_the_one_line_and_its_other_systems(self):
         cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
         code = '\n'.join(line for line in cfg.splitlines() if not line.lstrip().startswith('#'))

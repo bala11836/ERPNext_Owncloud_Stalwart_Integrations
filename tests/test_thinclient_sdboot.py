@@ -196,7 +196,9 @@ class Counting(unittest.TestCase):
         self.assertIn('timeout 0', (out / 'loader/loader.conf').read_text(encoding='utf-8'))
         self.assertEqual(SD.main(['tcsdboot.py', 'desktop', str(out / 'd0'), 'v9', 'Unformat', str(line)]), 0)
         self.assertIn('\ntimeout 0\n', (out / 'd0/loader/loader.conf').read_text(encoding='utf-8'), 'P249: hidden')
-        self.assertEqual((out / 'd0/esp-entries/tc-ow-windows.conf').read_text(encoding='utf-8'), SD.windows_entry())
+        # P296: the folder stays (the installers copy what is in it) but holds no Windows line: ONE line on the screen
+        # from the very first start (the Windows 11 virtual PC, 19 December 2026, showed two before the first start)
+        self.assertEqual(os.listdir(out / 'd0/esp-entries'), [])
         self.assertFalse((out / 'loader/esp-entries').exists() or (out / 'esp-entries').exists(), 'a stick has none')
         os.environ['TC_MENU_SECONDS'] = '9'
         self.addCleanup(os.environ.pop, 'TC_MENU_SECONDS', None)

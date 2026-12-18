@@ -2597,6 +2597,15 @@ PC it last started on had, the words were long, and an old PC installed on its o
   cannot be told from no key there: the thin client starts. Real PCs are not affected. A virtual PC that tests the menu
   hides the hypervisor flag from its firmware (QEMU: `-cpu host,hypervisor=off`). The generator writes one line per
   start to the log saying what it decided and why ("the start menu opens", "systemd-boot set no times ...").
+- **The same one line from the installer's first start** (the Windows 11 virtual PC, 19 December 2026, showed
+  "Windows" as a second line until the thin client had started once): a new desktop bundle carries no Windows line
+  for the EFI partition (`efi/esp-entries/` is empty), and the installers' upgrade lines keep the bundle's words (no
+  "(new version)", no "(GRUB)"). The running thin client then writes the EFI partition's lines as before: none, or
+  Windows' own line when the admin chose "start Windows by default".
+- **"Start Windows by default"** (`boot_menu.default` "other"): the PC starts Windows when no key is pressed. systemd-boot
+  needs Windows' own line to do that, so on such a PC Space shows two lines, "Started from: this PC (installed thin
+  client)" and "Windows", with "Windows" highlighted (it is the default). Enter on "Windows" starts Windows; Enter on the
+  first line opens our menu, as on every PC. Both texts are the agreed ones; the second line is the admin's choice.
 - **A PC's own disk shows its own heading from its first start:** "Erase this PC and install the thin client only"
   (and "Make a new stick" onto a fixed disk) writes the disk's boot screen as "Started from: this PC (installed thin
   client)" and GRUB's `tc_case=disk` when it writes the disk (`thinclient-make-stick`'s `efi_files`, `fresh_state`,

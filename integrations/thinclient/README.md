@@ -984,8 +984,10 @@ journal and the support report.
   the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
   rule are gone.
 - **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
-  `OOMScoreAdjust=1000`, and the service (and its download) in `thinclient-host-build.slice`, which P281's host layer
-  places after every desk (desk-1, desk-2 and on; P281 ships the slice units). The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
+  `OOMScoreAdjust=1000`, and the service (and its download) in `tcbuildvm.slice` (shipped here): a top-level slice
+  with the idle weight, so the VM is last against `system.slice` (the kiosk and the PC's services), `user.slice` and
+  P281's `thinclient-host.slice` (the desks) alike. Its name has no dash: systemd nests `a-b.slice` under `a.slice`,
+  where an idle weight would only count against its siblings. The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
   goes off.
 - **Inside the VM** (built by `buildvm/`): Debian 13, user `build` (no password, no sudo; root locked), SSH by key
   only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and

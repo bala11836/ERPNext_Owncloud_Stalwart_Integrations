@@ -42,8 +42,8 @@ runs, an idle VM gives free memory back too (virtio-balloon free page reporting)
 
 While it runs, the person at the PC still comes first: the lowest processor weight (CPUWeight=idle, nice 19, idle I/O),
 at most builds.cpu_percent of the processor threads (CPUQuota) and builds.memory_percent of the memory (MemoryMax, no
-swap); the VM is the first thing the kernel ends when memory runs out. The service sits in thinclient-host-build.slice
-(P281's host layer: desk-1, desk-2 and on, then the build VM last). The VM is a separate machine: no folder shared
+swap); the VM is the first thing the kernel ends when memory runs out. The service sits in tcbuildvm.slice, a
+top-level slice with the idle weight, so it is last against the kiosk, the PC's services and P281's desks alike. The VM is a separate machine: no folder shared
 with the kiosk, QEMU's user network (outbound only), its connections leave as the user tcbuild, which a firewall rule
 keeps off this machine, the office networks and the private network; its SSH port on this machine's loopback is open
 to the proxy's user (tcbuildproxy) only; its control socket and keys are root's. The idle power-off (P251) waits while
@@ -70,9 +70,8 @@ STATUS_FILE = os.path.join(RUN, 'status.json')
 IDLE_FILE = os.path.join(RUN, 'idle.json')
 KEYS_FILE = os.path.join(RUN, 'authorized_keys')
 QMP_SOCKET = os.path.join(RUN, 'qmp.sock')
-SLICE = 'thinclient-host-build.slice'   # P281's host layer: the build VM's place, after every desk
-CGROUP = os.environ.get('THINCLIENT_BUILDVM_CGROUP', '/sys/fs/cgroup/thinclient.slice/thinclient-host.slice/'
-                        'thinclient-host-build.slice/thinclient-buildvm.service')
+SLICE = 'tcbuildvm.slice'   # top level, idle weight: after the kiosk, the PC's services and every desk (P281)
+CGROUP = os.environ.get('THINCLIENT_BUILDVM_CGROUP', '/sys/fs/cgroup/tcbuildvm.slice/thinclient-buildvm.service')
 PORT = 2222                # the admin's way in: on the private-network interface only (thinclient-buildvm-proxy.socket)
 SSH_PORT = 22220           # QEMU's forward to the VM's SSH, on this machine's loopback; the proxy's user only
 INTERFACE = 'tailscale0'

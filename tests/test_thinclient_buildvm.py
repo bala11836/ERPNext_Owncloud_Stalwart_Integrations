@@ -500,7 +500,7 @@ class Units(unittest.TestCase):
     def test_unit_files_are_well_formed(self):
         # every line before the first section is a comment (systemd warns about anything else), and no line of text
         # outside a comment lacks its key=value or section form
-        for path in sorted(UNITS.glob('thinclient-buildvm*')):
+        for path in sorted(UNITS.glob('thinclient-buildvm*')) + [UNITS / 'tcbuildvm.slice']:
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if not line.strip() or line.startswith('#'):
                     continue
@@ -522,14 +522,17 @@ class Units(unittest.TestCase):
         for line in ('CPUWeight=idle', 'Nice=19', 'IOSchedulingClass=idle', 'MemorySwapMax=0', 'OOMScoreAdjust=1000',
                      'PrivateMounts=yes', 'ExecStop=/usr/local/sbin/thinclient-buildvm stop',
                      'ExecStartPost=-/usr/local/sbin/thinclient-buildvm started',
-                     'Wants=thinclient-buildvm-idle.timer', 'Slice=thinclient-host-build.slice'):
+                     'Wants=thinclient-buildvm-idle.timer', 'Slice=tcbuildvm.slice'):
             self.assertIn(line, vm)
-        # P281's host layer: the build VM's slice is under thinclient-host.slice (systemd nests slices by name)
-        self.assertEqual(tcbuildvm.SLICE, 'thinclient-host-build.slice')
-        self.assertIn('/thinclient.slice/thinclient-host.slice/thinclient-host-build.slice/thinclient-buildvm.service',
-                      tcbuildvm.CGROUP)
+        # the build VM's slice is at the top level (idle against the kiosk, the PC's services and P281's desks)
+        self.assertEqual(tcbuildvm.SLICE, 'tcbuildvm.slice')
+        self.assertNotIn('-', tcbuildvm.SLICE[:-len('.slice')])     # top level: systemd nests slices at each dash
+        slice_unit = self.unit('tcbuildvm.slice')
+        for line in ('CPUWeight=idle', 'IOWeight=1', 'MemoryLow=0'):
+            self.assertIn(line + '\n', slice_unit)
+        self.assertEqual(tcbuildvm.CGROUP, '/sys/fs/cgroup/tcbuildvm.slice/thinclient-buildvm.service')
         fetch = self.unit('thinclient-buildvm-fetch.service')
-        for line in ('Slice=thinclient-host-build.slice', 'CPUWeight=idle', 'IOSchedulingClass=idle', 'Nice=19',
+        for line in ('Slice=tcbuildvm.slice', 'CPUWeight=idle', 'IOSchedulingClass=idle', 'Nice=19',
                      'PrivateMounts=yes', 'ExecStart=/usr/local/sbin/thinclient-buildvm fetch'):
             self.assertIn(line, fetch)
         timer = self.unit('thinclient-buildvm-fetch.timer')

@@ -1947,8 +1947,10 @@ build VM last) for one update.
 
 - The build VM may run any time, at the lowest priority with a capped share (owner: "anytime with low priority"). No
   wake-on-LAN (owner: "lets drop WOL"). Below every desk (owner, 16 December 2026: "1st priority to desk-1, 2nd to
-  desk-2 and build.vm gets least priority on resources"): its service and its download sit in
-  `thinclient-host-build.slice`, which P281's host layer ships and places after the desks.
+  desk-2 and build.vm gets least priority on resources"): its service and its download sit in `tcbuildvm.slice`, a
+  top-level slice with the idle weight, last against the kiosk, the PC's services and P281's desks alike (18 December
+  2026; it replaced `thinclient-host-build.slice` under P281's `thinclient-host.slice`, where the idle weight counted
+  only against the desks).
 - On by default (owner: "set switchon as default"), and still only where every condition holds, checked in this order:
   on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
   the same disk and at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`); at least 1024 MB for the VM;
@@ -1991,7 +1993,7 @@ build VM last) for one update.
 | `rootfs/etc/systemd/system/thinclient-buildvm-check.service` | Enabled: the check at every start (and on a settings change) |
 | `thinclient-buildvm-fetch.service`, `thinclient-buildvm-fetch.timer` | The download, at the lowest priority; daily (timer enabled) |
 | `thinclient-buildvm-proxy.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
-| `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority in `thinclient-host-build.slice`; the idle check every minute while it runs |
+| `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority in `tcbuildvm.slice` (top level, idle weight); the idle check every minute while it runs |
 | `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`; P287's `admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json`, the keys file |
 | `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |
 | `thinclient-settings` (`RESTART['builds']`, `RESTART['admin']`) | A change of either group runs the check again |

@@ -76,7 +76,10 @@ def bootstrap():
             shifts=service.site_shifts(doc)))
     # P288: whether this person's key phone notes site entries and exits (switch, own check-in, agreement version 6).
     from erpnext_drive_integrations.custom_hr import fence_times
-    return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+    # P284: the person's sign-in username (the phone key's user name at the sign-in service), so the app tells the
+    # same person from a different one; None until their next sign-in through the sign-in service.
+    from erpnext_drive_integrations.portal.signin_name import signin_user
+    return dict(user=user,signin_user=signin_user(user),full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         fence_times=fence_times.applies(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,

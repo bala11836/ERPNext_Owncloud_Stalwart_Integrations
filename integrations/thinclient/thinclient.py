@@ -165,6 +165,9 @@ DEFAULTS = {
     # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
     # listens. Defaults and checks in tcsettings.
     'admin': copy.deepcopy(tcsettings.DEFAULTS['admin']),
+    # P281: the PC as a small host for up to 4 desk VMs (switch, memory floor, number of desks, each desk's memory,
+    # pinned seats). Defaults and ranges in tcsettings.
+    'host': copy.deepcopy(tcsettings.DEFAULTS['host']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -191,10 +194,10 @@ CORE_PACKAGES = [
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
     'zxing-cpp-tools',
-    # P279 (owner, 16 December 2026): the build VM. QEMU for x86 (Recommends are never installed); P279 itself adds no
-    # screen, sound, USB-redirection or SPICE module, and the build VM never opens a screen (-display none) even in an
-    # image that carries them for other reasons (P281's desks add qemu-system-gui). KVM itself is in the kernel.
-    'qemu-system-x86',
+    # P281 (owner, 16-17 December 2026): one image that adapts to the PC: on a PC installed on its disk with
+    # virtualization, each desk is a thin client in a VM. QEMU for x86 (also the build VM's, P279) and its screen
+    # module (GTK and SDL displays, virgl); Recommends are never installed.
+    'qemu-system-x86', 'qemu-system-gui',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -283,7 +286,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -579,6 +582,7 @@ def operational(s):
         'update': dict(s['update']),
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
+        'host': copy.deepcopy(s['host']),
     }
 
 
@@ -764,6 +768,14 @@ def leave_out_defaults(out):
     # refuse names they do not know) still take the file.
     if out.get('admin') == tcsettings.DEFAULTS['admin']:
         del out['admin']
+    # The host and its desks (P281, 17 December 2026): only the keys that differ from their defaults, so images built
+    # before P281 (and before P222, which refuse names they do not know) still take the file.
+    if 'host' in out:
+        host = {k: v for k, v in out['host'].items() if v != tcsettings.DEFAULTS['host'][k]}
+        if host:
+            out['host'] = host
+        else:
+            del out['host']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

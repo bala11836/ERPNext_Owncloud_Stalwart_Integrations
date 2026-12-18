@@ -11324,3 +11324,45 @@ check themselves in keep their existing workflows.
   `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
   `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
   `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
+
+- **Why:** a laptop whose Windows setup had stopped at stage `partition` was offered Upgrade, which stopped with a
+  PowerShell error; its TC_DATA had been left as a visible drive, Windows' automatic device encryption began
+  BitLocker on it, and every removal then stopped on BitLocker's own locked file. Another laptop was told "nothing to
+  do" while it started the version before (the bundle's version sat in the other slot, its trial fallen back).
+- **Decision:** (owner's agreed texts and go, 18 December 2026)
+  - A setup that stopped part-way (record stage not `done`; on Windows also a damaged record with leftovers, which
+    replaces P271's "Clean up and start again") shows only "The thin client's setup on this PC stopped part-way. It
+    has to be removed before it can be set up again.", "1. Remove (the PC starts Windows as before)" (Linux and the
+    stick: "...its own system as before"), "2. Cancel": in the Windows installer, the Linux installer and the stick's
+    install screen. Never Upgrade.
+  - A failure shows one agreed text, true for where the script was: "It did not work. Nothing was changed." (nothing
+    changed yet, or a setup that was undone), "The update did not finish. The thin client still starts its previous
+    version.", "The removal did not finish. Run it again to complete it." (also finishing in Windows a removal started
+    from the stick, and an undo that did not finish); on Windows followed by "Run install.cmd again, or tell IT."
+    Details, the undo's lines and the tools' error output go to `install-errors.log`; no PowerShell error, file path
+    or TC_DATA on the screen; progress lines say "the thin client's data". Kept: "Type 1 or 2", "Stopped. Nothing was
+    changed."
+  - TC_DATA gets no drive letter from the moment it is made, is hidden right after the format, and is mounted per
+    step only (hidden again in a finally block), in a new setup and when it is made larger (P222).
+  - Remove: when `Get-BitLockerVolume` reports BitLocker started on TC_DATA (encrypting, encrypted, paused,
+    decrypting, or locked), TC_DATA is not wiped but deleted as it is (a conversion in progress paused first), and C:
+    grows back; C:'s BitLocker is never touched beyond the one-restart suspend. Otherwise the wipe skips
+    `System Volume Information`, `$RECYCLE.BIN` and files Windows holds open (logged).
+  - The installed version compared with the bundle is the one the PC starts (the good slot in TC_DATA's grubenv), not
+    the record; the record is put right.
+- **Open for the owner:** an upgrade that fails while a larger TC_DATA is being made, after the old one was deleted,
+  cannot truthfully say "The thin client still starts its previous version" (it does not until install.cmd is run
+  again): it shows only "The update did not finish." and the next step. Linux has no agreed next-step line, so its
+  failures show the text alone. Text checks for the screen apply to real runs; a Linux dry run shows its details.
+- **Alternatives set aside:** keeping P271's "Clean up and start again" (a second part-way screen besides the agreed
+  one); pausing and wiping a BitLocker TC_DATA (owner: it is removed anyway); comparing versions by the record only.
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Show-Failure`, `$phase`, `Ask-PartWay`,
+  `Run-Uninstall`, `Hide-TcData`, `Mount-TcData`, `Read-RunningVersion`), `uninstall-thinclient.ps1` (trap,
+  `Changing`, `-FromInstaller`, `Wipe-TcData`, `Run-Quiet`), `install.cmd`; `linux/install-thinclient.sh` (`fail`,
+  `log`, `existing_setup`), `linux/uninstall-thinclient.sh` (`die`, `finish`); `rootfs/usr/local/sbin/thinclient-install`
+  (`choose`); guide `docs/guides/thin-clients.md` ("Installer texts and failures"); SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: the real scripts with every disk, boot and BitLocker
+  command faked), `tests/test_thinclient_install.py` (`LinuxPartWayAndFailures`, `AlreadyOnThePC`). AI-assisted by
+  Claude Code.

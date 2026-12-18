@@ -349,7 +349,7 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertEqual(image[:2048 * 512], b'\xaa' * 2048 * 512)
         self.assertEqual(image[2048 * 512:16384 * 512], bytes(14336 * 512))
         self.assertEqual(image[16384 * 512:], b'\xaa' * (20480 - 16384) * 512)
-        self.assertIn('Wiped 7 MB of TC_DATA (all of it)', out)
+        self.assertIn("Wiped 7 MB of the thin client's data (all of it)", out)
 
     def test_a_larger_partition_loses_its_files_and_its_first_and_last_part(self):
         # The limit 4 MB, the partition 7 MB: its first and last 1 MB zeroed, the middle left, its files overwritten
@@ -364,7 +364,7 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertEqual(image[:mb], b'\xaa' * mb)
         self.assertEqual(image[8 * mb:], b'\xaa' * (len(image) - 8 * mb))
         self.assertEqual([p for p in (folder / 'mounted').rglob('*') if p.is_file()], [])
-        self.assertIn('Wiped 3 files and 2 MB of TC_DATA\'s 7 MB', out)
+        self.assertIn("Wiped 3 files and 2 MB of the thin client's data (7 MB)", out)
 
     def test_the_uninstaller_wipes_before_it_deletes_and_at_the_partitions_own_place(self):
         body = self.linux[self.linux.index('# ---- the TC_DATA partition'):]
@@ -1414,7 +1414,7 @@ class LinuxPartWayAndFailures(unittest.TestCase):
         self.assertIn('a command failed', log)
         # Nothing was made yet: undone at once.
         env = self.fake_tools()
-        done, rec, log = self.uninstall_run(env, stage='started', origin='linux')
+        done, rec, log = self.uninstall_run(env, stage='started')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertEqual(done.stdout.splitlines()[-1], '[thin client] Done. The part-way setup is undone; the PC is as '
                                                        'it was.')

@@ -326,20 +326,53 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 - **The Windows installer upgrades a PC already set up** (owner, 10 December 2026: "allow upgrading to the new image
   if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
   its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
-  version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+  version a trial; the vault (approval, saved Wi-Fi) stays. The installed version it compares with the bundle is the
+  one the PC really starts, the good slot in `TC_DATA\grubenv`, not the record (P296 follow-up, owner, 18 December
+  2026: a laptop was told "nothing to do" while it started the version before; the bundle's version sat in the other
+  slot, its trial fallen back). It is written into the slot not in use again, and the record is put right.
+  **A setup that stopped part-way** (P296, owner, 18 December 2026; see "Installer texts and failures" below) can only
+  be removed.
   **An empty or damaged note from an earlier try** (P271, owner, 15 December 2026: "you include this in next build",
   after `install.cmd` stopped with "ConvertFrom-Json : Invalid JSON primitive" on a PC whose first try had failed):
   the note (`C:\ProgramData\ThinClient\install.json`) is read safely in both scripts (`Read-Record`). An empty, cut
   or unreadable one is an earlier setup that stopped part-way: the uninstaller's `-Survey` (`Find-Leftovers`) looks
   at the disk for what is certainly ours (a partition labelled TC_DATA or of systemd-boot's type after C:, room taken
   from C: of a setup's size, 1 to 8 GB, our marked boot files, a firmware entry starting `\EFI\thinclient\shimx64.efi`),
-  the installer shows it and offers "1. Clean up and start again" or "2. Remove it", Enter stops with nothing
-  changed. Either choice runs the uninstaller, which writes what it found as a new note (the damaged one kept as
-  `install.json.damaged`) and undoes it as usual; C: grows back only over that TC_DATA or that room; Fast startup is
-  left as it is (how it was is lost with the note). Nothing left: the note is set aside and the setup starts again.
-  No PowerShell error on the screen: a failed survey or clean-up says so in one line and writes the error to
-  `C:\ProgramData\ThinClient\install-errors.log`. The texts are not agreed yet (listed in the pull request for the
-  owner). Run directly with a damaged note, the uninstaller removes what it finds the same way.
+  and it is a setup that stopped part-way: since P296 the same one screen as below, Remove or Cancel (P271's "1. Clean
+  up and start again" and its list of what was found are replaced). Remove runs the uninstaller, which writes what it
+  found as a new note (the damaged one kept as `install.json.damaged`) and undoes it as usual; C: grows back only over
+  that TC_DATA or that room; Fast startup is left as it is (how it was is lost with the note). Nothing left: the note
+  is set aside and the setup starts again. Run directly with a damaged note, the uninstaller removes what it finds the
+  same way.
+  **Installer texts and failures** (P296, owner, 18 December 2026, agreed texts; replaces the PowerShell errors and
+  the P271 texts above):
+
+  | Situation | On the screen | Next step |
+  |---|---|---|
+  | A setup stopped part-way (record stage not `done`, or a damaged record with leftovers); Windows, Linux and the stick | "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again." then "1. Remove (the PC starts Windows as before)" (Linux and the stick: "...its own system as before") and "2. Cancel"; "Type 1 or 2" | 1 removes it; 2 or anything else: "Stopped. Nothing was changed." Never Upgrade. |
+  | A failure before anything changed, or a setup that failed and was undone | "It did not work. Nothing was changed." | Windows: "Run install.cmd again, or tell IT." |
+  | An upgrade that failed | "The update did not finish. The thin client still starts its previous version." | Windows: "Run install.cmd again, or tell IT." |
+  | An upgrade that failed while a larger TC_DATA was being made, after the old one was deleted (P222; the version before does not start until it is run again) | "The update did not finish." | "Run install.cmd again, or tell IT." |
+  | A removal that stopped part-way, finishing in Windows a removal started from the stick, or the undo of a failed setup | "The removal did not finish. Run it again to complete it." | (in the text) |
+
+  Progress lines say "the thin client's data", not TC_DATA, and name no device, drive or folder. What failed, the
+  script's line and the record's stage go to `C:\ProgramData\ThinClient\install-errors.log` (Linux: the same name
+  beside the record, `/var/lib/thinclient`, or `/run/thinclient-install` from the stick), with the undo's lines and
+  the tools' own error output; `install.cmd` sends PowerShell's error stream there too and shows the general text if
+  PowerShell stops outside the script. A Linux dry run still shows every detail on the screen. Code: the trap and
+  `Show-Failure`/`$phase` in `install-thinclient.ps1`, the trap and `Changing` in `uninstall-thinclient.ps1`
+  (`-FromInstaller` hands a failure back), `fail`/`$phase` and `existing_setup` in `install-thinclient.sh`,
+  `die`/`finish` in `uninstall-thinclient.sh`, `choose()` in `thinclient-install`.
+  **TC_DATA never keeps a drive letter, and BitLocker on it** (P296, owner, 18 December 2026, after a laptop whose
+  setup stopped at stage `partition` with TC_DATA still a visible drive: Windows' automatic device encryption began
+  BitLocker on it, and every removal then stopped on BitLocker's own locked file in `System Volume Information`):
+  the Windows installer makes TC_DATA without a drive letter (`-NoDefaultDriveLetter` before the format), hides it
+  right after the format, and mounts it for a step only (`Mount-TcData`, hidden again in `finally` by
+  `Hide-TcData`), also when making it larger (P222). The uninstaller reads `Get-BitLockerVolume` on TC_DATA: when
+  BitLocker has started there (encrypting, encrypted, paused, decrypting, or locked) it does not wipe it, it deletes
+  it as it is (a conversion in progress is paused first) and grows C: back; C:'s own BitLocker is never touched beyond
+  the one-restart suspend. Without BitLocker the wipe skips Windows' own folders (`System Volume Information`,
+  `$RECYCLE.BIN`) and a file Windows holds open (named in the log).
   **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
   installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
   and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version
@@ -498,8 +531,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
     Windows or inside Linux: "Installed: X · This stick: Y", 1 Upgrade, 2 Remove, 3 Cancel. Upgrade writes the new
     system into the slot not in use, checks it, replaces the boot files and the menu, puts the boot entry first (makes
     it again if it was lost) and writes the trial last, so until then the PC starts the version it had; the vault stays,
-    so no new approval. Remove asks for REMOVE typed and runs the uninstaller. A setup that stopped part-way can only be
-    removed; the same version offers nothing to upgrade.
+    so no new approval. Remove asks for REMOVE typed and runs the uninstaller. A setup that stopped part-way gets only
+    "it has to be removed", 1 Remove or 2 Cancel (P296, the table above); the same version offers nothing to upgrade.
   - **Every installer keeps a copy of its record on the PC's EFI partition** (`\EFI\thinclient-record\install.json`,
     with where it came from: stick, linux, windows), and the stick finds every setup by it. A setup made before has no
     copy: the stick finds it by our boot files and the TC_DATA ID in our menu, and for one made inside Windows reads
@@ -997,15 +1030,16 @@ a disk listed with "this PC uses BitLocker", "only N MB unallocated", "not GPT-p
 disk" or "the thin client is already on this disk"; "is no longer blank: not touched"; "The thin client was not found on this
 PC". For a PC that already has it: "This PC uses BitLocker: nothing is changed from the stick" (use `install.cmd` in
 Windows); "Its TC_DATA partition was not found" (remove it inside its own system); "Nothing to upgrade" (the same
-version); "A setup that stopped part-way is not upgraded: choose Remove". The Linux script's own refusals follow ("--from-stick needs
+version); a setup that stopped part-way gets only Remove or Cancel (P296). The Linux script's own refusals follow, in its log since P296 (the screen shows the agreed text) ("--from-stick needs
 --disk", "is the stick this runs from", "already has a partition labelled TC_DATA", "--upgrade: no thin client set up on
-this PC", "A setup that stopped part-way is not upgraded", "does not start at the recorded sector: not touched", "The
+this PC", "--upgrade: the setup on this PC stopped part-way", "does not start at the recorded sector: not touched", "The
 partition at the recorded place is '...', not TC_DATA", "TC_DATA has no room for a second version" (remove it and set
 it up again: a new setup gets 4096 MB), "The copy of ... on TC_DATA does not match the bundle" (the PC still starts
 the version it had)).
 
-**Refusals the Windows installer gives** (each changes nothing): "A setup on this PC stopped part-way" (run the
-uninstall, then the install); "The record does not say where TC_DATA is" (a record from before partition offsets: same);
+**Refusals the Windows installer gives** (each changes nothing; since P296 they are written to `install-errors.log` and the
+screen shows "It did not work. Nothing was changed." with "Run install.cmd again, or tell IT."): "-Action Upgrade: the
+setup on this PC stopped part-way"; "The record does not say where TC_DATA is" (a record from before partition offsets: same);
 "The TC_DATA partition is not at the place the record names" and "The partition at the recorded place is '...', not
 TC_DATA" (not ours: nothing is touched); "TC_DATA has no room for a second version"; "The bundle's menu has no place for
 the partition's ID: an old bundle?"; "-Action ...: the thin client is not set up on this PC". While making TC_DATA larger

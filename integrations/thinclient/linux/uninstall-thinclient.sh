@@ -89,7 +89,7 @@ wipe_partition() { # wipe_partition DISK FIRST_SECTOR LAST_SECTOR SECTOR_BYTES [
     say "Wiping the thin client's data ($mb MB): its first and last $wipe_edge_mb MB overwritten with zeros"
     zero_range "$1" $(( $2 * $4 )) "$edge"
     zero_range "$1" $(( ($3 + 1) * $4 - edge )) "$edge"
-    [ "${dry:-0}" = 1 ] || say "Wiped $files files and $(( 2 * wipe_edge_mb )) MB of the thin client's data's $mb MB"
+    [ "${dry:-0}" = 1 ] || say "Wiped $files files and $(( 2 * wipe_edge_mb )) MB of the thin client's data ($mb MB)"
   fi
 }
 # ---- wipe: end ----

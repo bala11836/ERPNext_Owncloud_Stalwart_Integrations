@@ -357,10 +357,10 @@ class Linux(unittest.TestCase):
                 self.assertNotRegex(text, r'(?m)^\s*' + re.escape(change), change + ' is called without run')
 
     def test_refuses_without_root_uefi_or_a_complete_bundle(self):
-        self.assertIn('[ "$(id -u)" -eq 0 ] || fail', self.install)
+        self.assertIn('[ "$(id -u)" -eq 0 ] || { say \'Run as root: sudo bash linux/install-thinclient.sh\'; exit 1; }', self.install)
         self.assertIn('[ -d /sys/firmware/efi ] || fail', self.install)
         self.assertIn('Missing from the bundle', self.install)
-        self.assertIn('[ "$(id -u)" -eq 0 ] || die', self.uninstall)
+        self.assertIn('[ "$(id -u)" -eq 0 ] || { say \'Run as root: sudo bash uninstall-thinclient.sh\'; shown=1; exit 1; }', self.uninstall)
         checks = self.install.index('# ---- 1. checks')
         self.assertLess(checks, self.install.index('save_record\nrun cp'), 'the checks come before the first record')
 

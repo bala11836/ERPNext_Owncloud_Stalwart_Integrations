@@ -1286,7 +1286,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   Department and User `on_update` / `on_trash` with `run` in the background, `cancel_own_attendance` on the Attendance
   Request's `before_cancel` after `decider_only_cancels`); `permission_query_conditions` and `has_permission` for the
   two doctypes limit a holder without HR or System Manager to their marked rows and own records (Frappe narrows by
-  `applicable_for` rows only where some exist, and unions them with apply-to-all rows).
+  `applicable_for` rows only where some exist, and unions them with apply-to-all rows); on their people's requests
+  `has_permission` allows only read, select, write, submit and cancel (`ON_PEOPLE`), whatever HRMS gives the role
+  Employee there.
 - **Upgrade:** **re-check** on test: a project manager who is someone's leave approver, without an HR role, sees only
   their people's and their own requests in the list, approves, rejects and cancels their people's ones (an Attendance
   Request's attendance cancelled too), and is refused their own; set someone else as approver and they lose the role

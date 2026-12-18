@@ -13,7 +13,8 @@ discussion that led to a decision is not repeated here.
   Submit, Cancel and Discard); no create, delete or amend. Scope: User Permission rows on Employee for those two
   doctypes (their people on record and their own records), marked as the role's; others' rows untouched; a list
   condition and a permission check allow a holder without HR or System Manager only those employees (none without
-  rows: fail closed; Opus review of dd354e12). Holders:
+  rows: fail closed; Opus review of dd354e12); on their people's requests only read, write, submit and cancel, also
+  with the role Employee (final Opus review of 2a70e5ed). Holders:
   enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager or HR User, never
   Administrator or Guest. Synced at migrate, daily, and in the background after any Employee, Department or User change;
   each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at

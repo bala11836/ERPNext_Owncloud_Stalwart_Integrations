@@ -206,7 +206,9 @@ never to Administrator or Guest, never to a disabled user.
   doctype, the limit itself is our own: for a holder without HR Manager, HR User or System Manager, a list condition and
   a permission check (`approver_role.comp_off_query`, `attendance_request_query`, `has_permission`) allow only the
   employees of their marked rows and their own records, and nothing when there are none. This holds on the list, the
-  form, REST, reports and the phone alike.
+  form, REST, reports and the phone alike. On their people's requests a holder may only read, write, submit and
+  cancel, even with the role Employee, whose HRMS rights (create, share, email, print, export, report) would
+  otherwise join in; on their own requests Frappe's rules apply as before (`approver_role.ON_PEOPLE`).
 - **Given and taken away by itself:** at every migrate, every day, and in the background (one job at a time, after the
   save; a change during a running sync makes it run again) whenever an Employee is saved or a Department (its approver
   rows) or a User is saved or deleted. The approvers of an employee who left keep it for that person's requests. A role

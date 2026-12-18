@@ -199,12 +199,23 @@ def attendance_request_query(user=None, **kwargs):
     return _query(ATTENDANCE_REQUEST, user)
 
 
+# What a limited holder may do on their people's requests (final Opus review of 2a70e5ed): the role's own rights.
+# HRMS gives the role Employee create, share, email, print, export and report on both doctypes, and Frappe joins the
+# holder's rows for their people with the Employee's own row, so without this a project manager holding both could
+# make, share, mail or print their people's requests (a draft made in a team member's name then waits for nobody).
+ON_PEOPLE = ('read', 'select', 'write', 'submit', 'cancel')
+
+
 def has_permission(doc, ptype=None, user=None, **kwargs):
-    """Controller permission (it can only refuse): a limited holder, only their own people's and own requests."""
+    """Controller permission (it can only refuse): a limited holder, only their own people's and own requests; on
+    their own Employee records Frappe's rules as before, on their people's only `ON_PEOPLE`."""
     user = user or frappe.session.user
     if not _limited(user):
         return True
-    return doc.get('employee') in _people(user, doc.doctype)
+    employee = doc.get('employee')
+    if employee in set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name')):
+        return True
+    return employee in _people(user, doc.doctype) and (ptype or 'read') in ON_PEOPLE
 
 
 def cancel_own_attendance(doc):

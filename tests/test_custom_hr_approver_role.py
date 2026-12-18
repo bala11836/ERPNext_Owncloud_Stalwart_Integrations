@@ -164,6 +164,20 @@ class ApproverRole(unittest.TestCase):
         doc = types.SimpleNamespace(doctype=COMP, get={'employee': 'EMP-1'}.get)
         self.assertTrue(self.a.has_permission(doc, 'submit', 'pm@x'))
 
+    def test_on_their_peoples_requests_a_holder_with_the_employee_role_only_reads_and_decides(self):
+        # Final Opus review of 2a70e5ed: HRMS gives the role Employee create, share, email, print, export and report;
+        # on their people's records the holder keeps only the role's own rights. On their own record: Frappe as before.
+        self.a.sync()
+        self.site.roles = {'pm@x': ['Request Approver', 'Employee']}
+        doc = lambda doctype, employee: types.SimpleNamespace(doctype=doctype, get={'employee': employee}.get)
+        allowed = {ptype for ptype in ('read', 'select', 'write', 'submit', 'cancel', 'create', 'share', 'email',
+                                       'print', 'export', 'report', 'delete', 'amend', 'import')
+                   if self.a.has_permission(doc(COMP, 'EMP-1'), ptype, 'pm@x')}
+        self.assertEqual(allowed, {'read', 'select', 'write', 'submit', 'cancel'})
+        for ptype in ('create', 'share', 'email', 'print', 'export'):
+            self.assertTrue(self.a.has_permission(doc(COMP, 'EMP-PM'), ptype, 'pm@x'), ptype)  # their own: as before
+        self.assertFalse(self.a.has_permission(doc(ATT, 'EMP-1'), 'read', 'pm@x'))  # not their shift approvee
+
     def test_given_an_hr_role_the_approver_role_goes(self):
         self.a.sync()
         self.site.rows['Has Role'].append({'parenttype': 'User', 'parent': 'pm@x', 'role': 'HR Manager'})

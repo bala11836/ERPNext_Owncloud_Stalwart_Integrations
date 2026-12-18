@@ -388,8 +388,8 @@ class RemoveWipesTcData(unittest.TestCase):
                  w.index('Remove-Partition -DiskNumber $s.disk'),
                  w.index("Say 'Growing C: back'")]
         self.assertEqual(steps, sorted(steps))
-        self.assertIn('if ($LASTEXITCODE -ne 0) { throw "cipher /w ended with code $LASTEXITCODE" }', w)
-        self.assertIn('Say "Wiped $files files and all of TC_DATA\'s free space ($mb MB in all)"', w)
+        self.assertIn('throw "cipher /w ended with code $code"', w)
+        self.assertIn('Say "Wiped $files files and all the free space of the thin client\'s data ($mb MB in all)"', w)
         # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
         call = w.index('try { Wipe-TcData $part $label }')
         failed = w.index('throw "The wipe of TC_DATA failed', call)
@@ -581,11 +581,35 @@ class AlreadyOnThePC(unittest.TestCase):
         self.assertEqual(ran.call_args[0][0][1:], [os.path.join('/b', 'linux', 'uninstall-thinclient.sh'), '--record',
                                                   os.path.join(run_dir, 'install.json')])
 
-    def test_cancel_same_version_or_part_way_upgrade_changes_nothing(self):
-        for answers, kwargs in ((['3'], {}), ([''], {}), (['1'], {'version': 'v2'}), (['1'], {'stage': 'efi'})):
+    def test_cancel_or_same_version_changes_nothing(self):
+        for answers, kwargs in ((['3'], {}), ([''], {}), (['1'], {'version': 'v2'}), (['2'], {'stage': 'efi'}),
+                                ([''], {'stage': 'partition'}), (['3'], {'stage': 'started'})):
             code_, ran, _ = self.choose(answers, **kwargs)
             self.assertEqual(code_, 1, answers)
             ran.assert_not_called()
+
+    def test_a_part_way_setup_offers_only_remove_or_cancel(self):
+        # P296 (owner, 18 December 2026): the agreed text, 1 Remove or 2 Cancel, never Upgrade; Remove runs the
+        # uninstaller at once with the record it found.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code_, ran, run_dir = self.choose(['1'], stage='partition')
+        self.assertEqual(code_, 0)
+        self.assertEqual(ran.call_args[0][0][1:], [os.path.join('/b', 'linux', 'uninstall-thinclient.sh'), '--record',
+                                                  os.path.join(run_dir, 'install.json')])
+        self.assertIn('"stage": "partition"', Path(run_dir, 'install.json').read_text(encoding='utf-8'))
+        lines = [line for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(lines, ["The thin client's setup on this PC stopped part-way. It has to be removed before it "
+                                 "can be set up again.",
+                                 '  1. Remove (the PC starts its own system as before)',
+                                 '  2. Cancel'])
+        self.assertNotIn('Upgrade', out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code_, ran, _ = self.choose(['2'], stage='efi')
+        self.assertEqual(code_, 1)
+        ran.assert_not_called()
+        self.assertTrue(out.getvalue().rstrip().endswith('Stopped. Nothing was changed.'))
 
     def test_both_menu_lines_offer_a_found_setup(self):
         found = {'disk': {'path': '/dev/sda'}, 'version': 'v1', 'origin': 'stick', 'bitlocker': False,
@@ -1239,3 +1263,168 @@ class StickMatchesItsSignedList(unittest.TestCase):
         self.assertLess(text.index('-cf "$src/install.tar"'), text.index(call))
         self.assertLess(text.index('-cf "$src/boot.tar"'), text.index(call))
         self.assertLess(text.index(call), text.index('mkslot 2 TC_A'), 'before anything is written to the stick')
+
+
+class LinuxPartWayAndFailures(unittest.TestCase):
+    """P296 (owner, 18 December 2026), the Linux side: a setup that stopped part-way gets only "it has to be removed",
+    1 Remove (the PC starts its own system as before) or 2 Cancel, never Upgrade; a failure shows one agreed text and
+    puts the details in install-errors.log beside the record."""
+
+    PART_WAY = ["[thin client] The thin client's setup on this PC stopped part-way. It has to be removed before it can "
+                "be set up again.",
+                '[thin client]   1. Remove (the PC starts its own system as before)',
+                '[thin client]   2. Cancel']
+
+    def setUp(self):
+        import shutil
+        self.bash = shutil.which('bash')
+        if not self.bash:
+            self.skipTest('no bash here')
+        self.install = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        self.uninstall = (MODULE / 'linux/uninstall-thinclient.sh').read_text(encoding='utf-8')
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def function(self, text, name):
+        return re.search(r'(?ms)^' + re.escape(name) + r'\(\) \{.*?^\}$', text).group(0)
+
+    def bash_run(self, script, *args, env=None):
+        import subprocess
+        path = self.tmp / 'run.sh'
+        path.write_text(script, encoding='utf-8', newline='\n')
+        return subprocess.run([self.bash, path.as_posix(), *args], capture_output=True, text=True, env=env, timeout=60)
+
+    def record(self, **fields):
+        path = self.tmp / 'state' / 'install.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{\n' + ',\n'.join(f'  "{k}": "{v}"' for k, v in fields.items()) + '\n}\n', encoding='utf-8')
+        return path
+
+    def existing(self, stage, action='', dry=0):
+        (self.tmp / 'uninstall-thinclient.sh').write_text('echo "UNINSTALL $*"\n', encoding='utf-8')
+        rec = self.record(stage=stage, version='v1', disk='/dev/sda')
+        script = ('set -euo pipefail\n'
+                  + "say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                  + re.search(r'(?m)^rget\(\) .*$', self.install).group(0) + '\n'
+                  + 'fail() { echo "FAIL: $*"; exit 1; }\ncleanup() { :; }\nupgrade_setup() { echo "UPGRADE $1"; }\n'
+                  + f'here={self.tmp.as_posix()}\nversion=v2\ndry={dry}\naction={action}\nphase=check\n'
+                  + self.function(self.install, 'existing_setup') + '\nexisting_setup "$1"\n')
+        return self.bash_run(script, rec.as_posix())
+
+    def test_a_part_way_setup_is_only_removed_never_upgraded(self):
+        done = self.existing('partition', dry=1)
+        self.assertEqual([line for line in done.stdout.splitlines() if line.strip()],
+                         self.PART_WAY + ['[thin client] Stopped. Nothing was changed.'])
+        done = self.existing('efi', action='remove')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('UNINSTALL --record', done.stdout)
+        self.assertNotIn('Installed:', done.stdout)
+        done = self.existing('entry', action='upgrade')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('FAIL: --upgrade', done.stdout)
+        self.assertNotIn('UPGRADE', done.stdout)
+        done = self.existing('done', action='upgrade')
+        self.assertIn('[thin client]   Installed: v1 · This bundle: v2', done.stdout)
+        self.assertIn('UPGRADE', done.stdout)
+        self.assertNotIn('Upgrade (keeps', self.function(self.install, 'existing_setup').split('echo\n  say \'The thin')[0])
+
+    def fail_with(self, phase, changing=0, undo_ok=True):
+        (self.tmp / 'uninstall-thinclient.sh').write_text('echo "undo line"\nexit ' + ('0' if undo_ok else '1') + '\n',
+                                                         encoding='utf-8')
+        block = self.install[self.install.index('phase=check\n'):self.install.index('tc_mnt=\'\' esp_tmp=\'\' menu=\'\'')]
+        script = ("say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                  + f'dry=0\nstate_dir={(self.tmp / "state").as_posix()}\nstate=$state_dir/install.json\n'
+                  + f'here={self.tmp.as_posix()}\nchanging={changing}\nstage=partition\n'
+                  + block.replace('phase=check\n', f'phase={phase}\n')
+                  + 'cleanup() { :; }\n' + self.function(self.install, 'fail') + '\n'
+                  + "fail 'The partition at the recorded place is not TC_DATA: not touched.'\n")
+        done = self.bash_run(script)
+        log_path = self.tmp / 'state' / 'install-errors.log'
+        return done, log_path.read_text(encoding='utf-8') if log_path.exists() else ''
+
+    def test_a_failure_shows_the_agreed_text_and_logs_the_details(self):
+        for phase, changing, undo_ok, text in (
+                ('check', 0, True, 'It did not work. Nothing was changed.'),
+                ('setup', 1, True, 'It did not work. Nothing was changed.'),
+                ('setup', 1, False, 'The removal did not finish. Run it again to complete it.'),
+                ('upgrade', 0, True, 'The update did not finish. The thin client still starts its previous version.')):
+            done, log = self.fail_with(phase, changing, undo_ok)
+            self.assertEqual(done.returncode, 1)
+            self.assertEqual(done.stdout.splitlines(), ['[thin client] ' + text], (phase, changing, undo_ok))
+            self.assertIn('not TC_DATA: not touched', log, 'the details go to the log')
+            if changing:
+                self.assertIn('undo line', log, "the undo's lines go to the log")
+            (self.tmp / 'state' / 'install-errors.log').unlink()
+
+    def fake_tools(self, efibootmgr_fails=False, first_sector=2048):
+        bin_ = self.tmp / 'bin'
+        bin_.mkdir(exist_ok=True)
+        tools = {
+            'id': 'echo 0',
+            'efibootmgr': ('case "$*" in\n'
+                           "  -v) printf 'BootOrder: 0003,0001\\nBoot0001* Windows\\tFile(\\\\EFI\\\\Microsoft\\\\Boot\\\\bootmgfw.efi)\\n"
+                           "Boot0003* Thin Client\\tFile(\\\\EFI\\\\thinclient\\\\shimx64.efi)\\n' ;;\n"
+                           "  '') printf 'BootOrder: 0003,0001\\nBoot0001* Windows\\nBoot0003* Thin Client\\n' ;;\n"
+                           f"  *-B*) exit {1 if efibootmgr_fails else 0} ;;\n"
+                           '  *) exit 0 ;;\nesac'),
+            'findmnt': 'exit 1',
+            'lsblk': 'exit 1',
+            'sgdisk': f"echo 'First sector: {first_sector} (at 1.0 MiB)'; echo 'Last sector: 8390655 (at 4.0 GiB)'",
+            'sync': 'exit 0',
+        }
+        for name, body in tools.items():
+            (bin_ / name).write_text('#!/bin/sh\n' + body + '\n', encoding='utf-8', newline='\n')
+            (bin_ / name).chmod(0o755)
+        env = dict(os.environ)
+        env['PATH'] = bin_.as_posix() + os.pathsep + env.get('PATH', '')
+        return env
+
+    def uninstall_run(self, env, **fields):
+        rec = self.record(**fields)
+        script = (MODULE / 'linux/uninstall-thinclient.sh').as_posix()
+        import subprocess
+        done = subprocess.run([self.bash, script, '--record', rec.as_posix()], capture_output=True, text=True, env=env,
+                              timeout=60)
+        log_path = rec.parent / 'install-errors.log'
+        return done, rec, log_path.read_text(encoding='utf-8') if log_path.exists() else ''
+
+    def test_the_linux_uninstaller_says_what_is_true(self):
+        if sys.platform == 'win32':
+            self.skipTest('the uninstaller is run on Linux (buildvm); Git Bash cannot stand in for its tools')
+        env = self.fake_tools(first_sector=4096)
+        # Stopped before any change: the partition is not at the recorded place.
+        done, rec, log = self.uninstall_run(env, stage='partition', disk='/dev/fakedisk', partition_number='4',
+                                            partition_start='2048', origin='linux')
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] It did not work. Nothing was changed.')
+        self.assertIn('starts at sector 4096', log)
+        self.assertNotIn('/dev/', done.stdout, 'no device on the screen')
+        self.assertTrue(rec.exists())
+        # The boot entry is removed, then the EFI partition cannot be found: the removal did not finish.
+        done, rec, log = self.uninstall_run(env, stage='efi', entry='0003', esp='/dev/nonexistent-esp', origin='linux')
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] The removal did not finish. Run it again to '
+                                                       'complete it.')
+        self.assertIn('EFI partition (/dev/nonexistent-esp) was not found', log)
+        # A tool that fails (set -e) after a change: the same text, its own output in the log.
+        env = self.fake_tools(efibootmgr_fails=True)
+        done, rec, log = self.uninstall_run(env, stage='entry', entry='0003', origin='linux')
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] The removal did not finish. Run it again to '
+                                                       'complete it.')
+        self.assertIn('a command failed', log)
+        # Nothing was made yet: undone at once.
+        env = self.fake_tools()
+        done, rec, log = self.uninstall_run(env, stage='started', origin='linux')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] Done. The part-way setup is undone; the PC is as '
+                                                       'it was.')
+        self.assertFalse(rec.exists())
+
+    def test_no_device_folder_or_tc_data_in_progress_lines(self):
+        for name, text in (('install', self.install), ('uninstall', self.uninstall)):
+            for line in text.splitlines():
+                said = re.search(r"\bsay ([\"'])(.*)\1", line)
+                if not said or '[dry-run]' in line:
+                    continue
+                self.assertNotIn('TC_DATA', said.group(2).replace("TC_INSTALL", ''), (name, line))
+                self.assertNotRegex(said.group(2), r'\$esp_mnt|\$disk\b|\$part\b|\(\$esp|/dev/', (name, line))

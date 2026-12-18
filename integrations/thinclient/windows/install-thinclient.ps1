@@ -37,11 +37,18 @@
   setup to upgrade or remove it. A setup removed from the stick leaves Windows' record renamed
   install.json.removed-from-stick: this script, or uninstall-thinclient.ps1, then finishes in Windows (C: grown back,
   Fast startup as it was, the scheduled task removed) before anything else.
-  A setup that stopped part-way (P296, owner 18 December 2026: its record's stage is not "done") shows
+  A setup that stopped part-way (P296, owner 18 December 2026: its record's stage is not "done", or its record is
+  damaged and the disk shows what it left) shows
       The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again.
       1. Remove (the PC starts Windows as before)   2. Cancel
-  and nothing else: Remove runs uninstall-thinclient.ps1. Any failure shows "It did not work. Nothing was changed.";
-  the details go to C:\ProgramData\ThinClient\install-errors.log.
+  and nothing else: Remove runs uninstall-thinclient.ps1.
+  A failure shows one of the agreed texts (P296), never PowerShell's error; the details go to
+  C:\ProgramData\ThinClient\install-errors.log:
+      before anything changed, or a setup that was undone:  It did not work. Nothing was changed.
+      an upgrade:                                           The update did not finish. The thin client still starts its previous version.
+      a removal (also finishing one started from the stick), or the undo of a setup:
+                                                            The removal did not finish. Run it again to complete it.
+  followed, where there is one, by the one next step: Run install.cmd again, or tell IT.
 
   The menu finds TC_DATA by the partition's own ID, never by its label: a thin-client stick plugged into the PC has a
   partition labelled TC_DATA too.
@@ -88,13 +95,24 @@ try {
   Start-Transcript -Path (Join-Path $stateDir 'install-log.txt') -Append | Out-Null
 } catch { }
 function Note($text) { try { Add-Content -Path $checks -Value "$((Get-Date).ToString('s')) $text" } catch { } }
-# P296 (owner, 18 December 2026): any failure shows one text, "It did not work. Nothing was changed."; what failed,
-# where (the script's line) and at which stage of the record go to install-errors.log in the same folder, never to the
-# screen. The trap catches every error that is not handled where it happens, so no PowerShell error text reaches the
-# console; install.cmd shows the same text if PowerShell stops before this script runs (its errors go to that log too).
+# P296 (owner, 18 December 2026): a failure shows one agreed text, true for where the script was ($phase), and the one
+# next step; what failed, where (the script's line) and at which stage of the record go to install-errors.log in the
+# same folder, never to the screen. The trap catches every error that is not handled where it happens, so no
+# PowerShell error text reaches the console; install.cmd shows the general text if PowerShell stops before this script
+# runs (its errors go to that log too).
+#   check    nothing has changed yet                    It did not work. Nothing was changed.
+#   setup    the record is written; a failure is undone  the same once the undo finished; else the removal's text
+#   upgrade  the version in use is kept until the end    The update did not finish. The thin client still starts its previous version.
+#   remove   uninstall-thinclient.ps1 runs               The removal did not finish. Run it again to complete it.
+#                                                        (the general text when it stopped before it changed anything)
 $errorsLog = Join-Path $stateDir 'install-errors.log'
 $failText = 'It did not work. Nothing was changed.'
-$failureShown = $false   # set when a failure already showed its own text (the undo of a setup did not finish)
+$updateFailText = 'The update did not finish. The thin client still starts its previous version.'
+$removeFailText = 'The removal did not finish. Run it again to complete it.'
+$hint = 'Run install.cmd again, or tell IT.'
+$phase = 'check'
+$undoFailed = $false
+$global:ThinClientRemoveChanged = $false   # set by uninstall-thinclient.ps1 at its first change
 function Log-Failure($err, $where) {
   try {
     New-Item -ItemType Directory -Force $stateDir | Out-Null
@@ -108,9 +126,22 @@ function Log-Failure($err, $where) {
     Add-Content -Path $errorsLog -Value $line
   } catch { }
 }
+function Show-Failure {
+  switch ($phase) {
+    'upgrade' {
+      # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not
+      # start until install.cmd is run again, so the second sentence would not be true.
+      $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
+      if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish.' } else { Say $updateFailText }
+      Say $hint
+    }
+    'remove' { if ($global:ThinClientRemoveChanged) { Say $removeFailText } else { Say $failText; Say $hint } }
+    default { if ($undoFailed) { Say $removeFailText } else { Say $failText; Say $hint } }
+  }
+}
 trap {
-  Log-Failure $_ 'install-thinclient.ps1 failed'
-  if (-not $failureShown) { Say $failText }
+  Log-Failure $_ "install-thinclient.ps1 failed ($phase)"
+  Show-Failure
   try { Stop-Transcript | Out-Null } catch { }
   exit 2
 }
@@ -206,6 +237,31 @@ function Set-TcDataType($r, $to) {
   if ($p -and $p.GptType -ne $to) { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -GptType $to }
 }
 function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1 }
+# P296 (owner, 18 December 2026): TC_DATA never keeps a drive letter, not even while a setup runs. A laptop whose setup
+# stopped part-way left it visible as a drive, and Windows' automatic device encryption began BitLocker on it; its
+# removal then stopped on BitLocker's own files. So TC_DATA gets no default letter from the moment it is made, is hidden
+# right after it is formatted, and a step that writes to it mounts it at a letter for that step only, hiding it again
+# in a finally block (Mount-TcData ... finally Hide-TcData), also when the step fails.
+function Hide-TcData($p) {
+  $p = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
+  Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -NoDefaultDriveLetter $true
+  $dl = [string]$p.DriveLetter
+  if ($dl -match '^[A-Za-z]$') {
+    Remove-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath "$($dl):\"
+  }
+  # Hidden from Windows (GPT attribute), so nobody formats it by mistake; the thin client finds it by its ID.
+  try { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -IsHidden $true }
+  catch { Note "TC_DATA could not be marked hidden (it has no drive letter, which is enough): $_" }
+}
+# TC_DATA at a free letter for one step: returns "X:". The caller hides it again (Hide-TcData) in a finally block.
+function Mount-TcData($p) {
+  $p = Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
+  if ($p.IsHidden) { Set-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -IsHidden $false }
+  $letter = Free-Letter
+  if (-not $letter) { throw 'No free drive letter for TC_DATA.' }
+  Add-PartitionAccessPath -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber -AccessPath "$($letter):\"
+  "$($letter):"
+}
 # The copy of the record on the EFI partition (P218, 11 December 2026), where the stick finds a setup made in Windows.
 # $esp is the EFI partition's drive (mounted with mountvol). Only what the stick needs, as text.
 function Save-EspRecord($esp, $r) {
@@ -239,11 +295,11 @@ function Grow-TcData($r) {
     $delta = [int64]($growToMB - 1) * 1MB - [int64]$part.Size
     $delta = [int64][math]::Ceiling($delta / 1MB) * 1MB
     if ($c.DiskNumber -ne $part.DiskNumber -or $cEnd -ne $part.Offset) {
-      Say "TC_DATA is $mb MB and keeps its size: it does not sit right after C:. It holds two versions of today's size."
+      Say "The thin client's data is $mb MB and keeps its size: it does not sit right after C:. It holds two versions of today's size."
       return
     }
     if (($c.Size - $delta) -lt (Get-PartitionSupportedSize -DriveLetter C).SizeMin) {
-      Say "TC_DATA is $mb MB and keeps its size: C: cannot give $([math]::Round($delta / 1MB)) MB more. It holds two versions of today's size."
+      Say "The thin client's data is $mb MB and keeps its size: C: cannot give $([math]::Round($delta / 1MB)) MB more. It holds two versions of today's size."
       return
     }
     $hidden = $part.IsHidden
@@ -255,10 +311,10 @@ function Grow-TcData($r) {
       if ($vol.FileSystemLabel -ne 'TC_DATA') { throw "The partition at the recorded place is '$($vol.FileSystemLabel)', not TC_DATA: not touched." }
       $used = $vol.Size - $vol.SizeRemaining
       if ((Get-Volume -DriveLetter C).SizeRemaining -lt ($used + $delta + 1GB)) {
-        Say "TC_DATA is $mb MB and keeps its size: C: has too little free space to hold its files for a moment."
+        Say "The thin client's data is $mb MB and keeps its size: C: has too little free space to hold its files for a moment."
         return
       }
-      Say "Making TC_DATA $growToMB MB (now $mb MB): its files go to C: for a moment ($([math]::Round($used / 1MB)) MB)"
+      Say "Making the thin client's data $growToMB MB (now $mb MB): its files go to C: for a moment ($([math]::Round($used / 1MB)) MB)"
       if (Test-Path $copy) { Remove-Item -Recurse -Force $copy }
       New-Item -ItemType Directory -Force $copy | Out-Null
       Copy-Item -Recurse -Force "$($letter):\*" $copy
@@ -285,10 +341,13 @@ function Grow-TcData($r) {
   if ($r.stage -eq 'regrow-deleted') {
     $newOffset = [int64]$r.regrow_offset
     $c = Get-Partition -DriveLetter C
-    if (($c.Offset + $c.Size) -gt $newOffset) { Say 'Shrinking C: for the larger TC_DATA'; Resize-Partition -DriveLetter C -Size ($newOffset - $c.Offset) }
+    if (($c.Offset + $c.Size) -gt $newOffset) { Say "Shrinking C: for the larger thin client's data"; Resize-Partition -DriveLetter C -Size ($newOffset - $c.Offset) }
     $new = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq $newOffset }
-    if (-not $new) { $new = New-Partition -DiskNumber $r.disk -Offset $newOffset -Size ([int64]($growToMB - 1) * 1MB) -AssignDriveLetter }
+    if (-not $new) { $new = New-Partition -DiskNumber $r.disk -Offset $newOffset -Size ([int64]($growToMB - 1) * 1MB) }
+    # P296: no drive letter, hidden right after the format (as a new setup)
+    Set-Partition -DiskNumber $new.DiskNumber -PartitionNumber $new.PartitionNumber -NoDefaultDriveLetter $true
     Format-Volume -Partition $new -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false | Out-Null
+    Hide-TcData $new
     Set-Field $r partition_offset $newOffset
     $r | Add-Member -Force partition_size ([int64]$new.Size)
     $r | Add-Member -Force partition_mb $growToMB
@@ -297,26 +356,18 @@ function Grow-TcData($r) {
   if ($r.stage -eq 'regrow-made') {
     $part = Get-Partition -DiskNumber $r.disk | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
     if (-not $part) { throw 'The new TC_DATA partition is not where the record names it: run install.cmd again.' }
-    $letter = (Get-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber).DriveLetter
-    $added = $false
-    if (-not $letter) {
-      $letter = Free-Letter
-      Add-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
-      $added = $true
-    }
+    $d = Mount-TcData $part
     try {
-      Say 'Putting the files back on the larger TC_DATA'
-      Copy-Item -Recurse -Force "$copy\*" "$($letter):\"
+      Say "Putting the files back on the thin client's data"
+      Copy-Item -Recurse -Force "$copy\*" "$d\"
       foreach ($f in Get-ChildItem -Recurse -File $copy) {
         $rel = $f.FullName.Substring($copy.Length + 1)
-        if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash "$($letter):\$rel").Hash) { throw "The copy of $rel on TC_DATA does not match: run install.cmd again (the files stay on C: until it does)." }
+        if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash "$d\$rel").Hash) { throw "The copy of $rel on TC_DATA does not match: run install.cmd again (the files stay on C: until it does)." }
       }
-      $uuid = Get-DataUuid "$($letter):"
+      $uuid = Get-DataUuid $d
     } finally {
-      Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\" -ErrorAction SilentlyContinue
+      Hide-TcData $part   # P296
     }
-    Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -NoDefaultDriveLetter $true
-    try { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $true } catch { }
     # The menu names the new partition at once, so the PC starts the thin client even if the rest stops.
     $esp = "$(Free-Letter):"
     & mountvol $esp /S
@@ -324,20 +375,59 @@ function Grow-TcData($r) {
     $r | Add-Member -Force data_uuid $uuid
     Remove-Item -Recurse -Force $copy
     $r | Add-Member -Force stage 'done'; Save-Upgrade $r
-    Say "TC_DATA is now $growToMB MB"
+    Say "The thin client's data is now $growToMB MB"
   }
+}
+# P296 follow-up (owner, 18 December 2026): the version this PC really starts, from TC_DATA's boot state (grubenv: the
+# good slot and its version), not the record. A laptop was told "This PC already has version X: nothing to do" while
+# it started the version before from slot A: X sat in slot B, downloaded, and its trial had fallen back. '' when it
+# cannot be read (the record's version is used then). TC_DATA is mounted for the read only and hidden again; its type
+# (systemd-boot's XBOOTLDR, which Windows does not mount) is put back.
+function Read-RunningVersion($r) {
+  try {
+    $p = Get-Partition -DiskNumber $r.disk -ErrorAction SilentlyContinue | Where-Object { $_.Offset -eq [int64]$r.partition_offset }
+    if (-not $p) { return '' }
+    $type = $p.GptType
+    try {
+      Set-TcDataType $r $basicType
+      $d = Mount-TcData $p
+      try { $boot = Read-GrubEnv "$d\grubenv" } finally { Hide-TcData $p }
+    } finally { Set-TcDataType $r $type }
+    $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
+    return (Plain-Version $boot["version_$($good.ToLower())"])
+  } catch { Note "the running version could not be read: $_"; return '' }
 }
 function Ask-Choice($prompt, $allowed) {
   $answer = (Read-Host $prompt).Trim()
   if ($allowed -contains $answer) { return $answer }
   return ''
 }
+# P296 (owner, 18 December 2026): the one screen for a setup that stopped part-way, whether its record names the stage
+# it reached or is damaged (P271). Only Remove and Cancel: a part-way setup is never upgraded or set up over. $true when
+# Remove was chosen (-Action Remove chooses it without asking; -Action Upgrade is refused, nothing changed).
+function Ask-PartWay {
+  Write-Host ''
+  Say "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again."
+  $choice = $Action
+  if ($choice -eq 'Ask') {
+    Say '  1. Remove (the PC starts Windows as before)'
+    Say '  2. Cancel'
+    $choice = switch (Ask-Choice 'Type 1 or 2' @('1', '2')) { '1' { 'Remove' } default { 'Cancel' } }
+  }
+  if ($choice -eq 'Upgrade') { throw '-Action Upgrade: the setup on this PC stopped part-way; it can only be removed.' }
+  if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return $false }
+  return $true
+}
+# uninstall-thinclient.ps1, run from here: its failure comes back to this script (-FromInstaller), which shows the text.
+function Run-Uninstall { & (Join-Path $here 'uninstall-thinclient.ps1') -FromInstaller }
 
 # ---- 1. checks (nothing changes yet) ----
 # A setup removed from the stick: Windows finishes its part first (C: back, Fast startup, the task), then goes on.
 if ((-not (Test-Path $state)) -and (Test-Path "$state.removed-from-stick")) {
   Say 'The thin client was removed from this PC with the stick: finishing that in Windows first'
-  & (Join-Path $here 'uninstall-thinclient.ps1')
+  $phase = 'remove'
+  Run-Uninstall
+  $phase = 'check'
 }
 # The record, read safely (P271): $null when it is missing, empty, not JSON, or not one of our records (no disk).
 function Read-Record($path) {
@@ -347,55 +437,27 @@ function Read-Record($path) {
   if ($r -isnot [pscustomobject] -or -not $r.PSObject.Properties['disk']) { return $null }
   return $r
 }
-# What Find-Leftovers found, in words for the screen (P271).
-function Leftover-Words($found) {
-  foreach ($item in @($found)) {
-    $kind, $size = ([string]$item) -split '\|', 2
-    switch ($kind) {
-      'partition' { "  - the thin client's partition ($size GB)" }
-      'shrunk' { "  - $size GB taken from C:" }
-      'efi' { "  - its start files" }
-      'entry' { "  - its entry in the PC's start list" }
-    }
-  }
-}
 $upgrade = $null
 $damaged = (Test-Path $state) -and -not (Read-Record $state)
 if ($damaged) {
   # P271 (15 December 2026): an earlier try stopped and left its note empty or damaged ("ConvertFrom-Json : Invalid
-  # JSON primitive" stopped this script). It is treated as an earlier setup that stopped part-way: what it left is
-  # looked for on the disk and shown; the person chooses to clean up and start again, or to remove it. The texts are
-  # in the module's README (P271 table).
-  try { $left = & (Join-Path $here 'uninstall-thinclient.ps1') -Survey }
-  catch {
-    Log-Failure $_ 'survey of what an earlier setup left'
-    Say $failText   # P296: nothing was changed (the survey only reads)
-    return
-  }
+  # JSON primitive" stopped this script). What it left is looked for on the disk. Nothing: the setup starts again.
+  # Something: it is a setup that stopped part-way, and since P296 (owner, 18 December 2026) it gets the same one
+  # screen as a record that names its stage, Remove or Cancel (P271's "Clean up and start again" is gone).
+  $left = & (Join-Path $here 'uninstall-thinclient.ps1') -Survey -FromInstaller
   $found = @($left.found | Where-Object { $_ })
-  Write-Host ''
   if (-not $found.Count) {
+    Write-Host ''
     Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'
     Move-Item -Force $state "$state.damaged"
   } else {
-    Say 'An earlier setup stopped part-way. It left on this PC:'
-    Leftover-Words $found | ForEach-Object { Write-Host $_ }
-    $choice = switch ($Action) { 'Remove' { 'Remove' } 'Upgrade' { 'Cancel' } default { '' } }
-    if (-not $choice) {
-      Say '  1. Clean up and start again'
-      Say '  2. Remove it (the PC starts Windows as before)'
-      $choice = switch (Ask-Choice 'Type 1 or 2, or press Enter to stop' @('1', '2')) { '1' { 'Again' } '2' { 'Remove' } default { 'Cancel' } }
-    }
-    if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
+    Note "a setup that stopped part-way (damaged record) left: $($found -join ', ')"
+    if (-not (Ask-PartWay)) { return }
+    $phase = 'remove'
     Say 'Cleaning up what the earlier setup left (this can take a few minutes)'
-    try { & (Join-Path $here 'uninstall-thinclient.ps1') 6>$null | Out-Null }   # its own lines go unseen here
-    catch {
-      Log-Failure $_ 'clean-up of what an earlier setup left'
-      Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'
-      return
-    }
-    if ($choice -eq 'Remove') { Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'; return }
-    Say 'Cleaned up. Setting up the thin client again.'
+    Run-Uninstall 6>$null | Out-Null   # its own lines go unseen here
+    Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'
+    return
   }
 } elseif (Test-Path $state) {
   $upgrade = Read-Record $state
@@ -408,26 +470,26 @@ if ($damaged) {
   # (regrow-*, P222) is an upgrade that stopped, not a setup: Upgrade picks it up, as before.
   if (([string]$was) -ne 'done' -and ([string]$was) -notlike 'regrow-*') {
     Note "a setup that stopped part-way (stage $was) was found"
-    Write-Host ''
-    Say "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again."
-    $choice = $Action
-    if ($choice -eq 'Ask') {
-      Say '  1. Remove (the PC starts Windows as before)'
-      Say '  2. Cancel'
-      $choice = switch (Ask-Choice 'Type 1 or 2' @('1', '2')) { '1' { 'Remove' } default { 'Cancel' } }
-    }
-    if ($choice -eq 'Upgrade') { throw "-Action Upgrade: the setup on this PC stopped part-way (stage $was); it can only be removed." }
-    if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
+    if (-not (Ask-PartWay)) { return }
     Note "removing the setup that stopped part-way (stage $was)"
-    & (Join-Path $here 'uninstall-thinclient.ps1')
+    $phase = 'remove'
+    Run-Uninstall
     return
   }
   $bundleVersion = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
+  $running = ''
+  if (([string]$was) -notlike 'regrow-*') {
+    $running = Read-RunningVersion $upgrade
+    if ($running -and $running -ne $upgrade.version) {
+      Note "the record says version $($upgrade.version), the PC starts $running (TC_DATA's boot state): $running is used"
+      Set-Field $upgrade version $running   # written back to the record when the upgrade finishes
+    }
+  }
   Write-Host ''
   Say 'The thin client is already on this PC.'
   Say "  Installed: $(if ($upgrade.version) { $upgrade.version } else { 'unknown' }) $([char]0x00B7) This bundle: $bundleVersion"
   $regrowing = ([string]$was) -like 'regrow-*'
-  if ($regrowing) { Say "  Its TC_DATA was being made larger when it stopped (stage $was): Upgrade picks that up." }
+  if ($regrowing) { Say "  The thin client's data was being made larger when it stopped: Upgrade picks that up." }
   $choice = $Action
   if ($choice -eq 'Ask') {
     Say '  1. Upgrade (keeps the PC''s approval and its saved Wi-Fi)'
@@ -437,7 +499,7 @@ if ($damaged) {
     if ($choice -eq 'Remove' -and (Read-Host 'Type REMOVE (capital letters) to go ahead, or press Enter to stop') -cne 'REMOVE') { $choice = 'Cancel' }
   }
   if ($choice -eq 'Cancel') { Say 'Stopped. Nothing was changed.'; return }
-  if ($choice -eq 'Remove') { & (Join-Path $here 'uninstall-thinclient.ps1'); return }
+  if ($choice -eq 'Remove') { $phase = 'remove'; Run-Uninstall; return }
   if (-not $upgrade.partition_offset) { throw "The record ($state) does not say where TC_DATA is: run uninstall-thinclient.ps1 first, then this again." }
 } elseif ($Action -ne 'Ask' -and -not $damaged) {
   throw "-Action ${Action}: the thin client is not set up on this PC ($state is missing)."
@@ -474,12 +536,17 @@ $bootName = 'Thin Client'
 
 if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----
-  if ($upgrade.version -eq $version -and -not $regrowing) { Say "This PC already has version ${version}: nothing to do."; return }
+  if ($upgrade.version -eq $version -and -not $regrowing) {
+    if ($running -and $running -eq $version) { $upgrade | ConvertTo-Json | Set-Content $state }   # the record matches what starts
+    Say "This PC already has version ${version}: nothing to do."
+    return
+  }
   if (-not $regrowing) {
     $part = Get-Partition -DiskNumber $upgrade.disk | Where-Object { $_.Offset -eq [int64]$upgrade.partition_offset }
     if (-not $part) { throw 'The TC_DATA partition is not at the place the record names: not touched.' }
   }
   if (-not $PSCmdlet.ShouldProcess('this PC', "upgrade the thin client from $($upgrade.version) to $version")) { return }
+  $phase = 'upgrade'   # P296: from here a failure says the update did not finish
   $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
   if ($bl -and $bl.ProtectionStatus -eq 'On') {
     Say 'BitLocker is on: suspending it for the next restart only (it resumes by itself)'
@@ -511,7 +578,7 @@ if ($upgrade) {
     if ($free -lt $system * 1.05) {
       throw "TC_DATA has no room for a second version ($([math]::Round($free / 1MB)) MB free, $([math]::Round($system / 1MB)) MB needed). Run uninstall-thinclient.ps1, then this again with a larger -PartitionMB."
     }
-    Say "Copying version $version into slot $idle (\$dir); the version in use ($($upgrade.version), slot $good) stays as the way back"
+    Say "Copying version $version into slot $idle; the version in use ($($upgrade.version), slot $good) stays as the way back"
     if (Test-Path "$d\$dir") { Remove-Item -Recurse -Force "$d\$dir" }
     New-Item -ItemType Directory -Force "$d\$dir" | Out-Null
     Copy-Item (Join-Path $here 'live\*') "$d\$dir\"
@@ -537,7 +604,7 @@ if ($upgrade) {
       # P223: systemd-boot's menu before systemd-boot goes in. A PC that started GRUB until now keeps it as one more
       # line (the way back) until systemd-boot has started it once; its first start through systemd-boot is a trial.
       $moving = -not ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$esp\EFI\thinclient\grubx64.efi")).Contains('.sdmagic'))
-      Say 'Writing systemd-boot''s menu (its settings on the EFI partition, its lines on TC_DATA)'
+      Say 'Writing systemd-boot''s menu (its settings on the EFI partition, its lines on the thin client''s data)'
       New-Item -ItemType Directory -Force "$d\loader\entries", "$esp\loader\entries" | Out-Null
       Get-ChildItem "$d\loader\entries" -Filter 'tc-*.conf' -File | Remove-Item -Force
       $goodName = if ($moving) { "tc-z1-good-$good+2-0.conf" } else { "tc-z1-good-$good.conf" }
@@ -603,7 +670,7 @@ if ($disk.PartitionStyle -ne 'GPT') { throw 'The system disk is not GPT: not sup
 $supported = Get-PartitionSupportedSize -DriveLetter C
 $newSize = $c.Size - [int64]$PartitionMB * 1MB
 if (($newSize -lt $supported.SizeMin) -and -not $partitionGiven -and (($c.Size - [int64]$floorMB * 1MB) -ge $supported.SizeMin) -and (($system + 160MB) -le ($floorMB * 1MB))) {
-  Say "Note: C: cannot give $PartitionMB MB, so TC_DATA gets $floorMB MB. That holds two versions of today's size; a later, larger version may need more room (free some space on C:, then run install.cmd again: an upgrade makes it $growToMB MB)."
+  Say "Note: C: cannot give $PartitionMB MB, so the thin client's data gets $floorMB MB. That holds two versions of today's size; a later, larger version may need more room (free some space on C:, then run install.cmd again: an upgrade makes it $growToMB MB)."
   $PartitionMB = $floorMB
   $newSize = $c.Size - [int64]$PartitionMB * 1MB
 }
@@ -643,6 +710,7 @@ $rec = [ordered]@{ stage = 'started'; disk = $c.DiskNumber; c_size_before = $c.S
                    installed = (Get-Date).ToString('s'); version = $version }
 function Save-Record { $rec | ConvertTo-Json | Set-Content $state }
 Save-Record
+$phase = 'setup'   # P296: from here a failure is undone (below), then the trap shows the text
 
 try {
   # ---- Fast startup off: Windows otherwise hibernates its drivers at shutdown and the Wi-Fi card stays unusable ----
@@ -660,12 +728,15 @@ try {
   $rec.stage = 'shrunk'; Save-Record
   $c = Get-Partition -DriveLetter C
   $offset = [int64][math]::Ceiling(($c.Offset + $c.Size) / 1MB) * 1MB
-  $part = New-Partition -DiskNumber $c.DiskNumber -Offset $offset -Size ([int64]($PartitionMB - 1) * 1MB) -AssignDriveLetter
+  # P296: no drive letter from the start (no -AssignDriveLetter, no default letter), hidden right after the format.
+  $part = New-Partition -DiskNumber $c.DiskNumber -Offset $offset -Size ([int64]($PartitionMB - 1) * 1MB)
   $rec.partition_offset = $part.Offset; $rec.partition_size = $part.Size; $rec.stage = 'partition'; Save-Record
+  Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -NoDefaultDriveLetter $true
   $vol = Format-Volume -Partition $part -FileSystem FAT32 -NewFileSystemLabel 'TC_DATA' -Confirm:$false
-  $part = Get-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber
-  $d = "$($part.DriveLetter):"
-  Say "Copying the system files to the TC_DATA partition ($d)"
+  Hide-TcData $part
+  $d = Mount-TcData $part
+  try {
+  Say "Copying the system files to the thin client's data"
   New-Item -ItemType Directory -Force "$d\live" | Out-Null
   Copy-Item (Join-Path $here 'live\*') "$d\live\"
   if (Test-Path (Join-Path $here 'live\release-stick')) { Copy-Item (Join-Path $here 'live\release-stick') "$d\release-stick" -Force }   # P221
@@ -683,11 +754,9 @@ try {
   & fsutil file createnew "$d\vault.img" 67108864 | Out-Null
   if ($LASTEXITCODE) { throw 'Could not make the vault file on the TC_DATA partition.' }
   Set-Content -Path "$d\wifi-name" -Value '' -NoNewline
-  Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$d\"
-  Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -NoDefaultDriveLetter $true
-  # Hidden from Windows (GPT attribute), so nobody formats it by mistake; the thin client finds it by its ID.
-  try { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $true }
-  catch { Say 'Note: the partition could not be marked hidden; it has no drive letter, which is enough.' }
+  } finally {
+    Hide-TcData $part   # P296: the letter goes and it is hidden again, also when a step above failed
+  }
   # P223: systemd-boot's XBOOTLDR partition (its type), where systemd-boot reads its lines and the system's kernel
   Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -GptType $xbootldrType
 
@@ -733,16 +802,16 @@ try {
   $failure = $_
   Note "setup failed at stage $($rec.stage): $failure"
   # P296: the details go to install-errors.log, the undo's own lines too; the screen shows only the one failure text
-  # (the trap, once the undo has put the PC back as it was).
+  # (the trap): "It did not work. Nothing was changed." once the undo has put the PC back as it was, else the
+  # removal's text (running install.cmd again offers Remove for the setup that stopped part-way).
   Log-Failure $failure "setup failed at stage $($rec.stage); undoing it with uninstall-thinclient.ps1"
   try {
-    & (Join-Path $here 'uninstall-thinclient.ps1') *>&1 | ForEach-Object {
+    Run-Uninstall *>&1 | ForEach-Object {
       try { Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s'))   undo: $_" } catch { }
     }
   } catch {
     Log-Failure $_ 'the undo did not finish'
-    Say "The undo did not finish. The record is kept in $state; run uninstall-thinclient.ps1 again."
-    $failureShown = $true
+    $undoFailed = $true
   }
   throw $failure
 }

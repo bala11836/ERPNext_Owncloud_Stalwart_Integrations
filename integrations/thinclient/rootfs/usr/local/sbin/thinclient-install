@@ -441,12 +441,15 @@ def setup_line(found, mine):
 
 
 def choose(found, bundle):
-    """The one screen for a PC that already has the thin client: Upgrade, Remove or Cancel."""
+    """The one screen for a PC that already has the thin client: Upgrade, Remove or Cancel. A setup that stopped part-way
+    (P296, owner 18 December 2026) gets only "it has to be removed", 1 Remove or 2 Cancel: it is never upgraded."""
     mine = stick_version(bundle)
     record = found['record']
-    say()
-    say(f"The thin client is on {describe(found['disk'])} ({ORIGINS.get(found['origin'], 'set up')}).")
-    say(f"  Installed: {found['version'] or 'unknown'} \u00b7 This stick: {mine}")
+    part_way = record['stage'] != 'done'
+    if found['bitlocker'] or found['part'] is None or not part_way:
+        say()
+        say(f"The thin client is on {describe(found['disk'])} ({ORIGINS.get(found['origin'], 'set up')}).")
+        say(f"  Installed: {found['version'] or 'unknown'} \u00b7 This stick: {mine}")
     if found['bitlocker']:
         say('This PC uses BitLocker: nothing is changed from the stick. Start Windows, open the stick\'s TC_INSTALL drive '
             'and run install.cmd as administrator: it offers the same choice (and suspends BitLocker for one restart).')
@@ -455,15 +458,26 @@ def choose(found, bundle):
         say('Its TC_DATA partition was not found: nothing is changed from the stick. Remove it inside the PC\'s own '
             'system with the uninstaller on the stick\'s TC_INSTALL drive.')
         return 1
-    part_way = record['stage'] != 'done'
-    same = bool(found['version']) and found['version'] == mine
     if part_way:
-        say(f"  Its setup stopped part-way (stage {record['stage']}): it can only be removed.")
+        say()
+        say("The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again.")
+        say('  1. Remove (the PC starts its own system as before)')
+        say('  2. Cancel')
+        if ask('Type 1 or 2: ') != '1':
+            say('Stopped. Nothing was changed.')
+            return 1
+        os.makedirs(RUN, mode=0o700, exist_ok=True)
+        write = os.path.join(RUN, 'install.json')
+        with open(write, 'w', encoding='utf-8') as handle:
+            handle.write(record_text(record))
+        # The uninstaller shows its own lines, and its own failure text ("The removal did not finish. ...").
+        return subprocess.run(uninstall_command(bundle, write)).returncode
+    same = bool(found['version']) and found['version'] == mine
     say('  1. Upgrade (keeps the PC\'s approval and its saved Wi-Fi)' + (' - already this version' if same else ''))
     say('  2. Remove (the PC starts its own system as before)')
     say('  3. Cancel')
     answer = ask('Type 1, 2 or 3: ')
-    if answer == '1' and not part_way and not same:
+    if answer == '1' and not same:
         write = os.path.join(RUN, 'install.json')
         os.makedirs(RUN, mode=0o700, exist_ok=True)
         with open(write, 'w', encoding='utf-8') as handle:
@@ -471,7 +485,7 @@ def choose(found, bundle):
         say('Upgrading (the script checks the files against SHA256SUMS first)...')
         return subprocess.run(upgrade_command(bundle, found['disk']['path'], write)).returncode
     if answer == '1':
-        say('Nothing to upgrade.' if same else 'A setup that stopped part-way is not upgraded: choose Remove.')
+        say('Nothing to upgrade.')
         return 1
     if answer != '2':
         say('Stopped. Nothing was changed.')

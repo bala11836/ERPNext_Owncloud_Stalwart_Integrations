@@ -16,9 +16,17 @@
   then: the record of how it was is lost.
 .PARAMETER Survey
   Change nothing: return what an earlier setup left on this PC (used by install-thinclient.ps1 to show it).
+.PARAMETER FromInstaller
+  Run by install-thinclient.ps1: a failure is logged and handed back to it, and it shows the text.
+.NOTES
+  P296 (owner, 18 December 2026): a failure shows "The removal did not finish. Run it again to complete it." once
+  something was changed (also when it finishes a removal started from the stick), and "It did not work. Nothing was
+  changed." with "Run install.cmd again, or tell IT." when it stopped before any change. Never PowerShell's error: the
+  details go to C:\ProgramData\ThinClient\install-errors.log. Progress lines say "the thin client's data", not TC_DATA.
+  A PC whose Windows started its device encryption (BitLocker) on TC_DATA is removed too (see Wipe-TcData).
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([switch]$Survey)
+param([switch]$Survey, [switch]$FromInstaller)
 $ErrorActionPreference = 'Stop'
 $stateDir = Join-Path $env:ProgramData 'ThinClient'
 $state = Join-Path $stateDir 'install.json'
@@ -33,6 +41,20 @@ function Log($text) {
     New-Item -ItemType Directory -Force $stateDir | Out-Null
     Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
   } catch { }
+}
+# P296: whether this run has changed anything yet (read by install-thinclient.ps1 too, after a failure handed back).
+$global:ThinClientRemoveChanged = $false
+function Changing { $global:ThinClientRemoveChanged = $true }
+trap {
+  $err = $_
+  if ($FromInstaller) { break }   # install-thinclient.ps1 logs it and shows the text
+  $line = "failed: $($err.Exception.Message)"
+  if ($err.InvocationInfo) { $line += " | line $($err.InvocationInfo.ScriptLineNumber): $(([string]$err.InvocationInfo.Line).Trim())" }
+  if ($err.ScriptStackTrace) { $line += " | $($err.ScriptStackTrace -replace '\r?\n', ' <- ')" }
+  Log $line
+  if ($global:ThinClientRemoveChanged) { Say 'The removal did not finish. Run it again to complete it.' }
+  else { Say 'It did not work. Nothing was changed.'; Say 'Run install.cmd again, or tell IT.' }
+  exit 2
 }
 
 $fromStick = $false
@@ -128,15 +150,20 @@ if (-not $PSCmdlet.ShouldProcess('this PC', "remove the thin client (setup stage
 $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
 if ((Reached 'efi') -and $bl -and $bl.ProtectionStatus -eq 'On') {
   Say 'BitLocker is on: suspending it for the next restart only'
+  Changing
   Suspend-BitLocker -MountPoint 'C:' -RebootCount 1 | Out-Null
 }
 
 Say 'Removing the boot entry and the scheduled task'
 if ($s.entry) {
+  Changing
   & bcdedit /delete $s.entry | Out-Null
   & bcdedit /set '{fwbootmgr}' displayorder '{bootmgr}' /addfirst | Out-Null
 }
-Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+  Changing
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+}
 
 if ((Reached 'efi') -and -not $fromStick) {
   Say 'Removing the boot files from the EFI partition'
@@ -144,6 +171,7 @@ if ((Reached 'efi') -and -not $fromStick) {
   & mountvol "$($letter):" /S
   try {
     $e = "$($letter):"
+    Changing
     if (Test-Path "$e\EFI\thinclient") { Remove-Item -Recurse -Force "$e\EFI\thinclient" }
     # The copy of the record the stick reads (P218, 11 December 2026).
     if (Test-Path "$e\EFI\thinclient-record") { Remove-Item -Recurse -Force "$e\EFI\thinclient-record" }
@@ -170,22 +198,33 @@ if ((Reached 'efi') -and -not $fromStick) {
 # "cipher /w" overwrites all of the volume's free space (0x00, 0xFF, then random), and the letter is removed. Only then
 # is the partition deleted and C: grown back. If any step fails, the script stops before deleting the partition, says
 # so, and leaves TC_DATA as it was (letter removed, hidden again), so it can be run again.
-# P296 (18 December 2026, a Lenovo whose Windows had started its device encryption on TC_DATA): Windows' own folders
-# on the volume (System Volume Information, which holds BitLocker's files, and $RECYCLE.BIN) are not ours and are never
-# opened, and a file the system holds open is skipped and named in the log: the open failed with "being used by
-# another process" and the removal stopped. cipher /w then overwrites the free space, and the partition is deleted.
+# P296 (18 December 2026, a laptop whose Windows had started its device encryption on TC_DATA while a setup that
+# stopped at stage "partition" left it with a drive letter): the wipe opened BitLocker's own file
+# 'System Volume Information\FVE2.{...}', Windows holds it open, and the removal stopped, again at every run. Now:
+# - Windows' own folders on the volume (System Volume Information, which holds BitLocker's files, and $RECYCLE.BIN)
+#   are not ours and are never opened; a file the system holds open is skipped and named in the log;
+# - BitLocker on TC_DATA is read first (owner, 18 December 2026): when Get-BitLockerVolume reports that it has started
+#   there (encrypting, encrypted, paused, decrypting, or locked), TC_DATA is not wiped: it is deleted as it is, since
+#   it is removed anyway, and C: grows back. An encryption or decryption in progress is paused first, so it does not
+#   race the delete. C:'s BitLocker is never touched here, but for the one-restart suspend above. The installer, since
+#   P296, never leaves TC_DATA with a drive letter, so Windows' device encryption cannot start on it again.
 $systemFolders = @('System Volume Information', '$RECYCLE.BIN')
 function Wipe-Files([string]$root) {
   $count = 0
   $zeros = New-Object byte[] 1048576
+  $listErrors = @()
   $files = foreach ($top in (Get-ChildItem -LiteralPath $root -Force)) {
     if ($systemFolders -contains $top.Name) { continue }
-    if ($top.PSIsContainer) { Get-ChildItem -LiteralPath $top.FullName -Recurse -File -Force } else { $top }
+    if ($top.PSIsContainer) {
+      Get-ChildItem -LiteralPath $top.FullName -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +listErrors
+    } else { $top }
   }
+  foreach ($err in $listErrors) { Log "wipe: could not list $($err.TargetObject): $($err.Exception.Message)" }
   foreach ($file in $files) {
     $left = [int64]$file.Length
     try { $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Write', 'None') }
     catch { Log "wipe: skipped $($file.FullName), held by the system: $($_.Exception.Message)"; continue }
+    Changing
     try {
       while ($left -gt 0) { $n = [int][math]::Min($left, [int64]$zeros.Length); $stream.Write($zeros, 0, $n); $left -= $n }
       $stream.Flush($true)
@@ -195,11 +234,22 @@ function Wipe-Files([string]$root) {
   }
   return $count
 }
+# A program's output, its error lines too, kept for the log and never on the screen; Windows PowerShell would stop at
+# its first error line while $ErrorActionPreference is 'Stop'. $LASTEXITCODE is the program's.
+function Run-Quiet([scriptblock]$program) {
+  $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { & $program 2>&1 | ForEach-Object { [string]$_ } } finally { $ErrorActionPreference = $eap }
+}
+# BitLocker on the volume at $mount ("Z:"), or $null: Get-BitLockerVolume, which Windows' device encryption has too.
+function Get-TcBitLocker([string]$mount) {
+  try { Get-BitLockerVolume -MountPoint $mount -ErrorAction SilentlyContinue } catch { $null }
+}
 function Wipe-TcData($part, [string]$label) {
   $mb = [int64]($part.Size / 1MB)
   if (-not $label) {
     # A setup that stopped before the format: no file system, so nothing of the thin client was ever written there.
-    Say "TC_DATA was never formatted (the setup stopped before it): nothing to wipe"
+    # (A volume BitLocker has locked shows no label either: it is deleted as it is, as below.) Logged, not shown.
+    Log 'TC_DATA has no file system label (never formatted, or locked by BitLocker): not wiped, deleted'
     return
   }
   $hidden = $part.IsHidden
@@ -208,21 +258,27 @@ function Wipe-TcData($part, [string]$label) {
   if (-not $letter) { throw 'No free drive letter for TC_DATA, so it could not be wiped' }
   Add-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
   try {
-    # P296: Windows' device encryption may have started on TC_DATA (it had a drive letter when the setup stopped).
-    # Encrypting or decrypting is paused, so the volume can be wiped and deleted; a locked volume cannot be read, and
-    # what is on it is encrypted: it is not wiped, only deleted.
-    $bv = try { Get-BitLockerVolume -MountPoint "$($letter):" -ErrorAction SilentlyContinue } catch { $null }
-    if ($bv -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') {
-      Log "TC_DATA has BitLocker: $($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)"
-      if ([string]$bv.VolumeStatus -like '*InProgress') { try { & manage-bde.exe -pause "$($letter):" | Out-Null } catch { } }
-      if ([string]$bv.LockStatus -eq 'Locked') { Log 'TC_DATA is locked by BitLocker: not wiped (encrypted), deleted'; return }
+    $bv = Get-TcBitLocker "$($letter):"
+    if ($bv -and (([string]$bv.VolumeStatus -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') -or [string]$bv.LockStatus -eq 'Locked')) {
+      Log "TC_DATA has BitLocker ($($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)): not wiped, deleted as it is"
+      if ([string]$bv.VolumeStatus -like '*InProgress') {
+        Changing
+        $paused = Run-Quiet { & manage-bde.exe -pause "$($letter):" }
+        Log "manage-bde -pause: $($paused -join ' ')"
+      }
+      return
     }
-    Say "Wiping TC_DATA ($mb MB): its files overwritten with zeros and deleted"
+    Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
     $files = Wipe-Files "$($letter):\"
-    Say "Wiping TC_DATA's free space with Windows' cipher /w (zeros, ones, then random; this takes a few minutes)"
-    & cipher.exe "/w:$($letter):\" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "cipher /w ended with code $LASTEXITCODE" }
-    Say "Wiped $files files and all of TC_DATA's free space ($mb MB in all)"
+    Say "Wiping the free space of the thin client's data with Windows' cipher /w (zeros, ones, then random; this takes a few minutes)"
+    Changing
+    $out = Run-Quiet { & cipher.exe "/w:$($letter):\" }
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+      Log "cipher /w ended with code $($code): $(($out | Select-Object -Last 3) -join ' ')"
+      throw "cipher /w ended with code $code"
+    }
+    Say "Wiped $files files and all the free space of the thin client's data ($mb MB in all)"
   } finally {
     Remove-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\" -ErrorAction SilentlyContinue
     if ($hidden) { Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -IsHidden $true -ErrorAction SilentlyContinue }
@@ -232,16 +288,18 @@ function Wipe-TcData($part, [string]$label) {
 # A larger TC_DATA being made when the setup stopped (P222): its files wait on C:, and are wiped with it below.
 $regrowCopy = Join-Path $stateDir 'regrow'
 if (Test-Path $regrowCopy) {
-  Say "Wiping the copy of TC_DATA's files that waited on C: (a larger TC_DATA was being made)"
+  Say "Wiping the copy of the thin client's data that waited on C: (it was being made larger)"
+  Changing
   Wipe-Files $regrowCopy | Out-Null
   Remove-Item -Recurse -Force $regrowCopy
 }
 if ($s.partition_offset -and -not $fromStick) {
-  Say 'Removing the TC_DATA partition'
+  Say "Removing the thin client's data"
   $part = Get-Partition -DiskNumber $s.disk | Where-Object { $_.Offset -eq [int64]$s.partition_offset }
   if ($part) {
     if ($part.GptType -eq '{bc13c2ff-59e6-4262-a352-b275fd6f7172}') {
       # P223: systemd-boot's XBOOTLDR type; Windows reads the volume only as a basic data partition
+      Changing
       Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
       $part = Get-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber
     }
@@ -250,8 +308,9 @@ if ($s.partition_offset -and -not $fromStick) {
     if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
     try { Wipe-TcData $part $label }
     catch {
-      throw "The wipe of TC_DATA failed ($($_.Exception.Message)). TC_DATA is not deleted and C: is not grown back; nothing else was changed in this step. Run .\uninstall-thinclient.ps1 again, or tell IT."
+      throw "The wipe of TC_DATA failed ($($_.Exception.Message)). TC_DATA is not deleted and C: is not grown back; nothing else was changed in this step."
     }
+    Changing
     Remove-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
   }
 }
@@ -261,11 +320,13 @@ $max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax
 if ($s.c_size_before) { $max = [math]::Min([int64]$max, [int64]$s.c_size_before) }
 if ($max -gt (Get-Partition -DriveLetter C).Size) {
   Say 'Growing C: back'
+  Changing
   Resize-Partition -DriveLetter C -Size $max
 }
 # Fast startup as it was before the setup (recorded by install-thinclient.ps1 since 8 December 2026).
 if ($null -ne $s.hiberboot_before) {
   $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+  Changing
   if ($s.hiberboot_before -eq 'unset') { Remove-ItemProperty -Path $power -Name HiberbootEnabled -ErrorAction SilentlyContinue }
   else { Set-ItemProperty -Path $power -Name HiberbootEnabled -Value ([int]$s.hiberboot_before) -Type DWord }
   Say 'Fast startup is set back as it was'

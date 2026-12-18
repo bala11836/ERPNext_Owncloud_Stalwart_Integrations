@@ -175,8 +175,7 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/debian/grub.cfg'], b'loader')
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
-        self.assertEqual(entries, ['loader/entries/tc-l0-reset.conf', 'loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m3-erase.conf', 'loader/entries/tc-m4-install.conf', 'loader/entries/tc-m5-check.conf',
-                                   'loader/entries/tc-z1-good-A.conf'])
+        self.assertEqual(entries, ['loader/entries/tc-z1-good-A.conf'], 'P296: the tools are our own menu\'s')
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
@@ -302,17 +301,16 @@ class TheSource(unittest.TestCase):
 
 class TheMenus(unittest.TestCase):
     def test_a_stick_and_a_desktop_offer_it_never_as_the_default_and_without_a_slot(self):
+        # P296 (owner, 18 December 2026): the last line of our own start menu in every case, run in that same start
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        for facts in (menu_tests.found(), menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP)):
+            self.assertEqual(menu.lines(facts)[-1], ('Make a new stick', ('tool', 'makestick')))
+        with mock.patch.object(menu, 'cmdline', return_value='boot=live tc_slot=A tc_menu=1'):
+            self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
-        line = stick['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=makestick systemd.unit=thinclient-install.target',
-                      line)
-        self.assertNotIn('tc_slot=', line)
-        desk = tcsdboot.desktop_entries({'slot': 'B', 'trial': 'A'}, {'B': 'boot=live'}, 'Unformat', 'ABCD-1234')
-        line = desk['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-uuid/ABCD-1234 live-media-path=/live-b tc_route=desktop '
-                      'tc_data=ABCD-1234 tc_mode=makestick', line, 'the good slot, never the trial')
-        self.assertNotIn('tc_slot=', line)
-        self.assertFalse(re.match(tcsdboot.DEFAULT.replace('*', '.*'), 'tc-m0-makestick'))
+        self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
         grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
         body = grub.split('menuentry "Make a new stick"')[1].split('\n}')[0]
         self.assertIn('live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ tc_mode=makestick', body)

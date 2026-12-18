@@ -453,28 +453,21 @@ class StickOut(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_the_menu_line_on_a_stick_only_never_the_default(self):
+    def test_the_line_is_gone_and_an_old_bios_pc_installs_this_way(self):
+        # P296 (owner, 18 December 2026): "Erase this PC and install the thin client only" is gone from the menus; on an
+        # old BIOS PC with a blank disk, "Install the thin client on this PC" runs these screens under that title
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        for facts in (menu_tests.found(), menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP),
+                      menu_tests.found(uefi=False, blank=True)):
+            self.assertNotIn('Erase this PC and install the thin client only', [t for t, _ in menu.lines(facts)])
+        self.assertIn(('Install the thin client on this PC', ('tool', 'erase')),
+                      menu.lines(menu_tests.found(uefi=False, blank=True)))
         entries = tcsdboot.stick_entries({'slot': 'B', 'trial': 'A'}, {'A': 'boot=live', 'B': 'boot=live'}, 'Unformat')
-        tries, text = entries['tc-m3-erase']
-        self.assertEqual(tries, 0)
-        self.assertIn('title Erase this PC and install the thin client only', text)
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=erase systemd.unit=thinclient-install.target', text,
-                      'the good slot, never the trial')
-        self.assertNotIn('tc_slot', text)
-        self.assertFalse(tcsdboot.NAME.match('tc-m3-erase') is None)
-        import fnmatch
-        self.assertFalse(fnmatch.fnmatch('tc-m3-erase', tcsdboot.DEFAULT))
-        self.assertNotIn('tc-m3-erase', tcsdboot.desktop_entries({'slot': 'A'}, {'A': 'x'}, 'U', 'ABCD-1234'))
-
-    def test_the_grub_menu_has_the_line(self):
+        self.assertNotIn('tc_mode=erase', ''.join(t for _, t in entries.values()))
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n    }')[0]
-        self.assertIn('live-media=/dev/disk/by-label/TC_$slot tc_mode=erase systemd.unit=thinclient-install.target', body)
-        self.assertNotIn('tc_slot', body)
-        erase = cfg.index('menuentry "Erase this PC')
-        self.assertEqual(cfg.index('menuentry "Make a new stick"'), cfg.index('menuentry', erase + 1),
-                         'P265: after Install; the P274 update: no Remove line in GRUB')
-        self.assertLess(cfg.index('menuentry "@NAME@"'), erase, 'never the default')
+        self.assertNotIn('tc_mode=erase', cfg)
 
     def test_the_install_program_hands_it_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

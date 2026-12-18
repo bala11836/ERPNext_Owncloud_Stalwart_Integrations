@@ -57,10 +57,12 @@ class Bundle(unittest.TestCase):
     def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
         # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
         # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
-        for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
-            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
-            self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
-            self.assertNotIn('menuentry "Thin client', cfg)
+        cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
+        self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
+        self.assertNotIn('menuentry "Thin client', cfg)
+        # P296 (owner, 18 December 2026): the stick's GRUB line says where the PC started from instead
+        stick_cfg = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
+        self.assertIn('submenu "$tctitle" --hotkey " " {', stick_cfg)
         desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
         self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')

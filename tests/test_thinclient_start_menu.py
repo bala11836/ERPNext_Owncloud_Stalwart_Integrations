@@ -2,7 +2,6 @@
 2026: "ok, agreed. add it to next update"): a quiet menu named "Thin Client", the Shift menu as agreed, and "Remove
 Windows from this PC" with two warnings and ERASE typed twice."""
 import contextlib
-import fnmatch
 import importlib.machinery
 import importlib.util
 import os
@@ -181,68 +180,56 @@ class SystemdBootMenu(unittest.TestCase):
         """The lines as systemd-boot shows them: sorted by name, highest first."""
         return [re.search(r'^title (.*)$', entries[n][1], re.M).group(1) for n in sorted(entries, reverse=True)]
 
-    def test_a_stick_shows_the_agreed_lines(self):
-        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, {'A': 'v1'})
-        self.assertEqual(self.titles(entries), ['Thin Client', 'Check PC compatibility to install Thin Client alongside your OS', 'Install on this PC (keep Windows)',
-                                                'Erase this PC and install the thin client only',
-                                                'Make a new stick', 'Reset this thin client'])
+    # P296 (owner, 18 December 2026: "agreed, add both to next update"): systemd-boot's screen holds ONE line, saying
+    # where the PC started from; the tools and the other systems are our own menu's (thinclient-menu, its tests in
+    # test_thinclient_menu.py). This replaces the P265, P266 and P274-update lists tested here before.
+    def test_a_stick_shows_one_line_saying_where_it_started(self):
+        others = [('Windows', WIN), ('Linux', LNX)]
+        for kwargs in ({}, {'installed_here': True, 'others': others}, {'installed_here': False}):
+            entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, {'A': 'v1'}, **kwargs)
+            self.assertEqual(self.titles(entries), ['Started from: USB stick'], kwargs)
+            self.assertEqual(sorted(entries), ['tc-z1-good-A'])
 
-    def test_a_stick_on_a_pc_with_the_thin_client_next_to_windows_shows_both_remove_lines(self):
-        # The P274 update (owner, 16 December 2026: "agreed. add it to this update"): the agreed table.
-        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, {'A': 'v1'}, installed_here=True,
-                                   others=[('Windows', WIN), ('Linux', LNX)])
-        self.assertEqual(self.titles(entries), ['Thin Client', 'Check PC compatibility to install Thin Client alongside your OS', 'Install on this PC (keep Windows)',
-                                                'Erase this PC and install the thin client only',
-                                                'Make a new stick', 'Reset this thin client',
-                                                'Remove the thin client from this PC',
-                                                'Remove Windows from this PC', 'Remove Linux from this PC'])
-        windows = entries[SD.os_entry_id(0, WIN)][1]
-        self.assertIn(f'tc_mode=remove tc_os={WIN} systemd.unit=thinclient-install.target', windows)
-        self.assertNotIn('tc_route=desktop', windows, 'the stick acts on the PC\'s disk from its own system')
-        self.assertNotIn('tc_slot=', entries['tc-k1-removetc'][1])
-        for name in entries:
-            if name.startswith('tc-k'):
-                self.assertFalse(fnmatch.fnmatch(name, SD.DEFAULT), name)
-
-    def test_a_stick_without_both_has_no_remove_line(self):
-        for here, others in ((False, [('Windows', WIN)]), (True, []), (True, None), (False, None)):
-            entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, installed_here=here, others=others)
-            self.assertFalse([n for n in entries if n.startswith(('tc-k', 'tc-m1'))], (here, others))
-        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk', installed_here=True,
-                                   others=[('Windows', WIN)])
-        self.assertFalse([n for n in entries if n.startswith('tc-k')], 'a PC\'s own disk: never')
-
-    def test_the_pcs_own_disk_has_the_thin_client_only_menu(self):
+    def test_the_pcs_own_disk_says_so(self):
         entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk')
-        self.assertEqual(self.titles(entries), ['Thin Client', 'Make a new stick', 'Reset this thin client'])
+        self.assertEqual(self.titles(entries), ['Started from: this PC (installed thin client)'])
+        desk = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', None, [('Windows', WIN)])
+        self.assertEqual(self.titles(desk), ['Started from: this PC (installed thin client)'])
 
-    def test_every_thin_client_line_is_called_thin_client(self):
+    def test_while_a_version_is_on_trial_its_way_back_shows_with_the_same_words(self):
         entries = SD.stick_entries({'slot': 'A', 'trial': 'B'}, {}, SD.BOOT_NAME, {'A': 'v1', 'B': 'v2'},
                                    grub_fallback=True)
         for name in ('tc-z1-good-A', 'tc-z2-trial-B', 'tc-z0-grub'):
-            self.assertIn('\ntitle Thin Client\n', entries[name][1], name)
+            self.assertIn('\ntitle Started from: USB stick\n', entries[name][1], name)
         self.assertIn('version v2', entries['tc-z2-trial-B'][1], 'systemd-boot tells the two apart by version')
         boot = SD.desktop_entries({'slot': 'A', 'boot_trial': '1'}, {}, SD.BOOT_NAME, 'ABCD-1234', {'A': 'v1'})
-        self.assertIn('\ntitle Thin Client\n', boot['tc-z3-boot-A'][1])
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', boot['tc-z3-boot-A'][1])
         self.assertNotIn('version v1', boot['tc-z3-boot-A'][1], 'the good line beside it shows its version')
-        self.assertNotIn('new version', ''.join(t for _, t in entries.values()))
 
-    def test_a_desktop_next_to_windows_and_linux(self):
-        # The P274 update (owner, 16 December 2026): no "Remove" line on the PC's own menu any more.
-        entries = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', {'A': 'v1'},
-                                     [('Windows', WIN), ('Linux', LNX)])
+    def test_no_tool_line_and_no_old_words_are_left(self):
+        text = ''.join(t for _, t in SD.stick_entries({'slot': 'A', 'trial': 'B', 'boot_trial': '1'}, {}, 'x').values())
+        text += ''.join(t for _, t in SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234').values())
+        for old in ('Erase this PC', 'Install on this PC', 'Make a new stick', 'Reset this', 'Remove', 'Check PC',
+                    'tc_mode='):
+            self.assertNotIn(old, text)
+        for gone in ('stick_tools', 'desktop_tools', 'once_entry', 'efi_once', 'ONCE_ID'):
+            self.assertFalse(hasattr(SD, gone), gone)
+
+    def test_a_desktops_wait_goes_on_its_line(self):
+        # thinclient-menu-generator: a screen that only timed out (the admin's wait) does not open our menu
+        self.assertIn(' tc_wait=5', SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234', wait=5)['tc-z1-good-A'][1])
+        self.assertNotIn('tc_wait', SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234')['tc-z1-good-A'][1])
+        self.assertIn('tc_wait', SD.OWN_KEYS)
+        self.assertIn('tc_menu', SD.OWN_KEYS)
+
+    def test_other_systems_are_still_found_for_the_admins_other_default(self):
         with tempfile.TemporaryDirectory() as esp:
             os.makedirs(os.path.join(esp, 'EFI', 'Microsoft', 'Boot'))
             Path(esp, 'EFI', 'Microsoft', 'Boot', 'bootmgfw.efi').write_bytes(b'w')
             os.makedirs(os.path.join(esp, 'EFI', 'ubuntu'))
             Path(esp, 'EFI', 'ubuntu', 'shimx64.efi').write_bytes(b's')
-            entries.update(SD.other_entries(esp))
-        self.assertEqual(self.titles(entries), ['Thin Client', 'Windows', 'Linux', 'Make a new stick',
-                                                'Reset this thin client'])
-
-    def test_a_thin_client_only_desktop_has_no_remove_line(self):
-        entries = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', None, [])
-        self.assertEqual(self.titles(entries), ['Thin Client', 'Make a new stick', 'Reset this thin client'])
+            titles = [t for _, t in SD.other_entries(esp).values()]
+        self.assertEqual(sorted(re.search(r'title (.*)', t).group(1) for t in titles), ['Linux', 'Windows'])
 
     def test_several_linux_loaders_are_told_apart(self):
         with tempfile.TemporaryDirectory() as esp:
@@ -284,16 +271,17 @@ class RunningSystem(unittest.TestCase):
             state = mod.read_state(str(self.root / 'TC_EFI/EFI/debian/grubenv'))
             self.assertEqual(state.get('tc_case'), 'disk')
             _slots, entries, _ = mod.sd_wanted(state, 'stick')
-        self.assertEqual(sorted(entries), ['tc-l0-reset', 'tc-m0-makestick', 'tc-z1-good-A'])
+        self.assertEqual(sorted(entries), ['tc-z1-good-A'])
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', entries['tc-z1-good-A'][1])
 
-    def test_a_desktop_moving_from_grub_calls_its_way_back_thin_client(self):
-        # P266: every line that starts the thin client says "Thin Client"; the desktop's GRUB way back too (it said
-        # "Thin Client (GRUB)" until the 16 December 2026 integration round).
+    def test_a_desktop_moving_from_grub_calls_its_way_back_by_where_it_started(self):
+        # P266: every line that starts the thin client had one name; P296: it says where the PC started from, the
+        # desktop's GRUB way back too.
         mod = self.stick()
         with mock.patch.object(mod, 'slot_info', return_value=('v1', 'boot=live', SD.BOOT_NAME)), \
                 mock.patch.object(mod, 'other_systems', return_value=[]):
             _slots, _entries, esp = mod.sd_wanted({'slot': 'A', 'sdboot': 'trial'}, 'desktop', 'ABCD-1234')
-        self.assertIn('\ntitle Thin Client\n', esp['tc-z0-grub'][1])
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', esp['tc-z0-grub'][1])
         self.assertNotIn('(GRUB)', esp['tc-z0-grub'][1])
 
     def test_a_stick_keeps_its_menu_and_no_case_key(self):
@@ -305,8 +293,8 @@ class RunningSystem(unittest.TestCase):
             state = mod.read_state(str(self.root / 'TC_EFI/EFI/debian/grubenv'))
             self.assertNotIn('tc_case', state)
             _slots, entries, _ = mod.sd_wanted(state, 'stick')
-        self.assertIn('tc-m4-install', entries)
-        self.assertFalse([n for n in entries if n.startswith(('tc-k', 'tc-m1'))], 'not installed on this PC')
+        self.assertEqual(sorted(entries), ['tc-z1-good-A'], 'P296: the tools are our menu\'s')
+        self.assertIn('\ntitle Started from: USB stick\n', entries['tc-z1-good-A'][1])
 
     def test_installed_here_reads_the_firmware_entries(self):
         mod = self.stick()

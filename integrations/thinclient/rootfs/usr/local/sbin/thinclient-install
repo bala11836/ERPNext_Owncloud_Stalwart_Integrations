@@ -53,6 +53,12 @@ The P274 update (owner, 16 December 2026: "agreed. add it to this update"): both
 now, shown only on a PC with the thin client next to another system; the stick's "Remove the thin client from this PC"
 shows the desktop's remove screens for the PC's setup (do_remove). The desktop's own menu no longer offers them (its
 code stays for menus written before).
+P296 (owner, 18 December 2026: "agreed, add both to next update"): the start menu (Space while the PC starts) is our own
+program, thinclient-menu. A start whose menu was opened runs thinclient-install.target with the mark
+/run/thinclient-menu and no tc_mode: this program hands over to it. The menu's tools come back here with tc_mode= on
+a command line of their own (THINCLIENT_CMDLINE) and show the screens above; "Erase this PC and install the thin
+client only" is no longer a line (an old BIOS PC's "Install the thin client on this PC", shown when a disk is blank,
+runs the same erase-install screens under that title).
 Written with AI assistance (Claude Code).
 """
 import json
@@ -90,6 +96,8 @@ SELF_BUNDLE = os.environ.get('THINCLIENT_SELF_BUNDLE', '/usr/local/share/thincli
 MENU_WAIT = 30              # P266: seconds the start menu waits after a failed removal ("back to the menu")
 SYSRQ = os.environ.get('THINCLIENT_SYSRQ', '/proc/sysrq-trigger')   # the kernel's restart (P226 fix, as P233)
 REBOOT_WAIT = 90            # seconds systemd's reboot may take before the kernel restarts the PC instead
+MENU = os.environ.get('THINCLIENT_MENU', '/usr/local/sbin/thinclient-menu')   # P296: the start menu
+MENU_MARK = os.environ.get('THINCLIENT_MENU_MARK', '/run/thinclient-menu')   # thinclient-menu-generator's mark
 
 
 def mode():
@@ -654,6 +662,10 @@ def restart_after(medium, menu=False):
 
 def main():
     which = mode()
+    if not which and os.path.exists(MENU_MARK):
+        # P296: the start menu was opened (Space while the PC starts; thinclient-menu-generator): its program shows the
+        # lines that apply and runs a tool here again with the tool's mode on a command line of its own
+        return subprocess.run([MENU]).returncode
     if not which:
         say('thinclient-install runs only in the stick\'s install mode (tc_mode=install, remove, makestick, erase, '
             'reset or check).')

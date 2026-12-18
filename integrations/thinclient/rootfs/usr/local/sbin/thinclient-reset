@@ -31,6 +31,8 @@ import tcown  # noqa: E402  P274: the partitions of the device this start came f
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 MARK = 'reset-requested'          # thinclient-enrol's RESET_MARK
 WORD = 'RESET'
+# P296: the screen's title; the start menu's "Reset the installed thin client" (from a stick) titles it so
+TITLES = ('Reset this thin client', 'Reset the installed thin client')
 UUID = re.compile(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$')
 
 
@@ -81,7 +83,8 @@ def leave_mark(device):
 
 
 def main():
-    say('\033[2J\033[H' + 'Reset this thin client')
+    title = os.environ.get('THINCLIENT_SCREEN_TITLE', '')
+    say('\033[2J\033[H' + (title if title in TITLES else TITLES[0]))
     say('=' * 60)
     say("This removes the company from this thin client: its settings, its settings key, its place in the company's")
     say("private network and its logo. The PC then shows the first-start page and asks for the company server's")

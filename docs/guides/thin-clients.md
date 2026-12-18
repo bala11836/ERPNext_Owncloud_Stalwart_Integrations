@@ -915,7 +915,8 @@ client](../sop/thin-client-approval.md).
 |:--|:--|
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): the disk list (`listed`, `refusal`, `held`), what is on each disk read-only (`systems`, `look_inside`, `found_in`), the words (`choose_kind`, `confirmed`), the erase (`quick_erase`, `full_erase`, `overwrite`), the boot entry (`firmware_entry`), the stick taken out (`wait_for_stick_out`); writes with `thinclient-make-stick`'s `write_stick`; started by `thinclient-install` for `tc_mode=erase`; `thinclient-stick`'s `fixed_disk` keeps an installed disk's partition table as written; tests `tests/test_thinclient_erase.py` |
 | `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): the facts (`firmware`, `storage`, `disks`, `virtualization`, `memory_mb`, `graphics`, `network`), the result (`decide`, `desk_count`, `screen_lines`), `check-pc.txt` on TC_DATA (`keep`); started by `thinclient-install` for `tc_mode=check`, exit 10 hands over to the install screens; tests `tests/test_thinclient_check_pc.py` (section 14) |
-| `rootfs/usr/local/sbin/thinclient-journal`, `rootfs/etc/systemd/system/thinclient-journal.service`, `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | The log kept across restarts on TC_DATA (P296, section 15); tests `tests/test_thinclient_journal.py` |
+| `rootfs/usr/local/sbin/thinclient-journal`, `rootfs/etc/systemd/system/thinclient-journal.service`, `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | The log kept across restarts on TC_DATA (P296, section 15.1); tests `tests/test_thinclient_journal.py` |
+| `rootfs/usr/local/sbin/thinclient-menu`, `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`, `thinclient-stick` (`staged`) | The start menu (P296, section 15.2): the one line on the loader's screen, our menu's lines, the tools in the same start, the update from a stick; tests `tests/test_thinclient_menu.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
@@ -1673,6 +1674,11 @@ test; it is never set on a thin client.
 
 ## 11. The start menu by how the PC started, and "Remove Windows from this PC" (P265, P266, P259, P270)
 
+> **Replaced by P296 (owner, 18 December 2026), from the update that carries it:** the start menu is our own program
+> and its lines and words are those of section 15 ("The start menu (P296)"). The tables below are kept as the record of
+> what images before P296 show. "Remove Windows from this PC" and its two ERASE warnings stay; the line now reads
+> "Remove Windows (keep the thin client)".
+
 The owner, 15 December 2026, with photos of an old PC installed on its own disk (it showed the stick's menu) and of an
 all-in-one next to Windows (its menu showed by itself at every start, with the old version and a company's name):
 "ok, agreed. add it to next update" for both tables below; "keep 'Thin Client'"; and for removing Windows: "this is such
@@ -2380,7 +2386,9 @@ Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py
    "All fine", I leads to the install screens.
 
 
-## 15. The log kept across restarts (P296)
+## 15. The log kept across restarts, and the start menu (P296)
+
+### 15.1 The log kept across restarts
 
 Owner, 18 December 2026 ("agreed, add it to next update"): the admin needs the logs of earlier starts. Before, the log
 lived in memory only (P166) and every restart lost it, including the log of a menu tool run such as "Make a new stick".
@@ -2408,9 +2416,13 @@ lived in memory only (P166) and every restart lost it, including the log of a me
 - **Never stops a start:** a damaged file is repaired (`e2fsck -p`) or made again; any failure leaves the log in
   memory (`Storage=auto`: journald writes to `/var/log/journal` only when it exists, and the image has no such
   folder). At shutdown journald goes back to memory and the file is unmounted.
-- **What it holds:** the same lines as the log in memory (no secret values are logged). TC_DATA is not encrypted:
-  someone holding the stick can read the log of its earlier starts, as they can read `make-stick.log` and the update
-  log there today.
+- **What it holds:** the same lines as the log in memory. TC_DATA is not encrypted: someone holding the stick can read
+  the log of its earlier starts, as they can read `make-stick.log` and the update log there today.
+- **No secret is ever logged** (checked 18 December 2026 over every thin-client unit and script): Wi-Fi passwords go
+  to iwd's file only, the private network's join key to `tailscale up` as `--auth-key=file:`, the build VM's join key
+  to QEMU as a file, the vault's key never leaves the TPM's unseal; the enrolment code that is logged is the settings
+  key's fingerprint, which is public (it is on the setup sheet). A test fails when a script logs a value whose name says
+  it is secret (`NoSecretsInTheLog`).
 
 ### Code
 
@@ -2428,5 +2440,110 @@ Tests: `tests/test_thinclient_journal.py`.
 1. The thin client carries an update with P296.
 2. After two restarts, `journalctl -D /var/log/journal --list-boots` over SSH lists more than one start;
    `journalctl -u thinclient-journal` says "the log is kept on TC_DATA".
+
+### 15.2 The start menu (P296)
+
+Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
+the same day (below, exact). It replaces the menus of section 11 (P265, P266, the P274 update) and P293's line name.
+Before, the menu was systemd-boot's (or GRUB's) own list, written at the stick's normal starts: a stick showed what the
+PC it last started on had, the words were long, and "Erase this PC and install the thin client only" sat one line
+below "Install".
+
+### Workflow
+
+- **Every start:** no key, and what started runs (the thin client, as before).
+- **Space while the PC starts:** a UEFI PC shows systemd-boot's screen with ONE line saying where the PC started from:
+  **"Started from: USB stick"** or **"Started from: this PC (installed thin client)"**. Enter on it opens our menu.
+  An old BIOS PC (GRUB) goes straight to our menu on Space (Shift or Esc show GRUB's screen with the same one line;
+  Enter on it opens our menu too). While a new version is on trial, a second line with the same words is the way back
+  to the version before.
+- **Our menu** has the same heading, and only the lines that apply. Arrows and Enter choose (or a line's number):
+
+  | How the PC started | Lines |
+  |---|---|
+  | From this PC's disk (an office desktop next to Windows or Linux, or a disk written with the stick's layout) | Thin client · [Windows] · Reset this thin client · Make a new stick |
+  | From a USB stick, nothing installed on this PC | Thin client (from this stick) · [Windows] · Check this PC · Install the thin client on this PC · Make a new stick |
+  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Make a new stick |
+
+  [Windows] names what was found, "Windows" or "Linux", one line for each (two of a kind keep the names of section 11:
+  "Windows 10", "Linux (Ubuntu 24.04 LTS)"), and shows only when there is one. "Remove Linux (keep the thin client)"
+  when it is Linux. "Update the installed thin client from this stick" shows only when the stick's version is newer.
+  On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. Started from the PC's disk
+  with a thin-client stick plugged in when the menu opens, a line under the heading says: **"A thin-client stick is
+  plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu (usually F12)."**
+- **What each line does:**
+  - "Thin client" and "Thin client (from this stick)": the thin client starts in this same start.
+  - "Thin client (installed on this PC)", "Windows", "Linux": the PC restarts and starts that system once (UEFI: the
+    firmware's own boot entry for it, BootNext; an old BIOS PC: the stick's GRUB starts the PC's own disk once). When
+    that cannot be set up: **"This could not be started. Nothing was changed. Press Enter to go back."**
+  - Check this PC, Install, Reset, Remove, Make a new stick: their screens as before (sections 11 and 14, P226, P235),
+    in this same start. "Reset the installed thin client" uses the reset screens, titled so; it resets the thin client
+    installed on the PC, not the stick. An old BIOS PC's install uses the erase-install screens (P233), titled
+    "Install the thin client on this PC".
+  - "Update the installed thin client from this stick": **"Updating the installed thin client from this stick… Don't
+    remove the stick."**, then **"Done. The new version starts at the next restart. Press Enter to restart."** or **"The
+    update did not work. The installed thin client was not changed. Press Enter to go back."** The PC restarts twice
+    (the second time by itself, after the installed thin client has sealed its vault for the new version), which the
+    owner accepted, with no extra text. No new approval: the installed thin client keeps its company and Wi-Fi.
+
+### Logic
+
+- **One line on systemd-boot's screen** (owner, 18 December 2026): systemd-boot cannot start a program on Space (only
+  1 to 9 and an entry's own key do that), so Space shows its screen and Enter on the one line starts the thin client;
+  systemd-boot notes that its menu was shown (`LoaderTimeMenuUSec`) and `thinclient-menu-generator` then starts
+  `thinclient-install.target` instead of the kiosk, with the mark `/run/thinclient-menu`. GRUB passes `tc_menu=1`
+  instead. A desktop whose admin set a wait (`boot_menu.seconds`) shows the screen at every start: its line carries
+  `tc_wait=`, and a screen that was up for the whole wait (it timed out, nobody chose) opens no menu.
+- **Nothing of the thin client runs while the menu shows:** no kiosk, no network, no vault, no private network (they
+  are wanted by `graphical.target`; the timers and services that could start anyway have
+  `ConditionPathExists=!/run/thinclient-menu`). "Thin client" removes the mark and starts `graphical.target`.
+- **The menu looks at the PC when it opens** (read-only): where it started from (`tc_route=desktop`, or the running
+  disk is not removable), the other systems (`tcothers`, as section 11), a thin client installed on one of the PC's own
+  disks (a `TC_DATA` partition: an office desktop's, or the stick's layout), its version (its boot state), a
+  plugged-in thin-client stick, a blank disk.
+- **The tools run in the same start**, through `thinclient-install` with the tool's mode on a command line of their own
+  (`THINCLIENT_CMDLINE`, the start's own words with `tc_mode=` added and `tc_menu`, `tc_wait` dropped), so they show
+  the screens they showed from the old lines and restart the PC at their end, as before.
+- **The update from a stick** writes the stick's running version (the kernel, start-up image, system image, signed
+  list, boot files; on a stick-layout disk also the install bundle) into the installed thin client's idle slot, each
+  file read back, then runs the image check (`tc-verify-slot`: verified, or unverified without a signed list), and
+  only then leaves `update-staged.json` on its `TC_DATA`. Refused when the installed thin client is trying a version
+  already (one trial at a time) or the stick is not newer. A stick cannot seal the PC's vault for the new version (only
+  the PC's own start opens it), so the installed thin client's next start does it (`thinclient-stick staged`): the slot
+  checked again, made the trial, the vault sealed, and a restart into it. Anything that does not fit leaves it on the
+  version it runs, and the log says why. The menu then asks the firmware (or GRUB) to start the installed thin client
+  at the next start, so the stick may stay in.
+- **Replaced:** section 11's tables (P265, P266, the P274 update) and the line names "Install on this PC (keep
+  Windows)", "Erase this PC and install the thin client only", "Check PC compatibility to install Thin Client
+  alongside your OS", "Remove the thin client from this PC", "Remove Windows from this PC", "This PC's own system"
+  and "Thin Client" as the boot line's name.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-menu` | the menu: `facts` (what the PC has), `lines` (the agreed lines for it), `notice`, `choose` (arrows and Enter), `start_thin_client`, `run_tool` (`tool_cmdline`), `start_once` (`firmware_entry`, `start_once_bios`), `update_installed` (`write_slot`, `write_mark`), `do_update`; every text a constant at the top |
+| `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator` | opens the menu in the same start (`LoaderTimeMenuUSec`, `tc_menu=1`, `tc_wait=`) |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
+| `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
+| `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
+| `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
+| `rootfs/usr/local/sbin/thinclient-reset`, `thinclient-erase-install` | their screen title from the menu (`THINCLIENT_SCREEN_TITLE`, only the agreed titles) |
+
+Tests: `tests/test_thinclient_menu.py` (the lines, the texts, the tools, the one-time starts, the update, `staged`,
+the generator, the GRUB menu); `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`,
+`tests/test_thinclient_install.py` (the one line).
+
+### Setup checklist
+
+1. The thin client and the stick carry an update with P296 (a stick older than that shows its old menu).
+2. On a UEFI PC: hold Space while the stick starts; the screen shows "Started from: USB stick" only. Enter: our menu
+   with the lines of the table for this PC. "Thin client (from this stick)" starts the kiosk in that start.
+3. On an office desktop: the same with "Started from: this PC (installed thin client)"; with a stick plugged in, the
+   F12 line shows under the heading.
+4. SOPs: [Thin-client image](../sop/thin-client-image.md) (Make a new stick, a PC that has the thin client),
+   [Checking a PC](../sop/thin-client-check-pc.md), [Enrolment](../sop/thin-client-enrolment.md) (Reset),
+   [Removing another system](../sop/thin-client-remove-other-system.md),
+   [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (changed: see its note).
 
 Written with AI assistance (Claude Code).

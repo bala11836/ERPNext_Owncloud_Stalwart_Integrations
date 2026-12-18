@@ -12,9 +12,13 @@ if errorlevel 1 (
 echo Bundle fingerprint: %SUMS%
 rem P296 (owner, 18 December 2026): PowerShell's own error text never reaches the screen. The script shows its one
 rem failure text itself and ends with code 2; code 1 means PowerShell stopped before or outside the script (a wrong
-rem argument, a damaged file): its error went to install-errors.log, and the same failure text is shown here.
+rem argument, a damaged file): its error went to install-errors.log, and the general failure text and its one next
+rem step are shown here.
 if not exist "%ProgramData%\ThinClient" mkdir "%ProgramData%\ThinClient"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-thinclient.ps1" -SumsSha256 %SUMS% 2>>"%ProgramData%\ThinClient\install-errors.log"
-if %ERRORLEVEL% EQU 1 echo [thin client] It did not work. Nothing was changed.
+if %ERRORLEVEL% EQU 1 (
+  echo [thin client] It did not work. Nothing was changed.
+  echo [thin client] Run install.cmd again, or tell IT.
+)
 echo.
 pause

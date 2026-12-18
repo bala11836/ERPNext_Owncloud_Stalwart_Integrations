@@ -89,6 +89,22 @@ fi
 [ -z "$action" ] || [ "$dry" = 0 ] || { say '--upgrade and --remove have no dry run'; exit 2; }
 
 changing=0      # 1 once the disk may have changed: a failure then runs the uninstall
+# P296 (owner, 18 December 2026): a failure shows one agreed text, true for where the script was ($phase); what failed
+# goes to install-errors.log beside the record (/var/lib/thinclient, or /run/thinclient-install from the stick), with
+# the tools' own error output, never to the screen. A dry run shows its details on the screen, as all of its steps.
+#   check    nothing has changed yet                  It did not work. Nothing was changed.
+#   setup    the record is written; a failure is undone  the same once the undo finished; else the removal's text
+#   upgrade  the version in use stays until the end   The update did not finish. The thin client still starts its previous version.
+#   (a removal: uninstall-thinclient.sh shows its own: The removal did not finish. Run it again to complete it.)
+phase=check
+fail_text='It did not work. Nothing was changed.'
+update_fail_text='The update did not finish. The thin client still starts its previous version.'
+remove_fail_text='The removal did not finish. Run it again to complete it.'
+errlog=$state_dir/install-errors.log
+log() {
+  if [ "$dry" = 1 ]; then say "$*"; return 0; fi
+  { mkdir -p "$state_dir" && printf '%s install-thinclient.sh: %s\n' "$(date +%FT%T)" "$*" >> "$errlog"; } 2>/dev/null || true
+}
 tc_mnt='' esp_tmp='' menu=''
 cleanup() {
   if [ -n "$menu" ]; then rm -f "$menu"; fi
@@ -97,15 +113,20 @@ cleanup() {
 }
 fail() {
   trap - ERR INT TERM
-  say "$*" >&2
+  log "failed ($phase, stage ${stage:-none}): $*"
+  local text=$fail_text
   if [ "$changing" = 1 ]; then
-    say 'The setup failed. Undoing what was made so far (uninstall-thinclient.sh)' >&2
+    # Undone at once; the undo's own lines go to the log.
     cleanup
-    if ! bash "$here/uninstall-thinclient.sh" --record "$state"; then
-      say "The undo did not finish. The record is kept in $state; run uninstall-thinclient.sh again." >&2
+    if ! bash "$here/uninstall-thinclient.sh" --record "$state" >> "$errlog" 2>&1; then
+      log "the undo did not finish; the record is kept in $state"
+      text=$remove_fail_text
     fi
+  elif [ "$phase" = upgrade ]; then
+    text=$update_fail_text
   fi
   cleanup
+  say "$text"
   exit 1
 }
 trap 'fail "A command failed (line $LINENO)."' ERR
@@ -190,7 +211,7 @@ grow_tc_data() {
   [ "$size_mb" -lt $((grow_to_mb - 64)) ] || return 0
   fs=$(blkid -s TYPE -o value "$part" 2>/dev/null || true)
   if [ "$fs" != ext4 ]; then
-    say "TC_DATA is $size_mb MB and keeps its size: a $fs TC_DATA was made by Windows (install.cmd there makes it $grow_to_mb MB)."
+    say "The thin client's data is $size_mb MB and keeps its size: it was made by Windows (install.cmd there makes it $grow_to_mb MB)."
     return 0
   fi
   next=$(( $(sgdisk -E "$d" | tail -n1) + 1 ))
@@ -199,11 +220,11 @@ grow_tc_data() {
   done < <(sgdisk -p "$d" | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print $2 }')
   want=$(( st + grow_to_mb * 1048576 / ss - 1 ))
   if [ "$want" -ge "$next" ]; then
-    say "TC_DATA is $size_mb MB and keeps its size: the space right after it is not free. It holds two versions of today's size."
+    say "The thin client's data is $size_mb MB and keeps its size: the space right after it is not free. It holds two versions of today's size."
     return 0
   fi
   guid=$(sgdisk -i "$pn" "$d" | sed -n 's/^Partition unique GUID: *//p')
-  say "Growing TC_DATA from $size_mb MB to $grow_to_mb MB into the unallocated space right after it"
+  say "Growing the thin client's data from $size_mb MB to $grow_to_mb MB into the unallocated space right after it"
   run sgdisk -d "$pn" -n "$pn:$st:$want" -t "$pn:8300" -c "$pn:TC_DATA" -u "$pn:$guid" -A "$pn:set:62" -A "$pn:set:63" "$d" >/dev/null
   partx -u --nr "$pn" "$d" 2>/dev/null || true
   udevadm settle 2>/dev/null || true
@@ -221,8 +242,12 @@ upgrade_setup() {
   mount "$part" "$tc_mnt"
   good=$(genv_get "$tc_mnt/grubenv" slot)
   [ "$good" = B ] || good=A
+  # P296 follow-up (owner, 18 December 2026): the version in use is the one the good slot holds, not the record's (a
+  # version whose trial fell back sits in the other slot and is written again there).
+  v_inst=$(genv_get "$tc_mnt/grubenv" "version_${good,,}"); v_inst=${v_inst:-$(rget "$rec" version)}
   if [ "$(genv_get "$tc_mnt/grubenv" "version_${good,,}")" = "$version" ]; then
     say "This PC already runs version $version: nothing to do."
+    [ "$(rget "$rec" version)" = "$version" ] || rset "$rec" version "$version"   # the record matches what starts
     return 0
   fi
   idle=A; [ "$good" = B ] || idle=B
@@ -232,7 +257,7 @@ upgrade_setup() {
   if [ -d "$tc_mnt/$dir" ]; then free=$(( free + $(du -sb "$tc_mnt/$dir" | cut -f1) )); fi
   [ "$free" -ge $(( need + need / 20 )) ] ||
     fail "TC_DATA has no room for a second version ($(( free / 1048576 )) MB free, $(( need / 1048576 )) MB needed): remove the thin client and set it up again (a new setup gets $partition_default MB)."
-  say "Copying version $version into slot $idle (/$dir); the version in use (${v_inst:-?}, slot $good) stays as the way back"
+  say "Copying version $version into slot $idle; the version in use (${v_inst:-?}, slot $good) stays as the way back"
   rm -rf "${tc_mnt:?}/$dir"
   mkdir "$tc_mnt/$dir"
   cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/$dir/"
@@ -256,7 +281,7 @@ upgrade_setup() {
   if [ "$(blkid -s TYPE -o value "$part" 2>/dev/null)" = vfat ]; then
     moving=no
     grep -aq '\.sdmagic' "$esp_mnt/EFI/thinclient/grubx64.efi" 2>/dev/null || moving=yes
-    say "Writing systemd-boot's menu (its settings on the EFI partition, its lines on TC_DATA)"
+    say "Writing systemd-boot's menu (its settings on the EFI partition, its lines on the thin client's data)"
     mkdir -p "$tc_mnt/loader/entries" "$esp_mnt/loader/entries"
     rm -f "$tc_mnt"/loader/entries/tc-*.conf
     if [ "$moving" = yes ]; then gname="tc-z1-good-$good+2-0.conf"; else gname="tc-z1-good-$good.conf"; fi
@@ -276,9 +301,9 @@ upgrade_setup() {
     run sgdisk -t "$(rget "$rec" partition_number):ea00" "$(rget "$rec" disk)" >/dev/null
   else
     stages='shimx64.efi mmx64.efi'
-    say 'TC_DATA is not FAT32 (set up inside Linux before P223): GRUB stays; systemd-boot cannot read it'
+    say "The thin client's data is not FAT32 (set up inside Linux before P223): GRUB stays; systemd-boot cannot read it"
   fi
-  say "Replacing the boot files and the menu on the EFI partition ($esp_mnt)"
+  say 'Replacing the boot files and the menu on the EFI partition'
   mkdir -p "$esp_mnt/EFI/thinclient" "$esp_mnt/EFI/debian"
   for f in $stages; do
     cp "$bundle/efi/$f" "$esp_mnt/EFI/thinclient/$f.new"
@@ -320,42 +345,57 @@ existing_setup() {
   local rec=$1 v_inst stage_was choice word
   v_inst=$(rget "$rec" version)
   stage_was=$(rget "$rec" stage)
+  # P296 (owner, 18 December 2026): a setup that stopped part-way gets only this, and is never upgraded.
+  if [ -n "$stage_was" ] && [ "$stage_was" != done ]; then
+    echo
+    say "The thin client's setup on this PC stopped part-way. It has to be removed before it can be set up again."
+    [ "$action" != upgrade ] || fail '--upgrade: the setup on this PC stopped part-way; it can only be removed.'
+    if [ -z "$action" ]; then
+      say '  1. Remove (the PC starts its own system as before)'
+      say '  2. Cancel'
+      if [ "$dry" = 1 ]; then say 'Stopped. Nothing was changed.'; return 0; fi
+      printf 'Type 1 or 2: '
+      read -r choice < /dev/tty || choice=2
+      [ "$choice" = 1 ] || { say 'Stopped. Nothing was changed.'; return 0; }
+    fi
+    cleanup
+    bash "$here/uninstall-thinclient.sh" --record "$rec" || return 1   # it shows its own failure text
+    return 0
+  fi
   echo
   say 'The thin client is already on this PC.'
   say "  Installed: ${v_inst:-unknown} · This bundle: $version"
-  if [ -n "$stage_was" ] && [ "$stage_was" != done ]; then
-    say "  Its setup stopped part-way (stage $stage_was): it can only be removed, then set up again."
-    [ "$action" != upgrade ] || fail 'A setup that stopped part-way is not upgraded: remove it first.'
-  fi
   if [ -z "$action" ]; then
     if [ "$dry" = 1 ]; then say 'Dry run: this would offer 1 Upgrade, 2 Remove, 3 Cancel. Nothing was changed.'; return 0; fi
     say '  1. Upgrade (keeps the PC'"'"'s approval and its saved Wi-Fi)'
     say '  2. Remove (the PC starts its own system as before)'
     say '  3. Cancel'
-    read -r -p 'Type 1, 2 or 3: ' choice < /dev/tty || choice=3
+    printf 'Type 1, 2 or 3: '
+    read -r choice < /dev/tty || choice=3
     case "$choice" in
       1) action=upgrade ;;
       2) action=remove ;;
-      *) say 'Cancelled. Nothing was changed.'; return 0 ;;
+      *) say 'Stopped. Nothing was changed.'; return 0 ;;
     esac
-    if [ "$action" = upgrade ] && [ -n "$stage_was" ] && [ "$stage_was" != done ]; then
-      say 'A setup that stopped part-way is not upgraded: choose Remove.'; return 1
-    fi
     if [ "$action" = remove ]; then
-      read -r -p 'Type REMOVE (capital letters) to go ahead, or press Enter to stop: ' word < /dev/tty || word=''
+      printf 'Type REMOVE (capital letters) to go ahead, or press Enter to stop: '
+      read -r word < /dev/tty || word=''
       [ "$word" = REMOVE ] || { say 'Stopped. Nothing was changed.'; return 0; }
     fi
   fi
   if [ "$action" = upgrade ]; then
+    phase=upgrade
     upgrade_setup "$rec"
   else
     cleanup
-    bash "$here/uninstall-thinclient.sh" --record "$rec"
+    bash "$here/uninstall-thinclient.sh" --record "$rec" || return 1   # it shows its own failure text
   fi
 }
 
 # ---- 1. checks (nothing changes yet) ----
-[ "$(id -u)" -eq 0 ] || fail 'Run as root: sudo bash linux/install-thinclient.sh'
+[ "$(id -u)" -eq 0 ] || { say 'Run as root: sudo bash linux/install-thinclient.sh'; exit 1; }   # no log without root
+# P296: the tools' own error output goes to the log, not to the screen (a dry run keeps it on the screen).
+if [ "$dry" = 0 ]; then mkdir -p "$state_dir"; exec 2>> "$errlog"; fi
 [ -d /sys/firmware/efi ] || fail 'This PC starts in legacy BIOS mode (no /sys/firmware/efi): the thin client needs UEFI. Use a stick.'
 existing=''
 if [ -n "$given_record" ]; then existing=$given_record; elif [ -e "$state" ]; then existing=$state; fi
@@ -435,7 +475,7 @@ if [ -z "$esp_dev" ]; then
 fi
 esp_disk=/dev/$(lsblk -ndo PKNAME "$esp_dev")
 esp_part=$(cat "/sys/class/block/$(basename "$(readlink -f "$esp_dev")")/partition")
-say "EFI system partition: $esp_dev (partition $esp_part of $esp_disk), mounted at $esp_mnt"
+log "EFI system partition: $esp_dev (partition $esp_part of $esp_disk), mounted at $esp_mnt"
 debian_menu_is_other() { [ -f "$esp_mnt/EFI/debian/grub.cfg" ] && ! head -n1 "$esp_mnt/EFI/debian/grub.cfg" | grep -q "^$marker"; }
 # P223: another systemd-boot's settings on this EFI partition (a Linux that starts systemd-boot): not touched
 sdboot_is_other() { [ -f "$esp_mnt/loader/loader.conf" ] && ! head -n1 "$esp_mnt/loader/loader.conf" | grep -q '^# thinclient-sdboot'; }
@@ -458,8 +498,8 @@ if [ -z "$existing" ] && [ -f "$esp_mnt/$esp_record_dir/install.json" ]; then
   existing=/run/thinclient-install/install.json
 fi
 if [ -n "$existing" ]; then
-  existing_setup "$existing"
-  exit $?
+  rc=0; existing_setup "$existing" || rc=$?
+  exit "$rc"
 fi
 if sdboot_is_other; then fail 'The EFI partition already has systemd-boot settings (/loader/loader.conf: this PC starts another system with systemd-boot): not touched. Use a stick.'; fi
 [ ! -e "$esp_mnt/EFI/thinclient" ] || fail "$esp_mnt/EFI/thinclient already exists but there is no record: set up inside Windows (run install.cmd there to upgrade or remove it), or left from an earlier setup (check it and remove it by hand first)."
@@ -492,7 +532,7 @@ start=$(( (first + align - 1) / align * align ))
 end=$((start + size_sectors - 1))
 floor_end=$((start + partition_floor * 1048576 / ss - 1))
 if [ "$end" -gt "$last" ] && [ "$partition_given" = 0 ] && [ "$floor_end" -le "$last" ]; then
-  say "Note: no room for $partition_mb MB, so TC_DATA gets $partition_floor MB. That holds two versions of today's size; a later, larger version may need the thin client removed and set up again with more room."
+  say "Note: no room for $partition_mb MB, so the thin client's data gets $partition_floor MB. That holds two versions of today's size; a later, larger version may need the thin client removed and set up again with more room."
   partition_mb=$partition_floor
   size_sectors=$((partition_mb * 1048576 / ss))
   end=$floor_end
@@ -506,7 +546,7 @@ for n in $(seq 1 128); do
   printf '%s\n' "$used" | grep -qx "$n" || { partnum=$n; break; }
 done
 [ -n "$partnum" ] || fail "$disk has no free partition number."
-say "TC_DATA: partition $partnum on $disk, sectors $start to $end ($partition_mb MB), in unallocated space"
+log "TC_DATA: partition $partnum on $disk, sectors $start to $end ($partition_mb MB), in unallocated space"
 
 boot_order_before=$(efibootmgr | sed -n 's/^BootOrder: *//p' | tr -d ' ')
 version=$(head -n1 "$bundle/version" | tr -cd 'A-Za-z0-9._+-')
@@ -536,11 +576,12 @@ save_record() {
 }
 rec_partnum='' rec_start=''
 [ "$dry" = 1 ] || changing=1
+phase=setup
 save_record
 run cp "$here/uninstall-thinclient.sh" "$state_dir/uninstall-thinclient.sh"
 
 # ---- 2. the thin client's partition, only in unallocated space ----
-say "Making the TC_DATA partition ($partition_mb MB) in the free space of $disk"
+say "Making the thin client's data ($partition_mb MB) in the free space of the disk"
 rec_partnum=$partnum rec_start=$start stage=partition; save_record
 run sgdisk -n "$partnum:$start:$end" -t "$partnum:ea00" -c "$partnum:TC_DATA" -A "$partnum:set:62" -A "$partnum:set:63" "$disk"
 run partx -a --nr "$partnum" "$disk" 2>/dev/null || true   # the disk is in use: tell the kernel of this one partition
@@ -565,7 +606,7 @@ if [ "$dry" = 1 ]; then data_uuid='0000-0000'; else
   printf '%s' "$data_uuid" | grep -Eq '^[0-9A-F]{4}-[0-9A-F]{4}$' || fail "Could not read the ID of $part."
 fi
 sed -i "s/@DATA_UUID@/$data_uuid/g" "$menu"
-say "Copying the system files to the TC_DATA partition ($part)"
+say "Copying the system files to the thin client's data"
 if [ "$dry" = 1 ]; then tc_mnt='<TC_DATA mounted>'; say "[dry-run] would mount $part"; else tc_mnt=$(mktemp -d /run/thinclient-data.XXXXXX); mount "$part" "$tc_mnt"; fi
 run mkdir -p "$tc_mnt/live"
 run cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/live/"
@@ -603,7 +644,7 @@ if [ "$dry" = 1 ]; then tc_mnt=''; else umount "$tc_mnt"; rmdir "$tc_mnt"; tc_mn
 # ---- 3. boot files on the EFI partition ----
 if debian_menu_is_other; then fail 'The EFI partition already has a Debian boot menu (another Linux on this PC): not touched.'; fi
 stage=efi; save_record
-say "Copying the boot files to $esp_mnt/EFI/thinclient and the menu to $esp_mnt/EFI/debian/grub.cfg"
+say 'Copying the boot files and the menu to the EFI partition'
 run mkdir -p "$esp_mnt/EFI/thinclient" "$esp_mnt/EFI/debian"
 run cp "$bundle/efi/shimx64.efi" "$bundle/efi/mmx64.efi" "$bundle/efi/grubx64.efi" "$esp_mnt/EFI/thinclient/"
 run cp "$menu" "$esp_mnt/EFI/debian/grub.cfg"

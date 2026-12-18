@@ -372,8 +372,9 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      Windows, open the stick's TC_INSTALL drive and run `.\uninstall-thinclient.ps1` as administrator, which gives the
      space back to C: and sets Fast startup back (or Disk Management: right-click C:, "Extend Volume").
    - **Refused from the stick:** a PC with BitLocker (use `install.cmd` in Windows: the same choice), a setup whose
-     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade), a setup that
-     stopped part-way (only Remove).
+     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade). A setup that
+     stopped part-way shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it
+     can be set up again.", 1 Remove or 2 Cancel (P296): type 1, then set it up again.
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
    It is hidden (P249): **hold Space** while the PC starts and press Enter on "Started from: this PC (installed thin
@@ -534,13 +535,21 @@ earlier efi image"). Who: the owner or IT, signed in to Windows as an administra
    - last, writes the trial into `TC_DATA\grubenv`. Until that step, the PC still starts the version it had.
 2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
    back to the version before by itself.
-3. A setup that stopped part-way is not upgraded: choose Remove (or run `.\uninstall-thinclient.ps1`), then
-   `install.cmd`. **If its note is empty or damaged** (P271; before, `install.cmd` stopped with "ConvertFrom-Json :
-   Invalid JSON primitive"), `install.cmd` says "An earlier setup stopped part-way. It left on this PC:" and lists
-   what it found (its partition, space taken from C:, its start files, its entry in the PC's start list). Type 1 to
-   clean up and start again (a new approval is needed afterwards), 2 to remove it, or Enter to stop. If it says "The
-   clean-up did not finish" or "This PC could not be checked", run `install.cmd` again once; if it says so again,
-   tell the administrator and send `C:\ProgramData\ThinClient\install-errors.log` and `install.json.damaged`.
+3. **A setup that stopped part-way** (P296, owner, 18 December 2026; also when its note is empty or damaged, P271):
+   `install.cmd` shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it can be
+   set up again.", "1. Remove (the PC starts Windows as before)", "2. Cancel". Type 1; when it says Done, run
+   `install.cmd` again to set it up (a new approval is needed afterwards). Upgrade is never offered then.
+   - "The removal did not finish. Run it again to complete it.": run `install.cmd` again and type 1 again. A PC whose
+     Windows had started its device encryption (BitLocker) on the thin client's partition is removed too: that
+     partition is deleted without a wipe, and C: grows back; C:'s own BitLocker is not changed.
+   - "It did not work. Nothing was changed." with "Run install.cmd again, or tell IT.": run it once more; if it says so
+     again, tell the administrator.
+   - "The update did not finish. The thin client still starts its previous version.": the PC still starts the
+     version it had; run `install.cmd` again and choose Upgrade, or tell IT.
+   - Telling the administrator: send `C:\ProgramData\ThinClient\install-errors.log` (what failed, in detail),
+     `install-log.txt`, `install-checks.txt` and, if there is one, `install.json.damaged`.
+   **The installed version shown is the one the PC really starts** (the slot it starts from), not the note's: a
+   version whose trial fell back is offered as an upgrade again.
 4. If the script says TC_DATA has no room for a second version, free space on C: and run `install.cmd` again (an
    upgrade makes it 4 GB when C: can give the room), or remove it and set it up again (4 GB by default). A new setup
    needs a new approval.

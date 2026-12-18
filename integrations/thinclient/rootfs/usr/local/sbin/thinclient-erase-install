@@ -543,7 +543,7 @@ def main():
             target = target_text(dev)
             try:
                 (full_erase if kind == FULL else quick_erase)(dev['path'], again)
-                line = ms.write_stick(dev['path'], info, src, code)
+                line = ms.write_stick(dev['path'], info, src, code, case='disk')   # P296: the PC-disk boot screen
                 name = 'Thin Client'   # tcsdboot.BOOT_NAME: the boot entry's name, never the company's (15 December 2026)
                 entry = firmware_entry(dev['path'], name, old_uuids)
             except (OSError, Refused, subprocess.SubprocessError) as exc:

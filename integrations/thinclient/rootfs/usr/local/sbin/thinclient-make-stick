@@ -508,8 +508,11 @@ def start_code(info, src):
     return None
 
 
-def efi_files(info):
-    """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick."""
+def efi_files(info, case='stick'):
+    """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick. case (P296): 'disk' for
+    a PC's own disk (thinclient-erase-install, or this program on a fixed disk), so its very first start's boot screen
+    already reads "Started from: this PC (installed thin client)" (the running system wrote it only at its first good
+    start before, found on the virtual PC, 19 December 2026)."""
     boot, version = info['boot'], info['version']
     out = {
         'EFI/BOOT/BOOTX64.EFI': boot['shimx64.efi'],
@@ -527,7 +530,8 @@ def efi_files(info):
         out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
     name = tcsdboot.BOOT_NAME   # always "Thin Client" (15 December 2026), whatever the version's boot set says
-    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}).items():
+    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version},
+                                                          case=case).items():
         file_name = f'{entry_id}+{tries}-0.conf' if tries else f'{entry_id}.conf'
         out[f'{tcsdboot.ENTRIES}/{file_name}'] = text.encode()
     for member, blob in boot.items():
@@ -536,19 +540,34 @@ def efi_files(info):
     return out
 
 
-def fresh_state(version):
-    """grubenv of a new stick, as build_stick.sh writes it."""
-    return {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
-            'boot_tries': '0', 'sdboot': 'on'}
+def fresh_state(version, case='stick'):
+    """grubenv of a new stick, as build_stick.sh writes it; on a PC's own disk (P296) also tc_case=disk, which GRUB's
+    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before)."""
+    state = {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
+             'boot_tries': '0', 'sdboot': 'on'}
+    if case == 'disk':
+        state[ts.CASE_KEY] = 'disk'
+    return state
+
+
+def target_case(disk):
+    """'stick' for a removable or USB disk, else 'disk' (a PC's own disk); 'stick' when it cannot be told."""
+    try:
+        dev = block_devices(disk)[0]
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return 'stick'
+    return 'stick' if flag(dev, 'rm') or (dev.get('tran') or '') == 'usb' else 'disk'
 
 
 def copy(src_path, dest_path):
     ts.write_file(dest_path, source=src_path)
 
 
-def write_stick(disk, info, src, code):
-    """The stick, from nothing. Returns the image check's line on the new stick."""
+def write_stick(disk, info, src, code, case=None):
+    """The stick, from nothing. Returns the image check's line on the new stick. case: 'stick' or 'disk' (P296: a PC's
+    own disk gets the PC-disk boot screen from its first start); found from the disk when not given."""
     install_mb = info['install_mb']
+    case = case or target_case(disk)
     if src['kind'] == 'stick' and src['disk'] and not os.path.exists(src['disk']):
         raise Refused('the stick this PC started from was taken out')
     step('Clearing the disk...')
@@ -581,11 +600,11 @@ def write_stick(disk, info, src, code):
     run(['mkfs.vfat', '-F', '32', '-n', 'TC_INSTALL', parts[6]])
     step('Writing the boot files...')
     with mounted_dev(parts[1], rw=True) as efi:
-        for rel, blob in efi_files(info).items():
+        for rel, blob in efi_files(info, case).items():
             write_blob(os.path.join(efi, rel), blob)
         state = os.path.join(efi, 'EFI', 'debian', 'grubenv')
         os.makedirs(os.path.dirname(state), exist_ok=True)
-        ts.write_state(state, fresh_state(info['version']))
+        ts.write_state(state, fresh_state(info['version'], case))
         for name in ('vmlinuz', 'initrd.img'):
             copy(info['files'][name], os.path.join(efi, tcsdboot.SLOT_DIR, 'A', name))
     core = info['boot']['i386-pc/core.img']
@@ -637,7 +656,7 @@ def write_stick(disk, info, src, code):
     for device in parts.values():
         subprocess.run(['blockdev', '--flushbufs', device], capture_output=True)
     with mounted_dev(parts[1]) as efi:
-        for rel, blob in efi_files(info).items():
+        for rel, blob in efi_files(info, case).items():
             if ts.read_or_empty(os.path.join(efi, rel)) != blob:
                 raise Refused(f'{rel} did not read back as written')
     with open(parts[7], 'rb') as handle:

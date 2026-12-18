@@ -229,7 +229,7 @@ class Run(unittest.TestCase):
         for target, name, value in (
                 (ms, 'source', source), (ms, 'check_source', lambda src: info),
                 (ms, 'started_from_disk', lambda: ''), (ms, 'start_code', lambda info, src: b'C' * 440),
-                (ms, 'write_stick', lambda d, i, s, c: self.done.append(('write', d)) or 'verified'),
+                (ms, 'write_stick', lambda d, i, s, c, case='stick': self.done.append(('write', d, case)) and False or 'verified'),
                 (ms, 'note', lambda src, text: self.done.append(('note', text))),
                 (self.mod, 'block_devices', lambda: [STICK, dict(WINDOWS7)]),
                 (self.mod, 'look_inside', lambda part: ''),
@@ -264,7 +264,7 @@ class Run(unittest.TestCase):
             self.assertEqual(self.mod.main(), 0)
         kinds = [d[0] for d in self.done]
         self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
-        self.assertEqual(self.done[1], ('write', '/dev/sda'))
+        self.assertEqual(self.done[1], ('write', '/dev/sda', 'disk'), 'P296: the PC-disk boot screen')
         self.assertEqual(self.done[2][2], 'Thin Client')
         self.assertEqual(len(self.done[2][3]), 2, 'the erased partitions, so their boot entries go')
         self.assertIn('erase and install (quick): version v9 -> WDC WD2500 250.0 GB serial WD-1: written', self.done[3][1])
@@ -282,7 +282,7 @@ class Run(unittest.TestCase):
         self.assertEqual(self.done, [])
 
     def test_a_failure_is_noted(self):
-        def broken(d, i, s, c):
+        def broken(d, i, s, c, case='stick'):
             raise self.mod.Refused('the BIOS loader does not fit its partition')
         with mock.patch.object(self.mod.ms, 'write_stick', broken), self.answers('1', '', 'ERASE'):
             self.assertEqual(self.mod.main(), 1)

@@ -534,14 +534,22 @@ class TheGenerator(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         (self.root / 'efivars').mkdir()
 
-    def run_it(self, cmdline, shown=None, started=None):
+    def run_it(self, cmdline, shown=None, started=None, info=True, init=True):
         (self.root / 'cmdline').write_text(cmdline + '\n')
+        (self.root / 'kmsg').write_text('')
+        for name in ('LoaderInfo', 'LoaderTimeInitUSec'):
+            path = self.root / 'efivars' / f'{name}-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
+            if (info if name == 'LoaderInfo' else init and shown is not None):
+                path.write_bytes(b'\x06\0\0\0' + 'x'.encode('utf-16-le') + b'\0\0')
+            elif path.exists():
+                path.unlink()
         for name, value in (('LoaderTimeMenuUSec', shown), ('LoaderTimeExecUSec', started)):
             path = self.root / 'efivars' / f'{name}-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
             if value is not None:
                 path.write_bytes(b'\x06\0\0\0' + f'{value}'.encode('utf-16-le') + b'\0\0')
         env = dict(os.environ, TC_MENU_CMDLINE=(self.root / 'cmdline').as_posix(),
-                   TC_MENU_EFIVARS=(self.root / 'efivars').as_posix(), TC_MENU_RUN=self.root.as_posix())
+                   TC_MENU_EFIVARS=(self.root / 'efivars').as_posix(), TC_MENU_RUN=self.root.as_posix(),
+                   TC_MENU_KMSG=(self.root / 'kmsg').as_posix())
         subprocess.run(['sh', GENERATOR.as_posix(), 'n', (self.root / 'early').as_posix(), 'l'], env=env, check=True)
         mark = self.root / 'thinclient-menu'
         return mark.read_text() if mark.exists() else ''
@@ -553,6 +561,19 @@ class TheGenerator(unittest.TestCase):
 
     def test_a_shown_systemd_boot_screen_opens_it(self):
         self.assertEqual(self.run_it('boot=live tc_slot=A', shown=1500000, started=4000000), 'how=sdboot\n')
+
+    def test_it_says_why_in_the_log(self):
+        self.run_it('boot=live tc_slot=A tc_menu=1')
+        self.assertEqual((self.root / 'kmsg').read_text(), '<5>thinclient-menu-generator: the start menu opens (grub)\n')
+        self.run_it('boot=live tc_slot=A', init=False)
+        # 19 December 2026, the virtual PC: systemd-boot sets no times under a hypervisor
+        self.assertIn('systemd-boot set no times (a virtual machine: no clock)', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_slot=A', info=False)
+        self.assertIn('no systemd-boot variables', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=6000000)
+        self.assertIn('the screen timed out after its 5 seconds', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_mode=reset')
+        self.assertEqual((self.root / 'kmsg').read_text(), '', 'a tool\'s start says nothing')
 
     def test_no_key_a_tool_or_a_timed_out_wait_do_not(self):
         self.assertEqual(self.run_it('boot=live tc_slot=A'), '')

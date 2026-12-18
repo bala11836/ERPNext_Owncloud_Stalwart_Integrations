@@ -2497,6 +2497,16 @@ PC it last started on had, the words were long, and an old PC installed on its o
   `thinclient-install.target` instead of the kiosk, with the mark `/run/thinclient-menu`. GRUB passes `tc_menu=1`
   instead. A desktop whose admin set a wait (`boot_menu.seconds`) shows the screen at every start: its line carries
   `tc_wait=`, and a screen that was up for the whole wait (it timed out, nobody chose) opens no menu.
+- **Known limit, virtual machines** (found on the virtual PC, 19 December 2026): systemd-boot reads no clock under a
+  hypervisor (it does not trust a virtualised TSC), so it sets none of its `LoaderTime*` variables and Space then Enter
+  cannot be told from no key there: the thin client starts. Real PCs are not affected. A virtual PC that tests the menu
+  hides the hypervisor flag from its firmware (QEMU: `-cpu host,hypervisor=off`). The generator writes one line per
+  start to the log saying what it decided and why ("the start menu opens", "systemd-boot set no times ...").
+- **A PC's own disk shows its own heading from its first start:** "Erase this PC and install the thin client only"
+  (and "Make a new stick" onto a fixed disk) writes the disk's boot screen as "Started from: this PC (installed thin
+  client)" and GRUB's `tc_case=disk` when it writes the disk (`thinclient-make-stick`'s `efi_files`, `fresh_state`,
+  `target_case`). Before, the running system rewrote them only at its first good start, so the first start showed the
+  stick's heading.
 - **Nothing of the thin client runs while the menu shows:** no kiosk, no network, no vault, no private network (they
   are wanted by `graphical.target`; the timers and services that could start anyway have
   `ConditionPathExists=!/run/thinclient-menu`). "Thin client" removes the mark and starts `graphical.target`.

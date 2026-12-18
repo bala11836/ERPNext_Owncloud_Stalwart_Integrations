@@ -2147,7 +2147,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261217-p277.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261218-p277b.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2212,6 +2212,10 @@ re-checked on the test site from main before that release, and again for the fin
   re-check** opening a second file from inside an open one (the tab row appears, the first file stays alive), the
   route names and the `fileId` query; **silent** if `__vue_app__` or the router go (files then open in place as
   before P277, one replacing the other). Test: `tests/test_desk_file_tabs.py` (node, with a stand-in router).
+  **Thin clients only (owner, 18 December 2026):** on a PC the Desk says "new-tabs" instead of "file-tabs"; the same
+  `beforeEach` guard then opens the editor route in a new browser tab (`window.open` from the person's click, the new
+  tab's `opener` cut) and keeps the page; a blocked tab opens the file in place. **Upgrade: re-check** on a PC that a
+  second file opens in a new browser tab from Drive inside the Desk.
 
 - **The Open dialog over the editor (P275, owner, 16 December 2026; made against oCIS 9.0.0-rc.3, Web of that
   release):** Drive's "Open" in the editor's file menu shows Drive's own file list in embed mode inside a modal

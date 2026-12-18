@@ -1430,6 +1430,10 @@ class LinuxPartWayAndFailures(unittest.TestCase):
         stick = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
         choose = stick[stick.index('def choose(found, bundle):'):stick.index('def remove_setup(found, bundle):')]
         self.assertNotRegex(choose, r'say\([^)]*TC_(DATA|INSTALL)')
+        install = stick[stick.index('def do_install('):stick.index('def do_remove(')]
+        self.assertNotRegex(install, r"say\(f?'[^']*TC_DATA", 'the install summary says the thin client\'s data')
+        self.assertIn("and the thin client\\'s data ({size} MB)')", install)
+        self.assertIn("say(f'  - the thin client\\'s data ({size} MB) in the unallocated space;", install)
         for name, text in (('install', self.install), ('uninstall', self.uninstall)):
             self.assertIn("${*//TC_DATA/the thin client\\'s data}", text, name)
             self.assertIn('${m//TC_INSTALL/the installer stick}', text, name)

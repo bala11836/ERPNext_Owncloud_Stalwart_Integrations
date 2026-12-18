@@ -356,7 +356,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   | A removal that stopped part-way, finishing in Windows a removal started from the stick, or the undo of a failed setup | "The removal did not finish. Run it again to complete it." | (in the text) |
 
   Every on-screen "TC_DATA" says "the thin client's data", and "TC_INSTALL" "the installer stick" (owner, 18 December
-  2026), the stick's install screen and the Linux dry run's own lines included (a dry run shows its log lines with
+  2026), the stick's install screen (its choice of a disk, its install summary and the part-way screen) and the Linux
+  dry run's own lines included; the stick keeps "TC_INSTALL drive" where it names the drive a person sees in Windows (a dry run shows its log lines with
   those words; its "would run" lines print the commands as they are); progress lines name no device, drive or folder.
   The logs keep the technical names. What failed, the
   script's line and the record's stage go to `C:\ProgramData\ThinClient\install-errors.log` (Linux: the same name

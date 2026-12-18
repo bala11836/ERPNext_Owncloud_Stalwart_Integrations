@@ -553,9 +553,9 @@ def do_install(devices, medium, bundle):
     say()
     say(f'On {describe(dev)}:')
     if kind == 'blank':
-        say(f'  - a new GPT partition table, an EFI partition ({ESP_MB} MB) and TC_DATA ({size} MB)')
+        say(f'  - a new GPT partition table, an EFI partition ({ESP_MB} MB) and the thin client\'s data ({size} MB)')
     else:
-        say(f'  - TC_DATA ({size} MB) in the unallocated space; the EFI partition is used as it is')
+        say(f'  - the thin client\'s data ({size} MB) in the unallocated space; the EFI partition is used as it is')
     if size < PARTITION_MB:
         say(f'    ({size} MB holds two versions of today\'s size; a later, larger version may need it set up again)')
     say('  - the signed boot files in \\EFI\\thinclient (systemd-boot), its settings in \\loader\\loader.conf')

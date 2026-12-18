@@ -38,6 +38,7 @@ class AdminPhoneTest {
         assertFalse(AdminPhone.server("2fcbbe845df8"))
         // b118 (14 Dec 2026): the owner's main after #362 has the admin's calls; after #364 and #360 (before #362) not.
         assertTrue(AdminPhone.server("215c6c8cbc7d") && "215c6c8cbc7d" in AdminPhone.ADMIN_CONTRACTS)
+        assertTrue(AdminPhone.server("4eb884e227ec") && "4eb884e227ec" in AdminPhone.ADMIN_CONTRACTS) // b131
         for (before in listOf("3d64c8d6d057", "29d3a1b6e527")) assertFalse(before, AdminPhone.server(before))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(AdminPhone.ADMIN_CONTRACTS))
         for (method in AdminPhone.CHANGES) assertTrue(method, SignedDecision.signs(method) && SignedDecision.resends(method))

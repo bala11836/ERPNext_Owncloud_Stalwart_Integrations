@@ -263,7 +263,7 @@ class SignInTest {
         // b96 (11 Dec 2026): S10 before and after the owner's main; the S4-S9 joins.
         for (known in listOf("af73aa097477", "08feda27490c", "1e27474ad5a5", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "11477f79132f")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         // b118 (14 Dec 2026): the owner's main after merging #364, #360 and #362 is known, not "newer".
-        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d")) assertFalse(main, (SignIn.start(answer + ("contract" to main), "0.1.0", null) as Start.Go).newerServer)
+        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "4eb884e227ec")) assertFalse(main, (SignIn.start(answer + ("contract" to main), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

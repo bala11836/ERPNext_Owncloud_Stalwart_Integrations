@@ -337,9 +337,10 @@ class DesktopGrubMenu(unittest.TestCase):
     def test_the_shift_menu_order(self):
         others = self.cfg.split('function tc_others {')[1].split('\n}\nif ')[0]
         positions = [others.index(s) for s in ('menuentry "Windows"', 'menuentry "$tctitle"',
-                                               'menuentry "Make a new stick"', 'menuentry "Reset this thin client"',
                                                'source ($tcroot)/menu-extra.cfg')]
         self.assertEqual(positions, sorted(positions))
+        self.assertNotIn('menuentry "Make a new stick"', others, 'P296: our own menu\'s line')
+        self.assertNotIn('menuentry "Reset this thin client"', others, 'P296: our own menu\'s line')
 
     def test_the_remove_lines_start_the_good_slot_in_remove_mode(self):
         self.assertIn('menuentry "Remove the thin client from this PC" --id tc-removetc', self.cfg)

@@ -13,16 +13,20 @@ same heading:
       Thin client . [Windows] . Reset this thin client . Make a new stick
       and, when a thin-client stick is plugged in, a line under the heading saying how to start from it (F12);
   started from a stick, nothing installed on this PC:
-      Thin client (from this stick) . [Windows] . Check this PC . Install the thin client on this PC . Make a new stick
+      Thin client (from this stick) . [Windows] . Check this PC . Install the thin client on this PC . Erase this PC
+      and install the thin client only . Make a new stick
   started from a stick, the thin client installed on this PC:
       Thin client (from this stick) . Thin client (installed on this PC) . [Windows] . Check this PC . Update the
       installed thin client from this stick . Reset the installed thin client . Remove the installed thin client .
-      [Remove Windows (keep the thin client)] . Make a new stick
+      [Remove Windows (keep the thin client)] . Erase this PC and install the thin client only . Make a new stick
 
 [Windows] is one line for each other system found (tcothers: "Windows" or "Linux"; two of a kind keep tcothers'
 names), shown only when there is one. "Update the installed thin client from this stick" shows only when the stick's
 version is newer than the installed one. On an old BIOS PC "Install the thin client on this PC" shows only when a disk
-is blank (it is the stick-layout install, thinclient-erase-install; the UEFI install keeps Windows).
+is blank (it is the stick-layout install, thinclient-erase-install; the UEFI install keeps Windows). "Erase this PC
+and install the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has
+something on it, never on a blank PC (the install takes the whole disk there) and never on a disk start; it runs
+thinclient-erase-install with its two ERASE confirmations, on UEFI and BIOS PCs.
 
 What each line does:
   - "Thin client" (and "... (from this stick)"): the thin client starts in this same start (the mark goes, then
@@ -82,6 +86,7 @@ THIN_STICK = 'Thin client (from this stick)'
 THIN_INSTALLED = 'Thin client (installed on this PC)'
 CHECK = 'Check this PC'
 INSTALL_LINE = 'Install the thin client on this PC'
+ERASE = 'Erase this PC and install the thin client only'   # back on the stick's menus (owner, 18 December 2026)
 UPDATE = 'Update the installed thin client from this stick'
 RESET_HERE = 'Reset this thin client'
 RESET_INSTALLED = 'Reset the installed thin client'
@@ -168,10 +173,19 @@ def stick_plugged_in(devs, running):
                for d in devs)
 
 
+def is_blank(dev):
+    return not (dev.get('children') or []) and not dev.get('pttype') and not dev.get('fstype')
+
+
 def blank_disk(devs):
     """A PC disk with nothing on it: no partition table, no partitions, no file system (old BIOS PCs' install)."""
-    return any(not (d.get('children') or []) and not d.get('pttype') and not d.get('fstype')
-               for d in tcothers.internal_disks(devs) if not tcothers.flag(d, 'ro'))
+    return any(is_blank(d) for d in tcothers.internal_disks(devs) if not tcothers.flag(d, 'ro'))
+
+
+def used_disk(devs, running=''):
+    """A PC disk with something on it ("Erase this PC and install the thin client only" has something to erase)."""
+    return any(not is_blank(d) for d in tcothers.internal_disks(devs)
+               if not tcothers.flag(d, 'ro') and d.get('path') != running)
 
 
 def uefi():
@@ -265,7 +279,7 @@ def facts():
         log(f'the other systems on this PC could not be looked at: {exc}')
         others = []
     out = {'case': case, 'uefi': uefi(), 'others': others, 'installed': None, 'state': {}, 'newer': False,
-           'stick_in': False, 'blank': blank_disk(devs), 'running': running}
+           'stick_in': False, 'blank': blank_disk(devs), 'used': used_disk(devs, running), 'running': running}
     if case == 'disk':
         out['stick_in'] = stick_plugged_in(devs, running)
         return out
@@ -296,13 +310,17 @@ def lines(found):
         if found['uefi']:
             out.append((INSTALL_LINE, ('tool', 'install')))
         elif found['blank']:   # an old BIOS PC: the stick's layout onto the blank disk
-            out.append((INSTALL_LINE, ('tool', 'erase')))
+            out.append((INSTALL_LINE, ('tool', 'install-bios')))
+        if found['used']:   # never on a blank disk: "Install the thin client on this PC" takes it whole
+            out.append((ERASE, ('tool', 'erase')))
         return out + [(MAKESTICK, ('tool', 'makestick'))]
     out += [(THIN_INSTALLED, ('installed',))] + others + [(CHECK, ('tool', 'check'))]
     if found['newer']:
         out.append((UPDATE, ('update',)))
     out += [(RESET_INSTALLED, ('tool', 'reset-installed')), (REMOVE_TC, ('tool', 'remove'))]
     out += [(REMOVE_OS.format(s['name']), ('tool', 'remove-os', s)) for s in found['others']]
+    if found['used']:
+        out.append((ERASE, ('tool', 'erase')))
     return out + [(MAKESTICK, ('tool', 'makestick'))]
 
 
@@ -407,8 +425,8 @@ def run_tool(found, action):
         which, title, extra = 'reset', RESET_INSTALLED, f'tc_data={uuid}'
     elif which == 'remove-os':
         which, extra = 'remove', f"tc_os={action[2]['key']}"
-    elif which == 'erase':
-        title = INSTALL_LINE
+    elif which == 'install-bios':   # the erase-install screens under the install line's title
+        which, title = 'erase', INSTALL_LINE
     line = tool_cmdline(which, extra)
     os.makedirs(os.path.dirname(TOOL_CMDLINE) or '.', exist_ok=True)
     with open(TOOL_CMDLINE, 'w', encoding='utf-8') as handle:

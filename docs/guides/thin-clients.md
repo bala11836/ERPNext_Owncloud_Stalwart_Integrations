@@ -2446,8 +2446,7 @@ Tests: `tests/test_thinclient_journal.py`.
 Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
 the same day (below, exact). It replaces the menus of section 11 (P265, P266, the P274 update) and P293's line name.
 Before, the menu was systemd-boot's (or GRUB's) own list, written at the stick's normal starts: a stick showed what the
-PC it last started on had, the words were long, and "Erase this PC and install the thin client only" sat one line
-below "Install".
+PC it last started on had, the words were long, and an old PC installed on its own disk showed the stick's menu.
 
 ### Workflow
 
@@ -2462,13 +2461,16 @@ below "Install".
   | How the PC started | Lines |
   |---|---|
   | From this PC's disk (an office desktop next to Windows or Linux, or a disk written with the stick's layout) | Thin client · [Windows] · Reset this thin client · Make a new stick |
-  | From a USB stick, nothing installed on this PC | Thin client (from this stick) · [Windows] · Check this PC · Install the thin client on this PC · Make a new stick |
-  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Make a new stick |
+  | From a USB stick, nothing installed on this PC | Thin client (from this stick) · [Windows] · Check this PC · Install the thin client on this PC · Erase this PC and install the thin client only · Make a new stick |
+  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Erase this PC and install the thin client only · Make a new stick |
 
   [Windows] names what was found, "Windows" or "Linux", one line for each (two of a kind keep the names of section 11:
   "Windows 10", "Linux (Ubuntu 24.04 LTS)"), and shows only when there is one. "Remove Linux (keep the thin client)"
   when it is Linux. "Update the installed thin client from this stick" shows only when the stick's version is newer.
-  On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. Started from the PC's disk
+  On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. "Erase this PC and install
+  the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has something on it,
+  never on a blank PC (the install takes the whole disk there) and never on a start from the PC's own disk; on an old
+  BIOS PC with a used disk it is the way in. Started from the PC's disk
   with a thin-client stick plugged in when the menu opens, a line under the heading says: **"A thin-client stick is
   plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu (usually F12)."**
 - **What each line does:**
@@ -2478,8 +2480,9 @@ below "Install".
     that cannot be set up: **"This could not be started. Nothing was changed. Press Enter to go back."**
   - Check this PC, Install, Reset, Remove, Make a new stick: their screens as before (sections 11 and 14, P226, P235),
     in this same start. "Reset the installed thin client" uses the reset screens, titled so; it resets the thin client
-    installed on the PC, not the stick. An old BIOS PC's install uses the erase-install screens (P233), titled
-    "Install the thin client on this PC".
+    installed on the PC, not the stick. "Erase this PC and install the thin client only" runs the erase-install
+    screens (P233) unchanged, with their two ERASE confirmations, on UEFI and BIOS PCs. An old BIOS PC's install on a
+    blank disk uses the same screens, titled "Install the thin client on this PC".
   - "Update the installed thin client from this stick": **"Updating the installed thin client from this stick… Don't
     remove the stick."**, then **"Done. The new version starts at the next restart. Press Enter to restart."** or **"The
     update did not work. The installed thin client was not changed. Press Enter to go back."** The PC restarts twice
@@ -2513,8 +2516,13 @@ below "Install".
   checked again, made the trial, the vault sealed, and a restart into it. Anything that does not fit leaves it on the
   version it runs, and the log says why. The menu then asks the firmware (or GRUB) to start the installed thin client
   at the next start, so the stick may stay in.
+- **The desktop's GRUB menu** (a desktop that still starts GRUB: one that has not moved to systemd-boot, or cannot)
+  matches: its thin client line reads "Started from: this PC (installed thin client)" and is a submenu on Space;
+  started by the wait it starts the thin client, opened by a key it starts it with `tc_menu=1` (our menu). Its
+  "Make a new stick" and "Reset this thin client" lines are gone (our menu has them); the other systems' lines stay,
+  because the admin's `boot_menu.default` "other" needs them.
 - **Replaced:** section 11's tables (P265, P266, the P274 update) and the line names "Install on this PC (keep
-  Windows)", "Erase this PC and install the thin client only", "Check PC compatibility to install Thin Client
+  Windows)", "Check PC compatibility to install Thin Client
   alongside your OS", "Remove the thin client from this PC", "Remove Windows from this PC", "This PC's own system"
   and "Thin Client" as the boot line's name.
 
@@ -2526,6 +2534,7 @@ below "Install".
 | `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator` | opens the menu in the same start (`LoaderTimeMenuUSec`, `tc_menu=1`, `tc_wait=`) |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
 | `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
+| `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
 | `rootfs/usr/local/sbin/thinclient-reset`, `thinclient-erase-install` | their screen title from the menu (`THINCLIENT_SCREEN_TITLE`, only the agreed titles) |

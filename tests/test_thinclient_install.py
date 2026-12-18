@@ -898,10 +898,11 @@ class DesktopMenuVariables(unittest.TestCase):
     def test_the_search_never_sets_a_variable_the_thin_client_line_reads(self):
         text = (Path(__file__).resolve().parents[1] / 'integrations/thinclient/templates/desktop-grub.cfg').read_text(
             encoding='utf-8')
-        entry = text[text.index('menuentry "@NAME@"'):]
+        entry = text[text.index('menuentry "$tcstarted"'):]
         entry = entry[:entry.index('\n}\n')]
         reads = set(re.findall(r'\$\{?([A-Za-z_]+)', entry))
         search = text[text.index('for tcdev in (*)'):]
+        search = search[:search.index('\nsubmenu ')]   # P296: the line's own submenu, after the search, sets tcmenu
         sets = set(re.findall(r'\b(?:set|for)\s+([A-Za-z_]+)(?:=|\s+in\b)', search))
         sets |= set(re.findall(r'--set=(?:1:)?([A-Za-z_]+)', search))
         self.assertIn('tcdir', reads)
@@ -1081,13 +1082,17 @@ class DesktopMenuHidden(unittest.TestCase):
         self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
 
     def test_hidden_at_0_with_a_submenu_on_space(self):
+        # P296 (owner, 18 December 2026): the thin client's line is a submenu on Space at every wait: started by the
+        # wait (a wait of 0) the thin client starts as before; opened by a key it starts with tc_menu=1 (our menu).
         self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden; set timeout=1; fi', self.cfg)
-        tail = self.cfg[self.cfg.rindex('\nif [ -n "$tchidden" ]; then'):]
-        self.assertIn('submenu "@NAME@" --hotkey " " --id thinclient {', tail)
-        sub = tail[tail.index('submenu'):tail.index('\n  }\n')]
-        self.assertEqual(re.findall(r'^    (\S+)', sub, re.M), ['#', 'set', 'tc_thinclient', 'tc_others'])
-        self.assertIn('else\n  tc_thinclient\nfi\ntc_others\n', tail, 'shown: the thin client first, as before')
-        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default', self.cfg,
+        tail = self.cfg[self.cfg.rindex('\nsubmenu "$tcstarted"'):]
+        sub = tail[:tail.index('\n}\n')]
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', sub)
+        self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', 'tc_thinclient'])
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
+                      sub)
+        self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
+        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
 

@@ -11338,18 +11338,24 @@ check themselves in keep their existing workflows.
   the installed thin client start once at the next start (the firmware's BootNext; GRUB's `tc_once` on BIOS). New:
   "Update the installed thin client from this stick" (only when the stick is newer; the installed thin client's next
   start seals its vault for it and restarts, so two restarts, accepted by the owner). "Erase this PC and install the
-  thin client only" is gone; an old BIOS PC with a blank disk gets "Install the thin client on this PC" (the
-  erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
+  thin client only" left the menus in the first version of this work and came back the same day (below); an old BIOS
+  PC with a blank disk gets "Install the thin client on this PC" (the erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
   checked for logging secrets now that the log is kept on TC_DATA; none found; a test keeps it so.
 - **Alternatives set aside:** keeping the tools as systemd-boot lines (no way to show only what applies without a
   normal start first, and the long list was what the owner asked to end); starting each tool once through a
   one-time loader entry and a restart (the earlier draft of this work: an extra restart for every tool, and nothing
   like it on BIOS); a curses screen (a new library in the image for a list of lines).
-- **Open, for the owner:** a PC whose disk still holds an old system (Windows 7 on a BIOS PC) can no longer be erased
-  and installed from the stick: the BIOS install line shows only on a blank disk, and "Erase ..." is gone. The SOP
-  "Turning an old PC into a thin client" says so.
+- **Closed (18 December 2026):** the question raised here, a PC whose disk still holds an old system (Windows 7 on a
+  BIOS PC) with no way to be erased and installed from the stick, is closed by the erase line's return (below).
 - **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
   the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
+  on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
+  (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and
+  their two ERASE confirmations unchanged, on UEFI and BIOS. The desktop's GRUB menu follows the new layout (the one
+  line as a submenu on Space; its Make-a-new-stick and Reset lines gone, the other systems kept). The owner also
+  accepted the two choices raised: same-kind systems keep the names of 15 December 2026, and the tools run in the same
+  start.
 - **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu`, `thinclient-menu-generator`,
   `tcsdboot.py`, `templates/stick-grub.cfg`, `thinclient-install`, `thinclient-install.service`, `thinclient-stick`
   (`staged`), `thinclient-stick-staged.service`, `thinclient-reset`, `thinclient-erase-install`, `customize.sh`; guide

@@ -453,21 +453,25 @@ class StickOut(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_the_line_is_gone_and_an_old_bios_pc_installs_this_way(self):
-        # P296 (owner, 18 December 2026): "Erase this PC and install the thin client only" is gone from the menus; on an
-        # old BIOS PC with a blank disk, "Install the thin client on this PC" runs these screens under that title
+    def test_the_line_is_on_the_sticks_menus_only(self):
+        # P296 (owner, 18 December 2026): back on the stick's start menus (our own menu, thinclient-menu), after
+        # "Install the thin client on this PC", or with the Remove lines when the thin client is installed; never on a
+        # blank PC (the install takes the whole disk) and never on a start from the PC's own disk
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import test_thinclient_menu as menu_tests
         menu = menu_tests.load_menu()
-        for facts in (menu_tests.found(), menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP),
-                      menu_tests.found(uefi=False, blank=True)):
-            self.assertNotIn('Erase this PC and install the thin client only', [t for t, _ in menu.lines(facts)])
-        self.assertIn(('Install the thin client on this PC', ('tool', 'erase')),
-                      menu.lines(menu_tests.found(uefi=False, blank=True)))
+        line = ('Erase this PC and install the thin client only', ('tool', 'erase'))
+        for facts in (menu_tests.found(), menu_tests.found(installed=menu_tests.SETUP), menu_tests.found(uefi=False)):
+            self.assertIn(line, menu.lines(facts))
+        for facts in (menu_tests.found('disk'), menu_tests.found(used=False, blank=True),
+                      menu_tests.found(uefi=False, used=False, blank=True)):
+            self.assertNotIn(line, menu.lines(facts))
+        texts = [t for t, _ in menu.lines(menu_tests.found())]
+        self.assertEqual(texts.index(line[0]), texts.index('Install the thin client on this PC') + 1)
+        self.assertEqual(texts[-1], 'Make a new stick')
         entries = tcsdboot.stick_entries({'slot': 'B', 'trial': 'A'}, {'A': 'boot=live', 'B': 'boot=live'}, 'Unformat')
-        self.assertNotIn('tc_mode=erase', ''.join(t for _, t in entries.values()))
-        cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        self.assertNotIn('tc_mode=erase', cfg)
+        self.assertNotIn('tc_mode=erase', ''.join(t for _, t in entries.values()), 'not a systemd-boot line')
+        self.assertNotIn('tc_mode=erase', (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8'))
 
     def test_the_install_program_hands_it_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

@@ -2071,11 +2071,31 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   client only", from a stick). At its next start the PC checks itself (below). When every condition holds it becomes a
   host. First, monitor 1 shows the PC's own first-start page and then its approval code, labelled "This PC"; the admin
   approves it once in "Thin clients waiting". Then the host screen takes over: desk 1 appears on monitor 1 and desk 2 on
-  monitor 2 as soon as it is plugged in, each showing the first-start page of a new thin client. Each desk is set up
-  like any thin client: its company's server, its own approval code and approval, its own sign-in.
+  monitor 2 as soon as it is plugged in. ~~Each desk is set up like any thin client: its company's server, its own
+  approval code and approval, its own sign-in.~~ (replaced 18 December 2026 by P295, below) Each desk joins by itself
+  with a key the PC gets for it: no first-start page and no approval code on a desk; each desk has its own sign-in.
 - **A PC already installed on its disk** (enrolled and approved before P281): after the update it keeps its own
-  enrolment, private-network node and vault as the host ("This PC"), with no new approval; desk 1 and desk 2 are new
-  thin clients, each with its own first-start page and approval.
+  enrolment, private-network node and vault as the host ("This PC"), with no new approval; ~~desk 1 and desk 2 are new
+  thin clients, each with its own first-start page and approval~~ (replaced by P295) desk 1 and desk 2 join by
+  themselves. A desk that was approved with its own code before P295 keeps its node: it logs in again with the PC's
+  key, keeps its number and address, and is renamed `<PC>-d<N>`.
+- **The desks join without codes (P295; owner, 18 December 2026: "yes, build it for next update. purpose of approval is
+  to bind the usb.key. approval per desk is not necessary").** The approval binds the PC (its stick or its disk, sealed
+  to the PC); a new PC or a new stick still shows its one approval code. A desk never shows the approval page:
+  1. A desk with no node yet, whose node needs a new login (it expired or was deleted), or that joined before P295 under
+     a name of its own asks its PC over its channel for its key. A Universal Client's desk first asks for the PC's
+     enrolment, so it shows no first-start page either (the PC's company is the desk's company).
+  2. The PC asks the desks' keys service on the private network, through the sign-in gate (port 8088): "a key for my
+     desk N". The service knows the PC only by its private-network address, so a PC gets keys only for its own desks,
+     and only while it is an approved thin client that is not itself a desk.
+  3. The key is single-use, lasts 10 minutes and gives tag:thinclient only. The PC passes it to the desk once; the desk
+     keeps it in memory, joins with it under the name `<PC's name>-d<N>` and removes it. It is never logged.
+  4. The service finds the joined desk by its key and names it `<PC>-d<N>`; if the desk had another node before (its
+     disk was made anew), that node is deleted.
+  5. After each of its own joins and every hour the PC tells the service which desks it has. A desk it no longer has
+     (fewer desks, or the PC is no longer a host) is deleted; when the PC's own node is deleted or replaced (a new
+     stick), its desks are deleted at the service's next sweep (15 minutes).
+  While a desk waits for its key it shows what any thin client shows before it has joined; no new text.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -2124,12 +2144,14 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   monitor is the N-th port in port order (a built-in panel first), unless `host.seats` pins a port. Desk 1 always
   starts; desk N starts when its monitor is connected ("a desk with nothing connected takes no resources").
 - **Each desk is its own thin client:** the same system as the PC (the slot it runs, read-only: an update reaches
-  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment, approval, private-network
-  node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
+  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment (since P295 taken from the
+  PC), private-network node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
   (root only), so its vault (bound to its IDs: a VM has no TPM) and its private-network name are its own. Inside, the
   stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`). The
   desk tells the host only its version, that its first page is up, and that it is shutting down by itself (then the
-  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once.
+  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once. Since
+  P295 it also asks for its key (`{"join": "want"}`) and the PC's enrolment (`{"enrol": "want"}`), and the host answers
+  them on the same channel; nothing else crosses it.
 - **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
   host screen ignores all input).
 - **Keyboards are bound by a key press** (owner, 18 December 2026; replaces "a hub with a keyboard and a mouse takes a
@@ -2220,10 +2242,11 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
 | A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
-| Every desk's screens in host mode (sign-in, approval code, Desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| Every desk's screens in host mode (sign-in, Desk; since P295 no first-start page and no approval code on a desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| A desk waits for its key from the PC (P295, 18 December 2026) | nothing new: what any thin client shows before it has joined | none; it joins by itself |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
 | A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
-| A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
+| A monitor for another desk is plugged in later | that desk starts by itself and joins with its key (P295; before: its first-start page) | none |
 | A desk's monitor has no keyboard bound and a free keyboard is plugged in (owner, 18 December 2026) | "Desk 2: press any key on the keyboard for this screen." (with its number; one desk asks at a time) | press a key on the keyboard for that screen |
 | A desk's monitor has no keyboard bound and no free keyboard is plugged in | "Desk 2: plug in a keyboard and mouse for this screen." | plug in a keyboard and mouse |
 | A key on a keyboard already bound to another desk | nothing changes; the screen keeps asking | press a key on a free keyboard |
@@ -2278,16 +2301,34 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the number of desks and memory apply at the next start, pins within seconds.
 - Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
   and `tcdesk1..4` in `customize.sh`.
+- The desks' keys (P295): `rootfs/usr/local/lib/thinclient/tcdesks.py` (the host's asks to the service `desk_key`,
+  `sync`; the PC's enrolment for its desks `host_enrolment`; the desk's side `wanted`, `answer`, `take`); in
+  `thinclient-host`: `key_ask`, `keys_round`, `desks_sync` and the command `desks-sync` (thinclient-tailnet.service's
+  `ExecStartPost`, after every join); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
+  in `thinclient-enrol`: `from_host`; in `thinclient-desk`: `wants`. Constants in `tchost.py`: `DESK_ASKS`,
+  `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600). `thinclient-desk.service` starts
+  before `thinclient-enrol.service`.
+- The service: `integrations/headscale/thinclient_desks.py` with `systemd/headscale-thinclient-desks.service`; the gate's
+  port 8088 (`signin-gate-nginx.conf`, PROXY protocol to the service; `signin-gate.compose.yml` `DESK_KEYS_ADDRESS`); the
+  policy line `tag:thinclient` to `tag:signin-gate:8088`. Refusal codes: `not_allowed_from`, `no_private_address`,
+  `unknown_node`, `not_a_thin_client`, `expired`, `not_a_host`, `bad_request`, `host_limit`, `daily_limit`, `no_user`,
+  `headscale_unreachable`. Settings (environment, `/etc/headscale-thinclient-desks.env`): `DESKS_BIND`, `DESKS_PORT`
+  (8088), `DESKS_ALLOW_FROM`, `HEADSCALE_URL`, `HEADSCALE_USER` (thinclient-approvals), `THINCLIENT_NAME_PREFIX`,
+  `DESKS_MAX` (4, 1-4), `DESK_KEY_MINUTES` (10, 1-60), `DESK_KEYS_PER_HOST_HOUR` (6, 1-20), `DESK_KEYS_PER_DAY_MAX` (200,
+  1-1000), `DESKS_SWEEP_MINUTES` (15, 5-1440). SOP: `docs/sop/thin-client-approval.md`, "The desks' keys".
 - Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the label bar); `tests/test_thinclient_bt_share.py`
-  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node).
+  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node);
+  `tests/test_thinclient_desk_keys.py` (P295: the service, the channel, the desk's join, the PC's sync).
 
 ### Setup checklist
 
 1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
 2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
 3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
-4. Desk 1 then shows its first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
-5. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
+4. Desk 1 then joins by itself; plug in the second monitor, keyboard and mouse; desk 2 starts and joins by itself.
+5. ~~Set up each desk as a thin client (server address, approval in "Thin clients waiting").~~ (replaced by P295: no
+   code per desk) Once per server: the desks' keys service, the gate's port 8088 and the policy line (SOP
+   `docs/sop/thin-client-approval.md`, "The desks' keys"). In the admin's node list each desk is `<PC>-d<N>`.
 6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
    If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
 7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).

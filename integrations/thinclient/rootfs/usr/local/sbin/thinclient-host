@@ -22,6 +22,9 @@
   thinclient-host screen-ready   the host screen is up (sway runs it once)
   thinclient-host wait-ready     before a new version is marked good on a host: wait until desk 1 shows its first page
   thinclient-host report         the "Desks (P281)" section of the support report
+  thinclient-host desks-sync     after every join of this PC (thinclient-tailnet.service): tell the desks' keys service
+                                 which desks this PC has now (none when it is not a host), so the nodes of desks it no
+                                 longer has are deleted (P295)
 
 Nothing here writes to a person's screen except the agreed texts (tchost.TEXT_*). Written with AI assistance (Claude
 Code).
@@ -36,10 +39,12 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcbt  # noqa: E402
+import tcdesks  # noqa: E402  P295: the desks' keys and the PC's enrolment for its desks
 import tchost  # noqa: E402
 import tcown  # noqa: E402
 import tcpower  # noqa: E402
@@ -414,6 +419,12 @@ class Host:
         self.bt = tcbt.Broker(self.cfg.get('bluetooth_hold_seconds', tcbt.HOLD_SECONDS))
         self.bt_share = tcbt.Share(self.bt_controller, self.bt_connect, log)
         self.bt_share.start()
+        # P295: the desks' keys, asked of the desks' keys service in the background (one ask per desk at a time); the
+        # answers are passed to the desks from the main loop. The desks this PC has are told to the service hourly.
+        self.key_asks = set()
+        self.key_answers = []
+        self.key_lock = threading.Lock()
+        self.last_sync = None
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -602,6 +613,7 @@ class Host:
                 self.set_state(desk, 'failed')
         self.pass_devices()
         self.agents_round()
+        self.keys_round()
         self.bt_round()
         self.power_round()
 
@@ -875,9 +887,48 @@ class Host:
             log(f'desk {desk}: shutting down by itself')
         elif kind == 'bluetooth':
             self.bt_ask(desk, value)
+        elif kind == 'join':
+            self.key_ask(desk)
+        elif kind == 'enrol':
+            enrolment = tcdesks.host_enrolment()
+            self.tell(desk, 'enrol', enrolment if enrolment else 'none')
+            log(f"desk {desk}: asked for this PC's enrolment; " + ('passed' if enrolment else 'this PC has none'))
         elif kind == 'hello' and desk not in self.hello:
             self.hello.add(desk)
             log(f'desk {desk}: its channel is up (version {value or "?"})')
+
+    # -- the desks' keys (P295) --
+    def key_ask(self, desk):
+        """Desk N needs its private-network key: asked of the desks' keys service in the background."""
+        with self.key_lock:
+            if desk in self.key_asks:
+                return
+            self.key_asks.add(desk)
+
+        def ask():
+            try:
+                name, key = tcdesks.desk_key(desk)
+                got = {'name': name, 'key': key}
+                log(f'desk {desk}: its key from the desks\' keys service, as {name}')
+            except (tcdesks.DeskKeyError, ValueError) as exc:
+                got = None
+                log(f'desk {desk}: no key from the desks\' keys service ({getattr(exc, "code", "bad answer")}); '
+                    'it asks again')
+            with self.key_lock:
+                self.key_asks.discard(desk)
+                if got:
+                    self.key_answers.append((desk, got))
+        threading.Thread(target=ask, daemon=True).start()
+
+    def keys_round(self):
+        with self.key_lock:
+            answers, self.key_answers = self.key_answers, []
+        for desk, got in answers:
+            self.tell(desk, 'join', got)
+        if os.path.exists(tchost.JOINED_FILE) and (
+                self.last_sync is None or time.monotonic() - self.last_sync >= tchost.DESK_SYNC_SECONDS):
+            self.last_sync = time.monotonic()
+            threading.Thread(target=desks_sync, args=(list(range(1, self.desks + 1)),), daemon=True).start()
 
     # -- asleep desks: a key wakes them --
     def wake_fds(self):
@@ -1034,6 +1085,26 @@ def cmd_wait_ready():
     return 1
 
 
+def desks_sync(desks):
+    """Tell the desks' keys service which desks this PC has (P295); it deletes the nodes of the others."""
+    try:
+        got = tcdesks.sync(desks)
+        log(f"desks' keys service: this PC has desks {desks or 'none'}; {got.get('removed', 0)} desk node(s) removed")
+        return 0
+    except tcdesks.DeskKeyError as exc:
+        log(f"desks' keys service: not told this PC's desks ({exc.code})")
+        return 0
+
+
+def cmd_desks_sync():
+    """After every join of this PC: its desks now (none when this start is not a host). Never in a desk VM."""
+    if tchost.cmdline_value(tchost.cmdline(), 'tc_desk') is not None:
+        return 0
+    info = mode_info()
+    desks = list(range(1, info.get('desks', 0) + 1)) if info.get('mode') == tchost.HOST else []
+    return desks_sync(desks)
+
+
 def cmd_report():
     info = mode_info()
     if os.path.exists(REPORT_FILE) and info.get('mode') == tchost.HOST:
@@ -1071,6 +1142,8 @@ def main(argv):
         return cmd_wait_ready()
     if cmd == 'report':
         return cmd_report()
+    if cmd == 'desks-sync':
+        return cmd_desks_sync()
     print(__doc__)
     return 2
 

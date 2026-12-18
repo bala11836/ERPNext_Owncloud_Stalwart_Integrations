@@ -3,7 +3,7 @@
 # builder-lock.json. Adds our files, the pinned JDKs, Gradle and the private-network client (each checked by size and
 # SHA-256), the build user (no password, no sudo) and the services. Written with AI assistance (Claude Code).
 set -euo pipefail
-root=${1:?the new system's root folder}
+root=${1:?the root folder of the new system}
 [ -d "$root/etc" ] || { echo "customize_builder.sh: $root is not a system's root folder" >&2; exit 1; }
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 lock=${BUILDER_LOCK:-$here/builder-lock.json}

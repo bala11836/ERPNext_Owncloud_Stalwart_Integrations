@@ -77,6 +77,30 @@ theirs; the rest was the agent's proposal, accepted with it.
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
 
+### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
+
+- **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
+  handbook 4.2a and item 8). (1) A GET `/login` by a signed-out person whose `redirect-to` is the business system's
+  own OAuth authorize (`/api/method/frappe.integrations.oauth2.authorize`) for the phone app's client
+  (`cloud_native_app`, while `cloud_native_mobile_enabled` is on) goes straight on to the sign-in service with that
+  same address: relative or on the site's own https host, no user info or fragment, exactly one `client_id` equal to
+  the app's and `response_type=code`; the query passed on unchanged, so `state`, `code_challenge` and `redirect_uri`
+  come back to the authorize as the app sent them. Every other `/login` is unchanged (`logged_out=1`, the sign-out
+  landing, other clients and addresses, a person already signed in). The app keeps the standard authorize address.
+  (2) At every verified sign-in through the sign-in service the business system keeps the person's sign-in username
+  (`preferred_username`, plain text up to 150 characters, of the same subject) on their linked sign-in account (User
+  Social Login, provider `authentik`; Frappe itself stores only the subject for this provider), and `bootstrap`
+  answers it as `signin_user` (null until that person's next sign-in). Additive; the contract fingerprint is renewed,
+  no minimum app version raised.
+- **Why:** on 16 December 2026 the first phone key was made on the test Samsung and signed in, but the sign-in never
+  came back to the app: Frappe's authorize sends a signed-out caller to `/login`, which waits for a tap. The rule that
+  a signed-out browser never resumes a session by itself stays: the phone app's sign-in is the person's own choice in
+  the app, and the sign-in service still asks for the phone key. Without the username the app could not tell the ERP
+  user ID from its key's sign-in user and would wipe a real person's phone data as "a different person".
+- **Where:** `portal/sso.py` (`native_app_authorize_target`, `native_client_id`, `before_request`,
+  `remember_signin_username` in the callback), `portal/signin_name.py`, `custom_hr/api.py` (`bootstrap`),
+  `custom_hr/contract.py`, `custom_hr/API.md`; register FRAPPE-1 and FRAPPE-2; guide [sign-in](guides/sign-in.md);
+  tests `tests/test_app_signin_return.py`.
 ### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
 
 - **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
@@ -11000,6 +11024,23 @@ check themselves in keep their existing workflows.
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
 
+### Staff faces are registered like workers' faces — P285 (owner, 16 December 2026)
+
+- **Why:** face check-in is for everyone (K6/D3, 2 December 2026), but the phone's people list (`face_people`) showed
+  only the workers deployed on a site, from their Field Worker Assignment. A supervisor, an engineer, an HR Exec or a
+  project manager is a site member, never assigned as a worker, so nobody could ever register their face. Found on the
+  test site on 16 December 2026, when the test HR could not find the test supervisor to register him. Assigning staff
+  as workers was set aside: it makes them field-managed (their supervisor marks their attendance), which changes the
+  very check-in being tested.
+- **Decision (owner's "go", 16 December 2026):** the registrars see the project's staff members in the same list,
+  marked `staff`, never themselves; a staff member's face belongs to the site where they serve (the first by name
+  when several), so that site's HR Exec registers it and its project manager confirms it, as for a worker. Who may
+  register is unchanged (HR Exec of the site, HR Head, admin; an HR person's face by the HR Head or the admin; nobody
+  their own; no project manager). The list's `may_enrol` and `face_enrol` share one rule (`registrar_gap`).
+- **Not changed:** the phone contract (the change is in `face_service`, not in a call's signature); older apps show
+  staff members as workers.
+- **Where:** guide `docs/guides/field-attendance.md` (Faces: "Staff faces are registered the same way"); SOP
+  `docs/sop/` unchanged, because the registrar's manual steps are the same as for a worker.
 ## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
 
 - **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the
@@ -11055,3 +11096,50 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
   `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
   `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.
+
+## Thin clients: "Check PC compatibility to install Thin Client alongside your OS" from the stick, the install in the same session; "Make a new stick" finds a stick plugged in early (P293, 17 December 2026)
+
+- **Why:** on the old PC a stick plugged in before "Make a new stick" asked for one was never found ("Enter: Look
+  again" repeated); owner: "address this on your next delta". Installs next to Windows failed on PCs whose disks or
+  firmware could not take them (Intel RST, BitLocker, no room); owner: "lets build a 'verify compatibility of this pc to
+  run thinclient as an installed beside your windows' ... this could avoid failed runs"; "include virtualization
+  support and multiple desks in the report also. if all goes nice, you let me install in the same session".
+- **Decision:**
+  1. **"Make a new stick":** a thin-client stick in at the start is offered when the start knows which stick it came
+     from (P274's note, `result=own`, for the stick this runs from); only without that note is it still left out.
+     The agreed P264 texts are unchanged.
+  2. **"Check PC compatibility to install Thin Client alongside your OS"**, a line of the stick's start menu only (`tc_mode=check`, above "Install on this PC (keep
+     Windows)"): checks the disk controller and mode, the disks as the stick's install sees them (its own `classify`:
+     free space next to Windows, BitLocker, the layout), the start mode, Secure Boot, TPM, virtualization and the desks
+     P281's rules give, Wi-Fi, a wired link, Bluetooth and the graphics outputs; shows only the agreed texts (All fine /
+     Stick only / Can't run, with the reasons); on All fine "I: Install next to Windows" runs the install screens in
+     the same start. The full result (with tc-diag's sections) goes to `check-pc.txt` on the stick's TC_DATA and the
+     support report sends it once the PC is approved.
+  3. Two reasons the first table lacked (a BIOS start: "it starts the old way (BIOS): switch it to UEFI in the BIOS"; a
+     Windows disk without the UEFI layout: "Windows' disk is not set up the UEFI way"), proposed 17 December and agreed
+     by the owner on 18 December 2026. A third, "no disk was found
+     inside it" (Stick only), is **replaced** by the owner's own screen (18 December 2026): "No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator." (Enter: restart).
+  4. **Virtualization switched off** (owner, 18 December 2026: "somewhere in the dialogues, the user should be guided to
+     switch on virtualization in bios if its set to off"; the line agreed the same day): on every result screen when
+     the processor has
+     virtualization and the firmware switched it off, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."; replaces the informational reason "virtualization is
+     switched off in the BIOS: it runs one desk only". Nothing extra when the processor has none.
+  5. **No other way of installing is suggested** (owner, 18 December 2026): no screen, guide or SOP of this change
+     suggests erasing Windows or running the thin client only.
+  6. **The desks line is removed** (owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"). *Replaces* the agreed All fine line "It can run N
+     desks." of 17 December 2026; the count stays in the full result for the administrator.
+- **Alternatives set aside:** checking from Windows (`install.cmd`): it cannot see what the thin client's kernel sees
+  (the RST remapping, the drivers, the graphics outputs); a separate list of what can be installed: it would drift from
+  the install's own rule; showing the full result on the screen: the owner's rule keeps device names off it.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-check-pc`, `thinclient-install`,
+  `thinclient-make-stick`, `thinclient-support-report`, `rootfs/usr/local/lib/thinclient/tcsdboot.py`,
+  `templates/stick-grub.cfg`, the units' `tc_mode=check` lines, `customize.sh`; tests
+  `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py`; guide `docs/guides/thin-clients.md`
+  section 14; SOP `docs/sop/thin-client-check-pc.md`. AI-assisted by Claude Code.
+- **The menu line's words (owner, 18 December 2026):** "Check PC compatibility to install Thin Client alongside your
+  OS". *Replaces* "Check this PC" (the agreed table of 17 December 2026) on both start menus; the screen texts are
+  unchanged.
+- **Also in this change (P235 follow-up, owner, 17 December 2026: "yes add it to next update"):** when the server
+  address is already known (the PC is waiting for that server's approval code), the first-start page shows only
+  "Asking <address> for this PC's approval code…" and "Type another address", without "Type your company's server
+  address, as your administrator gave it."; with no address known the page is as before.

@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -24,17 +26,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.app.AppKey
 import com.example.erp.app.COMPUTER_LATER
+import com.example.erp.app.IconTile
 import com.example.erp.app.Look
 import com.example.erp.app.MainButton
 import com.example.erp.app.Notice
 import com.example.erp.app.OutlineButton
+import com.example.erp.app.Panel
+import com.example.erp.app.R
 import com.example.erp.app.RefusalNotice
 import com.example.erp.app.Status
 import com.example.erp.app.StatusKind
@@ -61,6 +69,32 @@ internal object ComputerWords {
     const val APP_SETTINGS = "Open the app's settings"
     const val BACK = "Back"
     const val TABLET = "Signing in on a computer works from a phone, not from a tablet."
+
+    // b134: the sign-in page's "Email or Username" box wants the exact sign-in name, not a short account name.
+    const val NAME_LEAD = "On the computer, open the sign-in page and type exactly this name:"
+    const val NAME_NEXT = "Then press Log in. The computer will show a code to scan with this phone."
+    const val NAME_UNKNOWN = "Your sign-in name is not on this phone yet. Sign in once with signal, then it is shown here."
+    const val COPY = "Copy"
+}
+
+/**
+ * b134: the card at the top of the computer sign-in page: the exact name to type on the computer's sign-in page (large,
+ * selectable), "Copy" to the clipboard, and the next step. Without a name (an older server): where it comes from.
+ */
+@Composable
+internal fun SignInNameCard(signinUser: String?, modifier: Modifier = Modifier) {
+    val clipboard = LocalClipboardManager.current
+    Panel(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconTile(R.drawable.ic_person)
+            Text(if (signinUser == null) ComputerWords.NAME_UNKNOWN else ComputerWords.NAME_LEAD, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        }
+        if (signinUser != null) {
+            SelectionContainer { Text(signinUser, style = MaterialTheme.typography.headlineSmall, color = Look.Ink) }
+            OutlineButton(ComputerWords.COPY, { clipboard.setText(AnnotatedString(signinUser)) })
+            Text(ComputerWords.NAME_NEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        }
+    }
 }
 
 private sealed interface Shown {
@@ -97,7 +131,7 @@ private tailrec fun Context.activity(): FragmentActivity? = when (this) {
  * plain words. The screen stays on while a sign-in runs. Leaving the screen ends the sign-in.
  */
 @Composable
-internal fun ComputerSignInScreen(scope: KeyScope, reader: QrReader, parts: ComputerParts = remember { ComputerParts() }) {
+internal fun ComputerSignInScreen(scope: KeyScope, reader: QrReader, parts: ComputerParts = remember { ComputerParts() }, signinUser: String? = null) {
     val context = LocalContext.current
     var view by remember { mutableStateOf<Shown>(Shown.Steps) }
     var stop by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -133,6 +167,7 @@ internal fun ComputerSignInScreen(scope: KeyScope, reader: QrReader, parts: Comp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(ComputerWords.TITLE, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            SignInNameCard(signinUser)
             when (val now = view) {
                 Shown.Steps, Shown.Reading -> {
                     Text(ComputerWords.STEPS, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -169,9 +204,12 @@ internal fun ComputerSignInScreen(scope: KeyScope, reader: QrReader, parts: Comp
 
 /** For the frame: the screen where the route is offered ([HybridRoute.why]), otherwise why not. */
 @Composable
-fun ComputerScreen(scope: KeyScope? = AppKey.scope()) {
+fun ComputerScreen(scope: KeyScope? = AppKey.scope(), signinUser: String? = null) {
     val reader = HybridRoute.reader
     val why = HybridRoute.why(LocalContext.current, scope)
-    if (why == null && scope != null && reader != null) ComputerSignInScreen(scope, reader)
-    else Notice(StatusKind.INFO, why ?: COMPUTER_LATER, Modifier.padding(Look.Gap))
+    if (why == null && scope != null && reader != null) ComputerSignInScreen(scope, reader, signinUser = signinUser)
+    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SignInNameCard(signinUser)
+        Notice(StatusKind.INFO, why ?: COMPUTER_LATER)
+    }
 }

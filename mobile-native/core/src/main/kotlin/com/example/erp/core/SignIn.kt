@@ -213,6 +213,8 @@ data class SignedIn(
     val officeMailbox: String? = null,
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
+    /** P284 (b134): the exact name the person types on the sign-in service's page (`signin_user`); null on an older server. */
+    val signinUser: String? = null,
 ) {
     /**
      * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
@@ -633,6 +635,7 @@ object SignIn {
             mailboxes = texts(answer["mailboxes"]), officeMailbox = text("office_mailbox"),
             // A number, or the number as text (the connection hands every field on as text).
             settingsVersion = (answer["settings_version"] as? Number)?.toInt() ?: text("settings_version")?.toIntOrNull(),
+            signinUser = text("signin_user"),
         )
         @Suppress("UNCHECKED_CAST")
         val sent = (answer["settings"] as? Map<String, Any?>).orEmpty()

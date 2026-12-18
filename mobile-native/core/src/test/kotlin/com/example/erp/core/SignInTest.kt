@@ -370,7 +370,7 @@ class SignInTest {
         "full_name" to "User A", "employee_name" to "Worker A", "role_word" to "Supervisor", "role_words" to listOf("Engineer", "Supervisor"),
         "roles" to listOf("Employee", "Field Supervisor"), "latest_app_version" to "0.2.0", "app_download_url" to download,
         "has_mailbox" to true, "mailboxes" to listOf("office@example.com", "site-a@example.com"), "office_mailbox" to "office@example.com",
-        "settings_version" to "7", "contract" to "64089e43b406",
+        "settings_version" to "7", "contract" to "64089e43b406", "signin_user" to "user.a@example.invalid",
         "settings" to mapOf("leave_apply" to "no", "chat_one_to_one" to "yes", "remind_hours" to 4, "auto_check_out_hours" to 12, "trace_visible_to" to "admin"),
     )
 
@@ -387,6 +387,11 @@ class SignInTest {
         assertEquals(listOf("office@example.com", "site-a@example.com"), person.mailboxes)
         assertEquals("office@example.com", person.officeMailbox)
         assertEquals(7, person.settingsVersion)
+        // b134 (P284): the exact sign-in name, trimmed; blank or absent (an older server): null, nothing guessed.
+        assertEquals("user.a@example.invalid", person.signinUser)
+        assertEquals("user.a@example.invalid", (SignIn.start(p142 + ("signin_user" to "  user.a@example.invalid "), "0.1.0", null) as Start.Go).person.signinUser)
+        assertNull((SignIn.start(p142 + ("signin_user" to ""), "0.1.0", null) as Start.Go).person.signinUser)
+        assertNull((SignIn.start(p142 - "signin_user", "0.1.0", null) as Start.Go).person.signinUser)
         assertEquals(7, (SignIn.start(p142 + ("settings_version" to 7), "0.1.0", null) as Start.Go).person.settingsVersion)
         assertFalse(go.newerServer)
         // Yes/no settings arrive as "yes" and "no"; the server's own keys the app does not read are no problem.

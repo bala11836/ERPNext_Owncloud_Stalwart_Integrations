@@ -666,7 +666,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   account button (dark green, the signed-in person's initials from the name the server gave at sign-in, a person
   glyph without one; it opens More, where signing out and This phone are) and, left of it, the QR button for signing
   in on a computer (the owner wants it seen, 5 December): where the route is offered it opens "Sign in on a computer";
-  where it cannot run a tap shows only a notice with why (a build without a sign-in host: "Sign in on a computer comes
+  the page starts with a card naming the exact sign-in name to type on the computer (bootstrap `signin_user`, b134; large, selectable, "Copy"; without one, where it comes from); where it cannot run a tap shows that card and a notice with why (a build without a sign-in host: "Sign in on a computer comes
   in a later build."; a tablet; a phone without Bluetooth LE advertising): a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", that sentence and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
   size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
   ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48

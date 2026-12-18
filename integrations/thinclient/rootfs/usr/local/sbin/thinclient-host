@@ -12,7 +12,8 @@
   thinclient-host screen-allowed the host screen's condition: a host that has joined its private network
   thinclient-host run            the host service: hands monitor 1 from the PC's own page to the host screen once the
                                  PC has joined, starts and stops desks, passes keyboards, mice, Bluetooth and sound to
-                                 them, shows the agreed texts, keeps the PC's own host settings for the next start,
+                                 them, lends the PC's Bluetooth to the desk whose sign-in asks for the phone (one
+                                 desk at a time, tcbt.py), shows the agreed texts, keeps the PC's own host settings for the next start,
                                  powers the PC off when every desk has gone to sleep
   thinclient-host desk N         thinclient-desk@N.service: desk N's own disk (made once), then QEMU
   thinclient-host desk-stop N    desk N shuts down cleanly (ACPI power button), at most 60 seconds
@@ -38,6 +39,7 @@ import sys
 import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcbt  # noqa: E402
 import tchost  # noqa: E402
 import tcown  # noqa: E402
 import tcpower  # noqa: E402
@@ -279,7 +281,8 @@ def read_state(desk):
 
 def desk_paths(desk):
     return {'disk': os.path.join(tchost.DESKS_MOUNT, f'desk{desk}.img'),
-            'agent': os.path.join(RUN, f'desk{desk}.agent'), 'qmp': os.path.join(RUN, f'desk{desk}.qmp')}
+            'agent': os.path.join(RUN, f'desk{desk}.agent'), 'qmp': os.path.join(RUN, f'desk{desk}.qmp'),
+            'bt': os.path.join(RUN, f'desk{desk}.bt')}
 
 
 def cmd_desk(desk):
@@ -293,7 +296,7 @@ def cmd_desk(desk):
         for cmd in tchost.desk_disk_commands(paths['disk'] + '.new'):
             run(cmd, check=True)
         os.replace(paths['disk'] + '.new', paths['disk'])
-    for name in ('agent', 'qmp'):
+    for name in ('agent', 'qmp', 'bt'):
         if os.path.exists(paths[name]):
             os.unlink(paths[name])
     slot = tcown.mount_source(tchost.MEDIUM)
@@ -306,7 +309,7 @@ def cmd_desk(desk):
         desk, mem_mb=info['desk_memory_mb'], cpus=tchost.desk_cpus(info.get('threads', 2), desk), slot_device=slot,
         kernel=os.path.join(tchost.MEDIUM, 'vmlinuz'), initrd=os.path.join(tchost.MEDIUM, 'initrd.img'),
         line=tchost.desk_cmdline(tchost.cmdline(), desk, gl), disk=paths['disk'], ids=tchost.desk_ids(secret, desk),
-        gl=gl, agent=paths['agent'], qmp=paths['qmp'],
+        gl=gl, agent=paths['agent'], qmp=paths['qmp'], bt=paths['bt'],
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)
         audio=desk == 1 and os.path.isdir('/dev/snd'),
         # a virtual PC's test image only: the desk's console in a file (root only), for the test round's checks
@@ -387,6 +390,11 @@ class Host:
         self.hello = set()
         self.stopping = {}        # desk -> when it said it was shutting down by itself
         self.laptop = any(o['internal'] for o in tchost.outputs())   # a built-in panel: its own keyboard is desk 1's
+        # The PC's Bluetooth, lent to one desk at a time (tcbt.py): taken from the PC's own Bluetooth service the first
+        # time a desk asks for it, then kept by the host until it stops.
+        self.bt = tcbt.Broker(self.cfg.get('bluetooth_hold_seconds', tcbt.HOLD_SECONDS))
+        self.bt_share = tcbt.Share(self.bt_controller, self.bt_connect, log)
+        self.bt_share.start()
         self.uids = {}
         for desk in range(1, tchost.DESKS_LIMIT + 1):
             try:
@@ -507,6 +515,7 @@ class Host:
             tchost.write_json(path, got, 0o600)
             log('new host settings kept (the number of desks and their memory apply at the next start)')
         self.cfg = got
+        self.bt.hold_seconds = got.get('bluetooth_hold_seconds', tcbt.HOLD_SECONDS)
 
     def screen_up(self):
         """The host screen runs and its sway has said where its socket is: a desk's window can open (before that,
@@ -572,6 +581,7 @@ class Host:
                 self.set_state(desk, 'failed')
         self.pass_devices()
         self.agents_round()
+        self.bt_round()
         self.power_round()
 
     # -- QEMU's control socket --
@@ -681,6 +691,79 @@ class Host:
         entry = self.agents.pop(desk, None)
         if entry:
             entry[0].close()
+        if self.bt.done(desk):
+            # The desk stopped, slept or restarted while it held the PC's Bluetooth: the host takes it back.
+            self.bt_share.take_back()
+
+    def tell(self, desk, kind, value):
+        """A message to desk N over its channel (the host's answers about the shared Bluetooth)."""
+        entry = self.agents.get(desk)
+        if not entry:
+            return
+        try:
+            entry[0].sendall(tchost.agent_message(kind, value))
+        except OSError:
+            self.close_agent(desk)
+
+    # -- the PC's Bluetooth, lent to one desk at a time --
+    def bt_controller(self):
+        """The PC's own controller on the HCI user channel (never a Bluetooth-only adapter passed to a desk)."""
+        passed = [d['usb'] for d in tchost.usb_devices() if d['kind'] == 'bluetooth']
+        found = tcbt.shared_controller(tcbt.controllers(), passed)
+        if not found:
+            raise OSError(2, 'this PC has no Bluetooth controller to share')
+        log(f"Bluetooth: taking {found['name']} from the PC's own Bluetooth service, to lend it to the desks")
+        return tcbt.open_user_channel(found['index'])
+
+    def bt_connect(self, desk):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(5)
+        try:
+            sock.connect(desk_paths(desk)['bt'])
+        except OSError:
+            sock.close()
+            raise
+        sock.settimeout(None)
+        return sock
+
+    def bt_ask(self, desk, ask):
+        """Desk N's sign-in page wants the PC's Bluetooth (want) or is done with it (done)."""
+        if ask == 'done':
+            if self.bt.done(desk):
+                self.bt_share.take_back()
+                log(f'desk {desk}: its sign-in is done with the Bluetooth')
+            return
+        available = self.bt_share.ensure_controller()
+        if not available:
+            log(f'desk {desk}: wants the Bluetooth: {self.bt_share.error}')
+        before = self.bt.holder
+        answer = self.bt.want(desk, available)
+        if answer == tcbt.GRANTED and before != desk:
+            self.bt_share.give(desk)
+            log(f'desk {desk}: its sign-in has the Bluetooth (at most {self.bt.hold_seconds} s)')
+        self.tell(desk, 'bluetooth', answer)
+
+    def bt_round(self):
+        gone = self.bt.expired()
+        if gone is not None:
+            log(f'desk {gone}: held the Bluetooth for {self.bt.hold_seconds} s: taken back')
+            self.bt_share.take_back()
+        holder = self.bt.holder
+        if holder is not None and self.want.get(holder) != 'run':
+            self.bt.done(holder)
+            self.bt_share.take_back()
+        elif holder is not None and self.bt_share.want_desk is None:
+            # Its channel could not be connected, or it closed (the desk restarted): free for the next desk.
+            self.bt.done(holder)
+
+    def bt_text(self):
+        share = self.bt_share
+        if share.ctl is None:
+            return share.error or 'not taken yet (no desk has asked)'
+        holder = self.bt.holder
+        return (f"lent to desk {holder}" if holder else 'free') + \
+            f"; packets to desks {share.stats['to_desk']}, to the controller {share.stats['to_controller']}, " \
+            f"resets between desks {share.stats['resets']}"
 
     def agent_readable(self, desk):
         entry = self.agents.get(desk)
@@ -715,6 +798,8 @@ class Host:
         elif kind == 'stopping':
             self.stopping[desk] = time.monotonic()
             log(f'desk {desk}: shutting down by itself')
+        elif kind == 'bluetooth':
+            self.bt_ask(desk, value)
         elif kind == 'hello' and desk not in self.hello:
             self.hello.add(desk)
             log(f'desk {desk}: its channel is up (version {value or "?"})')
@@ -782,7 +867,7 @@ class Host:
              'own_disk': self.info.get('own_disk', ''), 'internal': self.info.get('internal')}
         states = {d: read_state(d) for d in range(1, self.desks + 1)}
         text = tchost.report(self.info.get('mode', ''), self.info.get('reason', ''), f, self.cfg, self.desks, states,
-                             self.seats, self.outputs, self.info.get('desk_memory_mb', 0))
+                             self.seats, self.outputs, self.info.get('desk_memory_mb', 0), self.bt_text())
         text += '\nthis PC set up (own enrolment and approval): ' + ('yes' if self.ready_host else
                                                                      'no: monitor 1 shows its own page ("This PC")')
         text += '\n' + tchost.slices_text()

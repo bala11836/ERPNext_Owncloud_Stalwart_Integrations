@@ -38,7 +38,8 @@ vault as the host. The desks start once the host has joined.
 Desk N starts when its monitor is connected (desk 1 always): a desk with nothing connected takes no resources. Its
 keyboards and mice are passed to its VM only (the VM takes them whole, evdev grab; the host's own screen ignores every
 input); Bluetooth-only USB adapters and USB sound go to the desk whose seat they are on; the PC's own sound goes to
-desk 1. A Wi-Fi + Bluetooth dongle, any USB network adapter and the PC's built-in Bluetooth stay with the PC.
+desk 1. A Wi-Fi + Bluetooth dongle, any USB network adapter and the PC's built-in Bluetooth stay with the PC; the PC's
+Bluetooth is lent to one desk at a time for its phone sign-in (tcbt.py, owner, 18 December 2026).
 
 Priorities (systemd slices under thinclient-host.slice): desk 1 first (highest processor and disk weight, its memory
 protected), desk 2 next, then desks 3 and 4. The build VM (P279) is not under it: its own top-level tcbuildvm.slice
@@ -107,6 +108,8 @@ DESK_SLICE = 'thinclient-host-desk{}.slice'
 DESK_UNIT = 'thinclient-desk@{}.service'
 DESK_USER = 'tcdesk{}'
 AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
+BT_PORT = 'in.unformat.bt'        # the desk's Bluetooth channel (tcbt.PORT): the PC's controller, while lent to it
+BLUETOOTH_ASKS = ('want', 'done')   # what a desk may say about the shared Bluetooth
 TABLE = 'thinclient_host'
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
@@ -502,13 +505,14 @@ def gl_available(dev_dri=DEV_DRI, test=False):
 
 
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 qemu=QEMU, console_log=''):
+                 bt='', qemu=QEMU, console_log=''):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
     runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services); a USB
     controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
-    host (virtio-serial, agent) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
+    host (virtio-serial, agent), its Bluetooth channel (bt: the PC's controller while the host lends it to this desk,
+    tcbt.py) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
     and runs under its seccomp sandbox. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
     a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
@@ -530,6 +534,8 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
            '-device', 'qemu-xhci,id=usb',
            '-chardev', f'socket,id=agent,path={agent},server=on,wait=off',
            '-device', 'virtio-serial-pci', '-device', f'virtserialport,chardev=agent,name={AGENT_PORT}',
+           *(['-chardev', f'socket,id=bt,path={bt},server=on,wait=off',
+              '-device', f'virtserialport,chardev=bt,name={BT_PORT}'] if bt else []),
            '-qmp', f'unix:{qmp},server=on,wait=off',
            '-rtc', 'base=utc', '-serial', f'file:{console_log}' if console_log else 'none', '-monitor', 'none',
            '-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny',
@@ -800,8 +806,9 @@ def assign_seats(devices, desks, pins=(), previous=None, builtin_seat=False):
 
 def parse_agent_line(line, desk):
     """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
-    its first page is up (ready), that it is shutting down by itself (stopping). Nothing else: the host has its own
-    settings and update address."""
+    its first page is up (ready), that it is shutting down by itself (stopping), that its sign-in page wants the PC's
+    Bluetooth or is done with it (bluetooth: want, done). Nothing else: the host has its own settings and update
+    address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -815,6 +822,8 @@ def parse_agent_line(line, desk):
         return 'ready', True
     if kind == 'stopping' and value is True:     # the desk is shutting down by itself (P251: idle at its sign-in page)
         return 'stopping', True
+    if kind == 'bluetooth' and value in BLUETOOTH_ASKS:
+        return 'bluetooth', value
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''
@@ -885,7 +894,8 @@ def object_id(dev):
 
 # ---------- the support report ----------
 
-def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, outputs_by_desk=None, mem_mb_desk=0):
+def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, outputs_by_desk=None, mem_mb_desk=0,
+           bluetooth=''):
     """The "Desks (P281)" section of the support report: plain lines, no screen text."""
     lines = [f'mode: {mode} ({reason})',
              f"switched on: {'yes' if cfg['enabled'] else 'no (host.enabled is false)'}",
@@ -902,6 +912,8 @@ def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, output
             held = sorted(k for k, d in (seats or {}).items() if d == desk)
             lines.append(f"desk {desk}: {(states or {}).get(desk, 'off')}; monitor {out or '(none)'}; "
                          f"devices: {', '.join(held) or 'none'}")
+        if bluetooth:
+            lines.append(f'Bluetooth (shared, host.bluetooth_hold_seconds {cfg.get("bluetooth_hold_seconds")}): {bluetooth}')
     return '\n'.join(lines)
 
 

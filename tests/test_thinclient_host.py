@@ -68,7 +68,8 @@ def unit(name):
 class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
-        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'desk_memory_mb': 0, 'seats': []})
+        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'desk_memory_mb': 0, 'seats': [],
+                             'bluetooth_hold_seconds': 120})
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
         self.assertIn('host', tcsettings.GROUPS)

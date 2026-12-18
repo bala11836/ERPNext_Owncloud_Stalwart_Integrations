@@ -78,6 +78,7 @@ BODY_MAX = 256
 PROXY_LINE_MAX = 108          # the PROXY protocol's version 1 line, at most 107 bytes and its end
 PENDING_GRACE = 600           # a key not used by its end and ten minutes more is forgotten
 DESK_SUFFIX = re.compile(r'-d[0-9]$')
+COPY_SUFFIX = re.compile(r'-[0-9]{1,4}$')
 
 
 def settings(env, credentials):
@@ -273,7 +274,11 @@ def the_host(config, state, found, address, now):
         raise Refused(403, 'not_a_thin_client', 'the node is not a thin client')
     if expired(host, now):
         raise Refused(403, 'expired', 'the node has expired')
-    if not thin_client_name(name, config['prefix']) or DESK_SUFFIX.search(name) or hid in state.desk_nodes():
+    hostname = str(_field(host, 'name') or '')
+    # Headscale gives a second node with a name already taken a number (<name>-1): a re-approved stick before its old
+    # node is deleted, or two PCs with the same name. Either name may carry the thin clients' form.
+    looks = thin_client_name(hostname, config['prefix']) or thin_client_name(COPY_SUFFIX.sub('', name), config['prefix'])
+    if not looks or DESK_SUFFIX.search(name) or DESK_SUFFIX.search(hostname) or hid in state.desk_nodes():
         raise Refused(403, 'not_a_host', 'the node is a desk or has no thin client\'s name')
     return hid, name
 
@@ -400,12 +405,15 @@ def handler(config, client, state):
 
         def answer(self, status, body):
             data = json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(data)))
-            self.send_header('Cache-Control', 'no-store')
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(status)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:
+                log('the asker left before the answer')   # a key in such an answer is spent unused in minutes
 
         def do_GET(self):
             if self.path == '/healthz':

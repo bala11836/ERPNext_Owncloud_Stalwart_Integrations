@@ -144,6 +144,11 @@ class Service(unittest.TestCase):
                 self.issue(bad)
         self.assertFalse([c for c in self.hs.calls if c[1] == 'preauthkey'], 'no key was made')
 
+    def test_a_pc_whose_name_headscale_numbered_is_still_a_pc(self):
+        # the virtual-PC round of 18 December 2026: a second node named p281f-123456 became p281f-123456-1
+        self.hs.nodes.append(node('60', 'thinclient-123456', '100.100.0.60', given='thinclient-123456-1'))
+        self.assertEqual(self.issue(1, '100.100.0.60')['name'], 'thinclient-123456-1-d1')
+
     def test_a_desk_cannot_ask_for_keys_and_no_one_names_another_pc(self):
         got = self.issue(1)
         self.hs.join('40', 'thinclient-4f0000-d1', '100.100.0.41', '42')

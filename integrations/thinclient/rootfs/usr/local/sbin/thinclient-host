@@ -52,6 +52,7 @@ import tcpower  # noqa: E402
 RUN = tchost.RUN
 SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: this PC's own host settings as last applied (for the next start)
 SECRET = 'secret'                      # on TC_DESKS, root only: the desks' IDs are derived from it
+KEY_RETRY_SECONDS = 60                 # P295: after the desks' keys service said no, ask again for that desk after this
 SEATS_KEPT = 'seats.json'              # on TC_DESKS: which desk each keyboard, mouse and the rest are bound to
 HOST_FILE = '/etc/thinclient/host.json'   # this PC's own host settings (thinclient-settings, tcsettings.files)
 REPORT_FILE = os.path.join(RUN, 'report.txt')
@@ -423,6 +424,7 @@ class Host:
         # answers are passed to the desks from the main loop. The desks this PC has are told to the service hourly.
         self.key_asks = set()
         self.key_answers = []
+        self.key_after = {}       # desk -> when it may be asked for again after a refusal (KEY_RETRY_SECONDS)
         self.key_lock = threading.Lock()
         self.last_sync = None
         self.uids = {}
@@ -901,7 +903,7 @@ class Host:
     def key_ask(self, desk):
         """Desk N needs its private-network key: asked of the desks' keys service in the background."""
         with self.key_lock:
-            if desk in self.key_asks:
+            if desk in self.key_asks or time.monotonic() < self.key_after.get(desk, 0):
                 return
             self.key_asks.add(desk)
 
@@ -918,6 +920,8 @@ class Host:
                 self.key_asks.discard(desk)
                 if got:
                     self.key_answers.append((desk, got))
+                else:
+                    self.key_after[desk] = time.monotonic() + KEY_RETRY_SECONDS
         threading.Thread(target=ask, daemon=True).start()
 
     def keys_round(self):

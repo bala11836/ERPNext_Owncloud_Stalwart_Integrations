@@ -598,9 +598,13 @@ class HybridRunTest {
 
     @Test
     fun aFaultInsideBeginAbandonsTheRunAndOpensTheGate() { // Opus review of b130: the abandon path itself
-        val broken = Counting(threads = false) // begin() has scheduled its checks when the connect thread fails to start
+        var clock = 1_000L // the broken run's own clock, moved below
+        val broken = Counting(clock = { clock }, threads = false) // begin() has scheduled its checks when the connect thread fails to start
         assertNull(HybridRun.start(scope, Computer().qrText, broken.parts) { broken.states += it })
         assertEquals(HybridWords.FAULT, broken.ended()!!.sentence)
+        // Past every time limit of the broken run: were its checks still scheduled (abandon() broken), it would end
+        // with "did not answer in time" and open the gate under the newer sign-in.
+        clock += Hybrid.SESSION_MS + Hybrid.CONNECT_MS
         val before = broken.states.size
         val next = Counting(relayWaits = true)
         val run = HybridRun.start(scope, Computer().qrText, next.parts) { next.states += it }

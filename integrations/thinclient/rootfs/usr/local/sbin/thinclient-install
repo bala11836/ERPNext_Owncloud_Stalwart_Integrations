@@ -451,12 +451,12 @@ def choose(found, bundle):
         say(f"The thin client is on {describe(found['disk'])} ({ORIGINS.get(found['origin'], 'set up')}).")
         say(f"  Installed: {found['version'] or 'unknown'} \u00b7 This stick: {mine}")
     if found['bitlocker']:
-        say('This PC uses BitLocker: nothing is changed from the stick. Start Windows, open the stick\'s TC_INSTALL drive '
+        say('This PC uses BitLocker: nothing is changed from the stick. Start Windows, open the installer stick '
             'and run install.cmd as administrator: it offers the same choice (and suspends BitLocker for one restart).')
         return 1
     if found['part'] is None:
-        say('Its TC_DATA partition was not found: nothing is changed from the stick. Remove it inside the PC\'s own '
-            'system with the uninstaller on the stick\'s TC_INSTALL drive.')
+        say('The thin client\'s data was not found: nothing is changed from the stick. Remove it inside the PC\'s own '
+            'system with the uninstaller on the installer stick.')
         return 1
     if part_way:
         say()

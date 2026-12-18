@@ -1350,7 +1350,10 @@ class LinuxPartWayAndFailures(unittest.TestCase):
                 ('upgrade', 0, True, 'The update did not finish. The thin client still starts its previous version.')):
             done, log = self.fail_with(phase, changing, undo_ok)
             self.assertEqual(done.returncode, 1)
-            self.assertEqual(done.stdout.splitlines(), ['[thin client] ' + text], (phase, changing, undo_ok))
+            expected = ['[thin client] ' + text]
+            if not text.startswith('The removal'):
+                expected.append('[thin client] Run the installer again, or tell IT.')   # owner, 18 December 2026
+            self.assertEqual(done.stdout.splitlines(), expected, (phase, changing, undo_ok))
             self.assertIn('not TC_DATA: not touched', log, 'the details go to the log')
             if changing:
                 self.assertIn('undo line', log, "the undo's lines go to the log")
@@ -1396,7 +1399,8 @@ class LinuxPartWayAndFailures(unittest.TestCase):
         done, rec, log = self.uninstall_run(env, stage='partition', disk='/dev/fakedisk', partition_number='4',
                                             partition_start='2048', origin='linux')
         self.assertEqual(done.returncode, 1)
-        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] It did not work. Nothing was changed.')
+        self.assertEqual(done.stdout.splitlines()[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                                         '[thin client] Run the installer again, or tell IT.'])
         self.assertIn('starts at sector 4096', log)
         self.assertNotIn('/dev/', done.stdout, 'no device on the screen')
         self.assertTrue(rec.exists())
@@ -1420,11 +1424,19 @@ class LinuxPartWayAndFailures(unittest.TestCase):
                                                        'it was.')
         self.assertFalse(rec.exists())
 
-    def test_no_device_folder_or_tc_data_in_progress_lines(self):
+    def test_no_device_folder_tc_data_or_tc_install_on_the_screen(self):
+        # Owner, 18 December 2026: every on-screen TC_DATA is "the thin client's data", TC_INSTALL "the installer
+        # stick", the dry-run lines too; the logs keep the technical names (a dry run's log lines are translated).
+        stick = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        choose = stick[stick.index('def choose(found, bundle):'):stick.index('def remove_setup(found, bundle):')]
+        self.assertNotRegex(choose, r'say\([^)]*TC_(DATA|INSTALL)')
         for name, text in (('install', self.install), ('uninstall', self.uninstall)):
+            self.assertIn("${*//TC_DATA/the thin client\\'s data}", text, name)
+            self.assertIn('${m//TC_INSTALL/the installer stick}', text, name)
             for line in text.splitlines():
                 said = re.search(r"\bsay ([\"'])(.*)\1", line)
-                if not said or '[dry-run]' in line:
+                if not said or '${m//' in line:
                     continue
-                self.assertNotIn('TC_DATA', said.group(2).replace("TC_INSTALL", ''), (name, line))
-                self.assertNotRegex(said.group(2), r'\$esp_mnt|\$disk\b|\$part\b|\(\$esp|/dev/', (name, line))
+                self.assertNotRegex(said.group(2), 'TC_DATA|TC_INSTALL', (name, line))
+                if '[dry-run]' not in line:
+                    self.assertNotRegex(said.group(2), r'\$esp_mnt|\$disk\b|\$part\b|\(\$esp|/dev/', (name, line))

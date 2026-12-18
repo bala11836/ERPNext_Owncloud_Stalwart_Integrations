@@ -103,6 +103,7 @@ function Note($text) { try { Add-Content -Path $checks -Value "$((Get-Date).ToSt
 #   check    nothing has changed yet                    It did not work. Nothing was changed.
 #   setup    the record is written; a failure is undone  the same once the undo finished; else the removal's text
 #   upgrade  the version in use is kept until the end    The update did not finish. The thin client still starts its previous version.
+#            (TC_DATA being made larger, the old one deleted: The update did not finish. Run install.cmd again, or tell IT.)
 #   remove   uninstall-thinclient.ps1 runs               The removal did not finish. Run it again to complete it.
 #                                                        (the general text when it stopped before it changed anything)
 $errorsLog = Join-Path $stateDir 'install-errors.log'
@@ -130,10 +131,10 @@ function Show-Failure {
   switch ($phase) {
     'upgrade' {
       # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not
-      # start until install.cmd is run again, so the second sentence would not be true.
+      # start until install.cmd is run again, so it is not said (owner's text, 18 December 2026).
       $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
-      if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish.' } else { Say $updateFailText }
-      Say $hint
+      if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish. Run install.cmd again, or tell IT.' }
+      else { Say $updateFailText; Say $hint }
     }
     'remove' { if ($global:ThinClientRemoveChanged) { Say $removeFailText } else { Say $failText; Say $hint } }
     default { if ($undoFailed) { Say $removeFailText } else { Say $failText; Say $hint } }

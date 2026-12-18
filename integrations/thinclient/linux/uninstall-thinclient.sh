@@ -28,14 +28,14 @@ say() { printf '[thin client] %s\n' "$*"; }
 changed=0   # 1 from the first change on
 errlog=''
 log() {
-  if [ "${dry:-0}" = 1 ] || [ -z "$errlog" ]; then say "$*"; return 0; fi
+  if [ "${dry:-0}" = 1 ] || [ -z "$errlog" ]; then local m=${*//TC_DATA/the thin client\'s data}; say "${m//TC_INSTALL/the installer stick}"; return 0; fi
   printf '%s uninstall-thinclient.sh: %s\n' "$(date +%FT%T)" "$*" >> "$errlog" 2>/dev/null || true
 }
 shown=0
 failed_text() {
   shown=1
   if [ "$changed" = 1 ]; then say 'The removal did not finish. Run it again to complete it.'
-  else say 'It did not work. Nothing was changed.'; fi
+  else say 'It did not work. Nothing was changed.'; say 'Run the installer again, or tell IT.'; fi
 }
 die() { log "failed: $*"; failed_text; exit 1; }
 state_dir=/var/lib/thinclient
@@ -265,7 +265,7 @@ rmdir "$state_dir" 2>/dev/null || true
 if [ "$origin" = windows ]; then
   say 'Done. The PC starts Windows as before. The space of the thin client'"'"'s data stays unallocated, and Fast startup is left as it is.'
   if [ "$win_marked" = yes ]; then
-    say 'To give the space back to C: and set Fast startup back: start Windows, open the stick'"'"'s TC_INSTALL drive and'
+    say 'To give the space back to C: and set Fast startup back: start Windows, open the installer stick and'
     say 'run uninstall-thinclient.ps1 as administrator (it finishes what Windows has to do itself).'
   else
     say 'To give the space back to C:: in Windows open Disk Management, right-click C: and choose "Extend Volume".'
@@ -275,8 +275,8 @@ if [ "$origin" = windows ]; then
   say 'Delete the PC'"'"'s node on the private network server.'
 elif [ "$origin" = linux ] && [ "$state" != /var/lib/thinclient/install.json ]; then
   say 'Done. The PC starts its own system as before. Delete its node on the private network server.'
-  say 'This setup was made inside the PC'"'"'s Linux: there, sudo bash uninstall-thinclient.sh (from the stick'"'"'s'
-  say 'TC_INSTALL drive) clears what is left inside that Linux (its record and the boot-order service).'
+  say 'This setup was made inside the PC'"'"'s Linux: there, sudo bash uninstall-thinclient.sh (from the installer'
+  say 'stick) clears what is left inside that Linux (its record and the boot-order service).'
 elif reached entry; then
   say 'Done. The PC starts its own system as before. Delete its node on the private network server.'
 else

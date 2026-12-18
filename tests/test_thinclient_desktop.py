@@ -892,8 +892,8 @@ Write-Host '---- end'
         self.record(stage='regrow-deleted', regrow_offset=self.tc_offset - self.GB)
         screen, code_, calls, log = self.install(answers=['1'], cFails=True)
         self.assertEqual(code_, 2, screen)
-        self.assertEqual(screen[-2:], ['[thin client] The update did not finish.',
-                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertEqual(screen[-2:], ['[thin client] Checking the bundle against SHA256SUMS',
+                                       '[thin client] The update did not finish. Run install.cmd again, or tell IT.'])
 
     def test_the_version_the_pc_starts_decides_not_the_record(self):
         # Owner, 18 December 2026: the record said the bundle's version (v2), but v2's trial in slot B had fallen back

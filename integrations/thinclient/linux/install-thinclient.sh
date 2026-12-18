@@ -100,9 +100,10 @@ phase=check
 fail_text='It did not work. Nothing was changed.'
 update_fail_text='The update did not finish. The thin client still starts its previous version.'
 remove_fail_text='The removal did not finish. Run it again to complete it.'
+hint='Run the installer again, or tell IT.'   # the next step after the general and the update text (owner, 18 Dec)
 errlog=$state_dir/install-errors.log
 log() {
-  if [ "$dry" = 1 ]; then say "$*"; return 0; fi
+  if [ "$dry" = 1 ]; then local m=${*//TC_DATA/the thin client\'s data}; say "${m//TC_INSTALL/the installer stick}"; return 0; fi
   { mkdir -p "$state_dir" && printf '%s install-thinclient.sh: %s\n' "$(date +%FT%T)" "$*" >> "$errlog"; } 2>/dev/null || true
 }
 tc_mnt='' esp_tmp='' menu=''
@@ -127,6 +128,7 @@ fail() {
   fi
   cleanup
   say "$text"
+  [ "$text" = "$remove_fail_text" ] || say "$hint"
   exit 1
 }
 trap 'fail "A command failed (line $LINENO)."' ERR
@@ -607,7 +609,7 @@ if [ "$dry" = 1 ]; then data_uuid='0000-0000'; else
 fi
 sed -i "s/@DATA_UUID@/$data_uuid/g" "$menu"
 say "Copying the system files to the thin client's data"
-if [ "$dry" = 1 ]; then tc_mnt='<TC_DATA mounted>'; say "[dry-run] would mount $part"; else tc_mnt=$(mktemp -d /run/thinclient-data.XXXXXX); mount "$part" "$tc_mnt"; fi
+if [ "$dry" = 1 ]; then tc_mnt="<the thin client's data>"; say "[dry-run] would mount $part"; else tc_mnt=$(mktemp -d /run/thinclient-data.XXXXXX); mount "$part" "$tc_mnt"; fi
 run mkdir -p "$tc_mnt/live"
 run cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/live/"
 # P221: a release stick's bundle carries the signed list and the release-stick mark in live/; with the mark, a slot whose
@@ -620,7 +622,7 @@ run cp "$bundle/version" "$tc_mnt/version"
 run cp "$bundle/version" "$tc_mnt/live/version"
 # The boot state the menu and the updates keep (as on the stick): slot A is /live, slot B /live-b. grub's format:
 # exactly 1024 bytes, padded with '#'.
-if [ "$dry" = 1 ]; then say '[dry-run] would write the boot state (slot A) to TC_DATA/grubenv'; else
+if [ "$dry" = 1 ]; then say '[dry-run] would write the boot state (slot A) to the thin client'"'"'s data'; else
   { printf '# GRUB Environment Block
 slot=A
 trial=
@@ -635,7 +637,7 @@ fi
 run dd if=/dev/zero of="$tc_mnt/vault.img" bs=1M count=64 status=none
 # systemd-boot's line for the thin client (P223), with this PC's TC_DATA ID
 run mkdir -p "$tc_mnt/loader/entries"
-if [ "$dry" = 1 ]; then say '[dry-run] would write tc-z1-good-A.conf to TC_DATA/loader/entries'; else
+if [ "$dry" = 1 ]; then say '[dry-run] would write systemd-boot'"'"'s line to the thin client'"'"'s data'; else
   sd_entry A "$data_uuid" "$version" '' > "$tc_mnt/loader/entries/tc-z1-good-A.conf"; fi
 printf '' | write_file "$tc_mnt/wifi-name"
 run sync

@@ -113,6 +113,13 @@ DESK_USER = 'tcdesk{}'
 AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
 BT_PORT = 'in.unformat.bt'        # the desk's Bluetooth channel (tcbt.PORT): the PC's controller, while lent to it
 BLUETOOTH_ASKS = ('want', 'done')   # what a desk may say about the shared Bluetooth
+# P295 (owner, 18 December 2026: "approval per desk is not necessary"): a desk asks its host for its private-network
+# key ({"join": "want"}) and, on a Universal Client, for the PC's enrolment ({"enrol": "want"}); the host answers on the
+# same channel. The host gets the key from the desks' keys service (thinclient_desks.py) through the sign-in gate.
+DESK_ASKS = ('join', 'enrol')
+DESK_KEYS_PORT = 8088             # the sign-in gate's port for the desks' keys (integrations/headscale, policy.hujson)
+DESK_KEYS_TIMEOUT = 20            # seconds for one ask to the service
+DESK_SYNC_SECONDS = 3600          # the host tells the service which desks it has at every join and this often
 TABLE = 'thinclient_host'
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
@@ -892,8 +899,8 @@ def prompt_for(seats, devices):
 def parse_agent_line(line, desk):
     """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
     its first page is up (ready), that it is shutting down by itself (stopping), that its sign-in page wants the PC's
-    Bluetooth or is done with it (bluetooth: want, done). Nothing else: the host has its own settings and update
-    address."""
+    Bluetooth or is done with it (bluetooth: want, done), that it needs its private-network key or the PC's enrolment
+    (join, enrol: want; P295). Nothing else: the host has its own settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -909,6 +916,8 @@ def parse_agent_line(line, desk):
         return 'stopping', True
     if kind == 'bluetooth' and value in BLUETOOTH_ASKS:
         return 'bluetooth', value
+    if kind in DESK_ASKS and value == 'want':     # P295: the desk's key, or the PC's enrolment
+        return kind, 'want'
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''

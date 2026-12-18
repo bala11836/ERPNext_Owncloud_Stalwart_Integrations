@@ -57,8 +57,9 @@ RESTART = {                # what each group of changed files needs
     # P279: the build VM takes the same keys: whether it is offered (at least one key) is decided again.
     'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service'],
               ['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
-    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts.
-    'host': [],
+    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts. P295: the PC keeps it on
+    # TC_DESKS at once, also while it runs one desk, so the next start decides with it.
+    'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],
 }
 
 

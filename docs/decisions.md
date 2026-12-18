@@ -11314,3 +11314,45 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### Thin clients: a multi-desk PC's desks join with keys the PC gets for them, never with codes — P295 (owner, 18 December 2026)
+
+- **What:** a PC with several desks (P281) is approved once with its own code, as before. Its desks no longer show a
+  first-start page or an approval code: a desk asks its PC over its channel for a key (and, on a Universal Client,
+  for the PC's enrolment); the PC asks the desks' keys service (`integrations/headscale/thinclient_desks.py`) through
+  the sign-in gate on the private network; the service gives a single-use, 10-minute, `tag:thinclient` key for that
+  PC's desk N only; the desk joins with it as `<PC>-d<N>`. Desks the PC no longer has (fewer desks, or no longer a
+  host) and the desks of a PC whose node is gone are deleted by the service. A new PC or a new stick still shows its
+  one approval code. Replaces P281's "each desk with its own first-start page and approval" (17 December 2026).
+- **Why:** owner, 18 December 2026: "yes, build it for next update. purpose of approval is to bind the usb.key.
+  approval per desk is not necessary". On the old PC, after the multi-desk release, desk 1 asked for its own code and
+  became a separate approved node.
+- **How the PC is known:** only by its private-network address. The gate passes the PC's connection to the service with
+  a PROXY protocol line; the address is the node's own (WireGuard), and the service looks it up in Headscale's node
+  list: exactly `tag:thinclient`, a thin client's name, not expired, not itself a desk. The request carries only a desk
+  number, never a PC's name, so no one asks for another PC's desk. Considered and set aside: a token kept on the PC
+  (a second secret to protect and rotate when the node's own address already proves it); the desk asking the server
+  itself (a desk has no private network before its key; the host's firewall keeps desks off the PC's private network).
+- **Limits:** a key a PC may get per hour (6) and per day in all (200), desks 1 to 4. A stolen unused key gives one
+  `tag:thinclient` node for at most 10 minutes; the service finds it by its key and counts it as that PC's desk, so the
+  PC's next sync deletes what it does not have.
+- **A desk approved before P295** (the old PC's desk 1): it has no desk name kept, so it asks for a key and logs in
+  again with it on its own machine key; Headscale keeps the node (its number and address) and the service renames it.
+  Checked on the test trial (v0.29.8) on 18 December 2026: the same node, its key and hostname updated.
+- **Accepted by the owner (18 December 2026):** any approved thin client may ask for up to 4 desk keys named after
+  itself (host mode cannot be proved from outside; the nodes have no more rights than the PC and its next report
+  deletes the ones it does not have). The server side goes live before the thin-client update that carries the desks'
+  side.
+- **Fixed with it (owner, 18 December 2026):** a PC that ran one desk because of its kept host settings
+  (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
+  brought the desks back. The PC now keeps its host settings every time the settings service applies them
+  (`thinclient-host keep-settings`), host or not.
+- **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
+  new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
+  client shows before it has joined).
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/headscale/README.md` "The desks' keys (P295)";
+  `thinclient_desks.py`, `systemd/headscale-thinclient-desks.service`, `signin-gate-nginx.conf`,
+  `signin-gate.compose.yml`, `policy.hujson`; thin client `tcdesks.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, `thinclient-tailnet`, `thinclient-enrol`, `thinclient-desk.service`, `thinclient-tailnet.service`;
+  tests `tests/test_thinclient_desk_keys.py`. AI-assisted by Claude Code.

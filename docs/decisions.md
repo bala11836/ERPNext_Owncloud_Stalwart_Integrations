@@ -11780,3 +11780,76 @@ check themselves in keep their existing workflows.
 - **Where:** `AGENTS.md` ("Phone app: one plan a week, agreed by all, then full speed"); SOP `docs/sop/work-items.md`
   (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
   Code.
+
+### Phone key: the app checks its own key before sending (#408) — P301 (owner, 16 and 19 December 2026)
+
+- **Why:** the sign-in service refused the phone's new key at enrolment ("Could not verify attestation statement
+  signature (Android Key)"). The cause was in the app: an earlier fingerprint question's answer reached the new key's
+  question, so the attestation was signed with the wrong key. Separately, a slow first answer of the enrolment flow
+  was cut off at 20 seconds after the invitation had been spent, and the forward-auth gate refused its own cookie
+  sent back quoted.
+- **Decision (agent design, accepted by the owner by name on 16 December 2026; the cookie rule from the owner's review
+  of 19 December 2026):**
+  - one fingerprint question at a time: an answer is used only with the question's own key, else it signs nothing
+    ("The fingerprint answered an earlier question, so nothing was used. Try again."); a second tap on Make my key
+    within 1.5 seconds is ignored, a later one drops the open question and its key;
+  - the self-check: before anything is kept or sent, the app runs the sign-in service's own signature and leaf-key
+    checks on the new key's attestation; loose DER of a valid r and s is re-encoded;
+  - one remake: a key that fails is deleted and one new key is made ("Make your key again"); a second failure stops
+    with nothing kept or sent;
+  - each enrolment step waits up to 60 seconds (connection, each read, the whole answer); each step logs one line in
+    fixed words, never an address, value, code or cookie;
+  - cookies: kept as plain cookies and sent as `name=value`; a cookie goes only to its exact host or to a host below
+    its domain on a dot boundary, never to a host whose name only ends with another's; the `X-authentik-CSRF` value
+    comes from a cookie chosen the same way.
+- **Alternatives set aside:** sending the key and letting the server refuse it (spends the invitation for nothing);
+  any number of remakes (a phone whose key store is broken would ask for fingerprints without end); java.net's own
+  cookie domain matching (it accepts a bare suffix, on OpenJDK and on Android alike).
+- **Not changed:** the key store and StrongBox settings, the strong-fingerprint-only policy, TLS and the other limits.
+- **Open:** the four screen texts (`AppKey.MAKE_AGAIN`, `AppKey.MAKE_AGAIN_WHAT`, `AppKey.SELF_CHECK`,
+  `PhoneLock.EARLIER`) wait for the owner's agreement (table on #408). Work item P301, given by the owner on 19 December 2026.
+- **Where:** `mobile-native/app`: `AppKey.kt` (`makeChecked`), `PhoneLock.kt`, `SignUp.kt`,
+  `KeyFlow.kt`, `HttpTransport.kt` (`hop`, `keepCookies`, `sessionCookies`, `cookieHeader`), `core` `AttestationCheck` (`WebAuthn.kt`) and `CallLimits.ENROL`;
+  tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
+  `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
+  Claude Code.
+
+### Thin clients: each desk enrols with its own approval code by default; the desks' keys service is optional and off — P295 (owner, 19 December 2026)
+
+- **Why:** the desks' keys service (P295, 18 December 2026) makes each desk's key with a Headscale API key. That key
+  has full control of the private network and would have to be kept on the server. The owner refused to keep it on
+  the production server (19 December 2026): one-time approval per desk instead.
+- **Decision:** a new signed setting `host.desk_keys`, `true` or `false`, default `false`.
+  - **False (the default):** nothing on the PC contacts the service: the host does not ask it for keys, does not
+    retry, does not report its desks (`thinclient-desks-sync.service` says "not used" and ends), and says so in one
+    line when the host service starts. Each desk enrols by itself as before P295: the existing approval-code page on
+    its own monitor until an administrator approves it, then its saved node at every later start, with no code. Its
+    node keeps the name every thin client gets (`<prefix>-<six characters>`); `<PC>-d<N>` is a name only the service
+    gives, and a desk cannot be told its PC's node name without more code on the channel. The node of a removed desk
+    is deleted by the administrator.
+  - **Kept from P295 in both cases:** a desk takes the PC's enrolment (the company's server) from its PC over its
+    channel, so it shows no first-start page; that needs no service. Also the host settings kept while the PC runs
+    one desk.
+  - **True:** P295 as built and tried on the trial, unchanged.
+- **How the desk knows:** the PC starts a desk with `tc_desk_keys=1` on its kernel line only when the setting is on;
+  the desk decides at its join. Chosen over an answer on the channel, so that with the setting off a desk depends on
+  nothing from its PC to show its code. The setting applies when a desk starts (restart the PC after a change). A
+  desk that still asks for a key after it was switched off is named once in the journal and the service is not asked.
+- **Older images and old files:** a settings file without the name means `false`. The signed file carries
+  `host.desk_keys` only when it is `true` (the `host` group is left out at its defaults), so no released image meets
+  it while it is off. If it were published as `true`, a released image leaves the unknown name out, says so in its
+  journal and takes the rest of the file (P222; checked in the 18 December release's `tcsettings.merged` and
+  `thinclient-settings`); it is not refused. The copy the PC keeps on TC_DESKS holds the name only when it is on, so
+  an earlier image started again still reads that copy.
+- **Not changed:** every screen text (no new text: a desk shows the existing approval-code page); the PC's own
+  approval; the server code of the desks' keys service, which stays in the repository for a server where keeping the
+  key is accepted.
+- **Replaces:** "a desk never shows the approval page" (P295, 18 December 2026) as the default; it now holds only with
+  `host.desk_keys: true`.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/thinclient/README.md` (settings);
+  `integrations/headscale/README.md` "The desks' keys (P295): optional, off by default"; thin client `tcsettings.py`
+  (`DEFAULTS['host']['desk_keys']`, `host_errors`), `tchost.py` (`desk_cmdline`, `HOST_ONLY_KEYS`), `tcdesks.py`
+  (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
+  `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
+  (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.

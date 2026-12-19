@@ -98,5 +98,14 @@ fun signedOut(
     else -> Welcome.Asked(signup, words ?: Signup.words(signup))
 }
 
+/**
+ * b121, test builds only ([invitations]): an administrator's invitation link waiting ([offered]) is shown in place of
+ * the signed-out Welcome screens. Only in place of [Welcome.NeedsSignIn] (the door's [screen] before [signedOut]: never
+ * over Unlock, a lost key or "update the app"), only when the phone can sign up ([ready]), never while a key is being
+ * made ([enrolling]) and never on a phone that holds its key ([hasKey]: its invitation page has no button there).
+ */
+fun inviteInstead(screen: Welcome?, invitations: Boolean, ready: Boolean, offered: Boolean, enrolling: Boolean, hasKey: Boolean): Boolean =
+    invitations && screen is Welcome.NeedsSignIn && ready && offered && !enrolling && !hasKey
+
 /** W6. */
 const val NOT_HERE = "The company system says your key was made, but this phone does not hold it. Ask for access again."

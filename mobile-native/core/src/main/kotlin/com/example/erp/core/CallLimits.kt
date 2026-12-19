@@ -56,6 +56,13 @@ object CallLimits {
         return minOf(FILE_CAP_MS, FILE_BASE_MS + bytes.coerceAtLeast(0) / floor * 1000)
     }
 
+    /**
+     * b121: the name a key enrolment's step to the sign-in service is limited by (never a server method name): [SAVE_MS].
+     * The invitation is used once at the service's first answer; an answer lost at [READ_MS] (Samsung, 16 Dec, twice)
+     * spent it with its session cookie, and the retry was told "Invalid invite". To be tuned on the test sign-in service.
+     */
+    const val ENROL = "enrol-step"
+
     /** The name a mail request is limited by; never a server method name. */
     const val MAIL = "jmap"
 
@@ -63,7 +70,7 @@ object CallLimits {
     fun totalMs(method: String, save: Boolean): Long? = when {
         method == FacePhone.DOWNLOAD -> null
         method == MAIL -> MAIL_MS
-        save || method == SignIn.TOKEN -> SAVE_MS
+        save || method == SignIn.TOKEN || method == ENROL -> SAVE_MS
         else -> READ_MS
     }
 }

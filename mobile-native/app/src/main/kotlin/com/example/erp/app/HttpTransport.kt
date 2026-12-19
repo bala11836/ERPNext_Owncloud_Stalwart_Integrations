@@ -100,7 +100,7 @@ open class HttpTransport(
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
+    internal open fun open(uri: URI, signIn: Boolean = false): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
         // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
@@ -117,7 +117,7 @@ open class HttpTransport(
      * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
      * Null: no answer (no connection, a timeout, an address that is not one of the two).
      */
-    fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null): Page? {
+    open fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
         val uri = try {
             URI(address)
         } catch (e: java.net.URISyntaxException) {
@@ -131,21 +131,24 @@ open class HttpTransport(
         } catch (e: IllegalArgumentException) {
             return null
         }
-        return bounded(limit("", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
+        // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
+        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
     }
 
-    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?): Page? {
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean): Page? {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_MS
-            connection.readTimeout = READ_MS
+            // b121: an enrolment's step waits as long for its connection and each read as its total ([CallLimits.ENROL]):
+            // a slow service is never cut by the shorter per-read limit before it (bounded still caps the whole hop).
+            connection.connectTimeout = if (enrol) CallLimits.SAVE_MS.toInt() else CONNECT_MS
+            connection.readTimeout = if (enrol) CallLimits.SAVE_MS.toInt() else READ_MS
             connection.useCaches = false
             // JSON for every step, as the owner's reference client (p82/android-key-reference) does against the same service.
             connection.setRequestProperty("Accept", "application/json")
-            jar.get(uri, emptyMap())["Cookie"]?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("Cookie", it.joinToString("; ")) }
+            cookieHeader(jar, uri)?.let { connection.setRequestProperty("Cookie", it) }
             if (json != null) {
-                jar.cookieStore.get(uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
+                sessionCookies(jar, uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
                 val bytes = JSONObject(json).toString().toByteArray()
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.doOutput = true
@@ -160,7 +163,7 @@ open class HttpTransport(
             val status = connection.responseCode
             // Past the limit nothing of a late answer is kept in the session.
             gate.pass(body = false)
-            jar.put(uri, connection.headerFields)
+            keepCookies(jar, uri, connection.headerFields)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
             // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
             val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
@@ -850,6 +853,38 @@ internal fun jsonOf(value: Any?): Any = when (value) {
     is List<*> -> JSONArray().apply { value.forEach { put(jsonOf(it)) } }
     else -> value
 }
+
+/**
+ * b124: a session's cookies kept from one answer of [HttpTransport.hop]. java.net reads a Set-Cookie with Max-Age and no
+ * Expires (the ERP gate's `authentik_proxy_*`) as an RFC 2965 cookie and then sends it back quoted with `$Version`,
+ * `$Path` and `$Domain`; the gate keeps the quotes as part of the value and refuses its own cookie ("auth callback
+ * without a valid session cookie"). Every cookie is kept as a plain one, so [cookieHeader] sends `name=value` (RFC 6265).
+ */
+internal fun keepCookies(jar: java.net.CookieManager, uri: URI, headers: Map<String, List<String>>) {
+    jar.put(uri, headers)
+    jar.cookieStore.cookies.forEach { it.version = 0 }
+}
+
+/**
+ * b124, the owner's review of 19 Dec 2026: the cookies [uri] may receive from the session [jar]. java.net's own domain
+ * rule for a plain cookie (OpenJDK's Netscape rule, Android's RFC 2965 one) takes a bare suffix, so a host whose name
+ * ends with another host's name would receive its cookies. Here a cookie's domain must be the exact host, or end the
+ * host on a dot boundary; its path must start the request's path, and a Secure cookie goes over https only. Most
+ * specific path first, as RFC 6265 orders them.
+ */
+internal fun sessionCookies(jar: java.net.CookieManager, uri: URI): List<java.net.HttpCookie> {
+    val host = uri.host?.lowercase() ?: return emptyList()
+    val path = uri.rawPath.orEmpty().ifEmpty { "/" }
+    return jar.cookieStore.get(uri).filter { c ->
+        val domain = c.domain?.lowercase()?.removePrefix(".")
+        domain != null && (host == domain || host.endsWith(".$domain")) &&
+            path.startsWith(c.path ?: "/") && (!c.secure || uri.scheme.equals("https", ignoreCase = true))
+    }.sortedByDescending { it.path?.length ?: 0 }
+}
+
+/** b124: the Cookie header for [uri] from the session [jar] ([sessionCookies]), `name=value; ...`; null for none. */
+internal fun cookieHeader(jar: java.net.CookieManager, uri: URI): String? =
+    sessionCookies(jar, uri).joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() }
 
 /** What one face file request ended with ([HttpTransport.fetch]). */
 sealed interface Fetched {

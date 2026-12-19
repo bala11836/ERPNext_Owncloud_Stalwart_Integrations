@@ -95,8 +95,10 @@ build(){   # REF [--fresh-base]
   local opts; opts=$(sed -n 's/^== squashfs (\(.*\))$/\1/p' "$blog" | head -1)
   [ -n "$opts" ] || opts='-comp zstd -Xcompression-level 19 -b 1M'
   log "test addition (TEST only; part B replaces it)"; test_addition "$TC_OUT/$v" "$opts"
-  log "unsigned stick (install.tar, boot.tar), test-signed list, signed stick"
-  (cd "$src" && $L integrations/thinclient/stick_in_container.sh --out "$TC_OUT" --version "$v") > "$TC_WORK/stick-unsigned-$v.log" 2>&1 < /dev/null \
+  log "install bundle and boot set (install.tar, boot.tar), test-signed list, signed stick"
+  # P303: only the bundle and the boot set before the list is signed, when this source's stick step has --bundle-only
+  local bundle=(); grep -q -- '--bundle-only' "$src/integrations/thinclient/stick_in_container.sh" && bundle=(--bundle-only)
+  (cd "$src" && $L integrations/thinclient/stick_in_container.sh --out "$TC_OUT" --version "$v" "${bundle[@]}") > "$TC_WORK/stick-unsigned-$v.log" 2>&1 < /dev/null \
     || die "unsigned stick (log $TC_WORK/stick-unsigned-$v.log)"
   rm -f "$TC_OUT/$v/stick.img" "$TC_OUT/$v/stick.img.sha256"; mkdir -p "$TC_WORK/list-$v"
   GNUPGHOME=$TC_GNUPGHOME python3 "$src/integrations/thinclient/stick_manifest.py" --out "$TC_OUT" --version "$v" --gpg-key "$TC_GPG_KEY" >/dev/null

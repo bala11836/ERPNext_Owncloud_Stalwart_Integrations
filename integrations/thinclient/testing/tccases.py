@@ -417,6 +417,10 @@ def answer_prompts(p, label, deadline, answers=None, every=5.0):
                     p.type(word)
                 break
         if last in ('takeout', 'done', 'notdone'):
+            # "Take the stick out" follows both "Done." and "Not done (see above).": the same screen says which
+            if last == 'takeout':
+                last = ('notdone' if re.search(r'not done', t) else
+                        'done' if re.search(r'^\W*(\[thin client\]\s*)?done\.', t, re.M) else 'takeout')
             return last
         time.sleep(every)
     return last

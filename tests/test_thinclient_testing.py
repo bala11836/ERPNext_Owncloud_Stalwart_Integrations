@@ -437,6 +437,24 @@ class CasesTest(unittest.TestCase):
             run.run_case('addon-off')
         self.assertIn('\taddon-off\tnot run\tno test add-on', Path(run.results).read_text())
 
+    def test_take_the_stick_out_says_done_or_not(self):
+        class P:
+            def __init__(self, text):
+                self.text = text
+
+            def read_screen(self, label):
+                return self.text
+
+            def say(self, msg):
+                pass
+
+            def type(self, word):
+                pass
+        done = 'Done.\nDone. Take the stick out and restart the PC\nTake the stick out, then press Enter to restart'
+        notdone = 'Not done (see above).\nTake the stick out, then press Enter to restart the PC.'
+        self.assertEqual(tccases.answer_prompts(P(done), 's', 5, every=0), 'done')
+        self.assertEqual(tccases.answer_prompts(P(notdone), 's', 5, every=0), 'notdone')
+
     def test_a_cases_disks_go_when_it_ends(self):
         run = self.run_with()
         disks = os.path.join(run.work, 'disks')

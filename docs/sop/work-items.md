@@ -22,8 +22,10 @@ redundant or irrelevant.
 
 ## Steps
 
-0. **Phone app: agreed by both first** (owner, 19 December 2026; P300). A proposal for the phone app (what, why, who
-   asked, roughly how big, what it touches) is posted on the working thread. The owner's agent reviews it (needed?
+0. **Phone app: agreed by both first** (owner, 19 December 2026; P300). A proposal for the phone app is posted on the working
+   thread in two parts: the problem or objective (what is wrong or missing, for whom, which objective it serves), then
+   the proposed solution (what, roughly how big, what it touches, who asked). Both are discussed thoroughly, problem
+   first. The owner's agent reviews it (needed?
    something we already run? a smaller change, a setting, another place? cost and risk?) and tells the owner it agrees
    or disagrees, with the better way if any. The item is opened only when the owner's agreement and the MD's (in the
    MD's own words on the thread) are both recorded, each with date and words; until then nobody works on it. A

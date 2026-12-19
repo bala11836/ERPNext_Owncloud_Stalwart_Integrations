@@ -64,11 +64,14 @@ MD both agree a piece of work before it gets a work item, and nobody (person or 
 starts work on it before that. In the owner's words: "its not like whose go / as far as mobile app is concerned, both has to agree before one p item is registered and anybody starts woring on it". Why: "this way we can consolidate our position, efforts and we will not drift off our objectives".
 
 1. **Propose, don't build.** A new feature, screen, server call, setting or change of behaviour starts as a proposal on
-   the working thread (issue #225): what it is, why, who asked, roughly how big, and what it touches. No branch, pull
-   request or build yet.
+   the working thread (issue #225), in two parts: **the problem or objective** (what is wrong or missing, for whom, how
+   we know, and which of our objectives it serves), then **the proposed solution** (what it is, roughly how big, what it
+   touches, who asked). No branch, pull request or build yet.
 2. **The owner's agent reviews it first** ("what the agent is proposing, review and think about any better ways of doing it / bring it to me of your agreemen or disagreement / then it goes to build"): whether it is needed, whether something we already run does it,
    whether a smaller change, a setting or another place would do better, and what it costs and risks. It brings the
-   owner a plain agreement or disagreement, with the better way if there is one.
+   owner a plain agreement or disagreement, with the better way if there is one. Problem and solution are discussed
+   thoroughly, in that order ("we discuss thoroughly about the problem or objective and the solution", owner,
+   19 December 2026): first whether the problem is real and worth solving, then whether this is the best solution.
 3. **Both agree, by name.** The MD's agreement is posted on the thread in the MD's own words; the owner gives theirs
    to the owner's agent. A general approval ("the MD approved", "go with your recommendations") does not open a new
    item. Neither side's agreement alone is enough.

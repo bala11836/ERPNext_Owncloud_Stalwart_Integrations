@@ -1030,6 +1030,13 @@ changes them in the site form or from the phone with `zone_settings`):
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
 | `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
 | `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
+| `drawn_needs_site_confirm` (P298) | on (`1`; also for a site saved before P298) | `1`, `0` | a zone drawn on the map counts for attendance only once confirmed on site (a corner walk, or a check-in inside it by its drawer or a project manager); off: it counts once approved |
+
+**Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
+made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
+`custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
+is kept, never the token) and `max_mb` (default 32, 1–256, the largest file taken). Tests: `tests/test_site_map.py`,
+`tests/test_site_map_maker.py` (offline, no network).
 
 ## Tests
 

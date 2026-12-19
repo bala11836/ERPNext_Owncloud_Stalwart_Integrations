@@ -1,0 +1,21 @@
+# The site map maker's packages (P298), pinned; checked 19 December 2026: official PyPI projects, licence files read,
+# no open advisory for these versions in OSV. Python 3.12 or newer (rasterio 1.5 needs it). Install in its own venv:
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# rasterio: BSD-3-Clause; https://pypi.org/project/rasterio/ , https://github.com/rasterio/rasterio
+#   its wheels bundle GDAL 3.12.2 (MIT), PROJ 9.8.1 (MIT), libcurl 8.20.0 (curl licence)
+rasterio==1.5.2
+# numpy: BSD-3-Clause (bundled parts 0BSD, MIT, Zlib, CC0-1.0); https://pypi.org/project/numpy/ , https://github.com/numpy/numpy
+numpy==2.5.5
+# Pillow: MIT-CMU; https://pypi.org/project/pillow/ , https://github.com/python-pillow/Pillow
+pillow==13.0.0
+# rasterio's own dependencies, pinned so a rebuild is the same:
+# affine: BSD-3-Clause; https://github.com/rasterio/affine
+affine==3.0.1
+# attrs: MIT; https://github.com/python-attrs/attrs
+attrs==26.1.0
+# certifi: MPL-2.0 (the CA bundle, used unchanged); https://github.com/certifi/python-certifi
+certifi==2026.11.20
+# click: BSD-3-Clause; https://github.com/pallets/click
+click==8.5.1
+# pyparsing: MIT; https://github.com/pyparsing/pyparsing
+pyparsing==3.3.4

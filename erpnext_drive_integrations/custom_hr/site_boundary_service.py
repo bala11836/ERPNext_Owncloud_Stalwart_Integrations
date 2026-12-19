@@ -237,9 +237,11 @@ def cancel_token(token):
 
 
 @frappe.whitelist(methods=['POST'])
-def start(site, token=None, zone=None):
+def start(site, token=None, zone=None, confirm=None):
     """Open a recording session for the site. The admin, or the holder of a valid invitation for it. With `zone`, the
-    walk is a new zone of the site (P215): its name is checked now, and the boundary's lock does not apply."""
+    walk is a new zone of the site (P215): its name is checked now, and the boundary's lock does not apply. With
+    `confirm` (P298), the name of a zone drawn on the map and not yet confirmed on site: the walk confirms it and its
+    walked corners replace the drawn ones."""
     require_signed_in()
     user = frappe.session.user
     try:
@@ -268,12 +270,17 @@ def start(site, token=None, zone=None):
         if not admin and not invitation:
             raise RuleError('Only the admin, or someone the admin invited, may record this site boundary.',
                             'not_allowed')
+        if zone not in (None, '') and confirm not in (None, ''):
+            raise RuleError('A walk either records a new zone or confirms a drawn one.', 'zone_invalid')
+        if confirm not in (None, ''):
+            from erpnext_drive_integrations.custom_hr import site_zones
+            confirm = site_zones.confirmable(site, confirm)
         if zone not in (None, ''):
             from erpnext_drive_integrations.custom_hr import site_zones
             zone = site_zones.check_new_label(site, zone)
         current = frappe.db.get_value(BOUNDARY, {'site': site}, ['name', 'set_on'], as_dict=True)
         lock = values()['lock_hours']
-        if current and not zone and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
+        if current and not zone and not confirm and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
             raise RuleError(f'This boundary was set less than {lock} hours ago; only the admin may change it now.',
                             'boundary_locked')
         other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'], as_dict=True,
@@ -286,7 +293,7 @@ def start(site, token=None, zone=None):
         return busy()
     session = _saved(frappe.get_doc(dict(doctype=SESSION, site=site, recorded_by=user, status='Open',
                                          started_at=now_datetime(), token=invitation.name if invitation else None,
-                                         zone_label=zone or None)))
+                                         zone_label=zone or None, confirms_zone=confirm or None)))
     session.insert(ignore_permissions=True)
     # The invitation stays open until its recording is accepted (`close`; NP-2): after a refusal, a cancel or an
     # idle end the invited person walks again with it, until it expires.
@@ -405,6 +412,8 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
         doc.status, doc.refusal_code, doc.closed_at = 'Refused', error.code, now_datetime()
         _saved(doc).save(ignore_permissions=True)
         return refuse(error)
+    if doc.get('confirms_zone'):
+        return _close_confirm(doc, kept, area, reason, invitation)
     if doc.get('zone_label'):
         return _close_zone(doc, kept, area, reason, invitation)
     previous = points_for(doc.site)
@@ -457,6 +466,30 @@ def _close_zone(doc, kept, area, reason=None, invitation=None):
         _tell(invitation, False)
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1), 'zone': zone.name,
             'zone_status': zone.status}
+
+
+def _close_confirm(doc, kept, area, reason=None, invitation=None):
+    """P298: a corner walk confirms the drawn zone it names (site_zones.confirm_by_walk). The zone decided, retired or
+    confirmed meanwhile, or the walk too far from the site, refuses the walk (closed as refused; the invitation stays
+    open)."""
+    from erpnext_drive_integrations.custom_hr import site_zones
+    frappe.db.get_value('Field Site', doc.site, 'name', for_update=True)
+    try:
+        site_zones.check_distance(doc.site, *site_zones.centroid(kept))
+        zone = site_zones.confirm_by_walk(doc.site, doc.confirms_zone, frappe.session.user, kept, area, doc.name,
+                                          reason)
+    except RuleError as error:
+        doc.status, doc.refusal_code, doc.closed_at = 'Refused', error.code, now_datetime()
+        _saved(doc).save(ignore_permissions=True)
+        return refuse(error)
+    doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
+    _saved(doc).save(ignore_permissions=True)
+    if invitation:
+        invitation.status, invitation.used_session = 'Used', doc.name
+        _saved(invitation).save(ignore_permissions=True)
+        _tell(invitation, False)
+    return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1), 'zone': zone.name,
+            'zone_status': zone.status, 'site_confirmed': True}
 
 
 @frappe.whitelist(methods=['POST'])

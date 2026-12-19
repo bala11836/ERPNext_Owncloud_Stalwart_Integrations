@@ -9,6 +9,11 @@
     "zone_label",
     "shape",
     "status",
+    "source",
+    "site_confirmed",
+    "confirmed_by",
+    "confirmed_on",
+    "confirmed_how",
     "center_latitude",
     "center_longitude",
     "radius_m",
@@ -52,6 +57,42 @@
       "options": "Proposed\nApproved\nRejected\nRetired",
       "reqd": 1,
       "in_list_view": 1
+    },
+    {
+      "fieldname": "source",
+      "label": "Made by",
+      "fieldtype": "Select",
+      "options": "\nwalked\ncircle\ndrawn",
+      "read_only": 1,
+      "description": "P298: walked on site, a circle, or drawn on the map. Empty on zones from before P298 (a polygon was walked)."
+    },
+    {
+      "fieldname": "site_confirmed",
+      "label": "Confirmed on site",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "description": "P298: a drawn zone is confirmed by a corner walk or a check-in inside it by its drawer or a project manager."
+    },
+    {
+      "fieldname": "confirmed_by",
+      "label": "Confirmed by",
+      "fieldtype": "Link",
+      "options": "User",
+      "read_only": 1
+    },
+    {
+      "fieldname": "confirmed_on",
+      "label": "Confirmed on",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "confirmed_how",
+      "label": "Confirmed how",
+      "fieldtype": "Select",
+      "options": "\nwalk\ncheck_in",
+      "read_only": 1
     },
     {
       "fieldname": "center_latitude",

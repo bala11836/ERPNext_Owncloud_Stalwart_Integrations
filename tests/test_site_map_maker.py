@@ -1,0 +1,317 @@
+"""P298: the site map maker (tools/site_map/make_site_map.py), offline. No network: Earth Search, the building
+footprints and the server are a tiny fixture (tests/fixtures/site_map) and a patched urlopen; the picture reader is a
+Pillow stand-in, so neither rasterio nor numpy is needed.
+
+These checks fail if a tile lands at the wrong place on the PMTiles Hilbert curve, if the header or the directory
+breaks the PMTiles v3 layout (read back here by a small reader of our own, written from the specification), if the
+newest clear scene is not the one chosen, if a cloudy scene, one without a true-colour picture or one the server
+already has is chosen, if "nothing newer" does not keep the current map (no upload), if the box or its tiles are
+wrong, if the Copernicus sentence with the scene's year or the building and ground credits are missing, if buildings
+outside the box or unmeasured heights get in, if the upload sends the token anywhere but its header, goes over plain
+http to another machine, or takes the token from the command line, or if a zoom above 16 is accepted.
+"""
+import contextlib
+import gzip
+import importlib.util
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+FIXTURES = ROOT / 'tests' / 'fixtures' / 'site_map'
+SPEC = importlib.util.spec_from_file_location('make_site_map', ROOT / 'tools' / 'site_map' / 'make_site_map.py')
+m = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(m)
+
+TOKEN = 't' * 40
+BOX = m.bbox_from_center(17.4, 78.4, 2.0)
+
+
+def stac():
+    return json.loads((FIXTURES / 'stac-search.json').read_text(encoding='utf-8'))['features']
+
+
+def read_varint(data, at):
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
+
+
+def read_pmtiles(data):
+    """A minimal reader from the v3 specification: header, root directory, metadata, tiles by tile ID."""
+    fields = struct.unpack('<7sB11QBBBBBBiiiiBii', data[:127])
+    (magic, version, root_at, root_len, meta_at, meta_len, leaf_at, leaf_len, data_at, data_len, addressed, entries,
+     contents, clustered, internal, compression, tile_type, min_z, max_z, w, s, e, n, centre_z, cx, cy) = fields
+    raw = gzip.decompress(data[root_at:root_at + root_len])
+    count, at = read_varint(raw, 0)
+    ids, last = [], 0
+    for _ in range(count):
+        delta, at = read_varint(raw, at)
+        last += delta
+        ids.append(last)
+    runs, lengths, offsets = [], [], []
+    for target in (runs, lengths):
+        for _ in range(count):
+            value, at = read_varint(raw, at)
+            target.append(value)
+    for i in range(count):
+        value, at = read_varint(raw, at)
+        offsets.append(offsets[i - 1] + lengths[i - 1] if value == 0 and i else value - 1)
+    tiles = {tid: data[data_at + o:data_at + o + ln] for tid, o, ln in zip(ids, offsets, lengths)}
+    return {'magic': magic, 'version': version, 'leaf_len': leaf_len, 'data_len': data_len, 'addressed': addressed,
+            'entries': entries, 'contents': contents, 'clustered': clustered, 'internal': internal,
+            'compression': compression, 'tile_type': tile_type, 'zooms': (min_z, max_z),
+            'bounds': (w / 1e7, s / 1e7, e / 1e7, n / 1e7), 'centre': (centre_z, cx / 1e7, cy / 1e7), 'runs': runs,
+            'metadata': json.loads(gzip.decompress(data[meta_at:meta_at + meta_len])), 'tiles': tiles,
+            'meta_at': meta_at, 'root_at': root_at, 'data_at': data_at}
+
+
+def colours(z, x, y):
+    return Image.new('RGB', (256, 256), ((x * 7) % 256, (y * 3) % 256, z * 10))
+
+
+class Tiles(unittest.TestCase):
+    def test_hilbert_tile_ids_match_the_specification(self):
+        known = {(0, 0, 0): 0, (1, 0, 0): 1, (1, 0, 1): 2, (1, 1, 1): 3, (1, 1, 0): 4, (2, 0, 0): 5}
+        for key, tile_id in known.items():
+            self.assertEqual(m.zxy_to_tileid(*key), tile_id, key)
+        ids = [m.zxy_to_tileid(3, x, y) for x in range(8) for y in range(8)]
+        self.assertEqual(sorted(ids), list(range(21, 85)), 'zoom 3 fills its range once, after the lower zooms')
+        with self.assertRaises(ValueError):
+            m.zxy_to_tileid(2, 4, 0)
+
+    def test_a_box_from_the_centre_and_its_tiles(self):
+        w, s, e, n = BOX
+        self.assertAlmostEqual((n - s) * 111.32, 2.0, places=3)
+        self.assertAlmostEqual(m.bbox_from_center(17.4, 78.4, 2.0)[0], 78.4 - (e - 78.4), places=6)
+        keys = m.tiles_for(BOX, 10, 16)
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual({z for z, _, _ in keys}, set(range(10, 17)))
+        self.assertLessEqual(len(keys), 60, 'a 2 km box stays small')
+        for z, x, y in keys:  # every tile touches the box
+            minx, miny, maxx, maxy = m.tile_bounds(z, x, y)
+            self.assertLess(minx / m.WORLD * 180, e)
+            self.assertGreater(maxx / m.WORLD * 180, w)
+        with self.assertRaises(m.Refused):
+            m.parse_bbox('78,17,79.5,18')  # wider than half a degree
+        with self.assertRaises(m.Refused):
+            m.bbox_from_center(95, 78.4)
+
+    def test_the_overview_read_matches_the_zoom(self):
+        self.assertIsNone(m.overview_level(m.ground_metres_per_pixel(16, 17.4), 10.0, 5), 'full picture at 16')
+        self.assertEqual(m.overview_level(m.ground_metres_per_pixel(12, 17.4), 10.0, 5), 0)  # 20 m <= ~36 m
+        self.assertEqual(m.overview_level(m.ground_metres_per_pixel(10, 17.4), 10.0, 5), 2)  # 80 m <= ~146 m
+
+    def test_dem_cells_named_as_the_bucket_names_them(self):
+        self.assertEqual(m.dem_urls(BOX), [
+            'https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N17_00_E078_00_DEM/'
+            'Copernicus_DSM_COG_10_N17_00_E078_00_DEM.tif'])
+        self.assertIn('S01_00_W071_00', m.dem_urls((-70.9, -0.9, -70.8, -0.8))[0])
+        self.assertEqual(len(m.dem_urls((77.99, 17.4, 78.01, 17.41))), 2, 'a box across a degree line reads both')
+
+
+class Scene(unittest.TestCase):
+    def test_the_newest_clear_scene_with_a_picture(self):
+        chosen = m.pick_scene(stac(), 20)
+        self.assertEqual(chosen['id'], 'S2A_T43QHV_20261213T051841_L2A',
+                         'not the cloudy newest one, not the one without a true-colour picture')
+
+    def test_nothing_newer_keeps_the_current_map(self):
+        state = {'scene_id': 'S2A_T43QHV_20261213T051841_L2A', 'scene_date': '2026-12-13'}
+        self.assertIsNone(m.pick_scene(stac(), 20, state))
+        self.assertIsNone(m.pick_scene(stac(), 1.0), 'nothing clear enough')
+        self.assertEqual(m.pick_scene(stac(), 40, state)['id'], 'S2B_T43QHV_20261218T051839_L2A')
+
+    def test_the_search_asks_the_collection_box_dates_and_cloud(self):
+        import datetime as dt
+        query = m.stac_query(BOX, 120, 20, today=dt.date(2026, 12, 19))
+        self.assertEqual(query['collections'], ['sentinel-2-c1-l2a'])
+        self.assertEqual(query['datetime'], '2026-08-21T00:00:00Z/2026-12-19T23:59:59Z')
+        self.assertEqual(query['query'], {'eo:cloud_cover': {'lt': 20}})
+        self.assertEqual(query['bbox'], list(BOX))
+
+    def test_no_newer_scene_ends_without_an_upload(self):
+        args = m.parser().parse_args(['--site', 'SITE-1', '--center', '17.4,78.4', '--server', 'https://erp.example.org'])
+        with tempfile.TemporaryDirectory() as folder:
+            args.state_dir = folder
+            m.save_state(folder, 'SITE-1', stac()[1], {'version': 3})
+            out = io.StringIO()
+            with mock.patch.object(m, 'stac_search', return_value=stac()), \
+                    mock.patch.object(m, 'upload', side_effect=AssertionError('no upload')), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(m.make(args), 0)
+            self.assertIn('no newer clear scene; the server keeps the current map', out.getvalue())
+            self.assertEqual(m.load_state(folder, 'SITE-1')['version'], 3)
+            self.assertEqual(len(os.listdir(folder)), 1)
+            self.assertNotIn('SITE', os.listdir(folder)[0], 'a site name never becomes a path')
+
+
+class Buildings(unittest.TestCase):
+    def test_only_buildings_in_the_box_with_measured_heights(self):
+        lines = (FIXTURES / 'buildings.geojsonl').read_text(encoding='utf-8').splitlines()
+        kept = m.clip_buildings(lines, BOX)['features']
+        self.assertEqual(len(kept), 3, 'the one far outside the box is left out')
+        self.assertEqual(kept[0]['properties'], {'height_m': 7.2})
+        self.assertEqual(kept[0]['geometry']['coordinates'][0][0], [78.400123, 17.400123])
+        self.assertEqual((kept[1]['properties'], kept[2]['properties']), ({}, {}), 'null and -1 are not heights')
+
+    def test_the_index_rows_of_the_box_s_quadkeys(self):
+        self.assertEqual(m.quadkeys_for(BOX), ['123301331'])
+        with open(FIXTURES / 'dataset-links.csv', encoding='utf-8') as index:
+            self.assertEqual(m.building_urls(index, m.quadkeys_for(BOX)),
+                             ['https://example.org/qk=123301331/part-1.csv.gz'])
+
+
+class File(unittest.TestCase):
+    def setUp(self):
+        self.scene = stac()[1]
+        self.buildings = m.clip_buildings((FIXTURES / 'buildings.geojsonl').read_text().splitlines(), BOX)
+        self.keys = m.tiles_for(BOX, 10, 16)
+        self.tiles = m.render(self.keys, colours, lambda z, x, y: Image.new('L', (256, 256), 0), 0.25)
+        self.data = m.write_pmtiles(self.tiles, m.metadata(self.scene, self.buildings, (480.0, 512.5)), BOX, 10, 16)
+        self.read = read_pmtiles(self.data)
+
+    def test_the_header_and_layout(self):
+        r = self.read
+        self.assertEqual((r['magic'], r['version'], r['root_at']), (b'PMTiles', 3, 127))
+        self.assertEqual((r['clustered'], r['internal'], r['compression'], r['tile_type']), (1, 2, 1, 3))
+        self.assertEqual(r['zooms'], (10, 16))
+        self.assertEqual(r['centre'][0], 14)
+        for got, want in zip(r['bounds'], BOX):
+            self.assertAlmostEqual(got, want, places=6)
+        self.assertEqual((r['addressed'], r['entries'], r['leaf_len']), (len(self.keys), len(self.keys), 0))
+        self.assertEqual(set(r['runs']), {1})
+        self.assertEqual(r['data_at'] + r['data_len'], len(self.data))
+
+    def test_every_tile_reads_back_at_its_id(self):
+        want = {m.zxy_to_tileid(*key): data for key, data in self.tiles.items()}
+        self.assertEqual(self.read['tiles'], want)
+        self.assertTrue(all(d[:3] == b'\xff\xd8\xff' for d in want.values()), 'JPEG tiles')
+
+    def test_the_same_tile_is_kept_once(self):
+        same = m.render(self.keys, lambda z, x, y: Image.new('RGB', (256, 256), 'grey'))
+        read = read_pmtiles(m.write_pmtiles(same, m.metadata(self.scene, self.buildings), BOX, 10, 16))
+        self.assertEqual(read['contents'], 1)
+        self.assertEqual(len(set(read['tiles'].values())), 1)
+        self.assertEqual(len(read['tiles']), len(self.keys))
+
+    def test_the_credits_and_what_the_server_reads(self):
+        meta = self.read['metadata']
+        self.assertIn('Contains modified Copernicus Sentinel data 2026', meta['attribution'])
+        self.assertIn('Microsoft Global ML Building Footprints', meta['attribution'])
+        self.assertIn('produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014', meta['attribution'])
+        self.assertIn('do not incur any liability', meta['attribution'])
+        self.assertEqual((meta['scene_id'], meta['scene_date'], meta['cloud_cover']),
+                         ('S2A_T43QHV_20261213T051841_L2A', '2026-12-13', 6.1))
+        self.assertEqual(len(meta['buildings']['features']), 3)
+        self.assertEqual(meta['made_by'], 'tools/site_map/make_site_map.py')
+        self.assertEqual((meta['elevation_min_m'], meta['elevation_max_m']), (480.0, 512.5))
+        bare = m.attribution('2025', buildings=False, terrain=False)
+        self.assertEqual(bare, 'Contains modified Copernicus Sentinel data 2025')
+
+    def test_the_relief_darkens_by_at_most_its_strength(self):
+        key = self.keys[0]
+        plain = m.render([key], lambda *_: Image.new('RGB', (256, 256), (200, 200, 200)))[key]
+        dark = m.render([key], lambda *_: Image.new('RGB', (256, 256), (200, 200, 200)),
+                        lambda *_: Image.new('L', (256, 256), 0), 0.25)[key]
+        level = Image.open(io.BytesIO(dark)).getpixel((5, 5))[0]
+        self.assertAlmostEqual(level, 150, delta=3)  # 200 * 0.75
+        self.assertAlmostEqual(Image.open(io.BytesIO(plain)).getpixel((5, 5))[0], 200, delta=3)
+        self.assertEqual(m.render([key], lambda *_: None), {}, 'no picture there, no tile')
+        with self.assertRaises(m.Refused):
+            m.render([key], colours, None, 1.5)
+
+
+class Upload(unittest.TestCase):
+    def test_the_token_goes_only_in_its_header(self):
+        request = m.upload_request('https://erp.example.org/', 'SITE 1', b'PMTiles', TOKEN)
+        self.assertEqual(request.full_url, 'https://erp.example.org/api/method/'
+                         'erpnext_drive_integrations.custom_hr.site_map.upload?site=SITE+1')
+        self.assertNotIn(TOKEN, request.full_url)
+        self.assertEqual(request.get_header('X-site-map-token'), TOKEN)
+        self.assertEqual(request.get_header('Content-type'), 'application/octet-stream')
+        self.assertEqual((request.get_method(), request.data), ('POST', b'PMTiles'))
+
+    def test_plain_http_only_to_this_machine_or_when_allowed(self):
+        with self.assertRaises(m.Refused):
+            m.upload_request('http://erp.example.org', 'S', b'', TOKEN)
+        m.upload_request('http://127.0.0.1:8000', 'S', b'', TOKEN)
+        m.upload_request('http://10.0.0.5:8000', 'S', b'', TOKEN, allow_http=True)
+        with self.assertRaises(m.Refused):
+            m.upload_request('ftp://erp.example.org', 'S', b'', TOKEN, allow_http=True)
+
+    def test_the_answer_and_a_refusal(self):
+        class Answer(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+        sent = []
+
+        def urlopen(request, timeout=None):
+            sent.append(request)
+            return Answer(json.dumps({'message': {'ok': True, 'site': 'S', 'version': 4, 'sha256': 'ab',
+                                                  'size_bytes': 7}}).encode())
+        with mock.patch.object(m.urllib.request, 'urlopen', urlopen):
+            self.assertEqual(m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)['version'], 4)
+        self.assertEqual(len(sent), 1)
+        error = m.urllib.error.HTTPError('u', 403, 'Forbidden', {}, io.BytesIO(
+            json.dumps({'ok': False, 'code': 'not_allowed', 'message': 'no'}).encode()))
+        with mock.patch.object(m.urllib.request, 'urlopen', side_effect=error):
+            with self.assertRaises(m.Refused) as caught:
+                m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
+        self.assertIn('not_allowed', str(caught.exception))
+
+    def test_the_token_comes_from_the_environment_or_a_private_file(self):
+        with mock.patch.dict(os.environ, {'SITE_MAP_TOKEN': TOKEN}):
+            self.assertEqual(m.read_token(), TOKEN)
+        with mock.patch.dict(os.environ, {'SITE_MAP_TOKEN': 'short'}):
+            with self.assertRaises(m.Refused):
+                m.read_token()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'token'
+            path.write_text(TOKEN + '\n')
+            if os.name == 'posix':
+                os.chmod(path, 0o644)
+                with self.assertRaises(m.Refused):
+                    m.read_token(str(path))
+                os.chmod(path, 0o600)
+            self.assertEqual(m.read_token(str(path)), TOKEN)
+        options = {a.dest for a in m.parser()._actions}
+        self.assertNotIn('token', options, 'no token on the command line')
+
+
+class Command(unittest.TestCase):
+    def test_a_zoom_above_16_is_refused(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = m.main(['--site', 'S', '--center', '17.4,78.4', '--max-zoom', '17', '--no-upload'])
+        self.assertEqual(code, 2)
+        self.assertIn('--max-zoom at most 16', err.getvalue())
+        with self.assertRaises(m.Refused):
+            m.tiles_for(BOX, 10, 17)
+
+    def test_an_upload_needs_a_server(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(m.main(['--site', 'S', '--center', '17.4,78.4']), 2)
+        self.assertIn('--server', err.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()

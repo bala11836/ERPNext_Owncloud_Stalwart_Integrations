@@ -130,11 +130,23 @@ def self_intersects(points):
     return False
 
 
-def validate(raw_points, values):
-    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code."""
+def drawn_point(raw):
+    """P298: (latitude, longitude, None) of one corner drawn on the map: a drawn corner has no GPS accuracy."""
+    try:
+        lat, lon = float(raw['latitude']), float(raw['longitude'])
+    except (KeyError, TypeError, ValueError):
+        raise RuleError('Each corner needs a latitude and a longitude.', 'point_invalid')
+    if not all(math.isfinite(x) for x in (lat, lon)) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise RuleError('A point has an invalid location.', 'point_invalid')
+    return lat, lon, None
+
+
+def validate(raw_points, values, drawn=False):
+    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code. `drawn`
+    (P298): corners drawn on the map, the same shape checks without an accuracy (acc None)."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
-    points = [point(p, values['point_accuracy_m']) for p in raw_points]
+    points = [drawn_point(p) if drawn else point(p, values['point_accuracy_m']) for p in raw_points]
     # A point taken twice in the same place (a tap repeated) adds nothing; drop consecutive repeats.
     kept = []
     for p in points:
@@ -158,6 +170,7 @@ def validate(raw_points, values):
 
 
 SIGNATURE_CONTEXT = b'unformat-boundary-v1'
+DRAWN_CONTEXT = b'unformat-drawn-zone-v1'  # P298: a zone drawn on the map; a walk's signature never passes for it
 
 
 def _b64url(text):
@@ -166,7 +179,7 @@ def _b64url(text):
     return base64.urlsafe_b64decode(value + '=' * (-len(value) % 4))
 
 
-def verify_recording(spki_b64, signed, signature):
+def verify_recording(spki_b64, signed, signature, context=SIGNATURE_CONTEXT):
     """N16: ONE signature per recording, made at close by the key phone's key (a fingerprint at every point would be
     unusable). `signed` is base64url of UTF-8 JSON {user, site, session, points: [[seq, latitude, longitude,
     accuracy_m, device_captured_at], ...], closed_at}; `signature` is ECDSA P-256/SHA-256, DER or r||s, base64url,
@@ -187,7 +200,7 @@ def verify_recording(spki_b64, signed, signature):
         # (Testing the first byte too refused one raw signature in 256: those whose r starts with 0x30.)
         if len(raw_sig) == 64:  # r||s
             raw_sig = encode_dss_signature(int.from_bytes(raw_sig[:32], 'big'), int.from_bytes(raw_sig[32:], 'big'))
-        key.verify(raw_sig, SIGNATURE_CONTEXT + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
+        key.verify(raw_sig, context + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
         payload = json.loads(raw_signed.decode('utf-8'))
     except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError):
         raise RuleError('The recording’s signature does not verify with your phone key.', 'signature_invalid')
@@ -213,6 +226,26 @@ def matches_signed(payload, user, site, session, stored):
             ok = False
     if not ok:
         raise RuleError('The signed recording does not match the points the server received.', 'signature_mismatch')
+
+
+def matches_drawn(payload, user, site, label, request_id, sent):
+    """P298: the signed drawing is exactly what was sent: this person, site, zone name and request ID, and the corners
+    in order (seq 1..n). `sent`: [{latitude, longitude}, ...] as received."""
+    ok = (payload.get('user') == user and payload.get('site') == site and payload.get('request_id') == request_id
+          and ' '.join(str(payload.get('label') or '').split()) == ' '.join(str(label or '').split()))
+    rows = payload.get('points') or []
+    ok = ok and isinstance(sent, list) and len(rows) == len(sent)
+    for i, (row, mine) in enumerate(zip(rows, sent or []), start=1):
+        if not ok:
+            break
+        try:
+            seq, lat, lon = row
+            ok = int(seq) == i and abs(float(lat) - float(mine['latitude'])) < 1e-7 and \
+                abs(float(lon) - float(mine['longitude'])) < 1e-7
+        except (TypeError, ValueError, KeyError):
+            ok = False
+    if not ok:
+        raise RuleError('The signed drawing does not match the corners the server received.', 'signature_mismatch')
 
 
 def _distance_to_segment(p, a, b):

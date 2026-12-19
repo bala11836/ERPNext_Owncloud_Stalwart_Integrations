@@ -18,7 +18,7 @@ answer computed from the data before the change cannot be kept under the new gen
 answer fresh. Cards the admin adds for other document types are at most `TTL` seconds old.
 
 When a change drops a person's home, their phone gets a data message `home_changed` with nothing else in it (no
-mark, no content), at most one per person every `TICKLE_S` seconds, so the app refreshes in the background. A change
+mark, no content; normal priority, as it shows nothing), at most one per person every `TICKLE_S` seconds, so the app refreshes in the background. A change
 that drops every home sends none: it would wake every phone at every check-in.
 """
 import hashlib
@@ -27,11 +27,12 @@ import secrets
 
 import frappe
 
+from erpnext_drive_integrations.mobile_push.rules import HOME_CHANGED
 from erpnext_drive_integrations.phone_app import cockpit, cockpit_rules
 
 TTL = 60
 TICKLE_S = 10
-KIND = 'home_changed'
+KIND = HOME_CHANGED
 PARTS = ('cockpit', 'inbox', 'alerts')
 EVERYONE = '*'
 # The document types Cockpit's default cards count: a change to one may move anyone's figures.
@@ -133,6 +134,17 @@ def tickle(users):
            if frappe.cache.set(frappe.cache.make_key(f'app_home_tickle:{user}'), 1, ex=TICKLE_S, nx=True)]
     if due:
         sender.deliver(due, KIND)
+
+
+def requesters(doctype, name):
+    """Who asked for a decided document: its maker, and the person of its `employee` (leave entered by HR for an
+    employee) when the document type has that field. Gone documents and empty fields give nobody."""
+    people = [frappe.db.get_value(doctype, name, 'owner')]
+    if frappe.get_meta(doctype).has_field('employee'):
+        employee = frappe.db.get_value(doctype, name, 'employee')
+        if employee:
+            people.append(frappe.db.get_value('Employee', employee, 'user_id'))
+    return [person for person in people if person]
 
 
 # doc_events (phone_app/hooks.py)

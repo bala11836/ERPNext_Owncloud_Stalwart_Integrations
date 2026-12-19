@@ -10,6 +10,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,7 +38,8 @@ fake.UniqueValidationError = Duplicate
 fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
 sys.modules['frappe'] = fake
 # P297: the phone app's home is dropped by the notification service; its own tests are in test_app_home.py.
-sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(changed=lambda users=None: None)
+sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(
+    changed=lambda users=None: None, requesters=lambda doctype, name: [])
 phone = types.ModuleType('erpnext_drive_integrations.mobile_push.sender')
 chat = types.ModuleType('erpnext_drive_integrations.chat_rooms.sync')
 sys.modules[phone.__name__], sys.modules[chat.__name__] = phone, chat
@@ -658,6 +660,11 @@ class WhatWaitsForMe(unittest.TestCase):
             'the things, oldest first, each with the mark its alert carried and the Desk link (P118)')
         self.assertEqual(answer['items'][0]['mark'], site.pushes[0][3]['pm@x'])
         self.assertNotIn('other@x', json.dumps(answer), 'nobody else who waits')
+        # P297 (MD, 18 December 2026): the locked phone's send-only token reads the count and the marks, nothing else.
+        from erpnext_drive_integrations.custom_hr import send_token
+        with mock.patch.object(send_token, 'in_use', return_value=True):
+            self.assertEqual(api.waiting(), {'count': 3, 'items': [{'mark': item['mark']} for item in answer['items']]})
+        self.assertEqual(api.waiting(), answer, 'the open app still gets everything')
         fake.session.user = 'nobody@x'
         self.assertEqual(api.waiting(), {'count': 0, 'waiting_since': None, 'longest_wait_hours': 0,
                                          'nearest_deadline': None, 'kinds': [], 'sites': [], 'items': []})

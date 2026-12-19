@@ -28,6 +28,9 @@ EXTRA_LENGTH = 32
 # entry and a reminder (which rings again) stay high.
 # `read` (P149) quietly refreshes the mail count.
 QUIET_KINDS = ('remove', 'read')
+# P297: `home_changed` carries nothing but its kind; the app refreshes its home in the background and shows nothing,
+# so it goes at normal priority too. Unlike the quiet kinds it is collapsed: only the newest one matters.
+HOME_CHANGED = 'home_changed'
 # BG-S9 (10 December 2026): `send_wake` carries nothing but its kind, at high priority, so a sleeping key phone that
 # holds unsent work runs its sending at once (custom_hr/send_token.wake_job). Google keeps it for a day, so a phone
 # that comes back into signal within it is woken then. Every other kind is kept an hour.
@@ -37,6 +40,8 @@ TTL = {SEND_WAKE: '86400s'}
 
 def priority(kind):
     """`NORMAL` for a message that shows nothing on the phone, `HIGH` for every other."""
+    if kind == HOME_CHANGED:
+        return 'NORMAL'
     return 'NORMAL' if kind in QUIET_KINDS else 'HIGH'
 
 

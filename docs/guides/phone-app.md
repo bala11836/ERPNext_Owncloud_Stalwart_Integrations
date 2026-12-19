@@ -121,9 +121,13 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   the system's own cache for at most 60 seconds and dropped at once when something it shows changes: a decision
   waiting or closed (the notification service), a bell notice, or any change to a document type Cockpit's default
   cards count (then for everyone). The app sends the versions it holds and gets back only the parts that changed.
-  When a person's home is dropped, their phone gets a data message `home_changed` that carries nothing else, at
-  most one every 10 seconds; a change that drops everyone's home sends none. Cards the admin adds for other
-  document types are at most 60 seconds old. The locked phone may ask `app_home` with its send-only token.
+  A decision also drops the requester's home: the document's maker and, when it has an employee (leave entered by
+  HR), that employee's user. When a person's home is dropped, their phone gets a data message `home_changed` that
+  carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change that drops
+  everyone's home sends none. Cards the admin adds for other document types are at most 60 seconds old.
+- **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
+  decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
+  app.
 
 ## 5. In the code
 

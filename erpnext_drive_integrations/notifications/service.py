@@ -180,8 +180,9 @@ def _close(rows, doctype, name):
     for row in rows:
         frappe.db.set_value(RECORD, row.name, {'resolved_at': now, 'open_key': None}, update_modified=False)
     if rows:
-        # The requester's home too (whoever made the document): the decision moves their counts and lists.
-        _home_changed([row.user for row in rows] + [frappe.db.get_value(doctype, name, 'owner')])
+        # The requester's home too: the decision moves their counts and lists.
+        from erpnext_drive_integrations.phone_app import home
+        home.changed([row.user for row in rows] + home.requesters(doctype, name))
     phones = [row.user for row in rows if row.channel == rules.PHONE]
     sender = phones and _sender()
     if sender:

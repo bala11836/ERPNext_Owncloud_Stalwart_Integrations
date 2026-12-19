@@ -188,6 +188,7 @@ class Home(unittest.TestCase):
     def test_the_notification_service_drops_the_homes_of_the_people_it_writes_for(self):
         # A decision closes the approvers' records; the requester (the document's maker) is told too.
         fake.db.get_value = lambda doctype, name, field: {('ToDo', 'T-1', 'owner'): 'req@x'}.get((doctype, name, field))
+        fake.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: False)
         with mock.patch.object(home, 'changed') as changed, mock.patch.object(service, '_sender', return_value=None):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None),
                             types.SimpleNamespace(name='R2', user='b@x', channel=None, waiting_since=None)],
@@ -196,12 +197,21 @@ class Home(unittest.TestCase):
             service.forget('b@x')
         self.assertEqual(changed.call_args_list, [mock.call(['a@x', 'b@x', 'req@x']), mock.call(['b@x'])])
 
-    def test_a_decision_tickles_the_requester_s_phone_too(self):
-        fake.db.get_value = lambda doctype, name, field: 'req@x'
+    def test_leave_entered_by_hr_tickles_the_employee_s_phone_too(self):
+        values = {('Leave Application', 'L-1', 'owner'): 'hr@x', ('Leave Application', 'L-1', 'employee'): 'EMP-1',
+                  ('Employee', 'EMP-1', 'user_id'): 'worker@x'}
+        fake.db.get_value = lambda doctype, name, field: values.get((doctype, name, field))
+        fake.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: doctype == 'Leave Application')
         with mock.patch.object(service, '_sender', return_value=object()):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None)],
                            'Leave Application', 'L-1')
-        self.assertEqual(self.site.jobs[-1][1]['users'], ['a@x', 'req@x'])
+        self.assertEqual(self.site.jobs[-1][1]['users'], ['a@x', 'hr@x', 'worker@x'])
+        self.assertEqual(home.requesters('Purchase Order', 'gone'), [], 'a gone document: nobody')
+        values[('Employee', 'EMP-1', 'user_id')] = 'hr@x'
+        self.assertEqual(home.requesters('Leave Application', 'L-1'), ['hr@x', 'hr@x'])
+        with mock.patch.object(service, '_sender', return_value=object()):
+            home.changed(home.requesters('Leave Application', 'L-1'))
+        self.assertEqual(self.site.jobs[-1][1]['users'], ['hr@x'], 'the maker who is the employee: once')
 
 
 class Tickle(unittest.TestCase):
@@ -227,8 +237,12 @@ class Tickle(unittest.TestCase):
             home.tickle(['a@x', 'b@x'])
         self.assertEqual(sent, [(['a@x'], 'home_changed'), (['b@x'], 'home_changed')])
         self.assertEqual(self.site.cache.raw, {'site|app_home_tickle:a@x': 1, 'site|app_home_tickle:b@x': 1})
-        data = push_rules.message('token', home.KIND)['message']['data']
-        self.assertEqual(data, {'v': '2', 'kind': 'home_changed'})
+        message = push_rules.message('token', home.KIND)['message']
+        self.assertEqual(message['data'], {'v': '2', 'kind': 'home_changed'})
+        # It shows nothing, so normal priority (Android lowers apps that wake phones for nothing); collapsed.
+        self.assertEqual(message['android']['priority'], 'NORMAL')
+        self.assertEqual(message['android']['collapse_key'], 'home_changed:')
+        self.assertEqual(push_rules.priority('approval'), 'HIGH')
 
 
 class Contract(unittest.TestCase):
@@ -236,9 +250,9 @@ class Contract(unittest.TestCase):
         self.assertIn('phone_app/api.py:app_home', [what for what, _ in contract.parts()])
         self.assertEqual(contract.FINGERPRINT, contract.compute())
 
-    def test_the_locked_phone_may_refresh_its_home(self):
+    def test_the_locked_phone_may_not_read_the_home(self):
         text = (ROOT / 'erpnext_drive_integrations/custom_hr/send_token.py').read_text(encoding='utf-8')
-        self.assertIn("_P + 'phone_app.api.app_home': None,", text)
+        self.assertNotIn("'phone_app.api.app_home'", text.split('CALLS = {')[1].split('}')[0], 'the app home needs the open app')
         self.assertIn("_P + 'notifications.api.waiting': None,", text)
 
 

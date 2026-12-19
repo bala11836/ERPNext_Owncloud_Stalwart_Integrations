@@ -57,8 +57,9 @@ RESTART = {                # what each group of changed files needs
     # P279: the build VM takes the same keys: whether it is offered (at least one key) is decided again.
     'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service'],
               ['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
-    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts.
-    'host': [],
+    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts. P295: the PC keeps it on
+    # TC_DESKS at once, also while it runs one desk, so the next start decides with it.
+    'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],
 }
 
 
@@ -117,8 +118,21 @@ def keep_dir():
     return folder
 
 
+SAYS = ('/usr/local/sbin/thinclient-host',)   # commands whose own lines go on to the journal (see run_command)
+
+
 def run_command(command):
-    subprocess.run(command, capture_output=True)
+    """Run one command of RESTART. Its output is not kept, except for the commands in SAYS: what they print is printed
+    here as it is, so it reaches the journal. Found on the virtual PC, 19 December 2026: on a PC that runs one desk,
+    "new host settings kept" was written by thinclient-host keep-settings and dropped here, so an admin saw nothing."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors='replace')
+    except OSError:
+        return
+    if command and command[0] in SAYS:
+        for line in (done.stdout or '').splitlines():
+            if line.strip():
+                print(line, flush=True)
 
 
 def fetch(url):

@@ -354,8 +354,13 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Space (on every PC; Shift or Esc too on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
-   pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
+   Linux: start from the stick, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: USB stick"; on an old BIOS PC Space opens the start menu at once). Since P296 (owner, 18 December 2026) the start menu sees the installed thin
+   client and offers **"Update the installed thin client from this stick"** (only when the stick is newer: "Updating
+   the installed thin client from this stick… Don't remove the stick.", then "Done. The new version starts at the next
+   restart. Press Enter to restart."; the PC restarts twice, the second time by itself; no new approval) and
+   **"Remove the installed thin client"** (the Remove screens below). Before P296: choose **"Remove from this PC"** (or
+   "Install on this PC": it lists it too), pick the disk. The screen shows **"Installed: X · This stick: Y"** and
+   **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
      approval**; if it does not start twice, the version before starts again. A `TC_DATA` smaller than 4 GB grows when
@@ -367,11 +372,13 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      Windows, open the stick's TC_INSTALL drive and run `.\uninstall-thinclient.ps1` as administrator, which gives the
      space back to C: and sets Fast startup back (or Disk Management: right-click C:, "Extend Volume").
    - **Refused from the stick:** a PC with BitLocker (use `install.cmd` in Windows: the same choice), a setup whose
-     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade), a setup that
-     stopped part-way (only Remove).
+     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade). A setup that
+     stopped part-way shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it
+     can be set up again.", 1 Remove or 2 Cancel (P296): type 1, then set it up again.
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
-   It is hidden (P249): **hold Space** while the PC starts to see it (Shift or Esc too on a desktop that starts GRUB).
+   It is hidden (P249): **hold Space** while the PC starts and press Enter on "Started from: this PC (installed thin
+   client)" to open the start menu (P296: Thin client · Windows or Linux · Reset this thin client · Make a new stick).
    Its wait and default line are the signed settings `boot_menu.seconds` (0 to 30, default 0: hidden) and
    `boot_menu.default` (`thinclient` or `other`); change them in the private profile and sign the settings again
    (below). Set them only once every thin client runs a P218 image (an older image refuses a file that carries them);
@@ -396,8 +403,8 @@ administrator. It needs at least 4 GB of memory.
 
 1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
 2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
-   The PC's own system is untouched: hold Space (or Shift) while the stick starts and choose "This PC's own system", or take the
-   stick out.
+   The PC's own system is untouched: hold Space while the stick starts (the start menu opens at once, P296) and choose
+   its line ("Windows" or "Linux": it starts once, at the next start), or take the stick out.
 3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
    network"). Record the PC with the device record, with "BIOS" in its notes.
 4. Check the support report after the first start: `start: BIOS`, `vault lock:` (a TPM 2.0 seal or the hardware IDs),
@@ -419,9 +426,8 @@ operator (IT or the administrator). It needs a running thin client (a stick or a
 stick of 8 GB or more; everything on that stick is erased. The screen texts are the agreed table (P264) in
 `integrations/thinclient/README.md`.
 
-1. A stick: start the PC from it and hold Space while it starts (on every PC since P249; Shift or Esc too on an old
-   BIOS PC), then choose **"Make a new stick"**. An office desktop: hold Space while it starts and choose **"Make a
-   new stick"** in its start menu (hidden by default since P249).
+1. A stick or an office desktop: start the PC, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: ..."; on an old BIOS PC Space opens the start menu at once),
+   then choose **"Make a new stick"**, the last line of the start menu (P296).
 2. The screen says "Make a new thin-client stick. Plug in the USB stick you want to make (at least 8 GB). Everything
    on it will be erased." Plug in the empty stick and press Enter. Leave the stick the PC started from where it is:
    the screen never offers it and never asks for it.
@@ -508,9 +514,12 @@ holds **no key**: each desktop's first join is approved by an administrator.
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
 deleted, then Windows' `cipher /w` over its free space, a few minutes; P218, 11 December 2026), deletes it and gives the
-space back to C:. It says how much it wiped. **If the wipe fails**, it stops before deleting `TC_DATA` and says so;
-nothing of `TC_DATA` or C: has changed: run `.\uninstall-thinclient.ps1` again, or tell IT. Then delete the PC's node on
-the private network's server.
+space back to C:. It says how much it wiped. A `TC_DATA` on which BitLocker has started (also one BitLocker locked after
+a restart, which keeps a drive letter such as T:), or one that cannot be read, is deleted without a wipe; **a wipe that
+fails** is noted in `C:\ProgramData\ThinClient\install-errors.log` and `TC_DATA` is deleted all the same (P296, 19
+December 2026). Only a partition that is not `TC_DATA` stops it before the delete. "The removal did not finish. Run it
+again to complete it.": run it again, or tell IT and send that log. Then delete the PC's node on the private network's
+server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.
@@ -529,13 +538,21 @@ earlier efi image"). Who: the owner or IT, signed in to Windows as an administra
    - last, writes the trial into `TC_DATA\grubenv`. Until that step, the PC still starts the version it had.
 2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
    back to the version before by itself.
-3. A setup that stopped part-way is not upgraded: choose Remove (or run `.\uninstall-thinclient.ps1`), then
-   `install.cmd`. **If its note is empty or damaged** (P271; before, `install.cmd` stopped with "ConvertFrom-Json :
-   Invalid JSON primitive"), `install.cmd` says "An earlier setup stopped part-way. It left on this PC:" and lists
-   what it found (its partition, space taken from C:, its start files, its entry in the PC's start list). Type 1 to
-   clean up and start again (a new approval is needed afterwards), 2 to remove it, or Enter to stop. If it says "The
-   clean-up did not finish" or "This PC could not be checked", run `install.cmd` again once; if it says so again,
-   tell the administrator and send `C:\ProgramData\ThinClient\install-errors.log` and `install.json.damaged`.
+3. **A setup that stopped part-way** (P296, owner, 18 December 2026; also when its note is empty or damaged, P271):
+   `install.cmd` shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it can be
+   set up again.", "1. Remove (the PC starts Windows as before)", "2. Cancel". Type 1; when it says Done, run
+   `install.cmd` again to set it up (a new approval is needed afterwards). Upgrade is never offered then.
+   - "The removal did not finish. Run it again to complete it.": run `install.cmd` again and type 1 again. A PC whose
+     Windows had started its device encryption (BitLocker) on the thin client's partition is removed too: that
+     partition is deleted without a wipe, and C: grows back; C:'s own BitLocker is not changed.
+   - "It did not work. Nothing was changed." with "Run install.cmd again, or tell IT.": run it once more; if it says so
+     again, tell the administrator.
+   - "The update did not finish. The thin client still starts its previous version.": the PC still starts the
+     version it had; run `install.cmd` again and choose Upgrade, or tell IT.
+   - Telling the administrator: send `C:\ProgramData\ThinClient\install-errors.log` (what failed, in detail),
+     `install-log.txt`, `install-checks.txt` and, if there is one, `install.json.damaged`.
+   **The installed version shown is the one the PC really starts** (the slot it starts from), not the note's: a
+   version whose trial fell back is offered as an upgrade again.
 4. If the script says TC_DATA has no room for a second version, free space on C: and run `install.cmd` again (an
    upgrade makes it 4 GB when C: can give the room), or remove it and set it up again (4 GB by default). A new setup
    needs a new approval.

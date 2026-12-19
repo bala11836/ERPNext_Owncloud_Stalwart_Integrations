@@ -44,6 +44,11 @@ is needed. internal policy is what should be the limit".
 4. **Look inside**, from the admin machine: `ssh root@100.x.y.z tc-diag > pc.txt` (everything), or
    `ssh root@100.x.y.z tc-diag storage,windows`; more log lines: `ssh root@100.x.y.z TC_DIAG_LINES=2000 tc-diag journal`.
    The first connection asks to trust the PC's host key: it is the PC's own and stays the same while its vault does.
+   **Earlier starts** (P296, from the update that carries it): the log is kept across restarts where the PC's TC_DATA
+   has room. `ssh root@100.x.y.z journalctl -D /var/log/journal --list-boots` lists the starts kept;
+   `ssh root@100.x.y.z journalctl -D /var/log/journal -b -1` shows the start before this one (also a "Make a new
+   stick" or other menu tool run, which has no network of its own). `journalctl -u thinclient-journal` says whether it
+   is kept and, if not, why (no room: the log stays in memory as before).
 5. **Read it.** First `the PC` (make, model, firmware), then `disk controllers and storage mode`: a controller marked
    `WITHOUT A DRIVER`, or "NVMe disks remapped behind it are hidden", means this system cannot see that PC's disk, so
    an install on it cannot start. Then `Windows installer files`: `install-checks.txt` (what the installer found) and

@@ -805,9 +805,10 @@ any company. Each device learns its company once, at its first start:
    before (code, or migrated) keeps its company and key unchanged. No server change: the settings server serves
    `enrol.json` as before, and `sign_settings.py` still prints the code for sticks written from images that ask for
    it (20261214 and earlier, until they take this update).
-9. **Reset this thin client** (P235 follow-up, 15 December 2026): a line of the start menu (Space, Shift or Esc held
-   while the PC starts; systemd-boot `tc-l0-reset`, the last line; GRUB on the stick and the desktop), never the
-   default. It starts the good slot with `tc_mode=reset`: `thinclient-reset` asks for RESET typed and leaves
+9. **Reset this thin client** (P235 follow-up, 15 December 2026): a line of the start menu (since P296 our own menu,
+   `thinclient-menu`: Space while the PC starts, then Enter on the one line; "Reset the installed thin client" from a
+   stick), never the default. It runs `thinclient-install` with `tc_mode=reset` in that start (before P296 a
+   systemd-boot line `tc-l0-reset` started the good slot so): `thinclient-reset` asks for RESET typed and leaves
    `reset-requested` on TC_DATA, and the PC restarts. At that start `thinclient-enrol start` (after the vault opens,
    before the node, the settings and the Wi-Fi) removes the enrolment and pinned key, the node state and its record,
    the kept settings and logo, the address hint and a single-use key, notes `company-reset` (the earlier system's

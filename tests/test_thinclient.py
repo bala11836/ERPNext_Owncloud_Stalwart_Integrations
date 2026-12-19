@@ -286,7 +286,7 @@ class RenderedFiles(unittest.TestCase):
     def test_the_build_refuses_to_drop_what_a_needed_driver_uses(self):
         # The first office PC lost its screen: kernel/drivers/media was dropped and i915 needs media/cec's cec.ko.
         import subprocess
-        text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        text = (MODULE / 'customize-base.sh').read_text(encoding='utf-8')   # P303: stage 1, the cached base
         code = text.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
         folder = Path(tempfile.mkdtemp())
         (folder / 'check.py').write_text(code, encoding='utf-8')

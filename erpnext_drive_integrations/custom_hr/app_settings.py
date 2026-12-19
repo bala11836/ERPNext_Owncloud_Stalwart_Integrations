@@ -332,7 +332,7 @@ def check(setting, raw, existing_roles=None):
         value = str(raw).strip()
         if setting.pattern is SHA256:
             value = value.lower()
-        if not setting.pattern.fullmatch(value):
+        if not setting.pattern.fullmatch(value) or (setting.pattern is DATETIME and not _real_time(value)):
             raise SettingError(f'{label}: not a valid value.', 'setting_out_of_range')
         return value
     values = _lines(raw)
@@ -423,6 +423,16 @@ def held_back(values, newest):
             values[key] = newest[key]
             changed.append(key)
     return changed
+
+
+def _real_time(value):
+    """A DATETIME text that is a real moment (owner's agent's review of b615fc88: no 2026-13-45 99:99:99)."""
+    from datetime import datetime
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'

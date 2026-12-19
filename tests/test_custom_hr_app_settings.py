@@ -73,8 +73,9 @@ class Ranges(unittest.TestCase):
         cut = a.BY_KEY['hr_link_stamp_since']
         self.assertEqual((cut.default, cut.owner_only, cut.phone), ('', True, False))
         self.assertEqual(a.check(cut, '2026-12-18 09:00:00'), '2026-12-18 09:00:00')
-        with self.assertRaises(a.SettingError):
-            a.check(cut, 'yesterday')
+        for wrong in ('yesterday', '2026-13-45 99:99:99', '2026-02-30 09:00:00'):  # impossible dates are refused
+            with self.assertRaises(a.SettingError):
+                a.check(cut, wrong)
 
     def test_a_release_needs_both_its_version_and_its_checksum(self):
         with self.assertRaises(a.SettingError) as caught:

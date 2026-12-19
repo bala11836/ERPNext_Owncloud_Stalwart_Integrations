@@ -405,11 +405,14 @@ def not_deciding(doc, user):
     """Why [user] does not decide [doc], or None: the approver on record decides; anyone else not HR gets `not_allowed`
     whether or not an approver exists (nothing tells); HR gets `not_their_approver` when one is on record or when they
     set themselves as the approver; else HR decides. The maker is refused apart, in its own words (`shaped_by`). Nobody
-    decides while a history who approves is read from is off (`history_off`, fail closed)."""
+    decides while a history who approves is read from is off (`history_off`, fail closed), nor without an Employee
+    record whose link counts (`employee_refusal`; every kind, a Shift Assignment too)."""
     if not _history_on(doc.doctype):
         return HISTORY_OFF
     on_record = approvers(doc.doctype, doc.get('employee'))
-    linked = None if doc.doctype not in APPROVER else employee_refusal(user)
+    # Owner's agent's review of b615fc88: a Shift Assignment's decider needs a counting link too, as asking for one
+    # needs another HR person with one (`someone_else`).
+    linked = employee_refusal(user)
     if user in on_record:
         return linked
     from erpnext_drive_integrations.custom_hr.access import is_hr

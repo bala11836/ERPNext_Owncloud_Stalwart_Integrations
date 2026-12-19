@@ -942,6 +942,45 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')
         self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
+    def test_a_team_request_that_moves_a_worker_into_the_approvers_department_counts_its_asker_and_decider(self):
+        # Owner's agent's review of b615fc88, 1: teams.apply writes the department with no version row. hr3@x, a row
+        # approver of Ops, asks for the team change that moves the worker from Site into Ops (boss@x approves it) and
+        # becomes the worker's approver on record; hr3@x never decides. hr2@x changed the department earlier, before
+        # the move replaced that value, and is not refused for it.
+        real = self.use_real_work_from_home()
+        site = self.site
+        for user in ('hr3@x', 'hr2@x', 'boss@x'):
+            site.put(doctype='User', name=user, email=user, enabled=1)
+        site.put(doctype='Department', name='Ops', lft=1, rgt=2, disabled=0)
+        site.put(doctype='Department', name='Site', lft=3, rgt=4, disabled=0)
+        site.docs[('Employee', 'EMP-1')].update(department='Ops', owner='Administrator')
+        site.put(doctype='Department Approver', name='DA-1', parent='Ops', parentfield='leave_approvers',
+                 approver='hr3@x', owner='Administrator')
+        site.put(doctype='Version', name='V-OLD', ref_doctype='Employee', docname='EMP-1', owner='hr2@x',
+                 creation='2026-12-10 09:00:00', data=json.dumps({'changed': [['department', 'Ops', 'Site']]}))
+        site.put(doctype='Field Team Request', name='FTR-1', employee='EMP-1', state='Approved', department='Site',
+                 new_department='Ops', requested_by='hr3@x', decided_by='boss@x', decided_at='2026-12-12 09:00:00')
+        self.assertEqual(real.approvers_on_record('EMP-1', *self.r.APPROVER[COMP]), ['hr3@x'])
+        shaped = real.who_shaped('EMP-1', *self.r.APPROVER[COMP])
+        self.assertTrue({'hr3@x', 'boss@x'} <= shaped)
+        self.assertNotIn('hr2@x', shaped)
+        name = self.made(COMP)['name']
+        self.as_user('hr3@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'self_appointed_approver')
+        self.as_user('hr2@x')
+        self.assertEqual(self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
+        # The department approver who decided the move (another asked) is a hand too.
+        site.docs[('Field Team Request', 'FTR-1')].update(requested_by='boss@x', decided_by='hr3@x')
+        self.assertIn('hr3@x', real.who_shaped('EMP-1', *self.r.APPROVER[COMP]))
+        # A request that left the department as it was is no move; a newer change in the history wins over the move.
+        site.docs[('Field Team Request', 'FTR-1')].update(department='Ops')
+        self.assertEqual(real.department_set_by('EMP-1'), {'hr2@x'})
+        site.docs[('Field Team Request', 'FTR-1')].update(department='Site')
+        site.put(doctype='Version', name='V-NEW', ref_doctype='Employee', docname='EMP-1', owner='hr2@x',
+                 creation='2026-12-13 09:00:00', data=json.dumps({'changed': [['department', 'Site', 'Ops']]}))
+        self.assertEqual(real.department_set_by('EMP-1'), {'hr2@x'})
+
     def test_a_copied_mobile_on_ones_own_user_is_not_the_person(self):
         # The real same_human (#391, after the recheck of 8def14db): HR joins accounts on the Employee record only.
         self.use_real_work_from_home()
@@ -1057,6 +1096,19 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
                          'link_untrusted')
         self.assertEqual(self.r.outcome(COMP, name)['why_not'], 'link_untrusted')
+
+    def test_a_shift_assignment_is_decided_only_with_a_counting_link_as_its_asking_needs(self):
+        # Owner's agent's review of b615fc88: asking needs another HR person with a counting link; deciding checks it.
+        shift = self.made(SHIFT)['name']
+        self.linked('EMP-B', 'b@x', by='hr2@x')  # stamped by an HR User nobody named
+        self.hr.append('b@x')
+        self.as_user('b@x')
+        self.assertEqual(self.refused(self.r.decide, SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'link_untrusted')
+        self.assertEqual(self.r.outcome(SHIFT, shift)['why_not'], 'link_untrusted')
+        self.assertEqual(self.refused(self.site.get_doc(SHIFT, shift).submit), 'link_untrusted')  # the Desk too
+        self.as_user('hr2@x')  # linked by the Administrator
+        self.assertEqual(self.r.decide(SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it')['docstatus'], 1)
 
     def test_a_history_switched_off_stops_a_desk_insert(self):
         # Opus recheck of f378f0b5, 3.

@@ -11,6 +11,10 @@ machine; never the build lock, see tclib.LockPool), after a resource check: a ca
 Steps wait for lines on the PC's serial console with deadlines; the screen reading is a second opinion ("needs a
 look"). Results: one line per check in TC_RESULTS/VERSION.txt (time, case, PASS / FAIL / needs a look / not run,
 detail). Menu texts and console lines are read from the module's own files (TC_SOURCE, default this checkout).
+
+Build once (P303): the version folder is the TEST folder of a production-keyed build (tc-round.sh build): its stick
+carries the test add-on, which tcpc lays on again before every power-on. At the end of a run the release folder the
+test folder came from is compared with the tested set (release-unchanged): a test never writes the release files.
 Written with AI assistance (Claude Code).
 """
 import argparse
@@ -51,7 +55,15 @@ MARKERS = {
                      'Description=Thin client: keep the log across restarts'),
     'kiosk': (r'Started thinclient-kiosk\.service', 'rootfs/etc/systemd/system/thinclient-kiosk.service',
               'Description=Thin client kiosk'),
-    'shell': (re.escape(tcpc.SHELL_MARK), None, None),   # the harness's own test shell (part B: the test add-on)
+    'shell': (re.escape(tcpc.SHELL_MARK), 'test_addon.py', 'Description=Test shell on the second serial port'),
+    # the test add-on's own line (a test start, not a release); without it the production-keyed image refuses the
+    # test-signed list: the key line, then the stick's stop line
+    'addon': (r'TEST start: test add-on loaded', 'test_addon.py', 'TEST start: test add-on loaded'),
+    'refused_key': (r"refused the signed list's signature is not one of our keys",
+                    'rootfs/usr/local/lib/thinclient/tc-verify-slot',
+                    "refused the signed list's signature is not one of our keys"),
+    'neither': (r'Neither version on this stick passed its check', 'rootfs/usr/lib/live/boot/0031-thinclient-verify',
+                'Neither version on this stick passed its check.'),
 }
 # Screen texts that are not module constants, with the file that shows them (same unit-test check).
 SCREEN = {
@@ -139,6 +151,9 @@ class Run:
         if not os.path.isfile(os.path.join(self.version_dir, 'stick.img')):
             raise SystemExit(f'STOP: no stick.img in {self.version_dir}')
         self.version = os.path.basename(self.version_dir.rstrip('/'))
+        # build once: the test add-on in the version folder (tc-round.sh build); without it (a folder built before
+        # P303 part B) the stick is used as it is
+        self.addon = os.path.isfile(os.path.join(self.version_dir, tcpc.ADDON_FILE))
         self.results = os.path.join(cfg['TC_RESULTS'], f'{self.version}.txt')
         stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())
         self.id = f'{self.version}-{stamp}'
@@ -196,6 +211,7 @@ class Run:
     def pc(self, case, name, fw, boot, disk, extra='-', memory_mb=None):
         pc = tcpc.PC(self.box, name, fw, boot, disk, extra, memory_mb or int(self.cfg['TC_PC_MEMORY_MB']))
         pc.factor = float(self.cfg['TC_DEADLINE_FACTOR'])
+        pc.note = lambda msg: self.say(case, msg)
         if fw == 'bios':   # SeaBIOS reads the kernel and the start-up image through the slow BIOS disk calls
             pc.factor *= 2
         return Pc(self, case, pc)
@@ -208,6 +224,7 @@ class Run:
                     self.box.disk('base-tc-new', 'tcdisk-new')
                     p = tcpc.PC(self.box, 'prime', 'uefi', 'disk', 'base-tc-new', '-',
                                 int(self.cfg['TC_PC_MEMORY_MB']))
+                    p.note = lambda msg: self.say('prime', msg)
                     p.start()
                     try:
                         if not p.wait(marker('disk_menu_written'), 420):
@@ -224,6 +241,7 @@ class Run:
             self.box.disk(name, 'tc-p296')
             p = tcpc.PC(self.box, f'{name}-prime', 'uefi', 'disk', name, '-', int(self.cfg['TC_PC_MEMORY_MB']))
             p.factor = float(self.cfg['TC_DEADLINE_FACTOR'])
+            p.note = lambda msg: self.say(f'{name}-prime', msg)
             p.start()
             try:
                 if not p.wait(marker('slot_good'), 420):
@@ -276,9 +294,27 @@ class Run:
             self.box.down()
             if self.cfg.get('TC_KEEP_DISKS') != '1':
                 subprocess.run(['rm', '-rf', os.path.join(self.work, 'disks')])
+        self.release_unchanged()
         total = round(time.monotonic() - t0)
         self.say('run', 'times: ' + ', '.join(f'{n} {s} s' for n, s, _ in self.timings) + f'; total {total} s')
         return total
+
+
+    def release_unchanged(self):
+        """Build once: the release folder this test folder was made from still holds exactly the tested set
+        (release_scan.py compare). Only for a folder made by tc-round.sh build (release-dir, tested.sha256)."""
+        rel = os.path.join(self.version_dir, 'release-dir')
+        sums = os.path.join(self.version_dir, 'tested.sha256')
+        if not (os.path.isfile(rel) and os.path.isfile(sums)):
+            return None
+        with open(rel) as fh:
+            folder = fh.read().strip()
+        p = subprocess.run([sys.executable, '-I', os.path.join(MODULE, 'release_scan.py'), 'compare', folder, sums],
+                           capture_output=True, text=True)
+        out = tclib.one_line(p.stdout + p.stderr)[:300]
+        self.result('release-unchanged', PASS if p.returncode == 0 else FAIL,
+                    f'{folder}: ' + (out or f'exit {p.returncode}'))
+        return p.returncode == 0
 
 
 class Pc:
@@ -376,13 +412,39 @@ def q1_stick_start(run, case='q1-stick-start'):
         fs = v and p.wait(marker('first_start'), 180)
         k = fs and p.wait(marker('kiosk'), 120)
         nomenu = not p.console.find(marker('menu_opens'), p.mark)
+        add = p.console.find(marker('addon'), p.mark) if run.addon else True
         screen = bool(k) and p.wait_screen(SCREEN['first_start'][0], 120, 'first-start')
         detail = (f"console: {'verified ' + run.version if v else 'no verified line in 240 s'}; "
+                  f"{('test add-on loaded' if add else 'NO test add-on line') if run.addon else 'no add-on in this version'}; "
                   f"{'first-start page started' if fs else 'no first-start line'}; "
                   f"{'kiosk started' if k else 'no kiosk'}; {'no menu' if nomenu else 'menu opened'}; "
                   f"screen: {'first-start page read' if screen else 'first-start page not read'} "
                   f"(shots/{case}-first-start.png)")
-        run.result(case, tclib.judge(bool(v and fs and k and nomenu), screen), detail)
+        run.result(case, tclib.judge(bool(v and fs and k and nomenu and add), screen), detail)
+    finally:
+        p.off()
+
+
+def addon_off(run, case='addon-off'):
+    """Build once, the other side: the same test stick with the add-on taken off (the release files and the
+    test-signed list only). The production-keyed image must refuse the test key's list and start nothing: the key
+    line, the stick's stop line, no test shell."""
+    if not run.addon:
+        raise tclib.NotRun('no test add-on in this version folder (built before build once)')
+    p = _pc(run, case, 'uefi', 'stick', 'blank')
+    p.addon = 'off'
+    p.start()
+    try:
+        refused = p.wait(marker('refused_key'), 240)
+        stop = refused and p.wait(marker('neither'), 120)
+        time.sleep(20 * p.factor)   # a test shell would be up by now if anything had started
+        shell = p.console.find(marker('shell'), p.mark)
+        add = p.console.find(marker('addon'), p.mark)
+        run.result(case, PASS if refused and stop and not shell and not add else FAIL,
+                   f"add-on {p.addon_report or '?'}; console: "
+                   f"{'refused the test-signed list' if refused else 'no refusal line in 240 s'}; "
+                   f"{'stopped' if stop else 'no stop line'}; {'TEST SHELL STARTED' if shell else 'no test shell'}"
+                   f"{'; ADD-ON LOADED' if add else ''}")
     finally:
         p.off()
 
@@ -802,6 +864,7 @@ CASES = {
     'q1-stick-start': (q1_stick_start, NEED),
     'q2-menu-uefi': (q2_menu_uefi, NEED),
     'q3-nokey-disk': (q3_nokey_disk, NEED),
+    'addon-off': (addon_off, NEED),
     'nokey-stick': (nokey, NEED),
     'nokey-disk': (nokey, NEED),
     **{f'menu-{c}': (menu, NEED) for c in MENU_CASES},
@@ -838,9 +901,10 @@ GROUPS = {
     'desk': ['desk-cases'],
     'hpc': ['hpc'],
     'windows': ['windows'],
+    'addonoff': ['addon-off'],
 }
 FULL_ORDER = ['menu', 'early', 'journal', 'update', 'installfull', 'biosinstall', 'eraseheading', 'eraseabort',
-              'texts', 'grub', 'owndev', 'desk', 'hpc', 'windows']
+              'texts', 'grub', 'owndev', 'addonoff', 'desk', 'hpc', 'windows']
 
 
 def expand(names):

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.example.erp.app.ErpTheme
 import com.example.erp.app.SoundOff
 import com.example.erp.core.Attendance
@@ -94,5 +95,19 @@ class CalmCheckTest {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
         compose.setContent { ErpTheme(Palettes.LIGHT) { SoundOff() } }
         assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
+    }
+
+    /** b136b: "Hear the name" on a phone set to vibrate shows the sound-off line instead of doing nothing. */
+    @Test
+    fun hearTheNameOnAQuietPhoneShowsTheSoundOffLine() {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        var heard = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName { heard++ } } }
+        assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Hear the name").performClick()
+        compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
+        assertEquals(1, heard)
     }
 }

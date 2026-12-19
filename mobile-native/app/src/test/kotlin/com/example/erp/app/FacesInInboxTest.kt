@@ -80,7 +80,20 @@ class FacesInInboxTest {
     @Volatile
     private var connected = true
     private var changed by mutableStateOf(0)
-    private val online = Transport { method, args, id -> if (connected) reader.call(method, args, id) else Reply.NoConnection("test") }
+
+    /** Set: without a connection Inbox's `waiting` answers only once Faces to check has answered (the faces first). */
+    @Volatile
+    private var facesFirst: java.util.concurrent.CountDownLatch? = null
+
+    /** b120: past the offline hours (the kept copies' and the frame's own check). */
+    @Volatile
+    private var hiddenNow = false
+    private val online = Transport { method, args, id ->
+        if (connected) return@Transport reader.call(method, args, id)
+        if (method.endsWith(".waiting")) facesFirst?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        Reply.NoConnection("test")
+    }
+    private val facesOnline = Transport { method, args, id -> online.call(method, args, id).also { if (!connected) facesFirst?.countDown() } }
 
     private fun frame(goTo: Place? = null, goItem: InboxJump? = null) {
         compose.setContent {
@@ -127,21 +140,24 @@ class FacesInInboxTest {
     }
 
     /**
-     * The owner's b120 joined with b128 (merge of main into P290): the bar's Inbox number counts the faces to check, and
-     * without a connection that same number stays, said "as last read"; with the connection back it is live again.
+     * The owner's b120 joined with b128 (merge of main into P290): the bar's Inbox number counts the faces to check;
+     * without a connection that number stays, said "as last read", also when Faces to check answers before Inbox. The
+     * faces kept for it are never shown as live (Inbox has no face rows then), and past the offline hours the number
+     * goes. With the connection back it is live again.
      */
     @Test
     fun offlineWithFacesWaitingTheBarKeepsTheNumberWithTheFacesAsLastRead() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         Safe.wipe(app)
         Session.open(ByteArray(32) { 7 })
+        OfflineReads.hiddenRule = { hiddenNow }
         try {
             // As the app: Inbox reads through the kept copies, Faces to check reads live (MainActivity).
-            val kept = KeptCopies(app, { "pm@example.com" }, { 1 }, { true }, { false }, { System.currentTimeMillis() }).around(online)
+            val kept = KeptCopies(app, { "pm@example.com" }, { 1 }, { true }, { hiddenNow }, { System.currentTimeMillis() }).around(online)
             // Made once, outside the content: an arrival recomposes it, and a new server would be another sign-in's.
             val attendance = ServerAttendance(kept, none, Tracer())
             val inboxServer = ServerInbox(kept, none, Tracer()) { null }
-            val faceChecks = ServerFaceChecks(online, none, Tracer())
+            val faceChecks = ServerFaceChecks(facesOnline, none, Tracer())
             compose.setContent {
                 ErpTheme(Palettes.LIGHT) {
                     AppFrame(
@@ -154,14 +170,30 @@ class FacesInInboxTest {
             fun inbox(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             // Live: 1 attendance approval + 1 face to confirm + 2 team photos.
             inbox("Inbox: 4")
+            facesFirst = java.util.concurrent.CountDownLatch(1)
             connected = false
             compose.runOnUiThread { changed += 1 }
             inbox("Inbox: 4, as last read")
+            // Inbox from its kept copy: no face rows, which would look live.
+            place(Place.INBOX).performClick()
+            waitFor("No connection.")
+            absent("$FACES_TO_CONFIRM:")
+            absent("$PHOTOS_TO_CHECK:")
+            // Past the offline hours: no number, no face rows.
+            hiddenNow = true
+            compose.mainClock.advanceTimeBy(31_000)
+            compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Inbox:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            absent("$FACES_TO_CONFIRM:")
+            // The connection back: live again.
+            hiddenNow = false
             connected = true
             compose.runOnUiThread { changed += 1 }
             inbox("Inbox: 4")
         } finally {
             connected = true
+            hiddenNow = false
+            facesFirst = null
+            OfflineReads.hiddenRule = { false }
             Session.lock()
             Safe.wipe(app)
             APP_LANES.clear()

@@ -1096,8 +1096,8 @@ class MobileNativeTests(unittest.TestCase):
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
-                      '                        faces = facesRead.takeIf { facesServer != null },\n'
-                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
+                      '                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },\n'
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n                    )', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).

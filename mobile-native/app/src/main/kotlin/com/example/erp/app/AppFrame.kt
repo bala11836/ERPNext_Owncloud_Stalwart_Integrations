@@ -644,27 +644,45 @@ fun AppFrame(
     // count of it, and a face registration's row in the Inbox list is counted as before.
     val facesServer = state.faceChecks?.takeIf { Tool.FACE_CHECKS in tools }
     var facesRead by remember(facesServer) { mutableStateOf(Reading<FaceWork>()) }
+    // b120 with b128: the faces last read are kept, without a connection, for the bar's Inbox number only (drawn "as
+    // last read"); never shown as live (Inbox, Cockpit), read again by themselves, gone past the offline hours.
+    var facesOffline by remember(facesServer) { mutableStateOf(false) }
+    LaunchedEffect(facesOffline) {
+        while (facesOffline) {
+            if (OfflineReads.hidden()) {
+                facesRead = Reading(true, null)
+                facesOffline = false
+            }
+            delay(30_000)
+        }
+    }
     val onFaces = tool == Tool.FACE_CHECKS
     LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft) {
         val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
         val work = (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) }
-        // b120 with b128: without a connection the faces last read stay, so the Inbox number kept as last read keeps them.
+        // b120 with b128: without a connection the faces last read stay, for the Inbox number kept as last read only.
         val noConnection = (read as? Part.Missing)?.why == com.example.erp.core.Why.NO_CONNECTION
-        if (work != null || !noConnection || facesRead.value == null) facesRead = Reading(true, work)
+        if (work == null && noConnection && facesRead.value != null) facesOffline = true
+        else {
+            facesRead = Reading(true, work)
+            facesOffline = false
+        }
     }
     // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
-    LaunchedEffect(inboxRead, facesRead) {
+    LaunchedEffect(inboxRead, facesRead, facesOffline) {
         val list = inboxRead.value
         val faces = facesRead.value
         if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)
         else if (inboxRead.done && lastRead[Place.INBOX] != true) counts.remove(Place.INBOX)
+        // A number with faces kept from before the connection went is drawn as last read.
+        if (facesOffline && Place.INBOX in counts) lastRead[Place.INBOX] = true
     }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
-    val facesLost = facesServer != null && !onFaces && facesRead.done && facesRead.value == null
-    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }
+    val facesLost = facesServer != null && !onFaces && facesRead.done && (facesRead.value == null || facesOffline)
+    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
 
     LaunchedEffect(tasksRead, settings.tasksCount) {
@@ -798,8 +816,8 @@ fun AppFrame(
                     state.attendance != null -> ServerCockpitScreen(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
-                        faces = facesRead.takeIf { facesServer != null },
-                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
+                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
+                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
@@ -821,7 +839,7 @@ fun AppFrame(
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
                         onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
                         onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
-                        faces = facesRead.value.takeIf { facesServer != null },
+                        faces = facesRead.value.takeIf { facesServer != null && !facesOffline },
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }

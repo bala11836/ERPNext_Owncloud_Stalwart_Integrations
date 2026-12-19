@@ -391,15 +391,11 @@ object SignIn {
         "4eb884e227ec", "3048e22cb2b4", "70f315748538",
         // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
         "b00727192a23",
-        // 17 Dec 2026 (additive): d1407fa05658, P290 on the owner's main (not merged): `face_registrations_list`
-        // (HR's list of new face registrations, core NewFaces) and `face_registration_decide` without "check in first" for
-        // a first registration while the deciding project manager has no confirmed face; with everything of that main
-        // (leave, S5's `seq`, S8's zones, the admin's jobs, #383's HR writes).
+        // 19 Dec 2026 (additive): d1407fa05658, P290 merged with the owner's main 650d0171 (not merged):
+        // `face_registrations_list` (HR's list of new face registrations, core NewFaces) and `face_registration_decide`
+        // without "check in first" for a first registration while the deciding project manager has no confirmed face;
+        // with everything of that main. It replaced the unreleased 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
         "d1407fa05658",
-        // 18 Dec 2026 (additive): 4eb884e227ec, the owner's main after #407 (P284: bootstrap `signin_user`), with leave,
-        // S5's `seq`, S8's zones, the admin's jobs and #383's HR writes; not P290's face list. d1407fa05658 above is P290
-        // merged with the owner's main 650d0171; it replaced the unreleased 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
-        "4eb884e227ec",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

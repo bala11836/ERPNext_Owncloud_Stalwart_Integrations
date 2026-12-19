@@ -126,6 +126,9 @@ Screenshots, consoles and traces are in `TC_WORK/runs/VERSION-TIME/` (`shots/`, 
   plain) and compared with folded case and spacing. When the console says the step passed and only the reading
   differs, the result is "needs a look", not FAIL.
 - **Disks are read only when the PC is off** (its QEMU process gone); firmware variables are written the same way.
+- **A case's own disks go when the case ends** (a written stick or an install takes gigabytes; a full round on a
+  shared machine otherwise reached the disk limit and the later cases were "not run"). The primed disk stays for the
+  round. `TC_KEEP_DISKS=1` keeps them all, to look at afterwards.
 
 ## Locks
 

@@ -658,9 +658,20 @@ def update(run, case='update', disk_kind='tc-staged'):
         if not p.wait(marker('shell'), 900, count=1):
             run.result(case, FAIL, 'the installed thin client did not start in 15 min')
             return
-        v = p.sh('cat /run/live/medium/version 2>/dev/null || cat /usr/lib/thinclient/version', 30).splitlines()
-        got = v[-1].strip() if v else ''
-        run.result(case, PASS if got == run.version else FAIL, f"installed version now '{got}'")
+        def version():
+            v = p.sh('cat /run/live/medium/version 2>/dev/null || cat /usr/lib/thinclient/version', 30).splitlines()
+            return v[-1].strip() if v else ''
+        got, first = version(), ''
+        if got != run.version:
+            # by design the installed (older) version starts first, seals its vault for the staged update and
+            # restarts into it: the PC restarts twice (thinclient-menu, update_installed)
+            first = f'first start {got}, then '
+            if p.wait(r'Image check, slot \w: verified ' + re.escape(run.version), 900) and \
+                    p.wait(marker('shell'), 300, count=2):
+                got = version()
+            else:
+                got = 'no second start into the new version in 15 min'
+        run.result(case, PASS if got == run.version else FAIL, f"installed version now: {first}'{got}'")
     finally:
         p.off()
 

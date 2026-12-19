@@ -88,12 +88,23 @@ class FacesInInboxTest {
     /** b120: past the offline hours (the kept copies' and the frame's own check). */
     @Volatile
     private var hiddenNow = false
+    /** Set: Faces to check alone has no connection (Inbox still reads live). */
+    @Volatile
+    private var facesDown = false
+
+    /** Set: Faces to check answers only after Inbox's live answer (its last call) and a moment for the frame to take it. */
+    @Volatile
+    private var inboxFirst: java.util.concurrent.CountDownLatch? = null
     private val online = Transport { method, args, id ->
-        if (connected) return@Transport reader.call(method, args, id)
+        if (connected) return@Transport reader.call(method, args, id).also { if (method.endsWith(".team_requests")) inboxFirst?.countDown() }
         if (method.endsWith(".waiting")) facesFirst?.await(10, java.util.concurrent.TimeUnit.SECONDS)
         Reply.NoConnection("test")
     }
-    private val facesOnline = Transport { method, args, id -> online.call(method, args, id).also { if (!connected) facesFirst?.countDown() } }
+    private val facesOnline = Transport { method, args, id ->
+        if (facesDown) return@Transport Reply.NoConnection("test")
+        inboxFirst?.let { it.await(10, java.util.concurrent.TimeUnit.SECONDS); Thread.sleep(500) }
+        online.call(method, args, id).also { if (!connected) facesFirst?.countDown() }
+    }
 
     private fun frame(goTo: Place? = null, goItem: InboxJump? = null) {
         compose.setContent {
@@ -151,6 +162,8 @@ class FacesInInboxTest {
         Safe.wipe(app)
         Session.open(ByteArray(32) { 7 })
         OfflineReads.hiddenRule = { hiddenNow }
+        Recover.reset()
+        Recover.known(true)
         try {
             // As the app: Inbox reads through the kept copies, Faces to check reads live (MainActivity).
             val kept = KeptCopies(app, { "pm@example.com" }, { 1 }, { true }, { hiddenNow }, { System.currentTimeMillis() }).around(online)
@@ -174,6 +187,8 @@ class FacesInInboxTest {
             connected = false
             compose.runOnUiThread { changed += 1 }
             inbox("Inbox: 4, as last read")
+            // Cockpit: no faces shown as live.
+            absent("face to confirm")
             // Inbox from its kept copy: no face rows, which would look live.
             place(Place.INBOX).performClick()
             waitFor("No connection.")
@@ -184,19 +199,59 @@ class FacesInInboxTest {
             compose.mainClock.advanceTimeBy(31_000)
             compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Inbox:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
             absent("$FACES_TO_CONFIRM:")
-            // The connection back: live again.
+            // The connection back, found by the recovery pass alone (no arrival): live again.
             hiddenNow = false
             connected = true
-            compose.runOnUiThread { changed += 1 }
+            compose.runOnUiThread { passNow() }
             inbox("Inbox: 4")
         } finally {
             connected = true
             hiddenNow = false
             facesFirst = null
             OfflineReads.hiddenRule = { false }
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
             Session.lock()
             Safe.wipe(app)
             APP_LANES.clear()
+        }
+    }
+
+    /**
+     * Inbox live while Faces to check has no connection: the number keeps the faces last read, drawn "as last read", and
+     * Cockpit shows no face chip; when the faces answer again (after Inbox's live answer) the number is live again.
+     */
+    @Test
+    fun aLiveInboxWithTheFacesOfflineIsAsLastReadUntilTheFacesAnswer() {
+        val attendance = ServerAttendance(online, none, Tracer())
+        val inboxServer = ServerInbox(online, none, Tracer()) { null }
+        val faceChecks = ServerFaceChecks(facesOnline, none, Tracer())
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                        attendance = attendance, inbox = inboxServer, faceChecks = faceChecks),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
+                )
+            }
+        }
+        fun inbox(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            inbox("Inbox: 4")
+            waitFor("1 face to confirm")
+            facesDown = true
+            compose.runOnUiThread { changed += 1 }
+            inbox("Inbox: 4, as last read")
+            absent("face to confirm")
+            // The faces answer again, after Inbox's live answer: the mark goes.
+            inboxFirst = java.util.concurrent.CountDownLatch(1)
+            facesDown = false
+            compose.runOnUiThread { changed += 1 }
+            inbox("Inbox: 4")
+            waitFor("1 face to confirm")
+        } finally {
+            facesDown = false
+            inboxFirst = null
         }
     }
 

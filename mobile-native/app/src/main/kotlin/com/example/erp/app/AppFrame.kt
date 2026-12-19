@@ -676,8 +676,9 @@ fun AppFrame(
         val faces = facesRead.value
         if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)
         else if (inboxRead.done && lastRead[Place.INBOX] != true) counts.remove(Place.INBOX)
-        // A number with faces kept from before the connection went is drawn as last read.
+        // A number with faces kept from before the connection went is drawn as last read; live on both sides, it is live.
         if (facesOffline && Place.INBOX in counts) lastRead[Place.INBOX] = true
+        else if (list != null && !facesOffline) lastRead.remove(Place.INBOX)
     }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null

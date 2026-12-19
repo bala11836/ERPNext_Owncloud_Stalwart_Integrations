@@ -174,7 +174,8 @@ def tickle(users):
 
 def sweep():
     """Every minute: one more `home_changed` to each person a change was held back for in the window."""
-    pending = sorted(frappe.cache.hgetall(PENDING) or {})
+    # Frappe's hgetall returns bytes keys (as private_network/waiting.py also decodes).
+    pending = sorted(k.decode() if isinstance(k, bytes) else k for k in (frappe.cache.hgetall(PENDING) or {}))
     for user in pending:
         frappe.cache.hdel(PENDING, user)
     if pending:

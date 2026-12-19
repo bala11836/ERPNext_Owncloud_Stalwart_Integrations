@@ -75,7 +75,8 @@ class Cache:
         self.hashes.setdefault(name, {})[key] = value
 
     def hgetall(self, name):
-        return dict(self.hashes.get(name, {}))
+        # Like Redis through Frappe: the hash keys come back as bytes.
+        return {k.encode() if isinstance(k, str) else k: v for k, v in self.hashes.get(name, {}).items()}
 
     def hdel(self, name, key):
         self.hashes.get(name, {}).pop(key, None)

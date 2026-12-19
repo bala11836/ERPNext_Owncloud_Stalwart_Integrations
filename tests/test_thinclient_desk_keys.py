@@ -7,7 +7,12 @@ single-use short tag:thinclient keys, never logged, limits per PC and per day; t
 named <PC>-d<N>, a desk node from before P295 is kept and renamed; desks the PC no longer has, and desks of a PC that
 is gone, are deleted. The thin client: the channel's new asks and answers, the desk's join with the host's key (no
 approval page), the PC's enrolment passed to its desk, the host's sync. Headscale and tailscale are faked; the image's
-own files are imported for real. Written with AI assistance (Claude Code)."""
+own files are imported for real.
+
+Owner, 19 December 2026: all of that only with the signed setting host.desk_keys, false by default (the service would
+need a Headscale API key kept on the server). Off: the host never contacts the service, the desks' report does nothing,
+and each desk enrols by itself with its own approval code, as before P295; it still takes the PC's enrolment from its
+host. Both values are tested here (OwnCode: off; the other classes: on). Written with AI assistance (Claude Code)."""
 import base64
 import datetime
 import importlib.machinery
@@ -406,7 +411,8 @@ class Channel(unittest.TestCase):
 
 
 class DeskJoins(unittest.TestCase):
-    """thinclient-tailnet in a desk VM: never the approval page; the host's key, then the saved state."""
+    """thinclient-tailnet in a desk VM whose PC gets its desks' keys (host.desk_keys true: tc_desk_keys=1): never the
+    approval page; the host's key, then the saved state."""
 
     def setUp(self):
         tmp = Path(tempfile.mkdtemp())
@@ -423,6 +429,7 @@ class DeskJoins(unittest.TestCase):
         for name in ('JOIN_WANTED', 'JOIN_FILE', 'KEY_FILE'):
             mock.patch.object(tcdesks, name, str(self.run / Path(getattr(tcdesks, name)).name)).start()
         mock.patch.object(tcdesks, 'desk_number', return_value=1).start()
+        mock.patch.object(tcdesks, 'keys_from_host', return_value=True).start()
         mock.patch.object(self.mod, 'state_dir', return_value=str(self.data / 'state')).start()
         mock.patch.object(self.mod, 'firewall').start()
         mock.patch.object(self.mod, 'signin_route').start()
@@ -500,6 +507,34 @@ class DeskJoins(unittest.TestCase):
         self.assertTrue(approval.called, 'a PC still waits for its one approval code')
         self.assertFalse(os.path.exists(tcdesks.JOIN_WANTED))
 
+    # -- host.desk_keys off (the default; owner, 19 December 2026): the desk enrols by itself --
+    def test_off_a_new_desk_shows_its_own_approval_code_and_never_asks_its_host(self):
+        tcdesks.keys_from_host.return_value = False
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=self.fake('NeedsLogin')), \
+                mock.patch.object(self.mod, 'desk_join') as desk_join, \
+                mock.patch.object(self.mod, 'wait_for_approval', return_value=False) as approval:
+            self.assertEqual(self.mod.cmd_up(), 1, 'not approved yet: the unit tries again, the page stays')
+        self.assertTrue(approval.called, 'the desk waits for its own approval, on its own monitor')
+        self.assertIn('--hostname=thinclient-4f39a2', approval.call_args.args[0], 'named as any thin client')
+        self.assertFalse(desk_join.called)
+        self.assertFalse(os.path.exists(tcdesks.JOIN_WANTED), 'nothing is asked of the host')
+
+    def test_off_an_approved_desk_joins_and_later_starts_need_no_code(self):
+        tcdesks.keys_from_host.return_value = False
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=self.fake('NeedsLogin')), \
+                mock.patch.object(self.mod, 'wait_for_approval', return_value=True) as approval:
+            self.assertEqual(self.mod.cmd_up(), 0)
+        self.assertTrue(approval.called)
+        self.calls.clear()
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=self.fake('Running')), \
+                mock.patch.object(self.mod, 'wait_for_approval') as approval:
+            self.assertEqual(self.mod.cmd_up(), 0)
+        self.assertFalse(approval.called, 'a joined desk starts with its saved state')
+        up = [c for c in self.calls if 'up' in c][0]
+        self.assertIn('--hostname=thinclient-4f39a2', up)
+        self.assertFalse(any(a.startswith('--auth-key') or a == '--force-reauth' for a in up))
+        self.assertFalse(os.path.exists(tcdesks.JOIN_WANTED))
+
 
 @unittest.skipUnless(os.name == 'posix', 'thinclient-host needs a POSIX system')
 class HostSync(unittest.TestCase):
@@ -508,6 +543,7 @@ class HostSync(unittest.TestCase):
     def setUp(self):
         self.host = load('thinclient_host_p295', RFS / 'usr/local/sbin/thinclient-host')
         mock.patch.object(self.host, 'log').start()
+        mock.patch.object(self.host, 'desk_keys_on', return_value=True).start()   # host.desk_keys true
         self.addCleanup(mock.patch.stopall)
 
     def sync(self, info, line='boot=live quiet'):
@@ -598,6 +634,180 @@ def copy_defaults():
     import copy
     import tcsettings
     return copy.deepcopy(tcsettings.DEFAULTS['host'])
+
+
+class OwnCodeSetting(unittest.TestCase):
+    """host.desk_keys: a signed setting, false by default; old settings files and older images are not disturbed."""
+
+    def test_the_default_is_off_and_only_true_or_false_passes(self):
+        import tcsettings
+        self.assertIs(tcsettings.DEFAULTS['host']['desk_keys'], False)
+        self.assertIs(tcsettings.check({})['host']['desk_keys'], False, 'a file without the key: off')
+        self.assertIs(tcsettings.check({'host': {'desks_max': 3}})['host']['desk_keys'], False)
+        self.assertIs(tcsettings.check({'host': {'desk_keys': True}})['host']['desk_keys'], True)
+        for bad in (1, 0, 'true', 'yes', None, []):
+            with self.assertRaises(tcsettings.SettingsError, msg=repr(bad)) as raised:
+                tcsettings.check({'host': {'desk_keys': bad}})
+            self.assertIn('host.desk_keys must be true or false', str(raised.exception))
+
+    def test_the_signed_file_carries_it_only_when_it_is_on(self):
+        # an image from before this setting never meets the name while it is off (production)
+        sys.path.insert(0, str(MODULE))
+        import thinclient as tc
+        self.assertNotIn('host', tc.leave_out_defaults(tc.operational(tc.merged({}))))
+        self.assertNotIn('host', tc.leave_out_defaults(tc.operational(tc.merged({'host': {'desk_keys': False}}))))
+        self.assertEqual(tc.leave_out_defaults(tc.operational(tc.merged({'host': {'desk_keys': True}})))['host'],
+                         {'desk_keys': True})
+
+    def test_an_image_that_does_not_know_the_name_leaves_it_out_and_takes_the_rest(self):
+        # what a released thin client does with a signed file (thinclient-settings passes a list, P222): shown here
+        # with a name this version does not know either, through the very same code path
+        import tcsettings
+        ignored = []
+        out = tcsettings.check({'host': {'desks_max': 3, 'desk_keys_of_a_later_version': True}}, ignored)
+        self.assertEqual((ignored, out['host']['desks_max']), (['host.desk_keys_of_a_later_version'], 3))
+
+    def test_host_json_and_the_kept_copy(self):
+        import tcsettings
+        text = tcsettings.files(tcsettings.check({'host': {'desk_keys': True}}))['etc/thinclient/host.json'][0]
+        self.assertIs(tchost.checked_settings(json.loads(text))['desk_keys'], True)
+        self.assertIs(tchost.checked_settings({'desks_max': 2})['desk_keys'], False, 'a kept copy from before: off')
+        self.assertIsNone(tchost.checked_settings({'desk_keys': 'yes'}))
+
+    def test_the_desks_kernel_line(self):
+        self.assertNotIn('tc_desk_keys', tchost.desk_cmdline('boot=live', 1, False))
+        self.assertIn('tc_desk_keys=1', tchost.desk_cmdline('boot=live', 1, False, keys=True).split())
+        self.assertNotIn('tc_desk_keys', tchost.desk_cmdline('boot=live tc_desk_keys=1', 1, False),
+                         "never taken over from the host's own line")
+        self.assertFalse(tcdesks.keys_from_host('boot=live quiet tc_desk=1 tc_desk_gl=0'))
+        self.assertTrue(tcdesks.keys_from_host('boot=live quiet tc_desk=1 tc_desk_gl=0 tc_desk_keys=1'))
+        self.assertFalse(tcdesks.keys_from_host('boot=live tc_desk=1 tc_desk_keys=0'))
+
+
+@unittest.skipUnless(os.name == 'posix', 'thinclient-host needs a POSIX system')
+class OwnCodeHost(unittest.TestCase):
+    """host.desk_keys off (the default): nothing on the PC contacts the desks' keys service."""
+
+    def setUp(self):
+        self.host = load('thinclient_host_p295_off', RFS / 'usr/local/sbin/thinclient-host')
+        self.said = []
+        mock.patch.object(self.host, 'log', lambda *a: self.said.append(' '.join(str(x) for x in a))).start()
+        self.addCleanup(mock.patch.stopall)
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / 'desks').mkdir()
+        mock.patch.object(self.host, 'HOST_FILE', str(self.tmp / 'host.json')).start()
+        mock.patch.object(self.host.tchost, 'DESKS_MOUNT', str(self.tmp / 'desks')).start()
+
+    def applied(self, **host):
+        (self.tmp / 'host.json').write_text(json.dumps(dict(copy_defaults(), **host)), encoding='utf-8')
+
+    def kept(self, **host):
+        (self.tmp / 'desks' / self.host.SETTINGS_KEPT).write_text(json.dumps(host), encoding='utf-8')
+
+    def test_where_the_switch_is_read(self):
+        self.assertFalse(self.host.desk_keys_on(), 'no settings at all: off')
+        self.applied()
+        self.kept(desks_max=2)
+        self.assertFalse(self.host.desk_keys_on(), 'settings from before the key: off')
+        self.applied(desk_keys=True)
+        self.assertTrue(self.host.desk_keys_on())
+        self.applied()
+        self.kept(desk_keys=True)
+        self.assertTrue(self.host.desk_keys_on(), 'on in the kept copy, before the settings arrive at a start')
+        self.kept(desk_keys=False)
+        self.assertFalse(self.host.desk_keys_on())
+
+    def test_the_desks_report_does_nothing_and_ends_well(self):
+        self.applied()
+        slept = []
+        for info in ({'mode': 'host', 'desks': 2}, {'mode': 'native'}, {}):
+            with mock.patch.object(self.host, 'mode_info', return_value=info), \
+                    mock.patch.object(self.host.tchost, 'cmdline', return_value='boot=live quiet'), \
+                    mock.patch.object(self.host.tcdesks, 'ask') as ask:
+                self.assertEqual(self.host.cmd_desks_sync(sleep=slept.append), 0)
+            self.assertFalse(ask.called, info)
+        self.assertEqual(slept, [], 'no waiting, no retries')
+        self.assertEqual(set(self.said), {"desks' keys service: not used (host.desk_keys is off); nothing told"})
+
+    def host_object(self, **cfg):
+        host = self.host.Host.__new__(self.host.Host)
+        host.cfg = dict(copy_defaults(), **cfg)
+        host.desks = 2
+        host.ready, host.failed, host.hello, host.stopping = set(), set(), set(), {}
+        host.key_asks, host.key_answers, host.key_after = set(), [], {}
+        host.key_lock, host.key_off_said, host.last_sync = threading.Lock(), set(), None
+        host.told = []
+        host.tell = lambda desk, kind, value: host.told.append((desk, kind, value))
+        return host
+
+    def test_the_host_never_asks_the_service_and_tells_it_nothing(self):
+        joined = self.tmp / 'tailnet-ip'
+        joined.write_text('100.100.0.16\n', encoding='utf-8')
+        host = self.host_object()
+        with mock.patch.object(self.host.tchost, 'JOINED_FILE', str(joined)), \
+                mock.patch.object(self.host.tcdesks, 'ask') as ask, \
+                mock.patch.object(self.host.threading, 'Thread') as thread:
+            for _ in range(3):
+                host.keys_round()
+        self.assertFalse(ask.called)
+        self.assertFalse(thread.called, 'no hourly report of the desks')
+        self.assertIsNone(host.last_sync)
+        on = self.host_object(desk_keys=True)
+        with mock.patch.object(self.host.tchost, 'JOINED_FILE', str(joined)), \
+                mock.patch.object(self.host.threading, 'Thread') as thread:
+            on.keys_round()
+        self.assertTrue(thread.called, 'on: the desks are reported as before')
+
+    def test_the_source_gates_every_contact_with_the_service(self):
+        # the three places thinclient-host reaches the service from, each behind the setting; one line at the start
+        text = (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8')
+        self.assertIn("            if self.cfg.get('desk_keys'):\n                self.key_ask(desk)\n", text)
+        self.assertIn("        if self.cfg.get('desk_keys') and os.path.exists(tchost.JOINED_FILE) and (", text)
+        self.assertIn("    if not desk_keys_on():\n        log(\"desks' keys service: not used", text)
+        self.assertEqual(text.count('tcdesks.desk_key('), 1)
+        self.assertEqual(text.count('tcdesks.sync('), 2)
+        self.assertIn('keys=desk_keys_on()', text)
+        self.assertIn('desks enrol with their own approval code (host.desk_keys is off)', text)
+
+    def test_a_desk_that_asks_while_it_is_off_is_said_once_and_the_service_is_not_asked(self):
+        host = self.host_object()
+        with mock.patch.object(self.host.tcdesks, 'ask') as ask, \
+                mock.patch.object(self.host.threading, 'Thread') as thread:
+            for _ in range(3):
+                host.message(1, '{"join":"want"}')
+            host.message(2, '{"join":"want"}')
+        self.assertFalse(ask.called or thread.called)
+        self.assertEqual(len(self.said), 2, self.said)
+        self.assertIn('desk 1: asked for a key, but host.desk_keys is off', self.said[0])
+        on = self.host_object(desk_keys=True)
+        with mock.patch.object(self.host.threading, 'Thread') as thread:
+            on.message(1, '{"join":"want"}')
+        self.assertTrue(thread.called, 'on: the service is asked, in the background')
+
+    def test_the_pcs_enrolment_still_goes_to_its_desk(self):
+        # kept from P295 in both cases: it needs no service, and the desk shows no first-start page
+        host = self.host_object()
+        with mock.patch.object(self.host.tcdesks, 'host_enrolment', return_value={'server': 'https://erp.example.com'}):
+            host.message(2, '{"enrol":"want"}')
+        self.assertEqual(host.told, [(2, 'enrol', {'server': 'https://erp.example.com'})])
+
+    def test_the_kept_copy_holds_the_name_only_when_it_is_on(self):
+        # an earlier image started again (a rollback) drops a kept copy with a name it does not know
+        kept = self.tmp / 'desks' / self.host.SETTINGS_KEPT
+        with mock.patch.object(self.host.os.path, 'ismount', return_value=True):
+            self.applied(desks_max=3)
+            self.assertIs(self.host.keep_host_settings()['desk_keys'], False)
+            self.assertNotIn('desk_keys', json.loads(kept.read_text(encoding='utf-8')))
+            self.said.clear()
+            self.host.keep_host_settings()
+            self.assertEqual(self.said, [], 'nothing new: not written again')
+            self.applied(desks_max=3, desk_keys=True)
+            self.host.keep_host_settings()
+            self.assertIs(json.loads(kept.read_text(encoding='utf-8'))['desk_keys'], True)
+            self.applied(desks_max=3)
+            self.host.keep_host_settings()
+            self.assertNotIn('desk_keys', json.loads(kept.read_text(encoding='utf-8')))
+        self.assertEqual(tchost.settings(str(kept))['desks_max'], 3)
 
 
 class Units(unittest.TestCase):

@@ -133,6 +133,78 @@ theirs; the rest was the agent's proposal, accepted with it.
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
 
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P299, 17 December 2026)
+
+- **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
+  S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with
+  a 120 s timeout, one worker for `short,default` and one for `long`, Redis snapshots without an append-only file (a
+  restart can lose about a minute of queued jobs), no retry middleware in the proxy.
+- **Why:** on 17 December 2026 one send failed during a short network drop (`ConnectionError`). The sender never
+  tried again; the record switched to mail at once; and the hourly reminder skipped it, because it reminded only
+  records that had reached the phone. An approval alert also lived only an hour at Google, and pushes queued behind
+  face syncs and send drains on `short`, where a lost job was never run again.
+- **Decision:**
+  1. **S1, retries by Firebase's rules** ("Best practices when sending FCM messages at scale", "ErrorCode"): only
+     network trouble, timeouts and 429, 500 and 503 are tried again; 400, 401, 403 and 404 never; `UNREGISTERED`
+     still removes the phone (P158). Waits grow with a random spread (about 10 s, 30 s, 90 s, 4.5 min, 13.5 min,
+     then 20 min, each up to a quarter longer), at least 60 s after a 429, never shorter than `Retry-After`; given up
+     after 60 minutes (Error Log). The next try and the count are kept per phone in the database (`Mobile Push Send`,
+     without the push address), so a worker or Redis restart loses nothing. One worker-log line per try: kind,
+     sent / retry / failed, try number.
+  2. **S2, mail only after the hour:** a decision or work whose phone was not reached yet is marked `phone not
+     reached yet` and reminded like any other; the mail (or the workflow's own) goes when the tries end, or from the
+     hourly run 70 minutes after the first try at the latest; the record then says `mail, phone not reached` and the
+     phone is still reminded.
+  3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
+     approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
+     day for any actionable alert); `remove` lives a day too, so an alert never reaches a phone without its
+     removal (owner's review of #418); every other kind keeps an hour, `send_wake` a day.
+  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` and a live
+     worker listens on it (RQ asked at most once a minute); otherwise `short`, because Frappe refuses an unknown queue
+     (every save that alerts would fail) and a named queue without a worker would hold every alert. That is not
+     silent: an `info` admin alert stays open until the queue is named and has a worker. A minute sweep queues each
+     due try once (job id per send, `deduplicate`). Each decision or work is sent by its own job, whose job id the
+     second minute sweep uses too, so a lost first job is queued again (2 to 60 minutes old) and the two never both
+     send it. The send job claims its record (`sending`, committed) under a short lock and holds no lock while Google
+     or the mail answers, so a decision never waits on them; it writes the outcome after, and removes the alert if
+     the record was closed meanwhile (the closing reads the channel with a locking read). A claim older than 10
+     minutes (a job that died midway) counts as unsent. A job still waiting on a queue that is no longer the current
+     one (the push worker died) is deleted and queued again on the current queue, so it costs a minute or two; the
+     queue changes only after two readings of RQ's workers in a row disagree with the current choice. One still
+     not sent after 60 minutes (no worker, or the job keeps failing) gets the mail and is reminded from then on, so
+     nothing waits unseen; without a mail address a person with a phone stays `phone not reached yet` and is still
+     reminded. A record nothing could be sent for (no phone took it, no mail address) is
+     marked `not sent, no mail address`, so the sweep does not queue it again. The mail after a phone not reached
+     waits while another try for the same record still runs (another phone of the person); the hourly run mails it
+     past 70 minutes anyway. A try whose time comes after the phone channel was switched off (or its key removed) is
+     dropped quietly, and a decision among them is mailed.
+  5. **S6, a watchdog** every 5 minutes: one admin alert, critical when sends are more than 10 minutes past their
+     next try or decisions and works wait unsent for more than 10 minutes; a warning when the waiting count grew over
+     three runs or an alert for a decision or work was given up in the last hour (it says what they are); resolved
+     when none holds. Without the admin inbox, one Error Log entry per set of problem kinds: the counts in the text
+     are not compared, so a changing count neither logs nor mails again. Counts only.
+  6. **The alert id:** every message carries `alert_id` in `data` (the owner said "event id"; named `alert_id`
+     because the app already reads a push with `event_id` as a chat message), the same in every try of one alert (a hash of the
+     waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so
+     there is no `android.notification.tag`. The app's part (drop repeats) is described in custom_hr API.md; until
+     the app reads it, a repeat may ring twice.
+- **Alternatives set aside:** RQ's own `Retry` (lives in Redis, needs RQ's scheduler, lost with a restart); falling
+  back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
+  retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
+- **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
+  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3` (`b00727192a23` on the owner's main
+  `e364eb40225b`).
+- **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
+  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `alert_id`, `outcome`, `retry_after`, `next_try`,
+  `alert_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
+  `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
+  `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,
+  `MAILED_INSTEAD`, `ON_PHONE`, `TRYING_MINUTES`), `notifications/hooks.py`; tests
+  `tests/test_mobile_push_behaviour.py` (`Retrying`), `tests/test_notification_service.py` (`NotReachedYet`); guide
+  `docs/guides/notifications-and-phone-alerts.md` (setup step 3a with the worker line, exceptions, rules); API.md
+  "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
+  Code.
+
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
 - **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
@@ -11817,3 +11889,43 @@ check themselves in keep their existing workflows.
   tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
   `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
   Claude Code.
+
+### Thin clients: each desk enrols with its own approval code by default; the desks' keys service is optional and off — P295 (owner, 19 December 2026)
+
+- **Why:** the desks' keys service (P295, 18 December 2026) makes each desk's key with a Headscale API key. That key
+  has full control of the private network and would have to be kept on the server. The owner refused to keep it on
+  the production server (19 December 2026): one-time approval per desk instead.
+- **Decision:** a new signed setting `host.desk_keys`, `true` or `false`, default `false`.
+  - **False (the default):** nothing on the PC contacts the service: the host does not ask it for keys, does not
+    retry, does not report its desks (`thinclient-desks-sync.service` says "not used" and ends), and says so in one
+    line when the host service starts. Each desk enrols by itself as before P295: the existing approval-code page on
+    its own monitor until an administrator approves it, then its saved node at every later start, with no code. Its
+    node keeps the name every thin client gets (`<prefix>-<six characters>`); `<PC>-d<N>` is a name only the service
+    gives, and a desk cannot be told its PC's node name without more code on the channel. The node of a removed desk
+    is deleted by the administrator.
+  - **Kept from P295 in both cases:** a desk takes the PC's enrolment (the company's server) from its PC over its
+    channel, so it shows no first-start page; that needs no service. Also the host settings kept while the PC runs
+    one desk.
+  - **True:** P295 as built and tried on the trial, unchanged.
+- **How the desk knows:** the PC starts a desk with `tc_desk_keys=1` on its kernel line only when the setting is on;
+  the desk decides at its join. Chosen over an answer on the channel, so that with the setting off a desk depends on
+  nothing from its PC to show its code. The setting applies when a desk starts (restart the PC after a change). A
+  desk that still asks for a key after it was switched off is named once in the journal and the service is not asked.
+- **Older images and old files:** a settings file without the name means `false`. The signed file carries
+  `host.desk_keys` only when it is `true` (the `host` group is left out at its defaults), so no released image meets
+  it while it is off. If it were published as `true`, a released image leaves the unknown name out, says so in its
+  journal and takes the rest of the file (P222; checked in the 18 December release's `tcsettings.merged` and
+  `thinclient-settings`); it is not refused. The copy the PC keeps on TC_DESKS holds the name only when it is on, so
+  an earlier image started again still reads that copy.
+- **Not changed:** every screen text (no new text: a desk shows the existing approval-code page); the PC's own
+  approval; the server code of the desks' keys service, which stays in the repository for a server where keeping the
+  key is accepted.
+- **Replaces:** "a desk never shows the approval page" (P295, 18 December 2026) as the default; it now holds only with
+  `host.desk_keys: true`.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/thinclient/README.md` (settings);
+  `integrations/headscale/README.md` "The desks' keys (P295): optional, off by default"; thin client `tcsettings.py`
+  (`DEFAULTS['host']['desk_keys']`, `host_errors`), `tchost.py` (`desk_cmdline`, `HOST_ONLY_KEYS`), `tcdesks.py`
+  (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
+  `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
+  (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.

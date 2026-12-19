@@ -3,7 +3,7 @@
 #
 #   sudo ./stick_in_container.sh --out DIR --version VERSION [--slot-mb N] [--wifi-name NAME] [--authkey-file FILE]
 #                                [--menu-seconds N] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
-#                                [--bundle-only]
+#                                [--bundle-only] [--no-xz]
 #
 # --bundle-only (P303): only the install bundle (install.tar) and the boot set (boot.tar), no stick image: what a
 # release needs from this step before its list is signed (about a minute instead of 10 to 15).
@@ -31,6 +31,7 @@ while [ $# -gt 0 ]; do
     --pmbr-active) rest+=(--pmbr-active); shift ;;
     --xz) rest+=(--xz); shift ;;   # P239: also stick.img.xz (always with --signed-list)
     --bundle-only) rest+=(--bundle-only); shift ;;   # P303
+    --no-xz) rest+=(--no-xz); shift ;;               # P303: test sticks only
     *) die "unknown argument $1" ;;
   esac
 done

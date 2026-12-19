@@ -103,7 +103,9 @@ build(){   # REF [--fresh-base]
   rm -f "$TC_OUT/$v/stick.img" "$TC_OUT/$v/stick.img.sha256"; mkdir -p "$TC_WORK/list-$v"
   GNUPGHOME=$TC_GNUPGHOME python3 "$src/integrations/thinclient/stick_manifest.py" --out "$TC_OUT" --version "$v" --gpg-key "$TC_GPG_KEY" >/dev/null
   mv "$TC_OUT/latest.json" "$TC_OUT/latest.json.sig" "$TC_WORK/list-$v/"
-  (cd "$src" && $L integrations/thinclient/stick_in_container.sh --out "$TC_OUT" --version "$v" --signed-list "$TC_WORK/list-$v") > "$TC_WORK/stick-$v.log" 2>&1 < /dev/null \
+  # P303: a test stick is used raw (no .xz) when this source's stick step has --no-xz
+  local raw=(); grep -q -- '--no-xz' "$src/integrations/thinclient/stick_in_container.sh" && raw=(--no-xz)
+  (cd "$src" && $L integrations/thinclient/stick_in_container.sh --out "$TC_OUT" --version "$v" --signed-list "$TC_WORK/list-$v" "${raw[@]}") > "$TC_WORK/stick-$v.log" 2>&1 < /dev/null \
     || die "signed stick (log $TC_WORK/stick-$v.log)"
   echo "$sha" > "$TC_OUT/$v/source-sha"
   tclog="$TC_RESULTS/$v.txt"; python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import tclib

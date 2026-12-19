@@ -4,11 +4,13 @@
 #
 #   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
 #                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active] [--xz]
-#                         [--bundle-only]
+#                         [--bundle-only] [--no-xz]
 #
 # --bundle-only (P303, owner, 19 December 2026): write install.tar and boot.tar (with --signed-list: checked against
 # the list) and stop, without the stick image. The partitions are copied into the image sparsely (dd conv=sparse):
 # the empty slot B and the free space are holes, not gigabytes of zeros; the image's bytes and SHA-256 are the same.
+# --no-xz (P303, design 2.6): no stick.img.xz even with --signed-list, for test sticks signed with the test key (a test
+# stick is used raw and never published; a release stick keeps its .xz).
 #
 # --xz (P239; owner, 13 December 2026: "stop the download and do it now / should've done it long ago"): also write
 # stick.img.xz and stick.img.xz.sha256 (stick_xz.py: multi-threaded xz, checked by unpacking it again against
@@ -74,7 +76,7 @@
 # by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz='' bundle_only=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz='' bundle_only='' no_xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -88,6 +90,7 @@ while [ $# -gt 0 ]; do
     --pmbr-active) pmbr_active=1; shift ;;
     --xz) xz=1; shift ;;
     --bundle-only) bundle_only=1; shift ;;
+    --no-xz) no_xz=1; shift ;;
     *) die "unknown argument $1" ;;
   esac
 done
@@ -107,6 +110,7 @@ pcgrub=/usr/lib/grub/i386-pc   # P221: GRUB's BIOS loader and modules
 for f in "$pcgrub/boot.img" "$pcgrub/diskboot.img" "$pcgrub/kernel.img"; do [ -e "$f" ] || die "$f is missing (apt install grub-pc-bin)"; done
 command -v grub-mkimage >/dev/null || die "grub-mkimage is missing (apt install grub-common)"
 [ -n "$signed_list" ] && xz=1   # P239: a release stick is always shipped compressed
+[ -z "$no_xz" ] || xz=''         # P303: a test stick is used raw
 if [ -n "$xz" ]; then command -v xz >/dev/null || die "xz is missing (apt install xz-utils)"; fi
 if [ -n "$signed_list" ]; then
   for f in latest.json latest.json.sig; do [ -s "$signed_list/$f" ] || die "--signed-list: $signed_list/$f is missing"; done

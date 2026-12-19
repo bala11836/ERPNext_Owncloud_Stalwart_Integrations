@@ -509,9 +509,12 @@ holds **no key**: each desktop's first join is approved by an administrator.
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
 deleted, then Windows' `cipher /w` over its free space, a few minutes; P218, 11 December 2026), deletes it and gives the
-space back to C:. It says how much it wiped. **If the wipe fails**, it stops before deleting `TC_DATA` and says so;
-nothing of `TC_DATA` or C: has changed: run `.\uninstall-thinclient.ps1` again, or tell IT. Then delete the PC's node on
-the private network's server.
+space back to C:. It says how much it wiped. A `TC_DATA` on which BitLocker has started (also one BitLocker locked after
+a restart, which keeps a drive letter such as T:), or one that cannot be read, is deleted without a wipe; **a wipe that
+fails** is noted in `C:\ProgramData\ThinClient\install-errors.log` and `TC_DATA` is deleted all the same (P296, 19
+December 2026). Only a partition that is not `TC_DATA` stops it before the delete. "The removal did not finish. Run it
+again to complete it.": run it again, or tell IT and send that log. Then delete the PC's node on the private network's
+server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.

@@ -388,13 +388,13 @@ class RemoveWipesTcData(unittest.TestCase):
                  w.index('Remove-Part $s.disk'),
                  w.index("Say 'Growing C: back'")]
         self.assertEqual(steps, sorted(steps))
-        self.assertIn('throw "cipher /w ended with code $code"', w)
+        self.assertIn('throw "cipher /w ended with code $($code)', w)
         self.assertIn('Say "Wiped $files files and all the free space of the thin client\'s data ($mb MB in all)"', w)
-        # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
+        # P296 (19 December 2026): a wipe that cannot be done is logged and TC_DATA deleted as it is; only a partition
+        # that is not TC_DATA stops the removal before the delete.
         call = w.index('try { Wipe-TcData $part }')
-        failed = w.index('throw "The wipe of TC_DATA failed', call)
-        self.assertLess(failed, w.index('Remove-Part $s.disk'))
-        self.assertIn('TC_DATA is not deleted and C: is not grown back', w)
+        self.assertLess(w.index("if (\"$_\" -like 'LAYOUT:*') { throw \"$_ TC_DATA is not deleted", call), w.index('Remove-Part $s.disk'))
+        self.assertIn("the wipe of TC_DATA did not finish", w)
         # The letter is removed and the partition hidden again even when a step fails.
         finally_block = w[w.index('  } finally {', w.index('function Wipe-TcData')):]
         self.assertLess(finally_block.index('Remove-PartPath'), finally_block.index('\n}\n'))

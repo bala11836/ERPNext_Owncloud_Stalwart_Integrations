@@ -251,6 +251,7 @@ def settle(config, client, state, host_id, found, now):
                     d['node'] = nid
                     want = desk_name(rec['name'], desk) if rec['name'] else ''
                     if want and given_name(node) != want:
+                        stale_holder(client, state, found, nid, want, host_id, desk)
                         try:
                             client.call('POST', f'node/{nid}/rename/{want}')
                             log(f'desk {desk} of node {host_id}: node {nid} named {want}')
@@ -262,6 +263,21 @@ def settle(config, client, state, host_id, found, now):
                 d['pending'] = None
         if not d.get('node') and not d.get('pending'):
             del rec['desks'][desk]
+
+
+def stale_holder(client, state, found, nid, want, host_id, desk):
+    """An earlier node still holds the desk's name (<PC>-d<N>) though this service no longer counts it as that desk: its
+    record was lost, or it was the desk before its disk was made anew (19 December 2026: after the PC ran one desk and
+    came back, the old desk nodes kept the names offline). Headscale then gives the new node a numbered name and the
+    rename fails. Such a node is deleted, but only when it is offline, a thin client and not counted as another PC's
+    desk or a PC: the name is this PC's desk's own."""
+    for other in found:
+        oid = node_id(other)
+        if oid == nid or given_name(other) != want or other.get('online') is True or node_tags(other) != [TAG]:
+            continue
+        if oid in state.data['hosts'] or state.desk_nodes().get(oid, (host_id, desk)) != (host_id, desk):
+            continue
+        _delete(client, oid, f'it still held the name {want} of desk {desk} of node {host_id}, offline')
 
 
 def the_host(config, state, found, address, now):

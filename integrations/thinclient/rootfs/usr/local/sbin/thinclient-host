@@ -931,7 +931,13 @@ class Host:
         if os.path.exists(tchost.JOINED_FILE) and (
                 self.last_sync is None or time.monotonic() - self.last_sync >= tchost.DESK_SYNC_SECONDS):
             self.last_sync = time.monotonic()
-            threading.Thread(target=desks_sync, args=(list(range(1, self.desks + 1)),), daemon=True).start()
+
+            def sync():
+                if not desks_sync(list(range(1, self.desks + 1))):
+                    # not reached (P295 round of 19 December 2026: right after a join the gate may not answer yet):
+                    # tried again after a minute, not after the hour
+                    self.last_sync = time.monotonic() - tchost.DESK_SYNC_SECONDS + tchost.DESK_SYNC_RETRY_SECONDS
+            threading.Thread(target=sync, daemon=True).start()
 
     # -- asleep desks: a key wakes them --
     def wake_fds(self):
@@ -1116,23 +1122,48 @@ def cmd_keep_settings():
 
 
 def desks_sync(desks):
-    """Tell the desks' keys service which desks this PC has (P295); it deletes the nodes of the others."""
+    """Tell the desks' keys service which desks this PC has (P295); it deletes the nodes of the others. True when told."""
     try:
         got = tcdesks.sync(desks)
         log(f"desks' keys service: this PC has desks {desks or 'none'}; {got.get('removed', 0)} desk node(s) removed")
-        return 0
+        return True
     except tcdesks.DeskKeyError as exc:
         log(f"desks' keys service: not told this PC's desks ({exc.code})")
-        return 0
+        return False
 
 
-def cmd_desks_sync():
-    """After every join of this PC: its desks now (none when this start is not a host). Never in a desk VM."""
+def cmd_desks_sync(tries=None, wait=None, sleep=time.sleep):
+    """After every join of this PC (thinclient-desks-sync.service, started without waiting by thinclient-tailnet.service):
+    its desks now, none when this start is not a host. Never in a desk VM; never before this start's mode is decided
+    (an unknown mode must not tell the service "no desks"). Right after a join the private network may not reach the gate
+    yet (P295 round of 19 December 2026: a PC that came back as one desk sent nothing), so it tries again every
+    DESK_SYNC_RETRY_SECONDS, at most DESK_SYNC_TRIES times; a refusal from the service is not retried."""
     if tchost.cmdline_value(tchost.cmdline(), 'tc_desk') is not None:
         return 0
-    info = mode_info()
+    tries = tries or tchost.DESK_SYNC_TRIES
+    wait = tchost.DESK_SYNC_RETRY_SECONDS if wait is None else wait
+    for attempt in range(tries):
+        info = mode_info()
+        if info.get('mode') in (tchost.HOST, tchost.NATIVE):
+            break
+        sleep(wait)
+    else:
+        log("desks' keys service: this start's mode is not known; nothing told")
+        return 0
     desks = list(range(1, info.get('desks', 0) + 1)) if info.get('mode') == tchost.HOST else []
-    return desks_sync(desks)
+    for attempt in range(tries):
+        try:
+            got = tcdesks.sync(desks)
+        except tcdesks.DeskKeyError as exc:
+            if exc.code not in ('unreachable', 'no_gate') or attempt == tries - 1:
+                log(f"desks' keys service: not told this PC's desks ({exc.code})")
+                return 0
+            log(f"desks' keys service: not reached yet ({exc.code}); trying again in {wait} s")
+            sleep(wait)
+            continue
+        log(f"desks' keys service: this PC has desks {desks or 'none'}; {got.get('removed', 0)} desk node(s) removed")
+        return 0
+    return 0
 
 
 def cmd_report():

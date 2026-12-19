@@ -120,6 +120,8 @@ DESK_ASKS = ('join', 'enrol')
 DESK_KEYS_PORT = 8088             # the sign-in gate's port for the desks' keys (integrations/headscale, policy.hujson)
 DESK_KEYS_TIMEOUT = 20            # seconds for one ask to the service
 DESK_SYNC_SECONDS = 3600          # the host tells the service which desks it has at every join and this often
+DESK_SYNC_RETRY_SECONDS = 15      # not reached (the private network just came up): tried again after this
+DESK_SYNC_TRIES = 12              # at most this many tries after a join (about 3 minutes)
 TABLE = 'thinclient_host'
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.

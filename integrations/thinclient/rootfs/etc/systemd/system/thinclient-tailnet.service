@@ -25,7 +25,7 @@ ExecStartPost=/usr/local/sbin/thinclient-enrol complete
 ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-support-report.service
 ExecStartPost=-/usr/bin/systemctl --no-block try-restart thinclient-ssh.service
 # P295: tell the desks' keys service which desks this PC has now (none when it is not a host); not in a desk VM
-ExecStartPost=-/usr/local/sbin/thinclient-host desks-sync
+ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-desks-sync.service
 Restart=on-failure
 RestartSec=30
 

@@ -11810,3 +11810,55 @@ check themselves in keep their existing workflows.
 - **Where:** `AGENTS.md` ("Phone app: one plan, agreed by both before any work"); SOP `docs/sop/work-items.md`
   (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
   Code.
+
+### Phone app: one plan a week, agreed on Sunday, then full speed — P300 (owner, 19 December 2026)
+
+- **Why:** the owner, 19 December 2026, after the first rule of the day (a work item only when the owner and the MD
+  both agree): "we sit together and plan once in a week. Sunday. like we'll have first of such meeting tomorrow / what we all agree, we go full speed and you both will work in synch and you do merges without asking me as long as you both agree and you dont have conflict / this way, we can plan 1 week at a time".
+- **Decision (owner):** phone-app work is planned once a week, on Sunday (first meeting 20 December 2026), by the
+  owner, the MD and both agents. During the week the agreed plan runs at full speed; the owner's agent merges planned
+  pull requests without asking the owner when they are in scope, both agents agree, all checks pass, its review has no
+  blocker and nothing conflicts. Who builds: "we asked colleague app to build on server side as and when necessary / the agent has build machines / you both review and if not in agreement, you stop and come back to us for decision". "once agreed on a weekly plan, no detours and no additions. if any additional or change of plans, we stop auto mode and decide together again". Scope and production: "phone app only, production stays with me. go".
+- **Replaces, for phone-app items in the week's plan only:** the owner's acceptance of each pull request by name and
+  the owner's merge (working agreements, "Another author's work reaches main only with its own acceptance"; the
+  owner's merge rule): the owner's agent accepts and merges, naming the week's plan. Outside the plan, and for every
+  other part of the system, those rules stand. *Replaces* the owner's agent's 18 December rule of no coordination
+  with the developer's agent, for the phone app.
+- **Alternatives set aside:** agreeing each item separately as it comes (the morning's rule: slower, and it let work
+  run ahead of agreement); a plan without automatic merges (the owner wants full speed once agreed).
+- **Where:** `AGENTS.md` ("Phone app: one plan a week, agreed by all, then full speed"); SOP `docs/sop/work-items.md`
+  (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
+  Code.
+
+### Phone key: the app checks its own key before sending (#408) — P301 (owner, 16 and 19 December 2026)
+
+- **Why:** the sign-in service refused the phone's new key at enrolment ("Could not verify attestation statement
+  signature (Android Key)"). The cause was in the app: an earlier fingerprint question's answer reached the new key's
+  question, so the attestation was signed with the wrong key. Separately, a slow first answer of the enrolment flow
+  was cut off at 20 seconds after the invitation had been spent, and the forward-auth gate refused its own cookie
+  sent back quoted.
+- **Decision (agent design, accepted by the owner by name on 16 December 2026; the cookie rule from the owner's review
+  of 19 December 2026):**
+  - one fingerprint question at a time: an answer is used only with the question's own key, else it signs nothing
+    ("The fingerprint answered an earlier question, so nothing was used. Try again."); a second tap on Make my key
+    within 1.5 seconds is ignored, a later one drops the open question and its key;
+  - the self-check: before anything is kept or sent, the app runs the sign-in service's own signature and leaf-key
+    checks on the new key's attestation; loose DER of a valid r and s is re-encoded;
+  - one remake: a key that fails is deleted and one new key is made ("Make your key again"); a second failure stops
+    with nothing kept or sent;
+  - each enrolment step waits up to 60 seconds (connection, each read, the whole answer); each step logs one line in
+    fixed words, never an address, value, code or cookie;
+  - cookies: kept as plain cookies and sent as `name=value`; a cookie goes only to its exact host or to a host below
+    its domain on a dot boundary, never to a host whose name only ends with another's; the `X-authentik-CSRF` value
+    comes from a cookie chosen the same way.
+- **Alternatives set aside:** sending the key and letting the server refuse it (spends the invitation for nothing);
+  any number of remakes (a phone whose key store is broken would ask for fingerprints without end); java.net's own
+  cookie domain matching (it accepts a bare suffix, on OpenJDK and on Android alike).
+- **Not changed:** the key store and StrongBox settings, the strong-fingerprint-only policy, TLS and the other limits.
+- **Open:** the four screen texts (`AppKey.MAKE_AGAIN`, `AppKey.MAKE_AGAIN_WHAT`, `AppKey.SELF_CHECK`,
+  `PhoneLock.EARLIER`) wait for the owner's agreement (table on #408). Work item P301, given by the owner on 19 December 2026.
+- **Where:** `mobile-native/app`: `AppKey.kt` (`makeChecked`), `PhoneLock.kt`, `SignUp.kt`,
+  `KeyFlow.kt`, `HttpTransport.kt` (`hop`, `keepCookies`, `sessionCookies`, `cookieHeader`), `core` `AttestationCheck` (`WebAuthn.kt`) and `CallLimits.ENROL`;
+  tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
+  `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
+  Claude Code.

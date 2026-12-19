@@ -71,4 +71,19 @@ class WelcomeTest {
         assertEquals(SignupState.FACE_MATCHED.words, (signedOut(signIn, false, rekeyed(SignupState.FACE_MATCHED), false, false) as Welcome.Asked).words)
         assertEquals(Signup.REKEY_REFUSED, (signedOut(signIn, false, rekeyed(SignupState.REFUSED), false, false) as Welcome.Asked).words)
     }
+
+    /** b121: the invitation page stands in only for the signed-out Welcome screens of a test build, and never with a key. */
+    @Test
+    fun theInvitationPageStandsInOnlyForSignedOutWelcome() {
+        val out = Welcome.NeedsSignIn()
+        assertEquals(true, inviteInstead(out, invitations = true, ready = true, offered = true, enrolling = false, hasKey = false))
+        for (other in listOf(Welcome.Unlock, Welcome.KeyGone(KeyLoss.REMOVED), Welcome.UpdateApp("1", "2"), Welcome.MakeKey, Welcome.Working, null)) {
+            assertEquals("$other", false, inviteInstead(other, invitations = true, ready = true, offered = true, enrolling = false, hasKey = false))
+        }
+        assertEquals("a real build", false, inviteInstead(out, invitations = false, ready = true, offered = true, enrolling = false, hasKey = false))
+        assertEquals("not ready", false, inviteInstead(out, invitations = true, ready = false, offered = true, enrolling = false, hasKey = false))
+        assertEquals("no link", false, inviteInstead(out, invitations = true, ready = true, offered = false, enrolling = false, hasKey = false))
+        assertEquals("while enrolling", false, inviteInstead(out, invitations = true, ready = true, offered = true, enrolling = true, hasKey = false))
+        assertEquals("with a key", false, inviteInstead(out, invitations = true, ready = true, offered = true, enrolling = false, hasKey = true))
+    }
 }

@@ -1302,6 +1302,25 @@ class AccountTest {
         assertFalse("A's key is gone", PhoneLock.hasKey(app))
     }
 
+    /**
+     * b121 (Samsung, 16 Dec): a key made for another person wipes the earlier person's data, and signs them out too: the
+     * door is Out, so the sign-up's screens (the key being made) are in front, never the app's screens on a door left
+     * "In" for nobody (Cockpit "signed out" beside This phone naming the earlier person). The same person, in another
+     * case, is not wiped.
+     */
+    @Test
+    fun b121_aKeyForAnotherPersonSignsTheEarlierPersonOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        account.forgetEarlier("A@Example.com")
+        assertEquals("the same person stays", "a@example.com", person(account.door))
+        assertEquals("a@example.com", account.user)
+        account.forgetEarlier("someone-else")
+        assertTrue("signed out, not a door left In", account.door is Door.Out)
+        assertNull(account.user)
+        assertEquals("the sign-up's screens are in front of the app's", Welcome.NeedsSignIn(), screen(KeyState.NONE, open = true, account))
+    }
+
     /** Owner's review, 30 Nov, point 4: a renewal that answers after the app locked hands no token out while locked. */
     @Test
     fun aRenewalThatAnswersAfterTheAppLockedHandsNoTokenOut() = Pretend().use { server ->

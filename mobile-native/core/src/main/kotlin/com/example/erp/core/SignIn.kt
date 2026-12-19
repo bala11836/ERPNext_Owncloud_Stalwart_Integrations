@@ -379,11 +379,16 @@ object SignIn {
         // Q13: leave days, mobile and mail, the owner's switch for marking, made offline). Replaces the unmerged
         // 56a8fce8a43e, 664b93eadcd8, 75e736c8345b, 5fc08c9617a6, 376d24e9eab2, a55aac3de641 and 6ca52315dac9 (the Opus reviews; Q5's second approver).
         "ca1b57b0b8a3",
+        // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
+        // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
+        "a3beb9083b9d",
+        // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
+        "04853b047267",
+        // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
+        "e364eb40225b",
         // 17 Dec 2026, P299 on the owner's main 462bbf62 (additive): 3048e22cb2b4 (70f315748538 after the P293-to-P299 renumber, 19 Dec) on the owner's main with P284 (4eb884e227ec, also kept), every phone alert carries `alert_id`; retries,
         // a day's life for approval alerts, the push queue (server only). Carries everything of ca1b57b0b8a3.
         "4eb884e227ec", "3048e22cb2b4", "70f315748538",
-        // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
-        "04853b047267",
         // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
         "b00727192a23",
     )

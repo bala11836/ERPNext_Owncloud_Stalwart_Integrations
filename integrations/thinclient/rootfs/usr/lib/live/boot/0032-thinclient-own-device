@@ -71,8 +71,9 @@ Tc_own_esp ()
 	_TC_E=''
 	if [ -r "${_TC_VARS}/${TC_LOADER_VAR}" ]
 	then
-		# 4 bytes of attributes, then the ID in UTF-16 (every second byte zero)
-		_TC_E=$(tail -c +5 "${_TC_VARS}/${TC_LOADER_VAR}" | tr -d '\000')
+		# 4 bytes of attributes, then the ID in UTF-16 (every second byte zero). Read through a pipe: efivarfs files
+		# cannot be seeked (19 December 2026), so tail on the file itself can return nothing.
+		_TC_E=$(cat "${_TC_VARS}/${TC_LOADER_VAR}" 2>/dev/null | tail -c +5 | tr -d '\000')
 	fi
 	[ -n "${_TC_MOUNTED}" ] && umount "${_TC_VARS}" 2>/dev/null
 	_TC_E=$(Tc_own_id "${_TC_E}") && { echo "${_TC_E} sdboot"; return 0; }

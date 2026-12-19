@@ -242,8 +242,9 @@ class Site:
         frappe.session = types.SimpleNamespace(user='hr@x')
         frappe.get_doc = self.get_doc
         self.marked = True  # the phone-made mark is on (migrated)
+        self.untracked = set()  # doctypes whose change history is switched off
         frappe.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: self.marked,
-                                                                track_changes=1)
+                                                                track_changes=int(doctype not in self.untracked))
         self.frappe = frappe
 
     def put(self, **values):
@@ -890,7 +891,32 @@ class Calls(unittest.TestCase):
         self.assertEqual((stored['docstatus'], stored['modified_by']), (1, 'hr3@x'))
         self.assertTrue(any(v['docname'] == name and v['owner'] == 'hr3@x' for v in self.site.rows('Version')))
         self.assertIsNone(self.r.shaped_by(self.site.get_doc(COMP, name), 'hr3@x'))
+        self.version(COMP, name, 'boss@x', 'description')  # a third person's row after the submit is ignored
+        self.assertEqual(self.r.editors(self.site.get_doc(COMP, name)), set())
+        self.assertIsNone(self.r.shaped_by(self.site.get_doc(COMP, name), 'boss@x'))
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_an_amended_copys_draft_edits_count_past_its_first_row(self):
+        # An amend's first Version row changes docstatus 2 -> 0 (from the cancelled copy), not 0 -> 1: edits go on counting.
+        self.site.put(doctype=COMP, name='C-AM', employee='EMP-1', owner='hr2@x', amended_from='C-OLD', modified_by='hr2@x')
+        self.site.put(doctype='Version', name='VER-AM-1', ref_doctype=COMP, docname='C-AM', owner='hr2@x',
+                      data=json.dumps({'changed': [['name', 'C-OLD', 'C-AM'], ['docstatus', 2, 0]]}))
+        self.version(COMP, 'C-AM', 'hr3@x', 'work_from_date')
+        self.assertEqual(self.r.editors(self.site.get_doc(COMP, 'C-AM')), {'hr3@x'})
+        self.assertIsNotNone(self.r.shaped_by(self.site.get_doc(COMP, 'C-AM'), 'hr3@x'))
+
+    def test_with_a_requests_own_history_switched_off_nobody_decides_that_kind(self):
+        # Who changed the draft is read from the request's own history (`editors`): fail closed while it is off.
+        comp, shift, att = self.made(COMP)['name'], self.made(SHIFT)['name'], self.made(ATT)['name']
+        self.site.untracked = {COMP, SHIFT}
+        self.as_user('hr2@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, comp, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'history_off')
+        self.assertEqual(self.refused(self.r.decide, SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'history_off')
+        self.assertEqual(self.refused(self.site.get_doc(SHIFT, shift).submit), 'history_off')  # the Desk too
+        self.assertEqual(self.refused(self.made, SHIFT), 'history_off')
+        self.r.decide(ATT, att, 'approve', '2026-12-14 09:00:00', 'Checked it')  # its own history is kept
 
     def test_an_edit_made_while_the_request_was_a_draft_still_counts_after_its_submit(self):
         name = self.made(ATT)['name']

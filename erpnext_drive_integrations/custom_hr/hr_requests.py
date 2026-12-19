@@ -348,8 +348,8 @@ SELF_APPOINTED = Invalid('You changed who approves for this person, so another p
 ONLY_HR = Invalid('Only HR does this.', 'not_allowed')
 NO_ONE_ELSE = Invalid('Nobody else can decide this request yet: have an approver set for this person first.',
                       'no_one_else_decides')
-HISTORY_OFF = Invalid('Who decides this cannot be checked now: the change history of employees, users or departments '
-                      'is switched off. Ask the admin to switch it on again.', 'history_off')
+HISTORY_OFF = Invalid('Who decides this cannot be checked now: the change history of employees, users, departments or '
+                      'requests is switched off. Ask the admin to switch it on again.', 'history_off')
 NO_EMPLOYEE = Invalid('Your user has no employee record. Ask HR.', 'no_employee')
 LINK_UNTRUSTED = Invalid('Your employee record\'s link must be set by the HR Head or the admin.', 'link_untrusted')
 YOUR_OWN_APPROVAL = Invalid('You are this person\'s only approver on record, so you cannot ask for them. Ask another '
@@ -526,7 +526,10 @@ def decider_only(doc, user):
 
 def _history_on(doctype):
     """Owner's agent's review of c15f519b, 5: the Employee, User and Department histories who approves is read from are
-    kept (`work_from_home.history_on`); a Shift Assignment reads none."""
+    kept (`work_from_home.history_on`); a Shift Assignment reads none. Every kind's own history is kept too: who changed
+    the draft is read from it (`editors`), so with it off nobody decides (fail closed, Opus recheck of 8b6cdb05)."""
+    if not frappe.get_meta(doctype).track_changes:
+        return False
     if doctype not in APPROVER:
         return True
     from erpnext_drive_integrations.custom_hr import work_from_home

@@ -31,7 +31,10 @@ through sender-only service accounts. Every message is kept in an archive.
    locale texts and the source patches, and ships the modified source as the AGPL asks. The webmail's sign-in
    settings are rendered into the stack.
 5. **Mailboxes.** For each person, set the signed mailbox claim and the native group membership deliberately. Being
-   in the application group in the sign-in service does not by itself give a mailbox or send-as rights.
+   in the application group in the sign-in service does not by itself give a mailbox or send-as rights. The
+   `office_mail` scope mapping (`deployment/scope-mappings.example.json`) refuses a signed-in person without a
+   mailbox and returns nothing for the anonymous evaluation the sign-in service makes at the discovery address, so
+   only real refusals are logged (owner, 18 December 2026).
 6. **Senders.** Run `integrations/mail/smtp_senders.py --profile <private> --output <private>`. It makes one
    service account each for the ERP and for the sign-in service: authenticate and send only, a member of the shared
    `noreply` mailbox, its app password limited to the listed source networks. In the ERP's Email Account use the
@@ -117,6 +120,10 @@ through sender-only service accounts. Every message is kept in an archive.
 - **Stalwart 1.2.4** (owner, 14 December 2026, P254: "no waiting"): two high-severity flaws in reading inbound
   report mails are fixed there. The upgrade adds two administrator permissions through one start with the
   role-permission update; people's permissions do not change. Six medium and low flaws stay open until 1.3.0.
+- **Stalwart 1.3.1** (owner, 17 December 2026, P292: "ok", released in the 18 December batch): two high-severity flaws
+  (reading message headers; certificate checks on outgoing mail for some MTA-STS domains) and every medium and low
+  flaw open at 1.2.4 are fixed there. One start with the role-permission update adds booking, poll and video
+  permissions; their public pages are not reachable through our addresses, and people's mail use does not change.
 - **No password from the internet** (P168; owner, 4 December 2026, "include 245"): the mail server accepts a
   password only over the private network. People and our apps sign in with tokens and are not affected; the
   administrator's way in stays on the private entry point.

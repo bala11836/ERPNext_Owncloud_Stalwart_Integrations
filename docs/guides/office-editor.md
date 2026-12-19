@@ -42,7 +42,8 @@ saves and recovers stuck files.
    **Esc** or **Cancel** closes the window (Esc first closes one of Drive's own menus if one is open in it).
 7. **Keys in spreadsheets** (P275; the same on a PC and a thin client): Alt+Home / Alt+End previous and next sheet;
    Alt+↑ / Alt+↓ as before (drop-down lists, pick from list, a column's filter); Alt+PageUp / Alt+PageDown no longer
-   switch sheets (they are kept for the file tabs, P277); Ctrl+PageUp / Ctrl+PageDown unchanged. Details:
+   switch sheets (they are kept for the file tabs, P277, which are on thin clients only since 18 December 2026; on a
+   PC these keys do nothing); Ctrl+PageUp / Ctrl+PageDown unchanged. Details:
    [visible cells](visible-cells.md).
 
 **Exceptions:**

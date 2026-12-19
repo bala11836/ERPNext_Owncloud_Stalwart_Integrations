@@ -10,6 +10,7 @@ ConditionKernelCommandLine=!tc_mode=remove
 ConditionKernelCommandLine=!tc_mode=makestick
 ConditionKernelCommandLine=!tc_mode=erase
 ConditionKernelCommandLine=!tc_mode=reset
+ConditionKernelCommandLine=!tc_mode=check
 
 [Service]
 Type=oneshot
@@ -19,6 +20,10 @@ ExecStart=/usr/local/sbin/thinclient-tailnet up
 # P235 one code: a Universal Client that waited for its first approval keeps its company now (thinclient-enrol
 # complete; nothing to do on any other join). A failure here (the bundle not fetched yet) restarts the join later.
 ExecStartPost=/usr/local/sbin/thinclient-enrol complete
+# P287 (17 December 2026): a report shortly after every join, so after the enrolment too, without waiting for the timer
+# (it waits for the first settings itself); and the admins' SSH (thinclient-ssh) on the new address.
+ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-support-report.service
+ExecStartPost=-/usr/bin/systemctl --no-block try-restart thinclient-ssh.service
 Restart=on-failure
 RestartSec=30
 

@@ -155,6 +155,38 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Code:** doctypes `Desk App Access` and `Desk App Access Rule` (`cloud_integrations/doctype/`), the filter
   `portal/app_access.py` used by `www/place_holder.py`, and the webmail overlay `auth/callback/page.tsx`.
 
+## Mail for a person without a mailbox (P294; owner, 18 December 2026)
+
+- **Rule:** mailboxes are shared and assigned to people one by one, so being allowed into Mail does not give a
+  mailbox, and the sign-in service refuses the mail sign-in of anyone it has no mailbox for (by design). The refusal
+  stays; what changes is what the person sees. A person the ERP knows has no mailbox gets a plain message in Mail
+  instead of webmail, whose sign-in would end on the sign-in service's error page.
+- **What a person sees** (text agreed by the owner, 18 December 2026):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Opens Mail (the envelope in the top bar) and has no mailbox | "You don't have a mailbox yet. Ask your administrator." in the Mail area; webmail is not loaded; no unread number | Any other application, or Home |
+| Opens Mail and has a mailbox | Webmail, as before | — |
+| Opens Mail and the ERP cannot tell (no account-listing login on the site, or the mail server did not answer) | Webmail, as before (a person without a mailbox then still meets the sign-in service's refusal) | — |
+
+- **Where "has a mailbox" comes from:** the ERP's own answer, the same one the phone app gets as `has_mailbox`
+  (`custom_hr/mail_reach.reach`): the person's mail login (the private site config `cloud_mail_logins`, else their own
+  address) and the group accounts it belongs to, as the mail server lists them through the mail alerts'
+  account-listing login (`cloud_mail_alerts`: `jmap_url`, `account_reader_file`), kept for ten minutes.
+- **The two sources can disagree.** The sign-in service decides from its own table in the `office_mail` scope mapping
+  (`deployment/scope-mappings.example.json`), which is written by hand and is not read by the ERP. A person the mail
+  server knows but the sign-in service's table does not list still sees webmail and its refusal; a person the table
+  lists but whose mail login the ERP does not know (no `cloud_mail_logins` row, and their own address is no mail
+  account) would see the message although the sign-in would work. Keep `cloud_mail_logins` and the scope mapping's
+  table the same (SOP [mailboxes-and-membership](../sop/mailboxes-and-membership.md)). Without the account-listing
+  login on a site, the Desk cannot tell and Mail works as before.
+- **Setting it up:** nothing new: the account-listing login of the mail alerts (P149) and `cloud_mail_logins`.
+  Hiding Mail from people without a mailbox altogether is still done in **Desk App Access** (above).
+- **Code:** `portal/no_mailbox.py` (the text, `TEXT`, and the Mail entry), used by `www/place_holder.py` after Desk
+  App Access; the page `www/no_mailbox.html` / `.py` (it tells the Desk it is ready, `{source:'cloud-session',
+  type:'ready'}`); `custom_hr/mail_reach.py` (`reach`: a list, or None when not known); tests
+  `tests/test_desk_no_mailbox.py`.
+
 ## Downloads on a thin client (P190; owner, 5 December 2026)
 
 - **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a
@@ -188,6 +220,130 @@ There is no full-screen button, no bell and no search box. Each application keep
   focus back. When the button appears past the right edge of a full bar, the bar's arrow appears with it.
   Code: `www/place_holder.html` (block "P219": `tokenReady`, `tick`; the strip's arrows: `edges`); tests
   `tests/test_desk_web_app.py` (`WebButtonAtSignIn`).
+
+## Files open at once: the file tabs (P277; owner, 16 December 2026)
+
+**Why:** a second file opened in the editor covered the first one, and the only way back was to close it (owner,
+16 December 2026).
+
+**Where:** on thin clients only (owner, 18 December 2026, answer "A": "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser dont need it"). ~~The same on a PC and on a thin
+client.~~ (16 December 2026; *replaced* 18 December 2026 by the owner's correction: the file tabs were meant for the
+thin client only.) A thin client is the browser the Desk knows by its mark (P219: opened once with `?thinclient=1`,
+kept in that browser), the same mark the Web button uses; no new mark. Everything below, from the table to the
+keys, is the thin client's.
+
+**On a PC** (any other browser): no tab row, no ▦ tiles, no new text. Each file Drive opens from its page in the
+Desk goes to a new browser tab, at Drive's own address for that file; Drive's page in the Desk stays where it was,
+and the browser's own tabs do the switching. Alt+PageUp / Alt+PageDown do nothing in the Desk. A file Drive asks to
+open in a new window (the editor's Open dialog, its "Files changed recently", a link) opens in a new browser tab, as
+before P277. If the browser blocks the new tab anyway, the file opens in Drive's page in the Desk, as before P277.
+How: when Drive's page says it is ready, the Desk tells it once "new-tabs"; Drive then opens the new tab itself, in
+the router's check that runs on the person's click, so a pop-up blocker lets it through (a tab opened by the Desk
+after a round of messages could be blocked). Nothing waits: Drive asks the Desk nothing.
+
+**What a person sees on a thin client** (the agreed table, owner: "agreed, go", 16 December 2026; no other text on the screen):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| One file open | No tab row | — |
+| Two or more files open | Tab row under the Desk bar: ▦ · file name · file name… | Click a tab to switch; × closes that file |
+| ▦ tab | Every open file as a tile with its name | Click a tile to open that file |
+| Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
+| Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
+
+Added by the owner on #405 (16 December 2026, agreed with default 4):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Opening one more file while the most files allowed are open (4 unless the admin set another number) | The file does not open; the tab row says "Close a file first: up to 4 files can be open at once." (the number is the setting's) | Close a tab, then open the file again |
+
+Screen readers also hear two labels that are not shown: "Open files" (the ▦ tab and the row) and "Close <file name>"
+(the ×); agreed by the owner on #405 (16 December 2026).
+
+**Workflow:**
+1. The person opens a file in Drive as before. It opens in Drive's page; no tab row.
+2. From inside that file (the editor's Open dialog and its "Files changed recently", P275, or any other way Drive
+   opens a file, also where Drive would open it in a new browser window) they open a second file. It opens in a page
+   of its own (a file asked for by Drive's link `/f/<id>` gets its tab once Drive has opened it and its name is
+   known); the first stays open, with its editor alive. The tab row appears under the
+   Desk bar: ▦, then the files in the order they were opened, the shown one marked.
+3. A click on a file's tab, or Alt+PageUp / Alt+PageDown (previous / next, round the end), shows that file. The keys
+   work with the focus on the Desk itself, in Drive, and in the editor (in spreadsheets sent by the editor add-on of
+   P275, in the other editors by the editor's start page).
+4. ▦ shows every open file as a tile with its name; a click on a tile shows that file.
+5. × closes that file. If its changes are still being saved, the row says "Saving… the file closes when it's saved."
+   and the file closes as soon as they are saved; the person can go on working meanwhile. The tab to its right (or
+   else its left) is shown in its place. With one file left, the row goes.
+6. A file closed from inside its editor (the editor's own ✕) goes back to the place in Drive it came from, as before.
+7. Opening a file that is already open shows its tab; it is never opened twice.
+8. Links and search results that open a file from the Desk open it as a tab; a link to a folder shows Drive's own
+   page for browsing.
+
+**Rules:**
+- Each open file keeps its own page (and its own editor) while another is shown, so going back to it is instant and
+  loses nothing. Drive's page that opened the first file becomes that file's page; a new page for browsing Drive is
+  made only when it is needed (a link to a folder, the thin client's downloads, or after the last file closes in its
+  own page, when that page simply becomes the browsing page again).
+- A file is closed only when the editor says its changes are saved (ONLYOFFICE's own "document state"; the text editor's
+  Save button). For the text editor, × presses its Save first. For ONLYOFFICE "saved" means every change has reached
+  the editor's server; the server then writes the file to Drive within seconds, as when any file is closed.
+- The tab row exists only while Drive is the application in front.
+- Sign-out asks every open file's page for unsaved work and signs each one out, as for every application.
+- Drive's notifications reach the Inbox as before: while no page is left for browsing, the first file's page answers.
+- At most `files_open_max` files are open at once (default 4, range 2 to 12). One more, from anywhere (inside a file,
+  the Open dialog, a Desk link, Drive's list), is refused: the file does not open and the row shows the agreed text
+  until a file is closed or another tab is chosen. A file already open is still shown. Counted: every open file,
+  also one asked for by a link that Drive is still opening.
+
+**Memory:** every open file holds a Drive page and an editor. Measured on the test site (P277's pull request #405):
+about 0.8 GB for the Desk with one file, and 35 to 80 MB for each further empty file; real workbooks hold more. Hence
+the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
+
+**In the code:**
+- Desk: `www/place_holder.html`, block "P277", run only when `thinClient` is set (P219's mark): the model `fileTabsModel()` (between `P277-MODEL-BEGIN` and `-END`:
+  which page holds which file, what is shown, what Drive is told) and its glue (`fileTabs`, `paint`, `run`); the
+  markup `#ph-filetabs` (the row) and `#ph-filetiles` (the ▦ tiles); `show()` and `openIn()` ask `fileTabs` first.
+  On a PC `fileTabs` stays `null` and the block's last part only tells Drive's page "new-tabs" when it is ready.
+- Drive: `integrations/drive/workspace.js`, block "P277": reports what the page shows, asks the Desk before a file
+  opens (through ownCloud Web's router, `beforeEach`; the first page the router shows is never held back; without an
+  answer in two seconds the file opens in place), passes on the keys pressed in Drive and the editor's saving state.
+  After "new-tabs" (a PC) the same `beforeEach` opens the file in a new browser tab (`newTab`: `window.open` to
+  Drive's address for the file, then the new tab's `opener` is cut) and keeps the page where it was; if the browser
+  gives no tab back (blocked), the file opens in place. The keys are left alone. The script's file name changes with
+  it (`workspace-20261218-p277b.js`).
+- Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
+  saving; `cloudFileTabKeys` sends Alt+PageUp / Alt+PageDown to the Desk from text documents, presentations, PDFs and
+  diagrams (spreadsheets: the "Visible cells" add-on, P275, `scripts/sheetkeys.js`).
+- Messages (all `postMessage`, each side checks the other's origin and that the sender is one of its own frames):
+
+| From → to | Message | Meaning |
+| --- | --- | --- |
+| Drive → Desk | `{source:'cloud-session', type:'file', open, path, at, saving}` | what the page shows (a file in an editor, or the place `at`) and whether its changes are saving |
+| Drive → Desk | `{source:'cloud-session', type:'open-file', path}` | a file is about to open in this page |
+| Drive → Desk | `{source:'cloud-session', type:'open-file', path, link:true}` | a file (an editor address or Drive's link `/f/<id>`) asked for in a new window: it gets a tab, never opens in the asking page |
+| Desk → Drive | `{source:'cloud-desk', type:'open-here' \| 'open-elsewhere', path}` | the answer: open it here, or not (shown elsewhere) |
+| Desk → Drive | `{source:'cloud-desk', type:'file-tabs'}` | the Desk keeps file tabs (thin client; sent when Drive says it is ready); until then Drive holds nothing back |
+| Desk → Drive | `{source:'cloud-desk', type:'new-tabs'}` | a PC: open each file in a new browser tab (sent when Drive's page for browsing says it is ready); ignored after `file-tabs` |
+| Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |
+| Editor → Drive | `{source:'cloud-editor-ui', type:'saving', value}` | changes are saving (true) or saved (false) |
+| Editor → Desk (to `window.top`; spreadsheets: P275's add-on; other editors: the start page) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
+| Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys pressed in Drive's own page |
+
+- **Setting** (Single doctype **Desk File Tab Settings**, System Manager, changes kept in the record's versions: who,
+  what, when; rules in `portal/file_tabs.py`, read by `www/place_holder.py` into `#ph-filetab-data`; a save out of
+  range is refused with `file_tabs_setting_out_of_range`, a value that is not a whole number with
+  `file_tabs_setting_not_a_number`; a stored value out of range falls back to the default):
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| Files open at once (at most) (`files_open_max`) | 4 | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+
+- Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
+  text).
+
+**Setup checklist:** nothing to set up (`bench migrate` creates **Desk File Tab Settings**; 4 files unless the admin
+changes it). Deploy the Desk (ERP image), Drive's script (its new file name in
+`web-with-picker.json`) and the editor's start page together; any of them alone behaves as before.
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

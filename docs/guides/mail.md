@@ -30,11 +30,16 @@ through sender-only service accounts. Every message is kept in an archive.
 4. **Webmail.** Build it with `tools/prepare_mail.py`. This applies our overlay to the pinned Bulwark commit, the
    locale texts and the source patches, and ships the modified source as the AGPL asks. The webmail's sign-in
    settings are rendered into the stack.
-5. **Mailboxes.** For each person, set the signed mailbox claim and the native group membership deliberately. Being
-   in the application group in the sign-in service does not by itself give a mailbox or send-as rights. The
-   `office_mail` scope mapping (`deployment/scope-mappings.example.json`) refuses a signed-in person without a
-   mailbox and returns nothing for the anonymous evaluation the sign-in service makes at the discovery address, so
-   only real refusals are logged (owner, 18 December 2026).
+5. **Mailboxes.** For each person, set the mailbox and the native group membership deliberately. Being in the
+   application group in the sign-in service does not by itself give a mailbox or send-as rights. **Who has which
+   mailbox is one list** (owner, 18 December 2026, P294): the attribute `office_mailbox` on the person in the
+   sign-in service (Directory, Users, the person, Attributes: `office_mailbox: <their mail login>`). The `office_mail`
+   scope mapping (`deployment/scope-mappings.example.json`) returns it as the signed mailbox claim, refuses a
+   signed-in person without it, and returns nothing for the anonymous evaluation the sign-in service makes at the
+   discovery address, so only real refusals are logged. The ERP reads the same attribute through the sign-in
+   service's API (with its issuing account, `cloud_signup_authentik`) for the Desk's "no mailbox" message and the
+   phone app's `has_mailbox`; a change shows there within five minutes. SOP
+   [mailboxes-and-membership](../sop/mailboxes-and-membership.md).
 6. **Senders.** Run `integrations/mail/smtp_senders.py --profile <private> --output <private>`. It makes one
    service account each for the ERP and for the sign-in service: authenticate and send only, a member of the shared
    `noreply` mailbox, its app password limited to the listed source networks. In the ERP's Email Account use the

@@ -191,6 +191,7 @@
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/no_mailbox.*",
         "tests/test_desk_no_mailbox.py",
+        "tests/test_mailbox_attribute.py",
         "erpnext_drive_integrations/www/__init__.py",
         "erpnext_drive_integrations/public/slash-search-*.js",
         "tests/test_slash_search.py",
@@ -227,7 +228,8 @@
         "tests/test_slash_search.py",
         "tests/test_two_level_menu.py",
         "tests/test_portal_site_look.py",
-        "tests/test_desk_no_mailbox.py"
+        "tests/test_desk_no_mailbox.py",
+        "tests/test_mailbox_attribute.py"
       ],
       "upstream": [
         {

@@ -167,25 +167,34 @@ There is no full-screen button, no bell and no search box. Each application keep
 | --- | --- | --- |
 | Opens Mail (the envelope in the top bar) and has no mailbox | "You don't have a mailbox yet. Ask your administrator." in the Mail area; webmail is not loaded; no unread number | Any other application, or Home |
 | Opens Mail and has a mailbox | Webmail, as before | — |
-| Opens Mail and the ERP cannot tell (no account-listing login on the site, or the mail server did not answer) | Webmail, as before (a person without a mailbox then still meets the sign-in service's refusal) | — |
+| Opens Mail and the ERP cannot tell (the sign-in service did not answer or does not know the person, and the site has no account-listing login or the mail server did not answer) | Webmail, as before (a person without a mailbox then still meets the sign-in service's refusal) | — |
 
-- **Where "has a mailbox" comes from:** the ERP's own answer, the same one the phone app gets as `has_mailbox`
-  (`custom_hr/mail_reach.reach`): the person's mail login (the private site config `cloud_mail_logins`, else their own
-  address) and the group accounts it belongs to, as the mail server lists them through the mail alerts'
-  account-listing login (`cloud_mail_alerts`: `jmap_url`, `account_reader_file`), kept for ten minutes.
-- **The two sources can disagree.** The sign-in service decides from its own table in the `office_mail` scope mapping
-  (`deployment/scope-mappings.example.json`), which is written by hand and is not read by the ERP. A person the mail
-  server knows but the sign-in service's table does not list still sees webmail and its refusal; a person the table
-  lists but whose mail login the ERP does not know (no `cloud_mail_logins` row, and their own address is no mail
-  account) would see the message although the sign-in would work. Keep `cloud_mail_logins` and the scope mapping's
-  table the same (SOP [mailboxes-and-membership](../sop/mailboxes-and-membership.md)). Without the account-listing
-  login on a site, the Desk cannot tell and Mail works as before.
-- **Setting it up:** nothing new: the account-listing login of the mail alerts (P149) and `cloud_mail_logins`.
+- **Where "has a mailbox" comes from** (one list, owner, 18 December 2026, option B): the ERP's own answer, the same
+  one the phone app gets as `has_mailbox` (`custom_hr/mail_reach.reach`), in this order:
+  1. **The person's `office_mailbox` in the sign-in service**, the same attribute its `office_mail` scope mapping
+     reads to let them into webmail (`deployment/scope-mappings.example.json`). Read through the sign-in service's
+     API with the ERP's issuing account (`cloud_signup_authentik`, which already may view people; nothing new):
+     the person is found by the sign-in username the ERP keeps (P284), then by their address as username, then by
+     their address. Without the attribute (or empty): **no mailbox**. With it: the mailboxes that login reaches on the
+     mail server when the account-listing login (below) is set up and lists it, otherwise the value itself. Kept five
+     minutes per person; a sign-in service that did not answer is logged and asked again after a minute.
+  2. **When the sign-in service cannot tell** (no `cloud_signup_authentik` on the site, the person is not there, or
+     it did not answer): the person's mail login (the private site config `cloud_mail_logins`, else their own
+     address) and the group accounts it belongs to, as the mail server lists them through the mail alerts'
+     account-listing login (`cloud_mail_alerts`: `jmap_url`, `account_reader_file`), kept for ten minutes. Without
+     that login either, the Desk cannot tell and Mail works as before.
+- **One list, so the Desk and webmail agree:** the person the message is shown to is the person the sign-in service
+  would refuse at webmail. Giving or taking a mailbox is setting or removing the attribute (SOP
+  [mailboxes-and-membership](../sop/mailboxes-and-membership.md)); `cloud_mail_logins` is needed only on a site whose
+  ERP has no sign-in service account.
+- **Setting it up:** nothing new where phone sign-up is set up (`cloud_signup_authentik`); otherwise the
+  account-listing login of the mail alerts (P149) and `cloud_mail_logins`.
   Hiding Mail from people without a mailbox altogether is still done in **Desk App Access** (above).
 - **Code:** `portal/no_mailbox.py` (the text, `TEXT`, and the Mail entry), used by `www/place_holder.py` after Desk
   App Access; the page `www/no_mailbox.html` / `.py` (it tells the Desk it is ready, `{source:'cloud-session',
-  type:'ready'}`); `custom_hr/mail_reach.py` (`reach`: a list, or None when not known); tests
-  `tests/test_desk_no_mailbox.py`.
+  type:'ready'}`); `custom_hr/mail_reach.py` (`reach`: a list, or None when not known; `signin_login`, the attribute; cache times
+  `ATTRIBUTE_SECONDS` 300, `ACCOUNTS_SECONDS` 600, `FAILED_SECONDS` 60, fixed in code); tests
+  `tests/test_desk_no_mailbox.py`, `tests/test_mailbox_attribute.py`.
 
 ## Downloads on a thin client (P190; owner, 5 December 2026)
 

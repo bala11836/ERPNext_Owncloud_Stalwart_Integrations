@@ -11387,3 +11387,36 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### Phone key: the app checks its own key before sending (#408) (owner, 16 and 19 December 2026)
+
+- **Why:** the sign-in service refused the phone's new key at enrolment ("Could not verify attestation statement
+  signature (Android Key)"). The cause was in the app: an earlier fingerprint question's answer reached the new key's
+  question, so the attestation was signed with the wrong key. Separately, a slow first answer of the enrolment flow
+  was cut off at 20 seconds after the invitation had been spent, and the forward-auth gate refused its own cookie
+  sent back quoted.
+- **Decision (agent design, accepted by the owner by name on 16 December 2026; the cookie rule from the owner's review
+  of 19 December 2026):**
+  - one fingerprint question at a time: an answer is used only with the question's own key, else it signs nothing
+    ("The fingerprint answered an earlier question, so nothing was used. Try again."); a second tap on Make my key
+    within 1.5 seconds is ignored, a later one drops the open question and its key;
+  - the self-check: before anything is kept or sent, the app runs the sign-in service's own signature and leaf-key
+    checks on the new key's attestation; loose DER of a valid r and s is re-encoded;
+  - one remake: a key that fails is deleted and one new key is made ("Make your key again"); a second failure stops
+    with nothing kept or sent;
+  - each enrolment step waits up to 60 seconds (connection, each read, the whole answer); each step logs one line in
+    fixed words, never an address, value, code or cookie;
+  - cookies: kept as plain cookies and sent as `name=value`; a cookie goes only to its exact host or to a host below
+    its domain on a dot boundary, never to a host whose name only ends with another's; the `X-authentik-CSRF` value
+    comes from a cookie chosen the same way.
+- **Alternatives set aside:** sending the key and letting the server refuse it (spends the invitation for nothing);
+  any number of remakes (a phone whose key store is broken would ask for fingerprints without end); java.net's own
+  cookie domain matching (it accepts a bare suffix, on OpenJDK and on Android alike).
+- **Not changed:** the key store and StrongBox settings, the strong-fingerprint-only policy, TLS and the other limits.
+- **Open:** the four screen texts (`AppKey.MAKE_AGAIN`, `AppKey.MAKE_AGAIN_WHAT`, `AppKey.SELF_CHECK`,
+  `PhoneLock.EARLIER`) wait for the owner's agreement (table on #408); the work item number is asked on #225.
+- **Where:** `mobile-native/app`: `AppKey.kt` (`makeChecked`), `PhoneLock.kt`, `SignUp.kt`,
+  `KeyFlow.kt`, `HttpTransport.kt` (`hop`, `keepCookies`, `sessionCookies`, `cookieHeader`), `core` `AttestationCheck` (`WebAuthn.kt`) and `CallLimits.ENROL`;
+  tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
+  `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
+  Claude Code.

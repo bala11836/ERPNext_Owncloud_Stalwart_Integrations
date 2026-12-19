@@ -118,6 +118,30 @@ it takes two people besides the person.
    business system keeps only the invitation's name, never a usable link. The app runs the enrolment flow with its
    own HTTP client (no browser, on every Android version) and creates the key in the phone's secure hardware; the
    sign-in service keeps only its public half. The whole sign-up is in the app's welcome screens.
+   **How the app makes and sends the key (#408):**
+   - **One fingerprint question at a time.** A fingerprint answer is used only when it carries the question's own
+     key; an answer meant for an earlier question signs nothing, and the person sees "The fingerprint answered an
+     earlier question, so nothing was used. Try again." Each question opens one main-loop pass after the last one
+     closed. A second tap on Make my key within 1.5 seconds is ignored; a later tap drops the unanswered question
+     (its key is deleted) and starts again.
+   - **The self-check.** Before anything is kept or sent, the app checks the new key's attestation itself, with the
+     same signature and leaf-key checks the sign-in service runs. A signature in loose DER whose r and s verify is
+     re-encoded (nothing changes in what it proves). A key that fails is deleted at once.
+   - **One remake.** After a failed self-check the app makes one new key (a new name, one more fingerprint question:
+     "Make your key again", second line "The first key did not come out right. Touch the sensor once more to make a
+     new one."). If that key fails too, the app stops, keeps and sends nothing, and says "This phone made a sign-in
+     key that did not pass its own check, twice, so nothing was sent. Tap Make my key to try again. If it happens
+     again, ask your admin."
+   - **60 seconds per enrolment step.** Each step of the enrolment flow waits up to 60 seconds for the connection,
+     each read and the whole answer (other sign-in calls wait 20 seconds), because the invitation is spent at the
+     sign-in service's first answer: an answer cut off early used it up and the retry was told "Invalid invite".
+     Each step writes one log line in fixed words (host kind, step, status, next move), never an address, a value,
+     a code or a cookie.
+   - **Cookies.** The app's own client keeps the session's cookies for the business system and the sign-in service
+     only. Every cookie is kept as a plain one and sent back as `name=value`: the forward-auth gate's cookie
+     (`Max-Age` without `Expires`) was otherwise sent back quoted, and the gate refused it. A cookie goes only to its
+     exact host, or to a host below its domain on a dot boundary; a host whose name only ends with another host's
+     name gets none. On a POST the `authentik_csrf` cookie, chosen the same way, is sent as `X-authentik-CSRF`.
 5. **The business system sees the enrolment** by reading the person's keys in the sign-in service: a key of ERP
    Mobile (its AAGUID) that was not there at the approval. The request then shows **Enrolled**.
 6. **A re-key** (P172; owner, 2 December 2026; it replaces "1 to 5 again"): a person who had a key and lost it (a
@@ -210,6 +234,7 @@ activity.
 | Sign-up in the phone app: full name, the full mail address as the user name, a 6-digit code by our own mail and one over WhatsApp (10 minutes, 5 tries, a new code after 60 seconds). | Owner, 27 November 2026 (P82, P04). The name and the user name are **built** (2 December 2026); the two codes are **decided, not built** (WhatsApp waits for P04). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md) step 1. | "Native app Phase 1 and sign-up…" |
 | A phone's key is issued only after the person's project manager confirms the identity in person (original document, the phone's own fingerprints and faces, the check code on that phone) and then an admin approves; nobody decides their own request and the two are different people; the face photo is deleted at the identity check; a new or replacement phone goes the same way and the old key is removed when the new one enrols. | Owner, 26 November 2026 (P82), built on the owner's go of 2 December 2026 ("no short cuts, let's take the full app to the trials"). **Built on test** (the business system's half). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md). | "Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)" |
 | The first admin's phone key is approved once on the server, in the owner's name: only while nobody has a phone key, only for an account with the admin role, with the check code on that phone; never a web or app call; recorded and alerted. **Extended 6 December 2026 to the founding roles** (first HR Head, a second admin, the first project manager of a site), each only while its own condition holds; order: first admin, HR Head, second admin and project managers, then everyone else through their project managers. Refusal codes `bootstrap_closed`, `not_an_admin`, `not_hr_head`, `not_a_project_manager`. | Owner, 5 December 2026: approvals need a key phone (P172) and at the start nobody has one. Chosen over a standing exception for sign-up approvals from a computer, and over the owner's Apple sign-in standing in. | "The first admin's phone key: a one-time approval on the server" |
+| At enrolment the app checks its own key before anything is kept or sent, makes one new key if the check fails, and stops after a second failure; one fingerprint question at a time; each enrolment step waits up to 60 seconds; cookies go to the exact host or below a domain on a dot boundary only. | Agent design for the android-key refusal, accepted by the owner by name on 16 December 2026 (#408); the cookie rule from the owner's review of 19 December 2026. The four screen texts wait for the owner's agreement (table on #408). | "Phone key: the app checks its own key before sending (#408)" |
 | A re-key (a fingerprint added, a new phone, a lost key) is made online only and decided by the business system: a random cue (a head turn) it issues and checks on its own reading, a live face matched against the registered face only at a line stricter than the crowd search, then the project manager's confirmation in the app (line manager or HR Head when not available; never the person). It **replaces** the 26 November plan "a new or replacement phone goes through both approvals again". A blink is not issued: the server's detector cannot check one. | Owner, 2 December 2026 (P172, answering the developer's K6); built on test (P82's half in the business system, the owner's go of 2 December 2026). The sign-in service's own re-key call is not in its CONTRACT.md yet: the invitation uses the enrolment flow with the mark `rekey: true`. SOPs: [onboarding](../sop/onboarding-identity-and-biometrics.md), and the re-key SOP of P172 (`docs/sop/app-key-enrolment-and-rekey.md`, in the records pull request). | "Re-key by the registered face and the project manager; work from home with the leave application (P172, P174)" |
 | The sign-up answers alike whether or not a person has an account (the same answer and time; a refusal before the identity check reads as waiting); the invitation is made when the app asks for it and its link reaches only the install that asked, once; the business system never holds a usable link. | Agent design with the build, 2 December 2026 (P82), tightened after its independent review: an open call must not tell who works here, and a link must not reach another phone or another person. | the same |
 | After a rebuild or upgrade of the sign-in service, both **Invite users** and **Invitations** must be present. | 24 November 2026 (P49): without them nobody can be invited. SOP: [sign-in check after a deploy](../sop/sign-in-check-after-deploy.md) step 7. | "Invitation controls are part of the Authentik build" |
@@ -229,6 +254,11 @@ activity.
   `portal/signin_name.py` `signin_user`: the phone app's sign-in coming back to the app and its sign-in username (P284);
 - `phone_app/mobile_signup.py`, `signup.py`, `signup_rules.py`, `signup_authentik.py`: the phone sign-up (P82), with
   the records **Phone Sign-up Request** and **Phone Sign-up Settings**;
+- the app (`mobile-native/app`): `AppKey.makeChecked` and `core` `AttestationCheck` in `WebAuthn.kt` (self-check, one remake),
+  `PhoneLock.answer` and `PhoneLock.ask` (one question at a time), `SignupDesk` (the 1.5-second tap), `KeyFlow` with
+  `CallLimits.ENROL` (60 seconds a step, the fixed-word step lines), `HttpTransport.hop`, `keepCookies`,
+  `sessionCookies` and `cookieHeader` (cookies); tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`,
+  `SignUpTest`, `GateWalkTest`, `HttpTransportTest`;
 - `portal/guard.py`: the `cmd=` refusal;
 - `portal/combined.py`: user creation on a combined site;
 - `integrations/authentik/`: the blueprint, providers list, first administrator and invitations;

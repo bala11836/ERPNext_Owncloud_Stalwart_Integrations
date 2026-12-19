@@ -47,8 +47,14 @@ class TiersTest(unittest.TestCase):
         self.table = tiers.load()
 
     def test_every_module_file_has_its_own_row(self):
-        files = subprocess.run(['git', 'ls-files', 'integrations/thinclient/'], cwd=ROOT, capture_output=True,
-                               text=True, check=True).stdout.split()
+        listed = subprocess.run(['git', 'ls-files', 'integrations/thinclient/'], cwd=ROOT, capture_output=True,
+                                text=True)
+        if listed.returncode == 0:
+            files = listed.stdout.split()
+        else:   # an exported tree (no git): every file in the folder
+            top = ROOT / 'integrations' / 'thinclient'
+            files = [p.relative_to(ROOT).as_posix() for p in top.rglob('*')
+                     if p.is_file() and '__pycache__' not in p.parts]
         self.assertGreater(len(files), 100)
         self.assertEqual(tiers.unmatched(files, self.table), [],
                          'a new file under integrations/thinclient/ needs a row in testing/tiers.json')

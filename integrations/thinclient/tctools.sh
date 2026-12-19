@@ -16,13 +16,13 @@ tc_tools_image() {
     # Plain HTTP: the slim image has no CA certificates yet; apt checks the signatures. docker run and commit (no
     # BuildKit needed on the build host).
     local box="tc-tools-$$-$RANDOM"
-    docker run --name "$box" --network host -e PKGS="$pkgs" -e MIRROR="${mirror/#https:/http:}" "$base" \
+    docker run --name "$box" --network host -e DEBIAN_FRONTEND=noninteractive -e PKGS="$pkgs" -e MIRROR="${mirror/#https:/http:}" "$base" \
       bash -euo pipefail -c 'rm -f /etc/apt/sources.list.d/debian.sources
         echo "deb [check-valid-until=no] $MIRROR trixie main" > /etc/apt/sources.list
         apt-get -q update >/dev/null
         apt-get -q install -y --no-install-recommends $PKGS >/dev/null
         rm -rf /var/lib/apt/lists/*' >&2 || { docker rm -f "$box" >/dev/null 2>&1; return 1; }
-    docker commit -q -c 'CMD ["bash"]' "$box" "$tag" >/dev/null
+    docker commit -c 'CMD ["bash"]' "$box" "$tag" >/dev/null || { docker rm -f "$box" >/dev/null 2>&1; return 1; }
     docker rm "$box" >/dev/null
   fi
   docker image inspect -f '{{.Id}}' "$tag"

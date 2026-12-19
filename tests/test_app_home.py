@@ -243,7 +243,8 @@ class Home(unittest.TestCase):
         self.assertIn("home.changed([me['user']])", source.split('def _read')[1])
 
     def test_the_notification_service_drops_the_homes_of_the_people_it_writes_for(self):
-        fake.db.get_value = lambda doctype, name, field: {('ToDo', 'T-1', 'owner'): 'req@x'}.get((doctype, name, field))
+        # P299's `_close` also reads each record's channel (for_update): None here.
+        fake.db.get_value = lambda doctype, name, field, **_: {('ToDo', 'T-1', 'owner'): 'req@x'}.get((doctype, name, field))
         fake.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: False)
         with mock.patch.object(home, 'changed') as changed, mock.patch.object(service, '_sender', return_value=None):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None),
@@ -256,7 +257,7 @@ class Home(unittest.TestCase):
     def test_leave_entered_by_hr_tickles_the_employee_s_phone_too(self):
         values = {('Leave Application', 'L-1', 'owner'): 'hr@x', ('Leave Application', 'L-1', 'employee'): 'EMP-1',
                   ('Employee', 'EMP-1', 'user_id'): 'worker@x'}
-        fake.db.get_value = lambda doctype, name, field: values.get((doctype, name, field))
+        fake.db.get_value = lambda doctype, name, field, **_: values.get((doctype, name, field))
         fake.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: doctype == 'Leave Application')
         with mock.patch.object(service, '_sender', return_value=object()):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None)],
@@ -269,6 +270,7 @@ class Home(unittest.TestCase):
 
     def test_a_gone_document_type_gives_nobody_and_never_stops_the_service(self):
         fake.db.exists = lambda doctype, name=None: name != 'Old Type'
+        fake.db.get_value = lambda *_, **__: None  # the record's channel (P299)
         fake.get_meta = lambda doctype: (_ for _ in ()).throw(AssertionError('never asked'))
         self.assertEqual(home.requesters('Old Type', 'X-1'), [])
         with mock.patch.object(home, 'changed', side_effect=RuntimeError('cache down')), \
@@ -276,6 +278,19 @@ class Home(unittest.TestCase):
             self.assertEqual(service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None,
                                                                    waiting_since=None)], 'Old Type', 'X-1'), 1)
         self.assertEqual(self.site.logged, ['App home not refreshed'])
+
+    def test_notify_drops_the_homes_only_of_records_it_made_that_wait(self):
+        fake.db.exists = lambda *_, **__: False
+        fake.get_doc = lambda d: types.SimpleNamespace(insert=lambda **_: types.SimpleNamespace(name='R-' + d['user']))
+        with mock.patch.object(home, 'changed') as changed, mock.patch.object(service, '_queue', return_value='short'):
+            service.notify(['b@x', 'c@x'], 'decide', 'ToDo', 'T-1', reason='approval', state='Open')
+            changed.assert_called_once_with(['b@x', 'c@x'])
+            changed.reset_mock()
+            service.notify(['b@x'], 'inform', 'ToDo', 'T-1', text='Done.')
+            changed.assert_not_called()
+            fake.db.exists = lambda *_, **__: True  # already told: nothing made
+            service.notify(['b@x'], 'decide', 'ToDo', 'T-1', reason='approval', state='Open')
+            changed.assert_not_called()
 
 
 class Tickle(unittest.TestCase):

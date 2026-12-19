@@ -3069,4 +3069,90 @@ in section 18.9.
   and `*.whatsapp.com`; a site set up with `web.whatsapp.com` alone covers `*.web.whatsapp.com` only. These are
   admin settings (the site's hosts), listed here for the administrator.
 
+### 18.6 "Update the installed thin client from this stick" with an older installed version
+
+- **Workflow:** the stick's menu now shows the line for every installed version older than the stick (before, only
+  for one that carries the staged step, `staged_ok`). Not shown while the installed thin client is moving to
+  systemd-boot (one change at a time). After the person presses Enter:
+  - an installed version with the staged step: as before (section 15; one restart);
+  - an older version that systemd-boot starts (for example 20261214-e36ef8f): the PC restarts into the version it
+    has, once, then restarts into the new one at the restart after. The done screen says so (placeholder, not
+    agreed: **"Done. The new version starts after the PC has restarted twice. Press Enter to restart."**);
+  - an older version that GRUB starts: the new version is the next start's trial, as an update over the network.
+- **Logic** (owner, 20 December 2026, "go"; replaces 19 December's "only where the installed version can finish
+  it"):
+  - The installed vault is sealed to the installed thin client's own start (PCRs 4, 7 and 9); the stick cannot open it
+    and cannot seal it. An installed version from before the staged update cannot seal it for a version written by
+    someone else. What every installed version does: at each good start it seals one token for **every** systemd-boot
+    line named `tc-z*` (its `seal_starts`), and it never removes a line whose name it does not recognise (its pattern
+    is lower case).
+  - So the stick writes, besides the new version in the idle slot, a line of its own, `tc-z9-Stick-<slot>+3-0.conf`
+    (`tc_boot=stick`; systemd-boot sorts lines by name, highest first, so it is the default), and sets systemd-boot's
+    one-time start (`LoaderEntryOneShot`) to the good line, before anything else is written. The next start is the
+    version the PC had; its good mark seals the vault for the new line too. The start after that is the new version:
+    the vault opens, its good mark makes the slot the good one and removes the line (and, on a stick-layout disk, the
+    line's kernel and start-up image copied onto TC_EFI, `EFI/thinclient/stick-<slot>/`, where an older version does
+    not delete them).
+  - A PC that GRUB starts seals its vault to Secure Boot only (PCR 7), which the new version does not change: grubenv's
+    trial, as an update over the network writes it.
+  - **A start that gives way** (the vault does not open for a new version, from the stick's line or a trial): the
+    start gives way to the version before (`thinclient-stick giveup`; the stick's line is removed, so the good line is
+    the default again) and leaves the marker `update-gave-way.json` beside the boot state (version, slot, when, why).
+    The support report shows it (`thinclient-stick status`: "A NEW VERSION GAVE WAY: ..."); the stick's menu, on that
+    PC, shows above its lines (placeholder, not agreed): **"The update could not start on this PC. It is still on the
+    previous version; nothing was changed."** The marker goes when that version starts there later, or when the stick
+    writes a new update.
+  - If the line itself never starts (three starts that fail), systemd-boot's boot counting gives it up and the good
+    line is the default again.
+- **Code:** `rootfs/usr/local/sbin/thinclient-menu` (`update_way`, `update_installed`, `finish_way`,
+  `write_stick_entry`, `stick_entry_text`, `one_shot`, `STICK_ENTRY`, `STICK_TRIES`, `STICK_FILES`, `STICK_BOOT`,
+  `GAVE_WAY`, `UPDATED_TWICE`, `GAVE_WAY_TEXT`, `notice`); `rootfs/usr/local/sbin/thinclient-stick` (`trial_kind`'s
+  `stick`, `stick_lines_remove`, `gave_way_note`, `gave_way_line`, `giveup`, `good`, `status`). Tests
+  `tests/test_thinclient_menu.py` (`UpdateFromTheStick`), `tests/test_thinclient_seal.py`.
+- **Not proven on a virtual PC yet** (the test machine's disk was above its 85 % guard): the key run is a PC installed
+  with 20261214-e36ef8f and with 20261219-635a278, each updated from a stick with this code.
+
+### 18.7 "Reset the installed thin client" with an older installed version
+
+- **Workflow:** the stick's reset screen is unchanged up to RESET typed. Then, when the installed version does not know
+  the reset mark (any version without the staged step; 20261214 does not know it), the screen shows the agreed
+  "Updating the installed thin client from this stick… Don't remove the stick." while the stick writes its own
+  version into the installed thin client (section 18.6), and that version does the reset at its first start. Done:
+  the agreed done text, or, where the PC must restart twice (placeholder, not agreed): **"Done. The PC restarts now;
+  the company is removed after the PC has restarted twice, and the first-start page follows."** When it cannot be
+  done, the mark is taken away again and the screen says (placeholder, not agreed): **"The reset could not be done
+  on this PC. Nothing was changed."**
+- **Logic** (owner, 20 December 2026, "go"): what the reset removes lives in the vault (the company's enrolment and
+  its settings key, the private-network identity), which only the installed thin client's own start opens. So the
+  stick cannot do the reset itself; the safe way is a version that knows the mark. Removed and kept as the agreed
+  reset (section 15): saved Wi-Fi networks and the vault stay. **Taken for the owner's review:** the alternative, the
+  stick wiping the vault, would also reset an older version, but loses saved Wi-Fi networks and the PC's own keys,
+  which the agreed reset keeps.
+- **Code:** `rootfs/usr/local/sbin/thinclient-reset` (`installed_takes_it`, `take_mark`, `MENU`, `UPDATING`,
+  `DONE_TWICE`, `NOT_DONE`); `rootfs/usr/local/sbin/thinclient-menu` (`update_for_reset`, `start_installed_next`).
+  Tests `tests/test_thinclient_enrol.py`.
+
+### 18.8 The 5-second start screen next to another system: a question, not built
+
+- Owner's agreed texts (20 December 2026): "Thin client" (highlighted), "Windows" or "Linux", "Starting the thin client
+  in 5 seconds". systemd-boot, which starts the thin client next to Windows on UEFI PCs, draws its own countdown
+  wording (for example "Boot in 5 s.") and cannot show ours; its lines carry our titles ("Started from: this PC
+  (installed thin client)" for the thin client). So nothing is built: the choice of wording goes back to the owner
+  (systemd-boot's own countdown, or our own screen drawn after the start, which costs a start of the thin client
+  before Windows). Old BIOS PCs never have the thin client next to another system (the BIOS install takes the whole
+  disk), so the GRUB part does not arise.
+
+### 18.9 Placeholder texts in this update (not agreed)
+
+Shown until the owner agrees the words; each is marked `PLACEHOLDER, not agreed` in the code, and tests list them.
+
+| Where | Situation | Placeholder |
+|---|---|---|
+| Windows installer | the disk has no 1 GB free for desks | "Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no" |
+| Windows installer | C: cannot give 1 GB | "Windows (C:) cannot give 1 GB for desks: the thin client runs without desks." |
+| Stick menu, update | an older installed version: two restarts | "Done. The new version starts after the PC has restarted twice. Press Enter to restart." |
+| Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
+| Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the company is removed after the PC has restarted twice, and the first-start page follows." |
+| Stick, reset | the reset cannot be done | "The reset could not be done on this PC. Nothing was changed." |
+
 Written with AI assistance (Claude Code).

@@ -43,6 +43,11 @@ AGREED = {
     'The update did not work. The installed thin client was not changed. Press Enter to go back.',
     'This could not be started. Nothing was changed. Press Enter to go back.',
 }
+# Placeholders, not agreed (20 December 2026): shown until the owner agrees the words (guide section 18.9)
+PLACEHOLDERS = {
+    'Done. The new version starts after the PC has restarted twice. Press Enter to restart.',
+    'The update could not start on this PC. It is still on the previous version; nothing was changed.',
+}
 
 
 def load_menu(name='thinclient-menu'):
@@ -104,7 +109,7 @@ class TheLines(unittest.TestCase):
         texts = {value for name, value in vars(self.mod).items() if name.isupper() and isinstance(value, str)
                  and (' ' in value) and not value.startswith(('/', 'thinclient'))}
         texts |= set(self.mod.HEADING.values())
-        self.assertEqual(texts, AGREED)
+        self.assertEqual(texts, AGREED | PLACEHOLDERS)
 
     def test_a_start_from_the_pcs_own_disk(self):
         self.assertEqual(self.texts(found('disk', others=[system('Windows')])),
@@ -144,12 +149,15 @@ class TheLines(unittest.TestCase):
                           'Make a new stick'])
         facts['newer'] = False
         self.assertNotIn('Update the installed thin client from this stick', self.texts(facts), 'only when newer')
-        # Owner, 19 December 2026: only where the installed thin client can finish it (its boot state says so)
-        for state in ({'slot': 'A'}, {}, {'slot': 'A', 'staged_ok': ''}, {'slot': 'A', 'staged_ok': '0'},
-                      {'slot': 'A', 'staged_ok': 'yes'}):
+        # Owner, 20 December 2026 ("go"): every installed version takes it now, also one from before the staged
+        # update (replaces 19 December's "only where its boot state says so"); not while it moves to systemd-boot
+        for state in ({'slot': 'A'}, {}, {'slot': 'A', 'staged_ok': ''}, {'slot': 'A', 'sdboot': 'on'},
+                      {'slot': 'A', 'staged_ok': '0', 'sdboot': 'failed'}):
             older = found(installed=SETUP, newer=True, state=state)
-            self.assertNotIn('Update the installed thin client from this stick', self.texts(older), state)
-            self.assertIn('Reset the installed thin client', self.texts(older), 'its other lines stay')
+            self.assertIn('Update the installed thin client from this stick', self.texts(older), state)
+        moving = found(installed=SETUP, newer=True, state={'slot': 'A', 'sdboot': 'trial'})
+        self.assertNotIn('Update the installed thin client from this stick', self.texts(moving))
+        self.assertIn('Reset the installed thin client', self.texts(moving), 'its other lines stay')
         self.assertIn('Update the installed thin client from this stick',
                       self.texts(found(installed=SETUP, newer=True, state={'slot': 'B', 'staged_ok': '1'})))
         facts['others'] = []
@@ -412,14 +420,102 @@ class UpdateFromTheStick(unittest.TestCase):
         self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
         self.assertFalse(self.mod.update_installed(facts), 'never an older or the same version')
 
-    def test_an_install_from_before_the_staged_update_is_never_written(self):
-        # Owner, 19 December 2026: an older install would not take the version; nothing is written on its disk.
-        facts = self.desktop({'slot': 'A', 'version_a': 'v1'})
-        facts['state'].pop('staged_ok')
+    def older(self, state, layout=None):
+        """An installed version from before the staged update (no staged_ok), with its systemd-boot lines."""
+        facts = self.desktop(state) if layout is None else found(installed=layout, state=state, newer=True)
+        facts['state'].pop('staged_ok', None)
+        self.efivars = self.root / 'efivars'
+        self.efivars.mkdir(exist_ok=True)
+        for name, value in (('EFIVARS', str(self.efivars)),
+                            ('cmdline', lambda: 'BOOT_IMAGE=/live/vmlinuz boot=live quiet tc_slot=A tc_boot=current')):
+            patch = mock.patch.object(self.mod, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return facts
+
+    def one_shot(self):
+        blob = (self.efivars / f'LoaderEntryOneShot-{self.mod.LOADER_GUID}').read_bytes()
+        self.assertEqual(blob[:4], b'\x07\x00\x00\x00', 'non-volatile, boot and runtime access')
+        return blob[4:].decode('utf-16-le').rstrip('\0')
+
+    def test_an_older_desktop_gets_a_line_of_its_own_sealed_by_its_good_start(self):
+        # Owner, 20 December 2026 ("go"): a version from before the staged update cannot seal its vault for a version
+        # written from a stick. Its good start seals every tc-z* line, so the stick writes one (sorted first) and makes
+        # the next start the good line, once; the new version starts at the restart after.
+        facts = self.older({'slot': 'A', 'version_a': 'v1', 'sdboot': 'on'})
+        data = self.folder('/dev/nvme0n1p5')
+        (data / 'update-gave-way.json').write_text('{}')
+        self.assertTrue(self.mod.update_installed(facts))
+        self.assertEqual(facts['way'], 'sealed')
+        self.assertEqual((data / 'live-b/version').read_text(), 'v2\n')
+        self.assertFalse((data / 'update-staged.json').exists(), 'no staged mark: this version would not read it')
+        self.assertFalse((data / 'update-gave-way.json').exists(), 'an earlier give-way is no longer news')
+        self.assertEqual(os.listdir(data / 'loader/entries'), ['tc-z9-Stick-B+3-0.conf'])
+        text = (data / 'loader/entries/tc-z9-Stick-B+3-0.conf').read_text()
+        self.assertIn('linux /live-b/vmlinuz\ninitrd /live-b/initrd.img\n', text)
+        self.assertIn(' tc_slot=B tc_data=ABCD-1234 tc_boot=stick ', text)
+        self.assertIn('options boot=live quiet toram ', text, 'the version\'s own line, without what a start adds')
+        self.assertNotIn('tc_boot=current', text)
+        self.assertEqual(self.one_shot(), 'tc-z1-good-A')
+        state = self.mod.read_state(str(data / 'grubenv'))
+        self.assertEqual((state.get('version_b'), state.get('trial', '')), ('v2', ''), 'no trial: the line does it')
+        # systemd-boot sorts lines without a sort key by name, highest first: this one is the default
+        self.assertEqual(sorted(['tc-z1-good-A', 'tc-z2-trial-B', 'tc-z9-Stick-B'], reverse=True)[0], 'tc-z9-Stick-B')
+        # an older version's systemd-boot code never removes it (its names are lower case) but seals it (tc-z*)
+        self.assertIsNone(self.mod.tcsdboot.COUNTED.match('tc-z9-Stick-B+3-0.conf'))
+        self.assertIsNone(self.mod.tcsdboot.PLAIN.match('tc-z9-Stick-B.conf'))
+
+    def test_an_older_stick_layout_disk_gets_its_start_files_on_tc_efi(self):
+        layout = {'disk': disk('/dev/sda'), 'layout': 'disk',
+                  'parts': {n: part(f'/dev/sda{i}', label=n) for i, n in
+                            enumerate(('TC_EFI', 'TC_A', 'TC_B', 'TC_DATA'), 1)}}
+        facts = self.older({'slot': 'B', 'version_b': 'v1', 'sdboot': 'on'}, layout)
+        efi = self.folder('/dev/sda1')
+        (efi / 'EFI/debian').mkdir(parents=True)
+        self.mod.write_state(str(efi / 'EFI/debian/grubenv'), dict(facts['state']))
+        self.assertTrue(self.mod.update_installed(facts))
+        self.assertEqual((efi / 'EFI/thinclient/stick-A/vmlinuz').read_bytes(), b'k2')
+        self.assertEqual((efi / 'EFI/thinclient/stick-A/initrd.img').read_bytes(), b'i2')
+        text = (efi / 'loader/entries/tc-z9-Stick-A+3-0.conf').read_text()
+        self.assertIn('linux /EFI/thinclient/stick-A/vmlinuz\n', text)
+        self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A tc_boot=stick ', text)
+        self.assertEqual(self.one_shot(), 'tc-z1-good-B')
+        self.assertEqual(self.mod.read_state(str(efi / 'EFI/debian/grubenv')).get('version_a'), 'v2')
+        self.assertFalse((self.folder('/dev/sda4') / 'update-staged.json').exists())
+
+    def test_an_older_version_started_by_grub_gets_a_trial(self):
+        # A PC GRUB starts seals its vault to Secure Boot only (PCR 7): the trial opens it, as a network update's does
+        facts = self.older({'slot': 'A', 'version_a': 'v1'})
+        self.assertTrue(self.mod.update_installed(facts))
+        self.assertEqual(facts['way'], 'trial')
+        data = self.folder('/dev/nvme0n1p5')
+        state = self.mod.read_state(str(data / 'grubenv'))
+        self.assertEqual((state['trial'], state['tries'], state['version_b']), ('B', '2', 'v2'))
+        self.assertFalse((data / 'loader').exists())
+        self.assertFalse((self.efivars / f'LoaderEntryOneShot-{self.mod.LOADER_GUID}').exists())
+
+    def test_an_install_moving_to_systemd_boot_is_never_written(self):
+        facts = self.older({'slot': 'A', 'version_a': 'v1', 'sdboot': 'trial'})
         self.assertFalse(self.mod.update_installed(facts))
         data = self.folder('/dev/nvme0n1p5')
         self.assertEqual(os.listdir(data / 'live-b'), ['old'], 'the idle slot is not touched')
         self.assertFalse((data / 'update-staged.json').exists())
+        facts['state'] = {'slot': 'A', 'version_a': 'v1', 'sdboot': 'on'}
+        facts['uefi'] = False
+        self.assertFalse(self.mod.update_installed(facts), 'the one-time start needs UEFI')
+        self.assertEqual(os.listdir(data / 'live-b'), ['old'])
+
+    def test_the_notice_after_an_update_gave_way(self):
+        # The placeholder text (not agreed) above the menu when the installed thin client's last update gave way
+        self.assertEqual(self.mod.GAVE_WAY_TEXT, 'The update could not start on this PC. It is still on the previous '
+                                                 'version; nothing was changed.')
+        source = (SBIN / 'thinclient-menu').read_text(encoding='utf-8')
+        self.assertIn("GAVE_WAY_TEXT = 'The update could not start", source)
+        self.assertIn('# PLACEHOLDER, not agreed', source[source.index('GAVE_WAY_TEXT ='):].splitlines()[0])
+        self.assertIn('# PLACEHOLDER, not agreed', source[source.index('UPDATED_TWICE ='):].splitlines()[0])
+        self.assertEqual(self.mod.notice(found(installed=SETUP, gave_way=True)), self.mod.GAVE_WAY_TEXT)
+        self.assertEqual(self.mod.notice(found(installed=SETUP)), '')
+        self.assertEqual(self.mod.notice(found('disk', stick_in=True, gave_way=True)), self.mod.STICK_IN)
 
     def test_the_note_is_read_from_the_boot_state_read_only(self):
         # facts(): the installed thin client's boot state is read through a read-only mount, nothing else is opened
@@ -440,11 +536,15 @@ class UpdateFromTheStick(unittest.TestCase):
                 mock.patch.object(self.mod.tcothers, 'find', lambda devs, run: []), \
                 mock.patch.object(self.mod, 'log', lambda text: None):
             facts = self.mod.facts()
-            self.assertEqual(modes, [('/dev/nvme0n1p5', False)])
+            self.assertEqual(modes, [('/dev/nvme0n1p5', False)] * 2, 'the boot state and the give-way marker')
             self.assertTrue(facts['newer'])
+            self.assertFalse(facts['gave_way'])
             self.assertIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(facts)])
-            self.mod.write_state(str(data / 'grubenv'), {'slot': 'A', 'version_a': 'v1'})
-            self.assertNotIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(self.mod.facts())], 'an older install')
+            self.mod.write_state(str(data / 'grubenv'), {'slot': 'A', 'version_a': 'v1', 'sdboot': 'trial'})
+            (data / 'update-gave-way.json').write_text('{}')
+            facts = self.mod.facts()
+            self.assertNotIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(facts)], 'moving to systemd-boot')
+            self.assertTrue(facts['gave_way'])
 
     def test_the_screens(self):
         shown = []
@@ -463,6 +563,18 @@ class UpdateFromTheStick(unittest.TestCase):
         self.assertEqual(shown, [self.mod.UPDATING, self.mod.UPDATED])
         fw.assert_called_with(['-n', '0003'])
         run.assert_called_once_with(['systemctl', 'reboot'])
+        shown.clear()
+
+        def sealed(facts):
+            facts['way'] = 'sealed'
+            return True
+        with mock.patch.object(self.mod, 'show', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'wait_enter', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'update_installed', sealed), \
+                mock.patch.object(self.mod, 'efibootmgr', return_value=LISTING), \
+                mock.patch.object(self.mod.subprocess, 'run'):
+            self.assertEqual(self.mod.do_update(found(installed=SETUP), 'h'), 0)
+        self.assertEqual(shown, [self.mod.UPDATING, self.mod.UPDATED_TWICE], 'an older install: two restarts')
 
 
 class TheStagedVersion(unittest.TestCase):

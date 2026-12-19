@@ -286,6 +286,17 @@ def good():
             state.update(slot=slot, trial='', tries='0')
             write_state(state_path(efi), state)
             print(f'slot {slot} is now the good slot')
+        try:   # this version started: an earlier give-way of the same version is no longer news
+            with open(gave_way_path(efi), encoding='utf-8') as handle:
+                if json.load(handle).get('version') == state.get('version_' + slot.lower()):
+                    os.unlink(gave_way_path(efi))
+        except (OSError, ValueError):
+            pass
+    try:   # 20 December 2026: a line written from a stick has done its work once its slot is the good one
+        if stick_lines_remove():
+            print('the line a stick wrote for this version is removed: this slot\'s own lines start it now')
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'the line written from a stick was not removed: {exc}', file=sys.stderr)
     try:
         backfill_list(slot)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
@@ -1739,12 +1750,73 @@ def seal():
 
 
 def trial_kind(state, slot):
-    """'slot' when this start is a new version on trial, 'boot' when it came from new boot files on trial, else ''."""
+    """'slot' when this start is a new version on trial, 'boot' when it came from new boot files on trial, 'stick'
+    when it came from the line a stick wrote for an installed version from before the staged update (STICK_LINE),
+    else ''."""
     if state.get('trial') == slot:
         return 'slot'
     if cmdline_value('tc_boot') == 'next' and state.get('boot_trial'):
         return 'boot'
+    if cmdline_value('tc_boot') == STICK_BOOT and state.get('slot') != slot:
+        return 'stick'
     return ''
+
+
+# ---------- a version written from a stick into an installed version from before the staged update ----------
+# (owner, 20 December 2026: "go, add the fix to next update"). thinclient-menu on the stick wrote the version into the
+# idle slot and a systemd-boot line of its own, STICK_LINE (tc_boot=stick, sorted first), and asked systemd-boot to start
+# the good line once: that start (the version from before) sealed the vault for every tc-z* line, this one included.
+# This start came from that line. Its good mark makes its slot the good one and removes the line; a vault that does
+# not open gives way (giveup below): the line goes, the PC restarts into the version it had, and the marker GAVE_WAY
+# says so in the support report and on the stick's menu.
+STICK_LINE = 'tc-z9-Stick-'           # thinclient-menu's STICK_ENTRY without its slot
+STICK_BOOT = 'stick'                  # thinclient-menu's STICK_BOOT
+STICK_FILES = 'EFI/thinclient/stick-'   # thinclient-menu's STICK_FILES without its slot (a stick-layout disk)
+GAVE_WAY = 'update-gave-way.json'    # beside the boot state (grubenv): the last start of a new version that gave way
+
+
+def stick_lines_remove():
+    """Remove STICK_LINE lines and their files (once the slot is the good one, or the start gave way). True when one
+    was there."""
+    found = False
+    with boot_esp() as (esp, kind):
+        with sd_entries(esp, kind) as entries:
+            for name in (os.listdir(entries) if os.path.isdir(entries) else []):
+                if name.startswith(STICK_LINE) and name.endswith('.conf'):
+                    os.unlink(os.path.join(entries, name))
+                    found = True
+        folder = os.path.dirname(os.path.join(esp, STICK_FILES))
+        for name in (os.listdir(folder) if os.path.isdir(folder) else []):
+            if name.startswith(os.path.basename(STICK_FILES)):
+                shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
+    return found
+
+
+def gave_way_path(folder):
+    return os.path.join(os.path.dirname(state_path(folder)), GAVE_WAY)
+
+
+def gave_way_note(folder, what, slot, version):
+    """The marker: which version gave way, when and why, beside the boot state."""
+    path = gave_way_path(folder)
+    with open(path + '.new', 'w', encoding='utf-8') as handle:
+        json.dump({'version': version, 'slot': slot, 'what': what, 'why': 'the vault did not open for it',
+                   'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(path + '.new', path)
+
+
+def gave_way_line(folder):
+    """The support report's line (thinclient-stick status), '' without the marker."""
+    try:
+        with open(gave_way_path(folder), encoding='utf-8') as handle:
+            info = json.load(handle)
+    except (OSError, ValueError):
+        return ''
+    return (f"A NEW VERSION GAVE WAY: {info.get('what', '?')} (version {info.get('version', '?')}, slot "
+            f"{info.get('slot', '?')}) at {info.get('at', '?')}: {info.get('why', '?')}; the PC went back to the version "
+            'it had, nothing was changed')
 
 
 def trial():
@@ -1780,9 +1852,22 @@ def giveup():
         elif kind == 'boot':
             what = f'boot files {state["boot_trial"]}'
             state.update(boot_trial='', boot_tries='0')
+        elif kind == 'stick':
+            what = f'version {state.get("version_" + slot.lower(), "?")} in slot {slot}, written from a stick'
         else:
             return 1
         write_state(state_path(folder), state)
+        if kind in ('slot', 'stick'):   # a version that gave way leaves its marker (20 December 2026)
+            try:
+                gave_way_note(folder, what, slot, state.get('version_' + slot.lower(), ''))
+            except OSError as exc:   # never stops the way back
+                print(f'the give-way marker was not written: {exc}', file=sys.stderr)
+    if kind == 'stick':
+        try:
+            stick_lines_remove()   # the default is the good line again
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f'the line written from a stick was not removed ({exc}): systemd-boot gives it up after its tries',
+                  file=sys.stderr)
     sd_sync()
     print(f'{what}: the vault does not open for this trial; it gives way, and the PC restarts into the good start',
           file=sys.stderr)
@@ -2479,6 +2564,9 @@ def status():
         try:
             with mounted(state_label(), rw=False) as efi:
                 print(read_state(state_path(efi)))
+                note = gave_way_line(efi)
+                if note:
+                    print(note)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:   # P250: never a traceback
             print(f'boot state: not read ({state_label()}: {why(error)})')
         print(f"started by {loader_running() or 'a menu from before P223'}")

@@ -12168,3 +12168,29 @@ check themselves in keep their existing workflows.
   `thinclient-desk@.service`, `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`,
   `linux/uninstall-thinclient.sh`; tests `tests/test_thinclient_desks_windows.py`. AI-assisted by Claude Code.
 
+### Thin clients: the stick updates and resets an installed version from before the staged update — P296 follow-up (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026, "go"): "Update the installed thin client from this stick" works for every
+  older installed version. One that systemd-boot starts gets a line of its own from the stick (`tc-z9-Stick-<slot>`,
+  the default) and a one-time start of its good line, whose good mark seals the vault for the new line (every
+  installed version seals every `tc-z*` line); the new version starts at the restart after and removes the line. One
+  that GRUB starts gets grubenv's trial. A start that gives way leaves a marker (`update-gave-way.json`), shown in the
+  support report and, on the stick's menu, as a placeholder text. "Reset the installed thin client" on a version that
+  does not know the reset mark writes the stick's version in the same way, and that version does the reset.
+- **Replaces:** 19 December 2026's "the update line only where the installed version carries the staged step".
+- **Taken for the owner's review** (owner away: "dont wait for my decisions"): the four screen texts are placeholders,
+  not agreed; the reset keeps the vault (alternative: wipe it from the stick, which loses saved Wi-Fi); an older
+  version restarts twice (alternative: none found that does not need the installed vault).
+- **Not proven on a virtual PC yet**; the proof is an install of 20261214-e36ef8f and of 20261219-635a278, each
+  updated and reset from a stick with this code.
+- **Where:** guide `docs/guides/thin-clients.md` sections 18.6, 18.7 and 18.9; `thinclient-menu`, `thinclient-stick`,
+  `thinclient-reset`; tests `tests/test_thinclient_menu.py`, `tests/test_thinclient_enrol.py`. AI-assisted by Claude
+  Code.
+
+### Thin clients: the 5-second start screen next to another system is a question, not built (20 December 2026)
+
+- **Decided:** not built in this update. systemd-boot draws its own countdown wording and our line titles, not the
+  owner's agreed texts ("Thin client", "Windows", "Starting the thin client in 5 seconds"); the owner chooses between
+  systemd-boot's wording and our own screen after the start.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.8. AI-assisted by Claude Code.
+

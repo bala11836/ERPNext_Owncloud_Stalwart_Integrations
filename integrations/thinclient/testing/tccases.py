@@ -384,6 +384,7 @@ def line_number(text, want, known):
     menu lines (OCR noise such as a stray "Kk)" is dropped)."""
     import difflib
     pieces = re.split(r'(?im)^\s*started from:.*$', text)
+    readings = []
     for piece in (pieces[1:] or [text]):
         items = []
         for line in piece.splitlines():
@@ -394,8 +395,10 @@ def line_number(text, want, known):
             if difflib.SequenceMatcher(None, f, tclib.fold(best)).ratio() >= 0.75:
                 items.append(best)
         if want in items:
-            return items.index(want) + 1
-    return None
+            readings.append(items)
+    # the fullest reading counts: a copy that dropped a line (a half-read "Thin client (fron this si") would put the
+    # wanted line one higher, and the digit would pick its neighbour ("Check this PC" in place of "Update ...")
+    return max(readings, key=len).index(want) + 1 if readings else None
 
 
 def answer_prompts(p, label, deadline, answers=None, every=5.0):

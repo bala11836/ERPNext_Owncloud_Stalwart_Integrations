@@ -377,6 +377,11 @@ class CasesTest(unittest.TestCase):
         self.assertEqual(tccases.line_number(text, t['INSTALL_LINE'], known), 3)
         self.assertEqual(tccases.line_number(text, t['MAKESTICK'], known), 4)
         self.assertIsNone(tccases.line_number(text, 'Windows', known))
+        # a first copy that dropped the top line: the fuller copy counts (the update case picked "Check this PC")
+        text = ('Started from: USB stick\n\nThin client Cinstalled on this PC)\nCheck this PC\n\n'
+                f'{t["UPDATE"]}\n{t["RESET_INSTALLED"]}\n\nStarted from: USB stick\n\nThin client (from this stick)\n\n'
+                f'Thin client (installed on this PC)\n\nCheck this PC\n\n{t["UPDATE"]}\n{t["RESET_INSTALLED"]}\n')
+        self.assertEqual(tccases.line_number(text, t['UPDATE'], known), 4)
 
     def test_groups(self):
         self.assertEqual(tccases.expand(['quick']), ['q1-stick-start', 'q2-menu-uefi', 'q3-nokey-disk'])

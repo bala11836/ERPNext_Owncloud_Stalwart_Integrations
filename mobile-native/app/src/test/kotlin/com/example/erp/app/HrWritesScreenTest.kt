@@ -212,7 +212,7 @@ class HrWritesScreenTest {
         openPerson()
         tap("Link to this user again")
         shown("A staff record counts for HR's requests only when the HR Head or the admin linked it")
-        shown("worker01@x")  // the account the HR Head confirms (Opus review of 4e59b676, 1)
+        shown("worker01@x")  // the account the HR Head confirms (review of 4e59b676, point 1)
         shown("Counts now: no")
         shown("hr9@x")
         shown("Account: enabled")

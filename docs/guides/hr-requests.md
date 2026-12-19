@@ -71,7 +71,7 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 |:--|:--|:--|
 | Day off for holiday work (Compensatory Leave Request) | the person's leave approver on record | Employee `leave_approver`, else the department's `leave_approvers` |
 | On duty or work from home (Attendance Request) | the person's shift request approver on record (HRMS has no attendance approver; this is its nearest) | Employee `shift_request_approver`, else the department's `shift_request_approver` |
-| Shift (Shift Assignment) | another HR person | none |
+| Shift (Shift Assignment) | another HR person whose own staff record's link counts (`link_untrusted` otherwise, as for the other two kinds; the review of b615fc88) | none |
 
 Never the one who made it. When the person has no approver on record (or set it themselves), another HR person (HR
 Manager or HR User) decides. When one is on record, another HR person is refused (`not_their_approver`), an HR Manager
@@ -82,6 +82,15 @@ which this app switches on; who disabled the person's department or one above it
 not count and is refused (`self_appointed_approver`). So does who disabled an approver listed on the department's
 rows. ERPNext v16 also disables a person's user by itself when their Employee record leaves Active (for example
 marked Left); it saves that change as the one who changed the Employee's status, so it is traced to them.
+
+**A team change that moves a person's department** (a Field Team Request with a new department, approved: its
+approval writes the department directly, with no entry in the Employee's change history) counts as a change of the
+department: when it is newer than the newest department change in the history, its asker and its decider both shaped
+who approves, and the one who changed the department before it no longer counts (their value was replaced;
+`work_from_home.department_set_by`; the review of b615fc88, 1). Example: a department approver asks for a team change
+that moves a worker into their own department; once it is approved they are the worker's approver on record, and they
+are refused `self_appointed_approver` on that worker's requests, while the HR person who set the worker's earlier
+department is not. A team change that keeps the department is no move.
 
 **Known limit, at deploy:** Department's history starts when this is deployed. For an approver row made before, the
 row's creator is counted, but Frappe may record a child row's creator as its department's creator, so existing rows
@@ -126,10 +135,14 @@ accounts, never roles**: empty by default, the owner adds the HR Head's account;
 that is **enabled** now. A write that skips the save's rules (history switched off and on, a server `db_set`, SQL)
 leaves a stale stamp, so the link does not count (fail closed). A link the person stamped on their own record never
 counts. Anyone else's link is refused with `link_untrusted` ("Your employee record's link must be set by the HR Head or
-the admin."). An account newly put on the list must exist and be enabled; an account on the list is renamed (or merged
-into, or another renamed onto it) only by the Administrator (`hr_writes.trusted_rename`). **Records made before the
-stamp** (the owner-only setting `hr_link_stamp_since`, set once by the migrate that installs it and never moved by a
-later migrate) keep their history until linked again: the newest change of User ID in their Version history, when
+the admin."). An account newly put on the list must exist and be enabled. An account on the list is neither renamed
+(away, merged, or another renamed onto it) nor deleted while it is on the list, by anyone, the Administrator too
+(`hr_writes.trusted_rename`, User before rename and on trash): the owner takes it off the list first, so no name stays
+on the list after its account is gone, and a new account made later under that name is never trusted (the review of
+b615fc88). **Records made before the stamp** (the owner-only setting `hr_link_stamp_since`: the migrate that installs
+the stamp writes it once and a later migrate never moves it; after that only the owner changes it, as with every
+owner-only setting, each change a settings version; a later time puts more records on their history reading, so the
+owner leaves it as installed; an impossible date or time is refused) keep their history until linked again: the newest change of User ID in their Version history, when
 it set today's value, else the record's maker; the release report lists them. Records made after it are never read
 from their maker.
 
@@ -139,15 +152,45 @@ again". The page shows the account, "Counts now: yes/no", "Linked by", whether t
 staff records; the HR Head checks it is the person's own, writes a reason and signs (`hr_employee_relink`). The call
 sends that account back (refused `changed` if the record holds another) and the server stamps it under the HR Head's
 name, with a Comment and the Activity Log line (only the two stamp fields are written, so no other rule of the record
-runs again). On the computer, saving the same User ID again changes nothing (the server stamps only a change of it):
-link again on the phone, or clear the User ID, save, set it again and save.
+runs again). **Who may link again on the phone: both** an account the owner named (or the Administrator) **and** an
+HR role (HR Manager or HR User); a named account without an HR role is refused "Only HR does this." and links on the
+computer instead (the review of b615fc88: chosen over widening the phone's call, which every other HR call keeps to
+HR). On the computer, saving the same User ID again changes nothing (the server stamps only a change of it):
+link again on the phone, or clear the User ID, save, set it again and save. Any account with Frappe's write permission
+on the Employee can do that, but the link counts only when the one who saved it is a trusted account.
+
+**The first day after release** (the review of b615fc88, 2). `maker_has_employee` and the link check hold on every path,
+the Desk too: anyone whose own staff record's link does not count is refused on their own requests (`link_untrusted`)
+until a trusted account links it again, one signed phone action per record. In this order:
+
+1. **Before release, the owner names the HR Head's account** in `hr_link_trusted_users` (Phone App Settings).
+2. **The owner's agent runs `release_report`** on the site (command above) and gives the HR Head the lists, by id.
+3. **The admin links the HR Head's own record**, working as the Administrator (or with another account the owner
+   named): a link to one's own record never counts, so the HR Head cannot do their own. Without it the HR Head is
+   refused on their own requests; their relinking of others is not affected.
+4. **The HR Head links again, on the phone ("Link to this user again"), in this order:** first `approvers_refused`
+   (the approvers on record: until they count, their people's requests go to HR or wait), then the HR people and
+   admins in `untrusted_links` and `without_employee` (an account with no record first gets an Employee record, its
+   User ID set by the HR Head or the admin), then the remaining `untrusted_links` and `unstamped_links` (ordinary
+   staff; `staff_untrusted_count` says how many).
+5. **The report is run again** until `untrusted_links`, `unstamped_links`, `approvers_refused` and `without_employee` are
+   empty, or each remaining id has a reason (a Left record nobody uses).
+6. **From then on, every new joiner's record is linked by the HR Head or the admin** (SOP
+   [onboarding](../sop/onboarding-identity-and-biometrics.md)): a User ID set by an ordinary HR user does not count, and
+   that joiner is refused on their own requests until the HR Head links it again.
+
+**Open (owner's decision): a bulk way.** For a site with many people, one signed action that lists several records,
+for the HR Head only, could replace one signed action per record. It is not built; the pull request describes it as an
+option.
 
 **Trust follows the owner's list and the account now:** when an HR Head leaves (disabled) or is taken off the list,
-every link they stamped stops counting; the new HR Head links them again (the report lists them). **System Managers
-are fully trusted:** they can make API keys for any account (the HR Head's too), rename accounts and change any
-record, so keep the System Manager role to the owner and the admin only. Jobs, integrations and anyone working as the
-Administrator or with the HR Head's API key stamp trusted links too; only the owner's admin and the HR Head hold
-those. **Accepted risk (the owner's):** a trusted HR Head can
+every link they stamped stops counting; the new HR Head links them again (the report lists them). **Whether System
+Managers count as fully trusted is not decided:** the question is with the owner (asked on #391) and has no answer
+yet. What the code does today: the System Manager role itself makes no link count (only the Administrator user and
+named accounts do), but a System Manager can make API keys for other accounts (the HR Head's too) and change most
+records; until the owner decides, keep that role to the owner and the admin. Jobs, integrations and anyone working
+as the Administrator or with the HR Head's API key stamp trusted links too; only the owner's admin and the HR Head
+hold those. **Accepted risk (the owner's):** a trusted HR Head can
 link a second account of their own to another staff record; the owner holds that trust when naming the account.
 
 **Before release (the owner's release condition, 17 December 2026):** "before #391 reaches production, we list every
@@ -225,14 +268,23 @@ Shifts keep the narrower rule (only a shift made on the phone):
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `mark_kept` | "Made on the phone by" is set by the phone only and never changed |
 | Compensatory Leave Request, Attendance Request, Shift Assignment, validate | `owner_only_edits` | only the one who made a waiting request changes what it asks for |
 | Attendance Request, before validate | `shift_sent` | tells Frappe HR's own fill of the shift from a change |
-| Shift Assignment, before submit | `maker_never_submits` | a shift made on the phone is never submitted by its maker |
+| Shift Assignment, before submit | `maker_never_submits` | a shift made on the phone is never submitted by its maker, and only by HR whose own staff record's link counts (`no_employee`, `link_untrusted`; the review of b615fc88) |
 | Compensatory Leave Request, before submit and on submit | `comp_off_starts`, `comp_off_done` (#383) | marks Frappe HR's own days added on submit, so the leave-days limit of #383 does not stop them |
 
 ## 7. Tried on the test site
 
-Not yet: this branch has been rebuilt on #383 and checked by the unit and repository checks only. The test-site round
-(ask, approve, reject, withdraw, cancel, one of each kind, with the leave-days setting at 0 and on) is recorded in the
-pull request before the owner merges.
+Not yet (19 December 2026): the branch is merged with the owner's main b75b0c49 and checked by the unit and repository
+checks only. The test-site round is recorded in the pull request before the owner merges:
+
+1. ask, approve, reject, withdraw and cancel one request of each kind, with the leave-days setting at 0 and on;
+2. `release_report` on the test site, then the first-day order of section 4 (the admin links the HR Head's record, the
+   HR Head links the rest on the phone) until the report is empty;
+3. a staff record linked by an ordinary HR user: its person is refused `link_untrusted` on the phone and on the Desk,
+   and counts after the HR Head links it again;
+4. a team change that moves a worker into a department approver's department: that approver is refused
+   `self_appointed_approver`, the earlier department changer is not;
+5. a Shift Assignment decided by an HR person whose link does not count: refused `link_untrusted`;
+6. renaming or deleting an account on `hr_link_trusted_users` is refused, also as the Administrator.
 
 ## 8. SOPs and related guides
 

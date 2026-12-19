@@ -874,8 +874,9 @@ def maker_never_submits(doc, method=None):
     refusal = shaped_by(doc, frappe.session.user)
     if refusal:
         stop(refusal, frappe.PermissionError)
-    if doc.doctype in APPROVER:
-        may_decide(doc, frappe.session.user)  # #391 (a): the approver on record, on the Desk and REST too, made anywhere
+    # #391 (a): the approver on record, on the Desk and REST too, made anywhere; a shift made on the phone: HR whose
+    # own link counts (the review of b615fc88), as on the phone.
+    may_decide(doc, frappe.session.user)
 
 
 def decider_only_discards(doc, method=None):

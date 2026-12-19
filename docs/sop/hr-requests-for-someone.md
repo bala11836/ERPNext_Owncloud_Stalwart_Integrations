@@ -1,6 +1,7 @@
 # HR's requests for other people
 
-**Status:** decided (owner, 16 December 2026; #391, P283) · **Owner of this SOP:** HR · **Last reviewed:** 16 December 2026
+**Status:** decided (owner, 16 December 2026; #391, P283); the texts added after 16 December wait for the owner's
+agreement · **Owner of this SOP:** HR · **Last reviewed:** 19 December 2026
 
 The workflow and its rules are in the guide [HR's requests for other people](../guides/hr-requests.md); every text is in
 [the texts](../guides/hr-requests-texts.md). The computer-side rules (kept on every path) are decided by the owner,
@@ -19,12 +20,23 @@ the person's approver on record decides it and the reason is kept.
   The link must be set by the HR Head or the admin: if the phone says "Your employee record's link must be set by the
   HR Head or the admin", the HR Head opens the person on the phone, taps "Link to this user again", checks the user,
   writes a reason and signs (or sets "User ID" again on the computer). Nobody's own link counts.
-- **Before release (owner's condition):** the owner's agent runs
-  `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report`; the HR Head links
-  every record in `untrusted_links` again, and every account in `without_employee` gets an Employee record linked by
-  the HR Head, before the release.
-  `unstamped_links` (made before the stamp) are linked again on purpose too; every approver in `approvers_refused`
-  gets a record linked by the HR Head; `staff_untrusted_count` says how big the job is.
+- **Before release and on the first day (owner's condition; guide section 4, "The first day after release"):**
+  1. The owner names the HR Head's account in Phone App Settings.
+  2. The owner's agent runs
+     `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report` and gives the HR
+     Head the lists.
+  3. The admin, working as the Administrator, links the HR Head's own record (nobody's own link counts, so the HR Head
+     cannot do their own).
+  4. The HR Head links again on the phone, one signed action per record: first every approver in
+     `approvers_refused`; then the HR people and admins in `untrusted_links` and `without_employee` (an account with no
+     record first gets an Employee record whose User ID the HR Head or the admin sets); then the rest of
+     `untrusted_links` and `unstamped_links`. `staff_untrusted_count` says how big the job is.
+  5. The report is run again until those lists are empty, or each id left has a reason.
+- **New joiners:** the HR Head or the admin sets a new joiner's User ID on their staff record (SOP
+  [onboarding](onboarding-identity-and-biometrics.md)). If an ordinary HR user set it, the HR Head links it again on
+  the phone; until then the joiner is refused on their own requests.
+- **Linking again on the phone needs both** an account the owner named and an HR role (HR Manager or HR User). A named
+  account without an HR role links on the computer: clear the User ID, save, set it again and save.
 - **The owner names the trusted accounts** (Phone App Settings, "Accounts whose link of an Employee record to a user
   counts": the HR Head's account by name; the Administrator always counts). Roles do not make anyone trusted.
 - **On the link page** the HR Head reads the linked account, "Counts now: yes/no", "Linked by", whether the account is
@@ -32,12 +44,14 @@ the person's approver on record decides it and the reason is kept.
   the account is not the person's, they do not link it and ask the admin to correct the record's user.
 - **Trust follows the owner's list and the account now:** when an HR Head leaves (account disabled) or the owner takes
   them off the list, the links they set stop counting. The owner names the new HR Head; the new HR Head runs the
-  report (or asks the owner's agent) and links them again. System Managers are fully trusted (they can make any
-  account's API key and rename accounts): keep that role to the owner and the admin. Only the admin and the HR Head
-  hold the Administrator login and the HR Head's API key.
+  report (or asks the owner's agent) and links them again. Whether System Managers count as fully trusted is not
+  decided (the owner has been asked); until then keep that role to the owner and the admin. Only the admin and the HR
+  Head hold the Administrator login and the HR Head's API key. An account on the owner's list is neither renamed nor
+  deleted until the owner takes it off the list.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.
-- **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record.
+- **Another HR person:** approves or rejects a shift, or a request of a person with no approver on record. Their own
+  staff record's link must count, for a shift too.
 - **Withdraw and cancel:** only the HR person who asked withdraws a waiting request; only the one who decides it
   cancels an approved one. An HR Manager has no extra right here.
 

@@ -997,7 +997,8 @@ class Calls(unittest.TestCase):
 
     def test_an_hr_user_without_an_employee_record_neither_makes_nor_decides(self):
         # Owner, 17 December 2026: without an Employee record linked to the user nobody can tell whose own request
-        # it is. Phone and Desk; the admin is exempt; a shift is not concerned.
+        # it is. Phone and Desk; the admin is exempt; a shift too since the review of b615fc88 (asking for one already
+        # needed another HR person with a record that counts).
         self.hr.append('nobody@x')
         comp, shift = self.made(COMP)['name'], self.made(SHIFT)['name']
         self.as_user('nobody@x')
@@ -1008,6 +1009,9 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.site.get_doc(COMP, comp).submit), 'no_employee')  # the Desk's Submit
         desk = self.site.new(dict(doctype=ATT, employee='EMP-1'))
         self.assertEqual(self.refused(self.r.maker_has_employee, desk), 'no_employee')  # the Desk's insert
+        self.assertEqual(self.refused(self.r.decide, SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'no_employee')
+        self.as_user('hr2@x')  # an HR person whose record counts decides it
         self.r.decide(SHIFT, shift, 'approve', '2026-12-14 09:00:00', 'Checked it')
         self.assertTrue(self.r.has_employee('Administrator'))  # the only exemption
         self.assertEqual(self.r.has_employee('worker@x'), True)

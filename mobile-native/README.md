@@ -301,7 +301,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
   unchanged (no photo, no signature). **Not yet:** `check_in_cue_seconds` is not read (the server's `expires_in_s` and
-  refusals decide; it is not shown as a countdown). Cleanup row 2.76.
+  refusals decide). Cleanup row 2.76.
+  **Smooth check-in (b136, MD 18 Dec; `core` O45-O49, `HeldStep`, `StepRenewals`, `SteadyFace`, `StepWatch`):** the
+  camera opens first; the step is asked only once one steady, well-lit single face has been in view for 0.5 s, so the
+  step's time is not spent finding the face. The step's time is counted on the phone from the ask (`expires_in_s`);
+  with 2 s or less left, or on the server's `cue_expired`, a new step and a new photo follow by themselves ("One
+  moment..."), at most 2 per tap, then the `cue_expired` sentence. Only a photo taken after the newest step's answer
+  is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
+  only calm hints (no red cross, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
+  slim line without a number shows under the camera. With the sound off (media volume 0, silent or vibrate) one line
+  says so (and is said by the face voice when it can); the face voice now plays on the media volume. Cleanup row 3.79.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,

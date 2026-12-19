@@ -35,6 +35,8 @@ import com.example.erp.core.Cue
 import com.example.erp.core.CueAnswer
 import com.example.erp.core.CueSeen
 import com.example.erp.core.FaceMark
+import com.example.erp.core.HeldStep
+import com.example.erp.core.StepRenewals
 import com.example.erp.core.Agreement
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FacePerson
@@ -99,6 +101,22 @@ fun interface PhotoTaker {
      *   which must be the same face as the readings the photo came from.
      */
     fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) = if (who == null) take(true) { done(it?.let(::FaceShot)) } else face(true, who, emptyList(), null, done)
+
+    /**
+     * b136 (O45-O48): the online check-in's selfie, camera first: the camera opens, finds one steady face, and only
+     * then asks [ask] for the server's step; when the step runs out before the photo is handed on it asks again by
+     * itself, the camera still open. The shot names the step it was taken for ([FaceShot.step]), only a photo taken
+     * after that step's answer. [ask] answering null (no step, or no new one allowed) ends the capture with null.
+     * By default (a stand-in) the step is asked first and the photo follows, as before.
+     */
+    fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) = ask.ask { held ->
+        if (held == null) done(null) else cued(held.step.cue, who) { shot -> done(shot?.let { FaceShot(it.photo, it.verdict, it.cue, held) }) }
+    }
+}
+
+/** b136: asks the server's step for the camera; answers on the main thread with the step, or null (the screen says why). */
+fun interface StepAsk {
+    fun ask(done: (HeldStep?) -> Unit)
 }
 
 /** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
@@ -144,7 +162,11 @@ class CaptureRun {
 }
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
-class FaceShot(val photo: String, val verdict: FaceVerdict? = null, /** O30: the check-in's step, only when the camera saw it done. */ val cue: Cue? = null)
+class FaceShot(
+    val photo: String, val verdict: FaceVerdict? = null, /** O30: the check-in's step, only when the camera saw it done. */ val cue: Cue? = null,
+    /** b136 (O48): the server's step this photo was taken after; null where none was asked. */
+    val step: HeldStep? = null,
+)
 
 /**
  * What the phone's face check said (the MD's rules for picks and one's own check-in, 30 Nov; `core` `FacePicks`).
@@ -205,6 +227,8 @@ class CheckInKey(
      * kind, or, where the key cannot sign, the plain question ([LateAnswer.Confirmed]). Null: the plain question only.
      */
     val signLate: ((what: String, late: LateSave, document: String, done: (LateAnswer) -> Unit) -> Unit)? = null,
+    /** b136: the phone's steady clock (ms) the step's time is counted on; a test holds it. */
+    val steady: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 )
 
 /** O35: what the key's answer says when nothing was signed. */
@@ -583,7 +607,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         return true
     }
 
-    fun send(request: Unsent, where: Pair<String?, PlaceLine?>, at: PlaceRead? = null, done: (SaveResult) -> Unit) {
+    /** [again] (b136): a refusal's code it takes over (true: handled there, nothing shown here). */
+    fun send(request: Unsent, where: Pair<String?, PlaceLine?>, at: PlaceRead? = null, again: ((code: String?) -> Boolean)? = null, done: (SaveResult) -> Unit) {
         refusal = null
         sendOnce(
             draft, actions, request, fingerprint && !request.signed, { sending = it }, { trouble = it },
@@ -603,6 +628,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             onAsking = { asking = it },
             isAsking = { asking },
             onRefused = { answer, code ->
+                if (again?.invoke(code) == true) return@sendOnce
                 val without = request.noLocation
                 refusal = Attendance.refusal(
                     code, answer.sentence, where.first, where.second, site?.withoutLocation == true,
@@ -623,24 +649,49 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
      * P172 (O29-O35): the server's step, the selfie with the step seen, then the key's signature after one
      * fingerprint; nothing is sent without all three. The selfie stays inside the request: in memory, and sealed in the
      * outbox only while its answer is missing (OB8).
+     * b136 (O45-O48): the camera opens first and asks the step once it holds a steady face; a step that runs out (on the
+     * phone's count, or the server's `cue_expired`) is replaced by itself with a new step and a new photo, at most
+     * [StepRenewals.MOST] times per tap; only a photo taken after the newest step is ever signed and sent.
      */
     fun signedCheckIn(target: CheckInSite, at: PlaceRead, key: CheckInKey) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
         trouble = null
         refusal = null
-        askingStep = true
-        key.cue { answer ->
-            askingStep = false
-            val step = answer.cue ?: run { refusal = answer.refusal; return@cue }
+        val renewals = StepRenewals()
+        // The newest step handed to the camera, and why none came (said when the camera closes without a photo).
+        var latest: HeldStep? = null
+        var stepRefusal: AttendanceRefusal? = null
+        val ask = StepAsk { done ->
+            if (!renewals.ask()) {
+                stepRefusal = Attendance.refusal("cue_expired", "")
+                return@StepAsk done(null)
+            }
+            val askedAt = key.steady()
+            askingStep = true
+            key.cue { answer ->
+                askingStep = false
+                val step = answer.cue
+                stepRefusal = answer.refusal
+                latest = step?.let { HeldStep(it, askedAt, key.steady()) }
+                done(latest)
+            }
+        }
+
+        fun photo() {
             val me = facts.employee?.takeIf { Attendance.ownFaceCheck(target, at is PlaceRead.Missing) }
-            actions.photo.cued(step.cue, me?.let { FaceWho(it, null) }) { shot ->
+            actions.photo.stepped(ask, me?.let { FaceWho(it, null) }) { shot ->
+                val held = shot?.step
                 when {
-                    shot == null -> trouble = NO_SELFIE
+                    shot == null -> stepRefusal?.let { refusal = it } ?: run { trouble = NO_SELFIE }
                     shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
-                    shot.cue != step.cue -> trouble = Attendance.STEP_NOT_SEEN
+                    // O48: only the newest step, and only one the camera saw done.
+                    held == null || held !== latest || shot.cue != held.step.cue -> trouble = Attendance.STEP_NOT_SEEN
+                    // O47: run out meanwhile: a new step and a new photo by themselves (counted by `renewals`).
+                    !held.usable(key.steady()) -> photo()
                     // O28: the step and the selfie can take a while: the place's age is checked again before signing.
                     tooOld(at) -> Unit
                     else -> {
+                        val step = held.step
                         val keyName = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
                         val id = draft.id(keyName)
                         // O44 (S7, OUT-2): the selfie's time, signed, so a resend after a lost answer keeps it.
@@ -656,6 +707,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                                     trouble = keyTrouble(outcome)
                                     return@sign
                                 }
+                                // O47: the fingerprint took the step's last seconds: nothing is sent; a new step and photo.
+                                if (!held.usable(key.steady())) return@sign photo()
                                 val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
                                 val sent = Attendance.signedFields(fields, signed, outcome.value)
                                 val request = Unsent(
@@ -664,7 +717,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                                     doc = Outbox.ownDoc(target.name, Attendance.attendanceDate(target.shifts, target.shiftNow) ?: actions.now().toLocalDate()),
                                     header = Outbox.pendingHeader(signed, sent["signature"] as? String),
                                 )
-                                send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
+                                // O47: the server's `cue_expired`: a new step and a new photo by themselves while any are left.
+                                val again = { code: String? -> (code == "cue_expired" && renewals.asked <= StepRenewals.MOST).also { if (it) photo() } }
+                                send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at, again) {
                                     selfieAsked = false
                                     result = Attendance.checkedIn(it.fields, waiting)
                                 }
@@ -674,6 +729,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 }
             }
         }
+        photo()
     }
 
     /** OB9: the offset an offline time sends, from the same reading as the clock check; null (and said) when it cannot be trusted. */

@@ -111,6 +111,19 @@ import java.util.Locale
  * |     |                                          | signed; a resend after a lost answer sends the same, so it keeps the  |
  * |     |                                          | first time (the server holds it inside the cue's window)              |
  *
+ * The smooth signed check-in (b136, MD 18 Dec: no burden, fast, the same checks; `HeldStep`, `StepRenewals`, `SteadyFace`):
+ * | O45 | when the step is asked                   | only once one steady, well-lit single face was in view for 0.5 s     |
+ * |     |                                          | (`SteadyFace`); the camera is open first, the step's time is not     |
+ * |     |                                          | spent on finding the face                                            |
+ * | O46 | the step's time on the phone             | counted from the ask (never longer than the server gives); usable    |
+ * |     |                                          | while more than 2 s are left                                         |
+ * | O47 | the step runs out before the send        | a new step and a new photo by itself, the camera still open, "One    |
+ * |     |                                          | moment..."; the server's `cue_expired` the same; at most 2 new steps |
+ * |     |                                          | per tap, then the `cue_expired` sentence                             |
+ * | O48 | a photo and its step                     | sent only when taken after that step's answer came; an older photo is |
+ * |     |                                          | never sent                                                           |
+ * | O49 | little time left                         | under 10 s left: a slim line under the camera, no number, no alarm   |
+ *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
  * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
@@ -388,6 +401,112 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
         /** The largest change of the face's size, eye gap or place (in face widths) still taken as the same face. */
         const val CHANGE = 0.2
     }
+}
+
+/**
+ * b136 (O46-O48): one server step as this phone holds it: [askedAtMs] when `check_in_cue` was asked and [gotAtMs] when
+ * its answer came, both on the phone's steady clock (ms). Its time runs from the ask, so the phone never counts more
+ * time than the server gives.
+ */
+class HeldStep(val step: ServerCue, val askedAtMs: Long, val gotAtMs: Long) {
+    /** The step's time left at [nowMs], in ms (below 0 once run out). */
+    fun leftMs(nowMs: Long): Long = step.expiresInS * 1_000L - (nowMs - askedAtMs)
+
+    /** O46: still worth a photo and a send: more than [SEND_MARGIN_MS] left. */
+    fun usable(nowMs: Long): Boolean = leftMs(nowMs) > SEND_MARGIN_MS
+
+    /** O49: under [SLOW_MS] left, how full the slim line is (1 at [SLOW_MS] left, 0 at none); null while there is more time. */
+    fun slowShare(nowMs: Long): Float? = leftMs(nowMs).takeIf { it < SLOW_MS }?.let { (it.coerceAtLeast(0).toFloat() / SLOW_MS).coerceIn(0f, 1f) }
+
+    /** O48: a photo taken at [photoAtMs] belongs to this step only when it was taken after the step's answer came. */
+    fun fits(photoAtMs: Long): Boolean = photoAtMs >= gotAtMs
+
+    companion object {
+        /** The least time left for a photo and a send to still reach the server in time (the steady clock, ms). */
+        const val SEND_MARGIN_MS = 2_000L
+        /** Under this time left the slim line shows (O49). */
+        const val SLOW_MS = 10_000L
+    }
+}
+
+/** b136 (O47): the steps of one check-in tap: the first, then at most [MOST] new ones when a step runs out. */
+class StepRenewals {
+    /** How many steps were asked so far for this tap. */
+    var asked = 0
+        private set
+
+    /** True (and counted) when one more step may be asked: the first, or a new one while fewer than [MOST] were used. */
+    fun ask(): Boolean = (asked <= MOST).also { if (it) asked++ }
+
+    companion object {
+        /** New steps asked by themselves per tap, after the first (MD 18 Dec: at most 2). */
+        const val MOST = 2
+    }
+}
+
+/**
+ * b136 (O45): the step is asked only once one steady, well-lit single face has been in view for [HOLD_MS] without a
+ * break. [frame] gets each frame's verdict (exactly one face, no photo problem, looking straight) on its clock.
+ */
+class SteadyFace {
+    private var since: Long? = null
+
+    /** True once the good frames have lasted [HOLD_MS]; any frame that is not good starts the count again. */
+    fun frame(good: Boolean, nowMs: Long): Boolean {
+        if (!good) {
+            since = null
+            return false
+        }
+        val start = since ?: nowMs.also { since = it }
+        return nowMs - start >= HOLD_MS
+    }
+
+    companion object {
+        const val HOLD_MS = 500L
+    }
+}
+
+/**
+ * b136 (O45-O48): the camera's side of the step. [frame] says when the step must be asked: the first once [SteadyFace]
+ * holds, a new one at once when the held step is no longer [HeldStep.usable] (the old one is dropped then, so no photo
+ * is handed on with it). [hands] gives the step a photo taken at [photoAtMs] may go with, or null. How many steps one tap
+ * may ask is the screen's ([StepRenewals]). Frames and answers may come on different threads.
+ */
+class StepWatch {
+    private val steady = SteadyFace()
+
+    /** The step in use; null before the first answer and while a new one is asked. */
+    @Volatile
+    var held: HeldStep? = null
+        private set
+
+    /** True while an answer is awaited. */
+    @Volatile
+    var asking = false
+        private set
+
+    /** One frame ([good]: see [SteadyFace]) at [nowMs]: true when the step must be asked now (and it counts as asked). */
+    @Synchronized
+    fun frame(good: Boolean, nowMs: Long): Boolean {
+        if (asking) return false
+        val step = held
+        val ask = if (step == null) steady.frame(good, nowMs) else !step.usable(nowMs)
+        if (ask) {
+            held = null
+            asking = true
+        }
+        return ask
+    }
+
+    /** The answer came: [step] is used from now on (null: none came; the camera ends with the screen's words). */
+    @Synchronized
+    fun got(step: HeldStep?) {
+        held = step
+        asking = false
+    }
+
+    /** O48: the step a photo taken at [photoAtMs] may be sent with at [nowMs]: only one answered before it and still usable. */
+    fun hands(photoAtMs: Long, nowMs: Long): HeldStep? = held?.takeIf { it.fits(photoAtMs) && it.usable(nowMs) }
 }
 
 /** O24, O27: what the place is needed for, in "Turn on location to ...". */
@@ -1155,6 +1274,12 @@ object Attendance {
 
     const val NO_STEP = "The company system did not give the check-in step. Nothing was sent. Try again."
     const val STEP_NOT_SEEN = "The step was not seen. Nothing was sent. Check in again and do the step shown."
+
+    /** b136 (O47): while a new step is asked by itself, the camera still open. */
+    const val ONE_MOMENT = "One moment…"
+
+    /** b136: said once when the check starts with the phone's sound off; it blocks nothing. */
+    const val SOUND_OFF = "Sound is off. Turn up the volume to hear the steps."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */

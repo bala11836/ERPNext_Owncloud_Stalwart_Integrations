@@ -1253,4 +1253,82 @@ class AttendanceTest {
         assertEquals("Checked in at 09:00. Waiting for approval.",
             Attendance.checkedIn(mapOf("check_in_time" to "2026-12-02 09:00:00", "state" to "Submitted", "work_from_home" to "false"), unapprovedWaiting = true))
     }
+
+    // b136 (O45-O49): the smooth signed check-in.
+
+    private fun step(seconds: Int = 30, asked: Long = 1_000, got: Long = 1_200) = HeldStep(ServerCue("cue-1", Cue.BLINK, seconds), asked, got)
+
+    @Test
+    fun o45_theStepIsAskedOnlyAfterASteadyFace() {
+        val watch = StepWatch()
+        // No face, or a face that is not good, never asks.
+        assertFalse(watch.frame(false, 0))
+        assertFalse(watch.frame(true, 100))
+        assertFalse(watch.frame(true, 400))
+        // A break starts the half second again.
+        assertFalse(watch.frame(false, 500))
+        assertFalse(watch.frame(true, 600))
+        assertFalse(watch.frame(true, 1_000))
+        assertTrue("asked after 0.5 s steady", watch.frame(true, 1_100))
+        assertTrue(watch.asking)
+        // Asked once: the next frames wait for the answer.
+        assertFalse(watch.frame(true, 1_200))
+        assertNull("no step, no photo", watch.hands(1_150, 1_200))
+    }
+
+    @Test
+    fun o46_theStepsTimeRunsFromTheAsk() {
+        val held = step(seconds = 30, asked = 1_000, got = 3_000)
+        assertEquals(30_000L, held.leftMs(1_000))
+        assertEquals(28_000L, held.leftMs(3_000))
+        assertTrue(held.usable(1_000 + 27_999))
+        assertFalse("2 s or less left: not used", held.usable(1_000 + 28_000))
+        // O49: the slim line only under 10 s left.
+        assertNull(held.slowShare(1_000 + 20_000))
+        assertEquals(0.5f, held.slowShare(1_000 + 25_000)!!, 0.001f)
+        assertEquals(0f, held.slowShare(1_000 + 40_000)!!, 0.001f)
+    }
+
+    @Test
+    fun o47_o48_anExpiredStepGivesANewStepAndANewPhoto_atMostTwice_neverAnOlderPhoto() {
+        val renewals = StepRenewals()
+        val watch = StepWatch()
+        var t = 0L
+        val sent = mutableListOf<Pair<String, Long>>()
+        var gaveUp = false
+        // The screen's ask: a step of 10 s each time, until the tap's steps are used up.
+        fun ask() {
+            if (!renewals.ask()) { gaveUp = true; watch.got(null); return }
+            watch.got(HeldStep(ServerCue("cue-${renewals.asked}", Cue.BLINK, 10), t, t + 200))
+        }
+        // The face is steady: the first step.
+        while (!watch.frame(true, t)) t += 100
+        ask()
+        t += 300
+        val first = watch.held!!
+        val oldPhoto = t
+        // The step runs out before a photo is handed on: a new step is asked by itself.
+        while (!watch.frame(true, t)) t += 100
+        assertTrue(t - first.askedAtMs >= 8_000)
+        assertNull("the old step is dropped", watch.held)
+        ask()
+        assertEquals("cue-2", watch.held!!.step.id)
+        assertNull("a photo older than the new step is never sent", watch.hands(oldPhoto, t + 300))
+        t += 300
+        // A new photo after the new step goes with the new step.
+        val photo = t
+        t += 100
+        watch.hands(photo, t)?.let { sent += it.step.id to photo }
+        assertEquals(listOf("cue-2" to photo), sent)
+        // It runs out once more, then once more: the third new step is never asked.
+        while (!watch.frame(true, t)) t += 100
+        ask()
+        assertEquals("cue-3", watch.held!!.step.id)
+        while (!watch.frame(true, t)) t += 100
+        ask()
+        assertTrue("at most 2 new steps per tap", gaveUp)
+        assertEquals(3, renewals.asked)
+        assertNull(watch.held)
+        assertNull(watch.hands(t, t))
+    }
 }

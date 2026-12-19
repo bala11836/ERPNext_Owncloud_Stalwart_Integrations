@@ -401,7 +401,9 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         stop()
         if (closed) return
         val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // b136: the media volume, as the phone's own voice and the "Sound is off" line use it; the system-sound
+            // volume used before is silent on many phones (no voice heard in the MD's tests).
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(24_000)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

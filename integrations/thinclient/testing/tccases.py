@@ -794,6 +794,10 @@ def desk_windows(run, case='desk-windows'):
             p.shot('desks')
             state += f'\nwaited {round(time.monotonic() - t0)} s'
             out += '\n--- desks after the stand-in for the PC\'s own set-up\n' + state
+            if not up:   # what each desk's own console said (a virtual PC's test image keeps it in a file)
+                with contextlib.suppress(RuntimeError):
+                    out += '\n' + p.sh('for n in 1 2; do echo "--- desk $n console"; '
+                                       'tail -c 3000 /run/thinclient/host/desk$n-console.log 2>&1; done', 60)
     finally:
         p.off()
     with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:

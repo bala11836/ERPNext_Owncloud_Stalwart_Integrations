@@ -728,7 +728,7 @@ DESKWIN_DIAG = ('echo "--- now"; ls -l /dev/disk/by-uuid/ 2>&1 | tail -n +2; '
 # "joined at this start" file is written. Then the host screen takes monitor 1 and the desks start from the checked
 # copy of the system in memory (next to Windows).
 DESKWIN_SETUP = ('rm -f /run/thinclient/enrol-needed /run/thinclient/approval-needed; '
-                 'echo 100.64.0.99 > /run/thinclient/tailnet-ip; echo stand-in done')
+                 'echo stand-in > /run/thinclient/tailnet-ip; echo stand-in done')
 DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC set up)"; '
                  'systemctl is-active thinclient-desk@1.service thinclient-desk@2.service thinclient-host-screen.service '
                  '2>&1 | tr "\\n" " "; echo; echo "qemu=$(pgrep -c -f qemu-system || true)"; '

@@ -138,11 +138,15 @@ class FacesInInboxTest {
         try {
             // As the app: Inbox reads through the kept copies, Faces to check reads live (MainActivity).
             val kept = KeptCopies(app, { "pm@example.com" }, { 1 }, { true }, { false }, { System.currentTimeMillis() }).around(online)
+            // Made once, outside the content: an arrival recomposes it, and a new server would be another sign-in's.
+            val attendance = ServerAttendance(kept, none, Tracer())
+            val inboxServer = ServerInbox(kept, none, Tracer()) { null }
+            val faceChecks = ServerFaceChecks(online, none, Tracer())
             compose.setContent {
                 ErpTheme(Palettes.LIGHT) {
                     AppFrame(
                         FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
-                            attendance = ServerAttendance(kept, none, Tracer()), inbox = ServerInbox(kept, none, Tracer()) { null }, faceChecks = ServerFaceChecks(online, none, Tracer())),
+                            attendance = attendance, inbox = inboxServer, faceChecks = faceChecks),
                         { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
                     )
                 }

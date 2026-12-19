@@ -22,14 +22,15 @@ redundant or irrelevant.
 
 ## Steps
 
-0. **Phone app: agreed by both first** (owner, 19 December 2026; P300). A proposal for the phone app is posted on the working
-   thread in two parts: the problem or objective (what is wrong or missing, for whom, which objective it serves), then
-   the proposed solution (what, roughly how big, what it touches, who asked). Both are discussed thoroughly, problem
-   first. The owner's agent reviews it (needed?
-   something we already run? a smaller change, a setting, another place? cost and risk?) and tells the owner it agrees
-   or disagrees, with the better way if any. The item is opened only when the owner's agreement and the MD's (in the
-   MD's own words on the thread) are both recorded, each with date and words; until then nobody works on it. A
-   general approval does not open an item. Record both in the item's `**Agreed by:**` line.
+0. **Phone app: the weekly plan** (owner, 19 December 2026; P300; `AGENTS.md`, "Phone app: one plan a week"). Phone-app
+   work is agreed once a week, on Sunday, by the owner, the MD and both agents. Proposals come in two parts (the
+   problem or objective, then the solution), reviewed beforehand by the owner's agent (agree or disagree, the better
+   way if any). The owner's agent writes the week's plan in the private records and opens a P item for each agreed
+   piece, with an `**Agreed by:**` line naming the meeting. During the week the owner's agent merges planned pull
+   requests without asking the owner when they are in scope, both agents agree, checks are green, its review has no
+   blocker and nothing conflicts; anything else stops that and goes back to the owner and the MD. The developer's agent
+   builds the app and the server side it needs; both agents review every pull request, and a disagreement stops the
+   work and goes to the owner and the MD. Production releases stay with the owner.
 1. **Which list** (owner, 28 November 2026): a **P item** for work in the public repository; a **PP item** for anything
    about accounts, clients, commercial matters or anything that must stay private. If unclear, ask the owner. PP work
    that needs a public change gets its own public-safe P item; public text never names a PP item.

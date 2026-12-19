@@ -55,6 +55,7 @@ Compensatory leave has no second-approver limit (the holidays worked cap it; Fra
 The rules that need no Frappe (`fields_of`, `reason_of`, `step`, `overlaps`) are tested on their own
 (tests/test_custom_hr_hr_requests.py).
 """
+import json
 import re
 from datetime import date
 
@@ -302,16 +303,23 @@ FILLED_BY_FRAPPE = ('shift',)
 
 
 def editors(doc):
-    """Everyone but the owner who shaped a request, as stored (never the save under way): whoever wrote any row of its
-    Version log, whatever field it changed (Opus recheck of Q6, 2: a field that shapes pay may not be in DECIDING), and
-    who saved it last (`modified_by`) when that is not its owner."""
+    """Everyone but the owner who shaped a request while it was a draft, as stored (never the save under way): whoever
+    wrote a row of its Version log before its submit, whatever field it changed (Opus recheck of Q6, 2: a field that
+    shapes pay may not be in DECIDING), and who saved it last (`modified_by`) while it is still a draft. Frappe's
+    submit itself sets `modified_by` and writes a Version row (docstatus 0 -> 1; all three doctypes track changes in
+    HRMS v16), so the one who decided it is not counted as having shaped it and may still cancel it (#419 review)."""
     if not doc.get('name'):
         return set()
-    found = {row.get('owner') for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype,
-                                                                            'docname': doc.name}, fields=['owner'])}
-    last = frappe.db.get_value(doc.doctype, doc.name, 'modified_by')
-    if last and last != doc.get('owner'):
-        found.add(last)
+    found = set()
+    for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype, 'docname': doc.name},
+                              fields=['owner', 'data'], order_by='creation asc'):
+        changed = json.loads(row.get('data') or '{}').get('changed') or []
+        if any(list(change)[:3] == ['docstatus', 0, 1] for change in changed):
+            break  # the submit: it and every row after it came after the draft
+        found.add(row.get('owner'))
+    stored = frappe.db.get_value(doc.doctype, doc.name, ['modified_by', 'docstatus'], as_dict=True) or {}
+    if not stored.get('docstatus'):
+        found.add(stored.get('modified_by'))
     return {who for who in found if who and who != doc.get('owner')}
 
 

@@ -381,6 +381,8 @@ object SignIn {
         "ca1b57b0b8a3",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
+        // 19 Dec 2026 (additive): 0a9857c26983, P297 (#426) on the owner's main: new call `app_home`; `waiting` under the send-only token.
+        "0a9857c26983",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

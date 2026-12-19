@@ -90,6 +90,7 @@ class PC:
         self.biosdbg = None
         self.mark = 0
         self.started = False
+        self.factor = 1.0   # TC_DEADLINE_FACTOR: every deadline stretched on a loaded machine
 
     # paths on the build machine
     def path(self, *parts):
@@ -213,11 +214,11 @@ class PC:
         """Screenshots until the reading shows text; True or False at the deadline."""
         def check():
             return tclib.ocr_match(self.read_screen(label), [text])[0]
-        return bool(tclib.wait_for(check, deadline, every))
+        return bool(tclib.wait_for(check, deadline * self.factor, every))
 
     # ---------------------------------------------------------------- console and the test shell
     def wait(self, pattern, deadline, count=1, since=None, fail=r'Kernel panic|end Kernel panic'):
-        got = self.console.wait(pattern, deadline, self.mark if since is None else since, count, fail)
+        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail)
         if isinstance(got, tuple):
             raise RuntimeError(f'{self.name}: {got[1].strip()[:200]}')
         return got

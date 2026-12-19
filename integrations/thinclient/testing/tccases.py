@@ -99,9 +99,11 @@ def menu_case(name, t):
                                                         t['MAKESTICK']], [t['THIN_INSTALLED'], W, t['UPDATE']]),
         'stick-windows': ('uefi', 'stick', 'win', '-', [H_S, t['THIN_STICK'], W, t['CHECK'], t['INSTALL_LINE'],
                                                         t['MAKESTICK']], [t['THIN_INSTALLED'], t['UPDATE']]),
+        # an older install that never started with the staged unit: no Update line (P296, 19 December 2026: the line
+        # shows only when the installed thin client noted staged_ok at a good start)
         'stick-tc-newer': ('uefi', 'stick', 'tc-old', '-', [H_S, t['THIN_STICK'], t['THIN_INSTALLED'], t['CHECK'],
-                                                            t['UPDATE'], t['RESET_INSTALLED'], t['REMOVE_TC'],
-                                                            t['MAKESTICK']], [t['INSTALL_LINE']]),
+                                                            t['RESET_INSTALLED'], t['REMOVE_TC'], t['MAKESTICK']],
+                           [t['INSTALL_LINE'], t['UPDATE']]),
         'stick-tc-same': ('uefi', 'stick', 'tc-new', '-', [H_S, t['THIN_STICK'], t['THIN_INSTALLED'], t['CHECK'],
                                                            t['RESET_INSTALLED'], t['REMOVE_TC'], t['MAKESTICK']],
                           [t['UPDATE']]),
@@ -188,8 +190,11 @@ class Run:
             self.pool.release(fd)   # the memory holder ends by itself once no place is busy
 
     def pc(self, case, name, fw, boot, disk, extra='-', memory_mb=None):
-        return Pc(self, case, tcpc.PC(self.box, name, fw, boot, disk, extra,
-                                      memory_mb or int(self.cfg['TC_PC_MEMORY_MB'])))
+        pc = tcpc.PC(self.box, name, fw, boot, disk, extra, memory_mb or int(self.cfg['TC_PC_MEMORY_MB']))
+        pc.factor = float(self.cfg['TC_DEADLINE_FACTOR'])
+        if fw == 'bios':   # SeaBIOS reads the kernel and the start-up image through the slow BIOS disk calls
+            pc.factor *= 2
+        return Pc(self, case, pc)
 
     def disk(self, name, kind, grubenv=None):
         """A throwaway disk; "tc-new" is the stick layout on the PC's disk after its first start (primed once)."""
@@ -291,16 +296,31 @@ def open_menu(p, one_line=0):
         p.set_fw_vars(tclib.menu_vars(one_line))
     p.start()
     if p.fw == 'bios':
-        got = p.press_from_marker('spc', until=marker('menu_opens') + '|' + marker('kiosk'))
+        got = p.press_from_marker('spc', until=r'Image check|' + marker('menu_opens') + '|' + marker('kiosk'))
         p.say(f'Space from the firmware line: {got}')
 
 
-def line_number(text, want):
-    """The menu line number of want in a screen reading (our menu numbers its lines from the top)."""
-    items = [l.strip() for l in text.splitlines() if l.strip() and not l.lower().startswith('started from')]
-    for i, l in enumerate(items, 1):
-        if tclib.fold(want) in tclib.fold(l):
-            return i
+MENU_LINE_KEYS = ('THIN', 'THIN_STICK', 'THIN_INSTALLED', 'CHECK', 'INSTALL_LINE', 'ERASE', 'UPDATE', 'RESET_HERE',
+                  'RESET_INSTALLED', 'REMOVE_TC', 'MAKESTICK', 'WINDOWS')
+
+
+def line_number(text, want, known):
+    """The line number of want in our menu (a digit picks that line), from a screen reading: each copy of the reading
+    (as shown, and two-level) after its "Started from" line; a read line counts only when it is near one of the known
+    menu lines (OCR noise such as a stray "Kk)" is dropped)."""
+    import difflib
+    pieces = re.split(r'(?im)^\s*started from:.*$', text)
+    for piece in (pieces[1:] or [text]):
+        items = []
+        for line in piece.splitlines():
+            f = tclib.fold(line)
+            if not f:
+                continue
+            best = max(known, key=lambda k: difflib.SequenceMatcher(None, f, tclib.fold(k)).ratio())
+            if difflib.SequenceMatcher(None, f, tclib.fold(best)).ratio() >= 0.75:
+                items.append(best)
+        if want in items:
+            return items.index(want) + 1
     return None
 
 
@@ -484,7 +504,8 @@ def journal(run, case):
 def _pick(p, want, expect, label):
     """Pick a menu line by its number (read from the screen); check its screen came up, else again (3 times)."""
     for attempt in (1, 2, 3):
-        n = line_number(p.read_screen(f'{label}-pick{attempt}'), want)
+        n = line_number(p.read_screen(f'{label}-pick{attempt}'), want,
+                        [p.run.texts[k] for k in MENU_LINE_KEYS] + ['Linux'])
         keys = [str(n), 'ret'] if n and n < 10 else ['end', 'up', 'ret']
         p.keys(*keys)
         if p.wait_screen(expect, 30, f'{label}-picked{attempt}'):

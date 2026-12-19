@@ -361,9 +361,14 @@ class CasesTest(unittest.TestCase):
             self.assertFalse(set(plus) & set(minus), c)
 
     def test_line_number(self):
-        text = 'Started from: USB stick\nThin client (from this stick)\nCheck this PC\nInstall the thin client on this PC'
-        self.assertEqual(tccases.line_number(text, 'Install the thin client on this PC'), 3)
-        self.assertIsNone(tccases.line_number(text, 'Windows'))
+        t = tccases.menu_texts()
+        known = [t[k] for k in tccases.MENU_LINE_KEYS]
+        text = ('Started from: USB stick\nKk)\n\nThin client (fron this si\nCheck this PC\n\n'
+                'Install the thin client on this PC\nMake a new stick\n\nStarted from: USB stick\n\n'
+                'Thin client (from this stick)\n\nCheck this PC\nInstall the thin client on this PC\nMake a new stick\n')
+        self.assertEqual(tccases.line_number(text, t['INSTALL_LINE'], known), 3)
+        self.assertEqual(tccases.line_number(text, t['MAKESTICK'], known), 4)
+        self.assertIsNone(tccases.line_number(text, 'Windows', known))
 
     def test_groups(self):
         self.assertEqual(tccases.expand(['quick']), ['q1-stick-start', 'q2-menu-uefi', 'q3-nokey-disk'])

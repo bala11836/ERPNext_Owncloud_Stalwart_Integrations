@@ -39,6 +39,7 @@ DEFAULTS = {
     'TC_FRESH_BASE_FLAGS': '--rebuild-base',
     'TC_VERSION_PREFIX': '',
     'TC_KEEP_SHOTS': '1',
+    'TC_DEADLINE_FACTOR': '1.5',
 }
 REQUIRED = ('TC_WORK',)
 _VAR = re.compile(r'\$(?:\{(\w+)\}|(\w+))')

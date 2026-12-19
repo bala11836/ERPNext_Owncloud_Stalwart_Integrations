@@ -77,7 +77,11 @@ SCREEN = {
     'take_out': ('Take the stick out', 'rootfs/usr/local/sbin/thinclient-install'),
     'stopped': ('Stopped. Nothing was changed', 'rootfs/usr/local/sbin/thinclient-erase-install'),
     'updating': ('Updating the installed thin client', 'rootfs/usr/local/sbin/thinclient-menu'),
-    'update_done': ('The new version starts at the next restart', 'rootfs/usr/local/sbin/thinclient-menu'),
+    # both Done texts: "... starts at the next restart" and (an installed version from before the staged update)
+    # "... starts after the PC has restarted twice"
+    'update_done': ('The new version starts', 'rootfs/usr/local/sbin/thinclient-menu'),
+    'reset_word': ('(capital letters) to go ahead', 'rootfs/usr/local/sbin/thinclient-reset'),
+    'reset_done': ('Done. The PC restarts now', 'rootfs/usr/local/sbin/thinclient-reset'),
 }
 # The erase and install prompts (most advanced first): what to type, or a state word.
 PROMPTS = [('takeout', r'take the stick out', None), ('notdone', r'not done', None), ('done', r'^done\.', None),
@@ -131,8 +135,9 @@ def menu_case(name, t):
                       [H_S, t['INSTALL_LINE'], t['PLUGGED']]),
     }
     fw, boot, disk, extra, plus, minus = specs[name]
-    # "Erase this PC and install the thin client only": on a stick start when the PC's disk has something on it
-    if boot == 'stick' and disk != 'blank':
+    # "Erase this PC and install the thin client only": on a stick start when the PC's disk has something on it and no
+    # thin client is installed there (owner, 20 December 2026: "just remove 2nd lane from bottom")
+    if boot == 'stick' and disk != 'blank' and not disk.startswith('tc-'):
         plus = plus + [t['ERASE']]
     else:
         minus = minus + [t['ERASE']]
@@ -706,6 +711,17 @@ DESKWIN_SHELL = ('cat /proc/cmdline; echo "addon=$(cat /run/thinclient-test-addo
                  'echo "cpus=$(nproc)"; '   # the mode as thinclient-host-mode.service decided it at this start
                  'echo "mode=$(cat /run/thinclient/host/mode.json 2>/dev/null | tr -d \'\\n\')"; '
                  'thinclient-host is-host && echo host=yes || echo host=no; thinclient-host report 2>&1 | head -30')
+# What the PC sees now, after the start settled, against what thinclient-host-mode.service saw early in the start: the
+# disk named by tc_data=, the cores and the connected monitors (a "native" mode is explained by which of them differs)
+DESKWIN_DIAG = ('echo "--- now"; ls -l /dev/disk/by-uuid/ 2>&1 | tail -n +2; '
+                'python3 -c "import sys; sys.path.insert(0, \'/usr/local/lib/thinclient\'); import tchost; '
+                'line = tchost.cmdline(); found = tchost.outputs(); '
+                'print(\'desktop_disk_now=\' + tchost.desktop_disk(line)); '
+                'print(\'cores_now=%d threads_now=%d\' % (tchost.cpu_cores(), tchost.threads())); '
+                'print(\'outputs_now=\' + repr([(o.get(\'name\'), o.get(\'connected\')) for o in found]))" 2>&1; '
+                'journalctl -b --no-pager -o short-monotonic -u thinclient-host-mode.service 2>&1 | tail -8; '
+                'journalctl -b --no-pager -o short-monotonic -u systemd-udev-settle.service -u systemd-udev-trigger.service '
+                '2>&1 | tail -4')
 
 
 def desk_windows(run, case='desk-windows'):
@@ -740,6 +756,8 @@ def desk_windows(run, case='desk-windows'):
                                    f"(add-on: {p.addon_report or '?'})")
             return
         out = p.sh(DESKWIN_SHELL, 120)
+        with contextlib.suppress(RuntimeError):
+            out += '\n' + p.sh(DESKWIN_DIAG, 120)
     finally:
         p.off()
     with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:
@@ -756,6 +774,149 @@ def desk_windows(run, case='desk-windows'):
                f"{'host: desks run' if host else 'native, no desks'}"
                f"{': ' + why.group(1) if why else ''} ({facts})")
 
+
+def reset_old(run, case='reset-old'):
+    """"Reset the installed thin client" from the stick, on a PC with an older install (TC_OLD_P296_VERSION_DIR, primed
+    with a good start): RESET typed, the Done screen, then the PC from its own disk does the reset at its start (its
+    log says the company was removed, the reset mark is gone). An older version that does not know the mark gets this
+    stick's version first (the Done text then says the PC restarts twice): its restarts are followed here."""
+    p = _pc(run, case, 'uefi', 'stick', 'tc-staged')
+    open_menu(p)
+    try:
+        if not (p.wait(marker('menu_opens'), 180) and p.wait_screen(run.texts['RESET_INSTALLED'], 120, 'menu')):
+            run.result(case, FAIL, f'no Reset line (shots/{case}-menu.png)')
+            return
+        _pick(p, run.texts['RESET_INSTALLED'], SCREEN['reset_word'][0], 'menu')
+        if not p.wait_screen(SCREEN['reset_word'][0], 60, 'ask'):
+            run.result(case, FAIL, f'no RESET question (shots/{case}-ask.png)')
+            return
+        p.type('RESET')
+        if not p.wait_screen(SCREEN['reset_done'][0], 900, 'done'):
+            run.result(case, FAIL, f'no Done screen in 15 min (shots/{case}-done.png)')
+            return
+        done = tclib.one_line(p.read_screen('done-text'))
+        twice = 'restarted twice' in done.lower()
+    finally:
+        p.off()
+    p.del_fw_vars()
+    p.pc.boot = 'disk'
+    p.start()
+    try:
+        removed = p.wait(r'reset: the company was removed', 900)
+        if not removed and twice and p.wait(r'reboot: Restarting system', 60):
+            p.off()   # the new version's line, written at that start, gets the add-on (as in the update case)
+            p.start()
+            removed = p.wait(r'reset: the company was removed', 900)
+        if not p.wait(marker('shell'), 300):
+            run.result(case, FAIL, f"the PC did not start after the reset; console: "
+                                   f"{'company removed' if removed else 'no reset line'}")
+            return
+        out = p.sh('cat /run/live/medium/version 2>/dev/null || cat /usr/lib/thinclient/version; '
+                   'journalctl -b --no-pager | grep -m2 "reset: "; d=$(mktemp -d); '
+                   'mount -o ro "$(python3 -c \'import sys; sys.path.insert(0, "/usr/local/lib/thinclient"); '
+                   'import tcown; print(tcown.own_partition("TC_DATA"))\')" "$d" 2>/dev/null && '
+                   '{ ls "$d" | grep -E "^reset-" | sed "s/^/TC_DATA: /"; umount "$d"; }', 60)
+    finally:
+        p.off()
+    mark_gone = 'TC_DATA: reset-requested' not in out
+    ok = bool(removed) and mark_gone
+    run.result(case, PASS if ok else FAIL,
+               f"Done screen: {'restarts twice' if twice else 'this start'}; console: "
+               f"{'company removed' if removed else 'no reset line'}; reset mark {'gone' if mark_gone else 'STILL THERE'}; "
+               f"{tclib.one_line(out)[:200]} (shots/{case}-done.png)")
+
+
+def bootscreen_windows(run, case='bootscreen-windows'):
+    """The 5-second screen next to another system (owner's texts, 20 December 2026): install next to (stand-in) Windows,
+    then from the PC's own disk with no firmware variables: systemd-boot's screen shows "Thin client" and "Windows";
+    no key starts the thin client without our menu; Down and Enter start Windows (the stand-in's loader: no thin-client
+    kernel starts); Enter on "Thin client" starts the thin client without our menu."""
+    p = _pc(run, case, 'uefi', 'stick', 'win')
+    open_menu(p)
+    try:
+        if not (p.wait(marker('menu_opens'), 180) and p.wait_screen(run.texts['INSTALL_LINE'], 120, 'menu')):
+            run.result(case, FAIL, f'no Install line (shots/{case}-menu.png)')
+            return
+        _pick(p, run.texts['INSTALL_LINE'], SCREEN['disk_number'][0], 'menu')
+        last = answer_prompts(p, 'step', 1500)
+    finally:
+        p.off()
+    labels = p.labels()
+    if last != 'done' or 'TC_DATA' not in labels:
+        run.result(case, FAIL, f"install next to Windows: last screen {last}; disk now: {' '.join(labels)}")
+        return
+    p.del_fw_vars()
+    p.pc.boot = 'disk'
+    thin, win = run.texts['THIN'], run.texts['WINDOWS']
+
+    # 1. no key: the screen (read while its 5 s run; systemd-boot draws its entries on the serial console too), then
+    # the thin client without our menu
+    p.start()
+    try:
+        seen = p.wait(re.escape(win), 120)
+        ok, report = p.screen_check('screen', [thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']])
+        why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'Thin client and Windows read'
+        run.result(f'{case} screen', tclib.judge(bool(seen), ok),
+                   f"console: {'Windows line seen' if seen else 'no Windows line in 120 s'}; screen: {why} "
+                   f"(shots/{case}-screen.png)")
+        k = p.wait(marker('kiosk'), 300)
+        menu_opened = p.console.find(marker('menu_opens'), p.mark)
+        run.result(f'{case} no key', PASS if k and not menu_opened else FAIL,
+                   f"{'kiosk started' if k else 'no kiosk in 300 s'}; {'OUR MENU OPENED' if menu_opened else 'no menu'}")
+    finally:
+        p.off()
+    # 2. Down and Enter: Windows
+    p.start()
+    try:
+        if p.wait(re.escape(win), 120):
+            p.keys('down', 'ret')
+            time.sleep(1)
+            p.shot('windows-picked')
+            linux = p.wait(marker('verified') + '|' + r'Linux version', 90)
+            p.shot('windows-after')
+            run.result(f'{case} Windows', PASS if not linux else FAIL,
+                       ('no thin-client start in 90 s after Down and Enter (the stand-in Windows loader is a '
+                        'placeholder file: the firmware cannot start it)' if not linux else
+                        'the thin client started after Down and Enter') + f' (shots/{case}-windows-after.png)')
+        else:
+            run.result(f'{case} Windows', FAIL, 'no Windows line on the console in 120 s')
+    finally:
+        p.off()
+    # 3. Enter on "Thin client"
+    p.start()
+    try:
+        if p.wait(re.escape(win), 120):
+            p.keys('ret')
+            k = p.wait(marker('kiosk'), 300)
+            menu_opened = p.console.find(marker('menu_opens'), p.mark)
+            run.result(f'{case} Enter', PASS if k and not menu_opened else FAIL,
+                       f"{'kiosk started' if k else 'no kiosk in 300 s'}; "
+                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'}")
+        else:
+            run.result(f'{case} Enter', FAIL, 'no Windows line on the console in 120 s')
+    finally:
+        p.off()
+
+
+SNAKEOIL = ('ssl-cert-snake' 'oil')   # ssl-cert's placeholder TLS key and certificate
+
+
+def no_snakeoil(run, case='no-snakeoil'):
+    """No placeholder TLS key in the image: the running system (stick on a blank PC) has neither ssl-cert's
+    placeholder key nor its certificate. Only names are listed, never a file's content."""
+    p = _pc(run, case, 'uefi', 'stick', 'blank')
+    p.start()
+    try:
+        if not p.wait(marker('shell'), 300):
+            run.result(case, FAIL, 'the PC did not start in 300 s')
+            return
+        out = p.sh(f'find /etc/ssl -name "{SNAKEOIL}*" 2>/dev/null | sed "s/^/found: /"; echo "end of list"', 60)
+    finally:
+        p.off()
+    found = [ln for ln in out.splitlines() if ln.startswith('found: ')]
+    listed = 'end of list' in out
+    run.result(case, PASS if listed and not found else FAIL,
+               ('none under /etc/ssl' if not found else ', '.join(found)) if listed else 'no answer from the test shell')
 
 def biosinstall(run, case='bios-install-title'):
     p = _pc(run, case, 'bios', 'stick', 'blank')
@@ -994,6 +1155,9 @@ CASES = {
     **{c: (grub, NEED) for c in GRUBENVS},
     **{c: (owndev, NEED) for c in ('own-uefi-stick', 'own-uefi-disk', 'own-bios-stick')},
     'desk-windows': (desk_windows, 'big'),
+    'reset-old': (reset_old, NEED),
+    'bootscreen-windows': (bootscreen_windows, NEED),
+    'no-snakeoil': (no_snakeoil, NEED),
     'desk-cases': (desk, 'external'),
     'hpc': (hpc, 'external'),
     'windows': (windows, 'external'),
@@ -1017,9 +1181,12 @@ GROUPS = {
     'hpc': ['hpc'],
     'windows': ['windows'],
     'addonoff': ['addon-off'],
+    'resetold': ['reset-old'],
+    'bootscreen': ['bootscreen-windows'],
+    'snakeoil': ['no-snakeoil'],
 }
-FULL_ORDER = ['menu', 'early', 'journal', 'update', 'installfull', 'biosinstall', 'eraseheading', 'eraseabort',
-              'texts', 'grub', 'owndev', 'addonoff', 'desk', 'deskwin', 'hpc', 'windows']
+FULL_ORDER = ['menu', 'early', 'journal', 'update', 'resetold', 'bootscreen', 'snakeoil', 'installfull', 'biosinstall',
+              'eraseheading', 'eraseabort', 'texts', 'grub', 'owndev', 'addonoff', 'desk', 'deskwin', 'hpc', 'windows']
 
 
 def expand(names):

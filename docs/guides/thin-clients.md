@@ -37,7 +37,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
      private network's `tailnet.login_server`, and `update_url` (the stick's update address); the guide for the
      private network and the SOP say where each comes from.
 2. **Build** on a Linux host with Docker: `sudo integrations/thinclient/build_in_container.sh --profile <profile>
-   --out <folder>` (about 7 minutes, 4 GB of disk).
+   --out <folder> --cache <cache folder>` (P303: about 5 to 7 minutes when the Debian base is cached; the first build
+   of a Debian snapshot makes the base, 10 to 20 minutes; see section 16).
 3. **Try** the same commit with the test profile in a virtual PC with Secure Boot on (`qemu_stick_test.sh`), as in
    the SOP.
 4. **Make the stick:** `stick_in_container.sh` writes the stick image (with a single-use private-network key per
@@ -982,7 +983,7 @@ client](../sop/thin-client-approval.md).
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
 | `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4, no list or key on a release stick 5, a system layer the list does not name 6); unsafe start options stop the start; written to `/run/thinclient-verify` (with `release=1` on a release stick) and the console. Release marks: `build_stick.sh --signed-list`, `thinclient-stick` (update, install drive), both installers |
-| `build.sh`, `customize.sh`, `build_in_container.sh` | The build: mmdebstrap from a pinned Debian snapshot, our files, kiosk user, masks, initramfs, squashfs |
+| `build.sh`, `customize-base.sh`, `customize.sh`, `tcbase.py`, `build_in_container.sh`, `tctools.sh` | The build (P303, section 16): the cached Debian base (mmdebstrap from a pinned Debian snapshot and stage 1, the package-only work), then stage 2 on a copy (our files, kiosk user, masks, initramfs), then the squashfs |
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | sway (P219, in place of cage) and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
@@ -2620,7 +2621,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
   |---|---|
   | From this PC's disk (an office desktop next to Windows or Linux, or a disk written with the stick's layout) | Thin client · [Windows] · Reset this thin client · Make a new stick |
   | From a USB stick, nothing installed on this PC | Thin client (from this stick) · [Windows] · Check this PC · Install the thin client on this PC · Erase this PC and install the thin client only · Make a new stick |
-  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Erase this PC and install the thin client only · Make a new stick |
+  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Make a new stick (no "Erase this PC …" here: section 18.1) |
 
   [Windows] names what was found, "Windows" or "Linux", one line for each (two of a kind keep the names of section 11:
   "Windows 10", "Linux (Ubuntu 24.04 LTS)"), and shows only when there is one. "Remove Linux (keep the thin client)"
@@ -2628,8 +2629,8 @@ PC it last started on had, the words were long, and an old PC installed on its o
   and the installed thin client can finish it (owner, 19 December 2026; see Logic): an install from before this update
   never shows the line.
   On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. "Erase this PC and install
-  the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has something on it,
-  never on a blank PC (the install takes the whole disk there) and never on a start from the PC's own disk; on an old
+  the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has something on it
+  and no thin client is installed (section 18.1), never on a blank PC (the install takes the whole disk there) and never on a start from the PC's own disk; on an old
   BIOS PC with a used disk it is the way in. Started from the PC's disk
   with a thin-client stick plugged in when the menu opens, a line under the heading says: **"A thin-client stick is
   plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu (usually F12)."**
@@ -2762,5 +2763,243 @@ the generator, the GRUB menu); `tests/test_thinclient_sdboot.py`, `tests/test_th
    [Checking a PC](../sop/thin-client-check-pc.md), [Enrolment](../sop/thin-client-enrolment.md) (Reset),
    [Removing another system](../sop/thin-client-remove-other-system.md),
    [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (changed: see its note).
+
+## 16. Fast builds and tests sized to the change (P303)
+
+Owner, 19 December 2026 ("go, all six as recommended", then "go" to build it): a small thin-client change should go
+from code to "ready to publish" in about 30 minutes instead of half a day. This section covers the first part of the
+work (harness fixes, the cached Debian base, tests sized to the change); building once and releasing exactly the
+tested files is the second part (its own pull request).
+
+### Workflow
+
+- **The builder** (whoever builds the image, on the build VM) runs
+  `build_in_container.sh --profile P --out O --cache /srv/tc-cache` as before, with the cache folder. The first
+  build of a Debian snapshot and package list makes the base and keeps it; every later build with the same key copies
+  it, lays our files over the copy and packs it. Nothing else changes for the builder.
+- **The tester** picks the test tier from the files the change touches (`testing/tiers.py --base main --head
+  BRANCH`), then runs the quick check (about 10 minutes) or the full round; the testing README has the commands.
+- **Every night** (once the owner agrees the schedule; ready but not switched on): a full round on a base made again
+  from scratch, so the cached base and the small-change tests are checked against the whole set at least daily.
+- **Releasing** a small change on a quick check alone is allowed only when a full round passed on the same base within
+  the last 7 days (owner's decision 5); otherwise the full round runs first.
+
+### Logic
+
+- **Two stages** (owner's decision, 19 December 2026; replaces the single customize step of P166):
+  - *Stage 1, the base* (`customize-base.sh`, run in mmdebstrap's customize hook): only work whose result depends on
+    the packages alone: QEMU's optional parts removed, the dropped kernel module folders (with the dependency check)
+    and `depmod`, the Wi-Fi firmware, the xwayland and QEMU checks, Chromium's languages, apt's lists and caches,
+    Debian's SSH host keys, the pinned Tailscale download. It reads only `base.env` (the keyed values); our files are
+    hidden behind an empty folder while it runs, and its environment holds nothing else.
+  - *Stage 2, ours* (`customize.sh`, at every build on a copy of the base): our files, modes, users, services, the
+    keyrings, time zone and hosts, the start-up image (initrd), the package list, the clean-up. It may not change what
+    is installed: afterwards `/var/lib/dpkg/status` and the kernel modules must be the base's, or the build stops
+    ("stage 2 changed packages; move that step to the base").
+- **The start-up image is made again at every build** (it carries our image check, live-boot steps and the update
+  keyring). The test tool's old "overlay" mode, which laid changed files into an earlier build and kept its old
+  initrd, is removed: a cached build takes minutes, so there is no reason to patch an image.
+- **The base's key** is the SHA-256 of one document holding: suite and sources (the snapshot is in the URLs), the
+  package list in its order, mmdebstrap's options, the builder image's digest and its tools mirror, the content of
+  `customize-base.sh`, the dropped module folders, the Wi-Fi firmware switch, the language, the Tailscale URL and
+  SHA-256, and a format number. Anything else cannot reach stage 1. The base's own time (`SOURCE_DATE_EPOCH`) is the
+  snapshot's, so the same snapshot gives the same base whatever the commit.
+- **Trust:** each base has a record (`base.json`: the key document, a manifest hash over every path with its type,
+  mode, owner, size, link target, content SHA-256 and extended attributes, no times). Before every use the base is
+  checked against it; a mismatch marks it bad and stops the build (it is never repaired in place). The cache is
+  root-only (700). A base is made again from scratch when it is older than 7 days, for every full round
+  (`--rebuild-base`), and when its key changes; a rebuild with the same key reports whether the manifest came out the
+  same.
+- **Disk** (owner's decision 3): at most 6 GB under `/srv/tc-cache`, two bases kept (the one in use and the
+  newest other one); the build removes older, unfinished and bad ones itself (`tcbase.py prune`).
+- **What a build records:** `build-info.json` names the base's key, its manifest hash and whether it was cached or
+  made; `base-key.json` holds the key document. Anyone can make the base again from the repository and the snapshot
+  and compare the manifest hash.
+- **The stick step:** its tools (gdisk, mtools, the signed shim and systemd-boot, GRUB's BIOS files, xz) are installed
+  once into a local tools image named by its inputs (`tctools.sh`), not downloaded at every run; the same for the
+  build container's tools. `--bundle-only` writes only `install.tar` and `boot.tar` (what a release needs before its
+  list is signed). Partitions are copied in sparsely, so the empty slot B is a hole, not 2.5 GB of zeros; the image's
+  bytes and checksum are unchanged. A test stick is used raw (`--no-xz`); a release stick keeps its `.xz`.
+- **Tests sized to the change** (owner's decision 4): the tier table (`testing/tiers.json`) maps the files a change
+  touches to the cases it needs; a file that matches no row takes the full round, as does a change of more than 10
+  files or more than 3 rows. A unit test fails when a file under `integrations/thinclient/` matches no row.
+
+### Measured (build VM, 19 December 2026, same commit, profile and Debian snapshot)
+
+| Build | Time | What it did |
+|:--|:--|:--|
+| Before P303 (main, from scratch) | 999 s (16.7 min) | mmdebstrap and the one customize step 757 s, squashfs the rest |
+| P303, base made from scratch | 1110 s (18.5 min) | base 15 min (downloads from the snapshot vary, 8 to 19 minutes on 19 December), assemble and pack; plus about 100 s once to make the local tools image |
+| P303, base cached | **270 s (4.5 min)** | base check 11 s (24,344 paths), copy, stage 2 with the start-up image, squashfs |
+| The test tool's build of this branch (cached base, through `testing/tc-round.sh build`) | 244 s (4 min) | including its wait for the build lock |
+| Install bundle and boot set (`--bundle-only`) | about 2 min | including making the stick tools image the first time; before: a whole unsigned stick, 10 minutes |
+| Quick check (Q1 to Q3, two virtual PCs at a time) | 279 s to 491 s (4.7 to 8.2 min) | on a TEST build of 19 December; the longer run on a busy build VM |
+
+**The image from the cache is the image from scratch** (same commit, profile, version and `SOURCE_DATE_EPOCH`):
+the squashfs files are byte for byte the same, and so are the kernel, the start-up image (`initrd.img`) and the
+package list. Against the build before P303 (same profile and snapshot), the kernel, the start-up image, the package
+list and every path, mode, owner and size are the same; the contents differ in two places only, both explained:
+`/etc/shadow` (and `shadow-`): the "last changed" day of the 24 users Debian's packages make is the snapshot's day
+in the base, the build's day before (no password or other field differs); and `ssl-cert`'s self-made certificate and
+key, which are made new at every package install (they differed between any two builds before too). Checked with
+`tcbase.py compare` over the unpacked squashfs and start-up images.
+
+### Code
+
+| Where | What |
+|:--|:--|
+| `build.sh` | base (key, check or make, prune), assemble (copy, stage 2 with `/proc`, `/sys`, `/dev`, the package check), pack; `--cache`, `--rebuild-base` |
+| `customize-base.sh`, `customize.sh` | stage 1 and stage 2 |
+| `tcbase.py` | `key`, `mmopts` (mmdebstrap's options, one place), `record`, `verify` (exit 3: not its record, marked bad; 4: older than 7 days), `same-packages` (exit 5: stage 2 changed packages), `prune` (`KEEP_BASES` 2, `BUDGET_GB` 6), `manifest`, `compare` |
+| `tctools.sh` | the local tools images for the build and stick containers |
+| `build_in_container.sh` | `--cache DIR` (mounted at `/cache`), `--rebuild-base`, the builder tools image |
+| `stick_in_container.sh`, `build_stick.sh` | the stick tools image, `--bundle-only`, `--no-xz` (test sticks), sparse partitions |
+| `testing/` | the test tool, the tier table, the quick check and the nightly runner (its README) |
+
+These are build-time constants, not settings: they follow the owner's decisions above. Tests:
+`tests/test_thinclient_base.py`, and the testing tests listed in the testing README.
+
+### Setup checklist
+
+1. On the build VM, a root-only cache folder (here `/srv/tc-cache` as the example; the build VM's own folder is in the private records): `sudo mkdir -p /srv/tc-cache && sudo chmod 700 /srv/tc-cache` (the build makes it too).
+2. Build with `--cache /srv/tc-cache`; the first build prints "base: made", later ones "base: cached, checked".
+3. Set up the test tool's configuration as in `integrations/thinclient/testing/README.md`.
+4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
+   schedule.
+
+## 17. Build once: the release is the files that were tested (P303)
+
+Owner, 19 December 2026 ("go, all six as recommended", decisions 1 and 2 of the fast-builds design; built on the
+owner's go the same evening). Before, each release was built twice: a TEST image (the throwaway test key, the test
+shell laid into the system image, the software renderer) that the round tested, and then the production image,
+built again from scratch, which nobody had started before it was signed. Now there is one build.
+
+### Workflow
+
+1. **Build once** (release operator, on the build VM): the pull request head is built with the **production
+   profile** (its public update keys, no software renderer). The six release files (`vmlinuz`, `initrd.img`,
+   `filesystem.squashfs`, `filesystem.squashfs.chunks`, `install.tar`, `boot.tar`) are written once, and their
+   SHA-256 are recorded as **the tested set** (`release_scan.py sums`). The cleanliness scan runs on them at once.
+   The version is named after the tested commit (decision 1), for example `20261220-3008c8b`.
+2. **Test stick** (release operator): from a copy of the six files, a list signed with the throwaway test key and a
+   test stick (`stick_in_container.sh --signed-list ... --no-xz`), then the **test add-on** laid on it:
+   `test_addon.py build --test-keyring <test public key> --out tc-test-addon.img` and
+   `test_addon.py apply stick.img --addon tc-test-addon.img`. The release folder itself is never written by a test;
+   it is compared with the tested set afterwards.
+3. **The round** runs on the test stick. The harness runs `test_addon.py apply` again before each power-on of a
+   disk that was started (the thin client rewrites its boot lines: an update, a new boot set, the PC's own menu).
+4. **Merge** (owner). The release then checks that main's thin-client and headscale folders equal the tested head,
+   compares the six files with the tested set again and scans them again.
+5. **Stage** (VPS): the six files are compared with the tested set (any difference stops the release), the
+   cleanliness scan runs before signing, `latest.json` is signed, and the files are compared once more.
+6. **Release check** (build VM, after signing; about 5 minutes): the signed list is checked with the production
+   public keys only (the test key must not verify it); the six files are served from the build VM on 127.0.0.1 and
+   each is fetched against the list; the **release stick** is made from a copy with the signed list and started in a
+   virtual PC (UEFI, Secure Boot, TPM) **without the add-on**: the console must say "verified <version>" and no test
+   shell may start. That stick is the one published.
+7. **Publish** on the owner's word, as before.
+
+### Logic
+
+- **One build, one set of bytes** (decision 1): what the round tested is what is signed. The squashfs is not
+  byte-identical across rebuilds, so a second build could never be "the tested image".
+- **Test parts only in the add-on** (decision 2): a second start-up image, `tc-test-addon.img`, that only a test
+  stick's boot lines load after the release start-up image. Linux unpacks both into one start-up file system. It
+  brings the test key's **public** part (`/etc/thinclient/update-keyring-test.gpg`, read by the start-time image
+  check next to the production key) and a step that runs once the system is mounted (initramfs-tools' live-bottom
+  folder, which the release start-up image does not have) and writes into the running system's **memory** only: the
+  test shell on the second serial port (`singletest-shell.service`), the test key added to the running system's
+  update keyring, `kiosk-test.env` with `WLR_RENDERER=pixman`, and a console line "TEST start: test add-on loaded".
+  Nothing is written to a slot, the stick's system or a release file.
+- **No switch in production:** the image, the stick builder and the update carry nothing that loads an add-on (a test
+  fails if they name it). A second **system** layer is not possible: the image check refuses any layer its signed
+  list does not name (exit 6); that check is unchanged.
+- **The cleanliness scan stops a release** when: the release folder holds anything but the six files; the system
+  image holds the test shell or any path the add-on brings; `kiosk-test.env` is not empty; any
+  `update-keyring*.gpg` in the system image or the start-up image holds other keys than exactly the production keys
+  (printed as "production keys: same" or "DIFFERENT", never a key); `install.tar` or `boot.tar` holds an add-on file.
+- **Stage stops a release** when the six files' SHA-256 differ from the tested set, when the set does not name exactly
+  the six files, or when the signed list does not name exactly the tested set.
+- **A test stick is a test tool, not a protection boundary:** whoever can write a stick's EFI partition can already
+  change its start-up image; Secure Boot checks the kernel, the image check the system, and the TPM seal keeps a
+  changed stick out of our network. Test sticks are made only in the build VM's throwaway folders and never handed
+  out; the add-on and the test key's private part stay on the build VM.
+- **Not covered by the add-on:** the office desktop's layout (TC_DATA as systemd-boot's extra boot partition); its
+  cases keep their own handling until the harness covers that layout. A change that must behave differently with the
+  production key than with the test key is covered by the release check, not by the round.
+- **Replaces:** the TEST image built with the test profile and the test shell laid into its squashfs (the round's
+  "test addition", 15 to 19 December 2026), and the second, production build after the round
+  (`build-prod-<date>.sh build`).
+
+### Code
+
+| What | Where |
+|---|---|
+| the add-on (build, lay on, take off, status) | `integrations/thinclient/test_addon.py` (`build_addon`, `step_text`, `apply`, `remove`, `status`, `ADDON_PATHS`) |
+| the tested set, the comparison, the scan | `integrations/thinclient/release_scan.py` (`sums`, `compare`, `scan`, `verify_record`); exit 1 on a finding, 2 when it cannot run |
+| a test stick without xz | `build_stick.sh --no-xz`, `stick_in_container.sh --no-xz` (never with a release stick) |
+| the image check that refuses extra layers | `rootfs/usr/local/lib/thinclient/tc-verify-slot` (exit 6), unchanged |
+| tests | `tests/test_thinclient_build_once.py` |
+
+Refusal lines of the scan and the comparison: "not a release file: NAME", "NAME: SHA-256 differs from the tested
+set (not the tested file)", "the tested set names [...], not the six release files", "system image: PATH (a test
+part)", "system image: etc/thinclient/kiosk-test.env is not empty (a test setting)", "... does not hold exactly the
+production keys", "start-up image: PATH (a test part)", "install.tar: NAME (a test part)". No settings: nothing here
+is an operational choice.
+
+### Setup checklist
+
+- [ ] The production profile on the build VM (root-only): public update keys only, `boot.software_render` off.
+- [ ] The throwaway test key on the build VM (root-only); its public part exported for the add-on.
+- [ ] The release script built from the private template (build, teststick, release, releasecheck on the build VM;
+      prepare and stage on the VPS), and the SOP [Building and rolling out the thin-client image](../sop/thin-client-image.md).
+- [ ] The VPS has squashfs-tools and zstd for the scan at stage, or the build VM's scan record is sent with the six
+      files (stage then checks that the record names exactly the tested set).
+
+Written with AI assistance (Claude Code).
+
+## 18. The next thin-client update after 20261219-635a278 (owner, 20 December 2026)
+
+Points the owner added to the next thin-client update on 20 December 2026, each with the owner's words. Placeholder
+texts (marked so in the code) are not agreed: they are shown until the owner agrees the exact words, and are listed
+in section 18.9.
+
+### 18.1 The stick's menu with a thin client installed has no "Erase this PC and install the thin client only"
+
+- **Workflow:** started from a stick on a PC with the thin client installed, the menu ends "… · Remove the installed
+  thin client · [Remove Windows (keep the thin client)] · Make a new stick". With nothing installed the line stays
+  (section 15.2's table).
+- **Logic:** owner, 20 December 2026 ("2nd and 3rd from last both are same", then "just remove 2nd lane from
+  bottom"): with a thin client installed next to Windows, "Remove Windows (keep the thin client)" and "Erase this PC
+  and install the thin client only" both end with only the thin client. Replaces the 18 December line list for that
+  case only. A PC that must be wiped and installed fresh is first cleared with "Remove the installed thin client".
+- **Code:** `thinclient-menu` `lines`; tests `tests/test_thinclient_menu.py`
+  (`test_a_stick_on_a_pc_with_the_thin_client_installed`), `tests/test_thinclient_erase.py` (`Wiring`).
+
+### 18.2 The start menu is drawn in the middle of the screen
+
+- **Workflow:** our start menu (section 15.2) and its short screens (updating, done, could not be started) show in the
+  middle of the text screen, as the loader's own menu did before P296. Same texts.
+- **Logic:** owner, 20 December 2026 ("stick boot menu is kept at top left corner. why did you move it from middle to
+  corner?", then "yes, add it to next update"). Since P296 the menu is our own program on the text screen, which
+  wrote from the top left; nobody had raised it. The whole block has one top and one left margin, so its lines stay
+  aligned; a line wider than the screen starts at the left edge. The screen's size is read from the console; 80 x 25
+  when it cannot be read.
+- **Code:** `thinclient-menu` `screen_size`, `centred`, `draw`, `show`; tests `tests/test_thinclient_menu.py`
+  (`InTheMiddle`).
+
+### 18.3 No placeholder TLS key in the image
+
+- **Workflow:** none for a person; the build refuses an image that has it.
+- **Logic:** owner, 20 December 2026 ("go, all six as recommended", P303 finding): Debian's `ssl-cert` package makes a
+  placeholder key ("snakeoil") when it is installed, so every PC of a build, and every build from the same cached base
+  (up to 7 days), would share one private key. Nothing we run uses it (CUPS keeps its own, SSH and the desks' screens
+  have their own keys). The package stays (other packages depend on it); its key and certificate are removed in the
+  base stage, which changes the base's key (`tcbase.py key` covers the script's content), so the next build makes a
+  new base. The release scan refuses an image that still has either file.
+- **Code:** `customize-base.sh` (removes the two files, stops when the key is still there); `release_scan.py`
+  (`SHARED_KEYS`; the line "system image: shared placeholder keys: none", the refusal "system image: PATH (a
+  placeholder key shared by every PC)"); tests `tests/test_thinclient_build_once.py`
+  (`test_the_ssl_cert_placeholder_key_is_refused`, `test_the_base_stage_removes_the_placeholder_key`).
 
 Written with AI assistance (Claude Code).

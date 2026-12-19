@@ -18,7 +18,8 @@ same heading:
   started from a stick, the thin client installed on this PC:
       Thin client (from this stick) . Thin client (installed on this PC) . [Windows] . Check this PC . Update the
       installed thin client from this stick . Reset the installed thin client . Remove the installed thin client .
-      [Remove Windows (keep the thin client)] . Erase this PC and install the thin client only . Make a new stick
+      [Remove Windows (keep the thin client)] . Make a new stick   ("Erase this PC and install the thin client only" is
+      not on this list: owner, 20 December 2026, "just remove 2nd lane from bottom")
 
 [Windows] is one line for each other system found (tcothers: "Windows" or "Linux"; two of a kind keep tcothers'
 names), shown only when there is one. "Update the installed thin client from this stick" shows only when the stick's
@@ -27,7 +28,8 @@ boot state says staged_ok=1, which thinclient-stick writes at each good start of
 thinclient-stick-staged.service; an install from before has no such value and never shows the line). On an old BIOS PC "Install the thin client on this PC" shows only when a disk
 is blank (it is the stick-layout install, thinclient-erase-install; the UEFI install keeps Windows). "Erase this PC
 and install the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has
-something on it, never on a blank PC (the install takes the whole disk there) and never on a disk start; it runs
+something on it and no thin client is installed (owner, 20 December 2026), never on a blank PC (the install takes
+the whole disk there) and never on a disk start; it runs
 thinclient-erase-install with its two ERASE confirmations, on UEFI and BIOS PCs.
 
 What each line does:
@@ -330,8 +332,9 @@ def lines(found):
         out.append((UPDATE, ('update',)))
     out += [(RESET_INSTALLED, ('tool', 'reset-installed')), (REMOVE_TC, ('tool', 'remove'))]
     out += [(REMOVE_OS.format(s['name']), ('tool', 'remove-os', s)) for s in found['others']]
-    if found['used']:
-        out.append((ERASE, ('tool', 'erase')))
+    # No "Erase this PC and install the thin client only" here (owner, 20 December 2026: "just remove 2nd lane from
+    # bottom"): with a thin client installed, "Remove <system> (keep the thin client)" already ends with only the
+    # thin client. The line stays where no thin client is installed.
     return out + [(MAKESTICK, ('tool', 'makestick'))]
 
 
@@ -341,13 +344,34 @@ def notice(found):
 
 # ---------- the screen ----------
 
+def screen_size():
+    """(columns, rows) of the text screen; 80 x 25 when it cannot be told."""
+    try:
+        size = os.get_terminal_size(sys.stdout.fileno())
+        return max(size.columns, 1), max(size.lines, 1)
+    except (OSError, ValueError, AttributeError):
+        return 80, 25
+
+
+def centred(lines, size=None):
+    """The block of lines in the middle of the screen (owner, 20 December 2026: the start menu is drawn in the middle
+    again, as the loader's menu was before P296): one top and left margin for the whole block, so the lines stay
+    aligned; a line wider than the screen starts at the left edge. Each item is (text shown, its width)."""
+    columns, rows = size or screen_size()
+    width = max((w for _, w in lines), default=0)
+    left = max((columns - width) // 2, 0) if width <= columns else 0
+    top = max((rows - len(lines)) // 2, 0)
+    return ''.join(f'\033[{top + 1 + number};{left + 1}H{text}' for number, (text, _) in enumerate(lines))
+
+
 def draw(heading, note, texts, chosen):
-    out = ['\033[2J\033[H\033[?25l', heading, '']
+    block = [(heading, len(heading)), ('', 0)]
     if note:
-        out += [note, '']
+        block += [(note, len(note)), ('', 0)]
     for number, text in enumerate(texts):
-        out.append(f'\033[7m  {text}  \033[0m' if number == chosen else f'  {text}  ')
-    sys.stdout.write('\r\n'.join(out) + '\r\n')
+        shown = f'  {text}  '
+        block.append((f'\033[7m{shown}\033[0m' if number == chosen else shown, len(shown)))
+    sys.stdout.write('\033[2J\033[H\033[?25l' + centred(block))
     sys.stdout.flush()
 
 
@@ -395,7 +419,8 @@ def choose(heading, note, texts, stream=0):
 
 
 def show(heading, text):
-    sys.stdout.write(f'\033[2J\033[H{heading}\n\n{text}\n')
+    block = [(heading, len(heading)), ('', 0), (text, len(text))]
+    sys.stdout.write('\033[2J\033[H' + centred(block) + '\r\n')
     sys.stdout.flush()
 
 

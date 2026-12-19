@@ -557,9 +557,11 @@ class Wiring(unittest.TestCase):
         import test_thinclient_menu as menu_tests
         menu = menu_tests.load_menu()
         line = ('Erase this PC and install the thin client only', ('tool', 'erase'))
-        for facts in (menu_tests.found(), menu_tests.found(installed=menu_tests.SETUP), menu_tests.found(uefi=False)):
+        for facts in (menu_tests.found(), menu_tests.found(uefi=False)):
             self.assertIn(line, menu.lines(facts))
-        for facts in (menu_tests.found('disk'), menu_tests.found(used=False, blank=True),
+        # Owner, 20 December 2026 ("just remove 2nd lane from bottom"): not with a thin client installed
+        for facts in (menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP),
+                      menu_tests.found(used=False, blank=True),
                       menu_tests.found(uefi=False, used=False, blank=True)):
             self.assertNotIn(line, menu.lines(facts))
         texts = [t for t, _ in menu.lines(menu_tests.found())]

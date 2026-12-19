@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: the image is built on a cached Debian base, and tests are sized to the change — P303 (owner, 19 December 2026)
+
+- **Decision (owner, 19 December 2026: "go, all six as recommended", then "go" to build):** the image is made in
+  three steps. *Base:* mmdebstrap and the package-only work (`customize-base.sh`), kept under the build VM's
+  `/srv/tc-cache` (root-only, at most 6 GB, two bases) and reused while its key is unchanged (suite, sources with
+  the snapshot, package list, mmdebstrap's options, builder image and tools mirror, the stage-1 script, the dropped
+  module folders, Wi-Fi firmware, language, Tailscale pin, a format number); checked against its file manifest before
+  every use, made again after 7 days, for every full round and when the key changes. *Assemble:* a copy of the base,
+  then our own part (`customize.sh`: files, users, services, keyrings, the start-up image at every build), which may
+  not change packages (the build stops otherwise). *Pack:* the squashfs as before. The container tools are installed
+  once into local tools images; the stick step gains `--bundle-only` and writes partitions sparsely. The test tool
+  moves into the repository (`integrations/thinclient/testing/`) with the fixes of the design (firmware variables
+  instead of held keys, console markers instead of fixed waits, disks read only when the virtual PC is off, a build
+  lock and a separate pool of two virtual-PC places, "not run" when a case cannot start); its overlay mode, which kept
+  an old start-up image, is removed. A tier table by files touched decides between a ~10-minute quick check and the
+  full round (anything not listed: full round); a nightly full round is ready but not switched on until the owner
+  agrees its schedule. A quick check alone may clear a small release when a full round passed on the same base within
+  7 days. Replaces the single customize step of P166 and the hand-grown test scripts on the build VM.
+- **Why:** every build installed all of Debian again (8 to 19 minutes, the same 62 packages each time) and the test
+  rounds re-ran nearly every case for every change, with key presses missed and checks run too early; a small change
+  took half a day. The image built from the cache was compared with a from-scratch build of the same commit (file
+  lists and contents of the squashfs; see the guide's measurements).
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 16, "Fast builds and tests sized to the change");
+  `integrations/thinclient/build.sh`, `customize-base.sh`, `customize.sh`, `tcbase.py`, `tctools.sh`,
+  `build_in_container.sh`, `stick_in_container.sh`, `build_stick.sh`, `testing/`; tests `tests/test_thinclient_base.py`
+  and the testing tests.
+
 ### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
 
 - **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
@@ -26,6 +53,27 @@ discussion that led to a decision is not repeated here.
 - **Where:** `phone_app/home.py`, `phone_app/api.py`, `phone_app/hooks.py`, `notifications/service.py`,
   `custom_hr/send_token.py`, `custom_hr/contract.py`; guide [phone app](guides/phone-app.md) ("The home in one
   answer"); tests `tests/test_app_home.py`.
+
+### Who has which mailbox is one list: the person's `office_mailbox` in the sign-in service (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go for option B):** the mailbox a person signs in to Mail as is the attribute
+  `office_mailbox` on the person in the sign-in service. The `office_mail` scope mapping reads it (and refuses a
+  person without it), replacing its hand-written table; the ERP reads the same attribute, first, for the Desk's "no
+  mailbox" message and the phone app's `has_mailbox`, and falls back to the mail server's list with
+  `cloud_mail_logins` only when the sign-in service cannot tell. Giving a mailbox is setting that field (SOP
+  mailboxes-and-membership step 3). Which mailbox other people get stays the owner's decision, person by person.
+- **Why:** three copies (the mapping's table, `cloud_mail_logins`, the mail server's list) could disagree, and the
+  ERP could not read the first, so on the live site `has_mailbox` was false for everyone. With one field the Desk's
+  message is shown exactly to the people the webmail sign-in refuses.
+- **Account:** the ERP uses its existing issuing account in the sign-in service (`cloud_signup_authentik`, P82),
+  which already holds `view_user` (it reads people's `app_keys`). No new account, token or right was needed. This
+  corrects the entry below, which said reading the sign-in service's answer would need a new permission.
+- **Alternatives set aside:** (a) copy the table into `cloud_mail_logins` and roll out the mail server's
+  account-listing login on production: a third copy to keep in step; (c) leave it: `has_mailbox` stays false.
+- **Where:** `custom_hr/mail_reach.py`, `deployment/scope-mappings.example.json`,
+  `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
+  [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
+  register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
 
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
@@ -12035,3 +12083,57 @@ check themselves in keep their existing workflows.
   until a line is chosen", "The boot files follow the good mark at once"; code table); `integrations/thinclient/build_stick.sh`
   (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service`; tests `tests/test_thinclient_menu.py`,
   `tests/test_thinclient_boot_files.py`. AI-assisted by Claude Code.
+
+### Thin clients: build once — one image with the production keys, the test parts only in a test add-on, the release is the tested files — P303 (owner, 19 December 2026)
+
+- **Decided** (owner, 19 December 2026: "go, all six as recommended" on the fast-builds design, then "go, full
+  throttle, now"): a thin-client release is built once, with the production profile. Its six release files are what
+  the round tests and, byte for byte, what is signed. The version is named after the tested commit; the release record
+  names the tested head and the merge commit, and the release checks that main's thin-client and headscale folders
+  equal the tested head.
+- **The test parts** (the throwaway test key's public part, the test shell on the second serial port, the software
+  renderer) are in a test add-on, a second start-up image that only test sticks load and that writes into the running
+  system's memory only (`test_addon.py`). Production code has no switch for it. A second system layer was not chosen:
+  the image check refuses any layer its signed list does not name, and that check stays as it is.
+- **Before signing**, the six files are compared with the tested set (any difference stops the release) and a
+  cleanliness scan runs (no test shell, no add-on part, `kiosk-test.env` empty, every update keyring exactly the
+  production keys) (`release_scan.py`). **After signing**, a release check starts the signed files from a release
+  stick in a virtual PC without the add-on and serves the files locally, never on the public server.
+- **Why:** one build instead of two (about an hour less per release), and the released files are the tested files:
+  before, the production image was a second build nobody had started before it was signed.
+- **Replaces:** the TEST image built with the test profile, with the test shell laid into its system image, and the
+  second production build after the round (15 to 19 December 2026).
+- **Where:** guide `docs/guides/thin-clients.md` section 17 (workflow, logic, code, checklist); SOP
+  `docs/sop/thin-client-image.md` (step 2, and step 3 "Before signing"); `integrations/thinclient/README.md`;
+  `integrations/thinclient/test_addon.py`, `release_scan.py`, `build_stick.sh --no-xz`; tests
+  `tests/test_thinclient_build_once.py`. AI-assisted by Claude Code.
+
+### Thin clients: the stick's menu with a thin client installed has no "Erase this PC and install the thin client only" — P296 follow-up (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026, photo of a laptop's stick menu: "2nd and 3rd from last both are same", then
+  "just remove 2nd lane from bottom"): started from a stick on a PC with the thin client installed, the line "Erase
+  this PC and install the thin client only" is no longer shown. It stays where no thin client is installed.
+- **Why:** next to Windows, "Remove Windows (keep the thin client)" and "Erase this PC and install the thin client
+  only" both end with only the thin client; the overlap had not been pointed out when the line came back (18 December).
+- **Replaces:** the 18 December 2026 line list for a PC with the thin client installed.
+- **Where:** guide `docs/guides/thin-clients.md` sections 15.2 (table) and 18.1; `thinclient-menu` (`lines`); tests
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.
+
+### Thin clients: the start menu in the middle of the screen again — P296 follow-up (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "stick boot menu is kept at top left corner. why did you move it from middle to
+  corner?", then "yes, add it to next update"): our start menu and its short screens are drawn in the middle of the
+  text screen. No text changes.
+- **Why:** a side effect of P296 (the menu became our own program, which wrote from the top left), not a decision.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.2; `thinclient-menu` (`screen_size`, `centred`, `draw`,
+  `show`); tests `tests/test_thinclient_menu.py` (`InTheMiddle`). AI-assisted by Claude Code.
+
+### Thin clients: no placeholder TLS key ("snakeoil") in the image — P303 finding (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "go, all six as recommended"): the `ssl-cert` package's placeholder key and
+  certificate are removed in the base stage, and the release scan refuses an image that has them.
+- **Why:** made once at package install, the key would be shared by every PC of a build and by every build from the
+  same cached base. Nothing we run uses it. The package stays because other packages depend on it.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.3; `integrations/thinclient/customize-base.sh`,
+  `release_scan.py` (`SHARED_KEYS`); tests `tests/test_thinclient_build_once.py`. AI-assisted by Claude Code.
+

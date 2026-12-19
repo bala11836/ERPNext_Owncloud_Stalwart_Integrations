@@ -742,9 +742,11 @@ class Units(unittest.TestCase):
     def test_customize_enables_and_creates_users(self):
         text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         for needed in ('thinclient-host-mode.service', 'thinclient-host.service',
-                       'thinclient-desk-env.service', 'thinclient-desk.service', 'tcdesk$n', ' tchost',
-                       'qemu-system-x86_64'):
+                       'thinclient-desk-env.service', 'thinclient-desk.service', 'tcdesk$n', ' tchost'):
             self.assertIn(needed, text)
+        # P303: QEMU's checks and trims are package-only work, in the cached base (stage 1)
+        text = (MODULE / 'customize-base.sh').read_text(encoding='utf-8')
+        self.assertIn('qemu-system-x86_64', text)
         self.assertNotIn('enable thinclient-host-screen', text)
         # PP23's correction: QEMU's unused parts are taken out of the image, the ones the desks use are checked
         for gone in ('audio-pipewire', 'audio-pa', 'audio-jack', 'hw-usb-redirect', 'hw-usb-smartcard', 'ui-sdl',

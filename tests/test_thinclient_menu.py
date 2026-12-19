@@ -141,7 +141,7 @@ class TheLines(unittest.TestCase):
                           'Check this PC', 'Update the installed thin client from this stick',
                           'Reset the installed thin client', 'Remove the installed thin client',
                           'Remove Windows (keep the thin client)', 'Remove Linux (keep the thin client)',
-                          'Erase this PC and install the thin client only', 'Make a new stick'])
+                          'Make a new stick'])
         facts['newer'] = False
         self.assertNotIn('Update the installed thin client from this stick', self.texts(facts), 'only when newer')
         # Owner, 19 December 2026: only where the installed thin client can finish it (its boot state says so)
@@ -156,7 +156,11 @@ class TheLines(unittest.TestCase):
         self.assertEqual(self.texts(facts),
                          ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Check this PC',
                           'Reset the installed thin client', 'Remove the installed thin client',
-                          'Erase this PC and install the thin client only', 'Make a new stick'])
+                          'Make a new stick'])
+        # Owner, 20 December 2026 ("just remove 2nd lane from bottom"): never with a thin client installed
+        for used in (True, False):
+            self.assertNotIn('Erase this PC and install the thin client only',
+                             self.texts(found(installed=SETUP, used=used, uefi=used)))
 
     def test_the_stick_notice_shows_on_a_disk_start_only(self):
         self.assertEqual(self.mod.notice(found('disk', stick_in=True)), self.mod.STICK_IN)
@@ -720,3 +724,32 @@ class TheGenerator(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class InTheMiddle(unittest.TestCase):
+    """Owner, 20 December 2026: the start menu is drawn in the middle of the screen again (since P296 it was at the
+    top left); no text changes."""
+
+    def setUp(self):
+        self.mod = load_menu()
+
+    def test_the_block_is_centred_with_one_margin(self):
+        block = [('Started from: USB stick', 23), ('', 0), ('  Thin client  ', 15)]
+        out = self.mod.centred(block, (80, 25))
+        # 3 lines on 25 rows: top margin 11; the widest line is 23 wide: left margin (80 - 23) // 2 = 28
+        self.assertEqual(out, '\033[12;29HStarted from: USB stick\033[13;29H\033[14;29H  Thin client  ')
+
+    def test_a_line_wider_than_the_screen_starts_at_the_left(self):
+        out = self.mod.centred([('x' * 100, 100)], (80, 25))
+        self.assertTrue(out.startswith('\033[13;1H'))
+
+    def test_draw_keeps_the_texts_and_the_highlight(self):
+        written = []
+        with mock.patch.object(self.mod.sys, 'stdout') as out, \
+                mock.patch.object(self.mod, 'screen_size', return_value=(100, 30)):
+            out.write.side_effect = written.append
+            self.mod.draw('Started from: USB stick', '', ['Thin client (from this stick)', 'Check this PC'], 1)
+        text = ''.join(written)
+        self.assertIn('Thin client (from this stick)', text)
+        self.assertIn('\033[7m  Check this PC  \033[0m', text)
+        self.assertNotIn('\033[H\033[?25lStarted', text, 'not at the top left any more')

@@ -247,18 +247,27 @@ addEventListener('resize',fitDetails);
    files open here as before. The first page the router shows is never held back. Alt+PageUp / Alt+PageDown pressed
    here go to the Desk (pressed in the editor, P275's add-on tells the Desk itself: {source:'cloud-editor-keys',
    type:'file-tab',step:-1|1} to window.top).
-   The editor's start page also says when its changes are saving ({type:'saving',value}). */
+   The editor's start page also says when its changes are saving ({type:'saving',value}).
+   File tabs are for thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
+   miscommunication. on OS browser dont need it"). On a PC the Desk says "new-tabs" instead: a file about to open in
+   this page opens in a new browser tab (this page's own address for it), and this page stays where it was. It is
+   opened here, in the router's check that runs on the person's click, so a pop-up blocker lets it through; only if
+   the browser blocks it anyway does the file open in this page, as before P277. The keys are left alone. */
 (()=>{if(window.self===window.top||window.__ufFileTabs)return;window.__ufFileTabs=true;
 const DESK='https://erp.example.com',OFFICE='https://office.example.com',EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./;
-let on=false,saving=false,savingAt='',asked='',allow='',last='',at='',router=null;
+let on=false,newTabs=false,saving=false,savingAt='',asked='',allow='',last='',at='',router=null;
 const say=(type,extra)=>{try{window.parent.postMessage(Object.assign({source:'cloud-session',type},extra||{}),DESK);}catch(_){}};
 const here=()=>location.pathname+location.search;
 const textUnsaved=()=>location.pathname.startsWith('/text-editor/')&&!!document.querySelector('#app-save-action:not([disabled]):not(.disabled)');
 const report=force=>{const now=here(),open=EDIT.test(location.pathname);at=now;const busy=open&&((saving&&savingAt===location.pathname)||textUnsaved()),key=JSON.stringify([open,now,busy]);if(!force&&key===last)return;last=key;say('file',{open,path:open?now:'',at:now,saving:busy});};
 const fileId=p=>{try{return new URL(p,location.href).searchParams.get('fileId')||'';}catch(_){return'';}};
 const sameFile=to=>{if(!EDIT.test(location.pathname))return false;const a=fileId(to.fullPath),b=fileId(here());return a&&b?a===b:to.path===location.pathname;};
+const open0=window.open;
+/* A new browser tab for the file; the tab is cut off from this page (opener) once it is open. False when it is blocked. */
+const newTab=target=>{let w=null;try{w=open0.call(window,new URL(target,location.href).href,'_blank');}catch(_){w=null;}if(!w)return false;try{w.opener=null;}catch(_){}return true;};
 const hook=()=>{if(router)return true;const el=[document.getElementById('owncloud'),document.getElementById('web'),...(document.body?document.body.children:[])].find(x=>x&&x.__vue_app__);const r=el&&el.__vue_app__&&el.__vue_app__.config&&el.__vue_app__.config.globalProperties&&el.__vue_app__.config.globalProperties.$router;if(!r||typeof r.beforeEach!=='function')return false;router=r;
- r.beforeEach((to,from)=>{if(!on||!to||!EDIT.test(to.path||'')||!from||!from.matched||!from.matched.length)return true;const target=to.fullPath;if(allow&&target===allow){allow='';return true;}if(sameFile(to))return true;
+ r.beforeEach((to,from)=>{if(!(on||newTabs)||!to||!EDIT.test(to.path||'')||!from||!from.matched||!from.matched.length)return true;const target=to.fullPath;if(allow&&target===allow){allow='';return true;}if(sameFile(to))return true;
+  if(newTabs)return !newTab(target);
   asked=target;say('open-file',{path:target});setTimeout(()=>{if(asked===target){asked='';allow=target;Promise.resolve(r.push(target)).catch(()=>{});}},2000);return false;});
  if(typeof r.afterEach==='function')r.afterEach(()=>setTimeout(()=>report(),0));return true;};
 const tries=setInterval(()=>{if(hook())clearInterval(tries);},250);setTimeout(()=>clearInterval(tries),60000);
@@ -266,7 +275,8 @@ const tries=setInterval(()=>{if(hook())clearInterval(tries);},250);setTimeout(()
 const fromEditor=w=>{const mine=[...document.querySelectorAll('iframe')].map(f=>f.contentWindow);for(let i=0;w&&i<6;i++){if(mine.includes(w))return true;let p=null;try{p=w.parent;}catch(_){return false;}if(!p||p===w)return false;w=p;}return false;};
 addEventListener('message',e=>{const d=e.data;
  if(e.origin===DESK&&e.source===window.parent&&d?.source==='cloud-desk'){
-  if(d.type==='file-tabs'){on=true;hook();report(true);}
+  if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);}
+  else if(d.type==='new-tabs'&&!on){newTabs=true;hook();}
   else if(d.type==='open-here'&&typeof d.path==='string'&&d.path===asked){asked='';allow=d.path;if(router)Promise.resolve(router.push(d.path)).catch(()=>{});}
   else if(d.type==='open-elsewhere'&&d.path===asked)asked='';
   else if(d.type==='leave-file'&&EDIT.test(location.pathname))history.back();
@@ -279,10 +289,10 @@ document.addEventListener('keydown',e=>{if(!on||!e.altKey||e.ctrlKey||e.metaKey|
    a file tab instead, once the Desk keeps file tabs; the dialog inside this page (another Drive page in a frame) hands
    it over through window.__ufOpenFile. Anything else, or without the Desk, opens as before. */
 window.__ufOpenFile=p=>{if(!on||typeof p!=='string')return false;say('open-file',{path:p,link:true});return true;};
-{const open0=window.open;window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pathname+u.search;
+window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pathname+u.search;
  if(u.origin===location.origin&&(EDIT.test(u.pathname)||/^\/f\/[^/?#]+$/.test(u.pathname))){if(window.__ufOpenFile(p))return null;
   let up=null;try{up=window.parent!==window?window.parent.__ufOpenFile:null;}catch(_){}if(typeof up==='function'&&up(p))return null;}}catch(_){}
- return open0.apply(window,arguments);};}
+ return open0.apply(window,arguments);};
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();
 /* P275 (owner, 16 December 2026, "agreed, go"): the Open dialog over the editor (Drive's "Open" in the file menu, its

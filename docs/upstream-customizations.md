@@ -2000,7 +2000,15 @@ every authentik upgrade.**
   the key (`tools/restore_identity.py`, `tests/test_restore_identity.py`).
 - Since 2026.8.7 a policy that errors makes its stage fail closed (`docs/decisions.md`
   P83); our gates rely on that.
-- Production logs `property_mapping_exception` once or twice a day; not investigated.
+- The discovery address (`/application/o/<slug>/.well-known/openid-configuration`) lists claims by evaluating
+  every scope mapping of the provider for guardian's anonymous user (`AnonymousUser`, a real user row: its
+  `is_authenticated` is true), skips a mapping that raises but logs a `property_mapping_exception` for it, and
+  keeps the list for an hour (`views/provider.py`, `get_claims_cached`, authentik 2026.8.7). Investigated
+  18 December 2026 (P294): the errors seen on production came from that hourly evaluation and from people the
+  mail mapping refuses. Our `chat` and `office_mail` mappings (`deployment/scope-mappings.example.json`) return `{}` for
+  that user, so they log nothing (chat 18 December 2026, mail the same day); a signed-in person without a chat name
+  or a mailbox is still refused, and that refusal is still logged.
+  **Upgrade: re-check** that the anonymous user's name is still `AnonymousUser` and discovery still skips errors.
 - **Upgrade:** **re-check.**
 
 ### AUTHENTIK-15 Sign-in clients: authorization code only; one mail client for the webmail and the phone app (P148)
@@ -2166,7 +2174,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261217-p277.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261218-p277b.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2231,6 +2239,10 @@ re-checked on the test site from main before that release, and again for the fin
   re-check** opening a second file from inside an open one (the tab row appears, the first file stays alive), the
   route names and the `fileId` query; **silent** if `__vue_app__` or the router go (files then open in place as
   before P277, one replacing the other). Test: `tests/test_desk_file_tabs.py` (node, with a stand-in router).
+  **Thin clients only (owner, 18 December 2026):** on a PC the Desk says "new-tabs" instead of "file-tabs"; the same
+  `beforeEach` guard then opens the editor route in a new browser tab (`window.open` from the person's click, the new
+  tab's `opener` cut) and keeps the page; a blocked tab opens the file in place. **Upgrade: re-check** on a PC that a
+  second file opens in a new browser tab from Drive inside the Desk.
 
 - **The Open dialog over the editor (P275, owner, 16 December 2026; made against oCIS 9.0.0-rc.3, Web of that
   release):** Drive's "Open" in the editor's file menu shows Drive's own file list in embed mode inside a modal

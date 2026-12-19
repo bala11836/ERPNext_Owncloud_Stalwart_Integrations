@@ -206,7 +206,10 @@ if(matchMedia('(min-width:768px)').matches)setTimeout(()=>{for(const id of['mail
 if(open&&/^\/(desk\/|insights(?=[\/?]|$))[^\s\\]*$/.test(open)){const top=open.match(/^\/(insights)(?=[\/?]|$)/),desk=apps.filter(a=>a.url.startsWith('/desk/')),owner=(top&&apps.find(a=>a.url.split('?')[0]==='/'+top[1]))||manifest.get('erpnext')||desk[0];if(owner){pendingOpen={id:owner.id,path:open};first.id=owner.id;}}
 else if(first.path&&first.path!=='/'){const href=inside(manifest.get(first.id),first.path);if(href)pendingOpen={id:first.id,path:href};}
 if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',location.pathname+'#'+encodeURIComponent(first.id));show(manifest.has(first.id)?first.id:'',false);}
-/* P277 (owner, 16 December 2026, agreed table): tabs for the files open at once, the same on PC and thin client.
+/* P277 (owner, 16 December 2026, agreed table): tabs for the files open at once, on thin clients only (corrected by
+   the owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser
+   dont need it"; replaces "the same on PC and thin client"). On a PC each file opens in a new browser tab instead: see
+   the end of this block.
    One file open: no tab row. Two or more: a row under the Desk bar, ▦ and one tab per file (click switches, × closes
    that file); ▦ shows every open file as a tile. A file with changes still saving closes once they are saved, and the
    row says "Saving… the file closes when it's saved." Alt+PageUp / Alt+PageDown move between the file tabs, from the
@@ -276,7 +279,7 @@ return{fileOf,linkOf,max:MAX,
 var fileTabs=null;
 function openFileFrames(){return fileTabs?fileTabs.frames():[];}
 {const app=manifest.get('drive');let DRIVE_AT='';try{DRIVE_AT=app?new URL(app.url,location.href).origin:'';}catch(_){}
-if(app&&DRIVE_AT&&$('ph-filetabs')){
+if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){
 let F={};try{F=JSON.parse(($('ph-filetab-data')||{}).textContent||'{}')||{};}catch(_){}
 const model=fileTabsModel(F.files_open_max),row=$('ph-filetabs'),tiles=$('ph-filetiles'),NOTE='Saving… the file closes when it\'s saved.';
 /* The application in front when this block starts (the Desk showed one already, from its address). */
@@ -324,6 +327,12 @@ document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.sh
 /* The keys pressed in the editor (P275): only from a window inside one of Drive's pages, the one shown. */
 addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-editor-keys'||d.type!=='file-tab'||(d.step!==1&&d.step!==-1))return;let w=e.source;
  for(let i=0;w&&i<8;i++){const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}if(!p||p===w)return;w=p;}});
+}else if(app&&DRIVE_AT){
+/* P277 on a PC (owner, 18 December 2026, answer "A"): no file tabs, no ▦ tiles and no Alt+PageUp / Alt+PageDown here.
+   Each file Drive opens goes to a new browser tab and the browser's own tabs do the switching. The Desk tells Drive's
+   page so once, as soon as it is ready ("new-tabs"); Drive then opens the file itself, from the person's click, so a
+   pop-up blocker lets it through, and its page stays where it was. Drive asks the Desk nothing and waits for nothing. */
+addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session'||e.data.type!=='ready')return;const b=frames.get('drive');if(b&&b.contentWindow===e.source)tell(b,'new-tabs');});
 }}
 /* P236 (owner, 13 December 2026): Work and Personal on a thin client, and the session log. The thin client's start
    screen offers Work (this Desk) and, where the admin allows it, Personal: a separate browser for the person's own use

@@ -442,6 +442,13 @@ class CasesTest(unittest.TestCase):
             run.run_case('addon-off')
         self.assertIn('\taddon-off\tnot run\tno test add-on', Path(run.results).read_text())
 
+    def test_settings_on_a_case_pc_reach_the_pc(self):
+        run = self.run_with()
+        p = run.pc('addon-off', 'addon-off', 'uefi', 'stick', '-')
+        p.addon, p.heads, p.kind = 'off', 2, 'blank'
+        self.assertEqual((p.pc.addon, p.pc.heads), ('off', 2))
+        self.assertFalse(hasattr(p.pc, 'kind'))
+
     def test_take_the_stick_out_says_done_or_not(self):
         class P:
             def __init__(self, text):

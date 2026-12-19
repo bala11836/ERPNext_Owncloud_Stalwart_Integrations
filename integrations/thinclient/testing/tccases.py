@@ -343,8 +343,18 @@ class Pc:
     def __init__(self, run, case, pc):
         self.run, self.case, self.pc = run, case, pc
 
+    OWN = ('run', 'case', 'pc', 'kind', 'extra_kind')
+
     def __getattr__(self, k):
         return getattr(self.pc, k)
+
+    def __setattr__(self, k, v):
+        # a setting meant for the PC (addon, heads, cpus, memory_mb, factor) goes to the PC: set on this wrapper it
+        # was never seen by start() (addon-off powered on with the add-on on)
+        if k in self.OWN:
+            object.__setattr__(self, k, v)
+        else:
+            setattr(self.pc, k, v)
 
     def say(self, msg):
         self.run.say(self.case, msg)

@@ -1,0 +1,115 @@
+package com.example.erp.app
+
+import com.example.erp.core.DrawnFence
+import com.example.erp.core.Reply
+import com.example.erp.core.Transport
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The site maps on the phone (b144) against a pretend server: fetched once per version and checked, kept sealed (never
+ * the plain bytes at rest), the kept one used without an answer, a damaged file refused, "not ready" removes the kept
+ * one, close deletes the open copies, a locked app opens nothing.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SiteMapsTest {
+    private val bytes = "PMTiles-pretend-site-picture".toByteArray()
+    private val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+    private val key = ByteArray(32) { it.toByte() }
+    private val dir: File = Files.createTempDirectory("site-maps").toFile()
+
+    @Volatile
+    private var answer: Reply = ready("v1")
+    private var fetches = 0
+    private var served = bytes
+    private var locked = false
+
+    private fun ready(version: String) = Reply.Answer(
+        200,
+        fields = mapOf(
+            "ready" to "true", "url" to "/api/method/m.site_map_file?site=SITE-A&v=$version", "version" to version,
+            "bounds" to "[12.9, 77.5, 13.0, 77.6]", "made_at" to "2026-11-12 10:00:00", "size_bytes" to bytes.size.toString(), "sha256" to sha,
+        ),
+    )
+
+    private val maps = ServerSiteMaps(
+        Transport { method, args, _ -> assertEquals(DrawnFence.SITE_MAP, method); assertTrue(args["site"]!!.startsWith("SITE-")); answer },
+        { method, args, part, size ->
+            assertEquals("m.site_map_file", method)
+            assertEquals(bytes.size.toLong(), size)
+            assertEquals("SITE-A", args["site"])
+            fetches++
+            part.writeBytes(served)
+            Fetched.Whole
+        },
+        dir,
+        { use -> if (locked) null else use(key) },
+    )
+
+    private fun stored() = dir.listFiles().orEmpty().filter { it.isFile }
+
+    @Test
+    fun aMapIsFetchedOnceCheckedAndKeptSealed() {
+        val got = maps.open("SITE-A") as SiteMapGot.Ready
+        assertArrayEquals(bytes, got.file.readBytes())
+        assertFalse(got.fromCopy)
+        assertEquals("Contains modified Copernicus Sentinel data 2026", got.map.credit)
+        assertEquals(2, stored().size)
+        stored().forEach { f -> assertFalse("${f.name} is sealed", String(f.readBytes(), Charsets.ISO_8859_1).contains("PMTiles")) }
+        maps.open("SITE-A")
+        assertEquals("the same version is not fetched again", 1, fetches)
+        answer = ready("v2")
+        maps.open("SITE-A")
+        assertEquals(2, fetches)
+    }
+
+    @Test
+    fun withoutAnAnswerTheKeptMapIsUsed() {
+        maps.open("SITE-A")
+        answer = Reply.NoConnection("timeout", sent = false)
+        val got = maps.open("SITE-A") as SiteMapGot.Ready
+        assertTrue(got.fromCopy)
+        assertArrayEquals(bytes, got.file.readBytes())
+        assertEquals(SiteMapGot.NoAnswer, maps.open("SITE-B"))
+    }
+
+    @Test
+    fun aDamagedFileIsRefused() {
+        served = "something else".toByteArray()
+        assertEquals(SiteMapGot.Failed(ServerSiteMaps.DAMAGED), maps.open("SITE-A"))
+        assertTrue(stored().isEmpty())
+    }
+
+    @Test
+    fun notReadyRemovesTheKeptMap() {
+        maps.open("SITE-A")
+        answer = Reply.Answer(200, fields = mapOf("ready" to "false"))
+        assertEquals(SiteMapGot.NotReady, maps.open("SITE-A"))
+        assertTrue(stored().isEmpty())
+    }
+
+    @Test
+    fun closeDeletesTheOpenCopiesAndRemoveTheKeptMap() {
+        val got = maps.open("SITE-A") as SiteMapGot.Ready
+        maps.close()
+        assertFalse(got.file.exists())
+        maps.remove("SITE-A")
+        assertTrue(stored().isEmpty())
+    }
+
+    @Test
+    fun aLockedAppOpensNothing() {
+        locked = true
+        assertEquals(SiteMapGot.Failed(ServerSiteMaps.LOCKED), maps.open("SITE-A"))
+    }
+}

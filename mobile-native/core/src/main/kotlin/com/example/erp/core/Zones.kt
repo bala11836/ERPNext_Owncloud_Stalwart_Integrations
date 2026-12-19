@@ -81,6 +81,10 @@ data class Zone(
     val proposedOn: LocalDateTime?,
     val decidedBy: String?,
     val decidedOn: LocalDateTime?,
+    /** F15 (b144): a drawn zone's on-site line (confirmed, words); null: not drawn, or the server does not say. */
+    val onSite: Pair<Boolean, String>? = null,
+    /** b144: the server says the zone was drawn on the map (`source` `drawn`). */
+    val drawn: Boolean = false,
 )
 
 /** The site's three settings; null: a value this app does not know. */
@@ -174,6 +178,8 @@ object Zones {
                 row.text("name") ?: return null, row.text("zone_label") ?: return null, row.text("shape") == "Circle",
                 ZoneState.of(row.text("status") ?: return null), row.number("radius_m"), row.number("area_m2"), row.list("points")?.size ?: 0,
                 row.person("proposed_by"), row.time("proposed_on"), row.person("decided_by"), row.time("decided_on"),
+                DrawnFence.onSite(r as Map<*, *>),
+                row.text("source") == "drawn",
             )
             if (row.bad) return null
             zone
@@ -186,7 +192,9 @@ object Zones {
 
     /** Z1: what the zone is, in a line: its kind, size and who proposed and decided it. */
     fun line(zone: Zone, now: LocalDateTime): String = listOfNotNull(
-        if (zone.circle) zone.radiusM?.let { "Circle of ${whole(it)} m around its centre" } ?: "Circle" else "Walked, ${zone.points} ${if (zone.points == 1) "point" else "points"}",
+        if (zone.circle) zone.radiusM?.let { "Circle of ${whole(it)} m around its centre" } ?: "Circle"
+        else if (zone.drawn) "Drawn on the map, ${zone.points} ${if (zone.points == 1) "corner" else "corners"}"
+        else "Walked, ${zone.points} ${if (zone.points == 1) "point" else "points"}",
         zone.proposedBy?.let { who -> "Proposed by $who" + zone.proposedOn?.let { ", ${Format.dateTime(it, now)}" }.orEmpty() },
         zone.decidedBy?.let { who -> "Decided by $who" + zone.decidedOn?.let { ", ${Format.dateTime(it, now)}" }.orEmpty() },
     ).joinToString("\n")

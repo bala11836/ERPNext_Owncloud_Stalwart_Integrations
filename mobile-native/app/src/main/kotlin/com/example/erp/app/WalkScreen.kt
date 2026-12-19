@@ -17,6 +17,8 @@ import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.Attendance
 import com.example.erp.core.BoundaryWalk
 import com.example.erp.core.BoundaryWalk.Next
+import com.example.erp.core.DrawnFence
+import com.example.erp.core.FenceShape
 import com.example.erp.core.Format
 import com.example.erp.core.Grant
 import com.example.erp.core.PlaceRead
@@ -59,6 +61,13 @@ class ServerWalk(
     private val load: () -> String?,
     private val save: (String?) -> Boolean,
     val sign: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    // b144: the fence drawn on the map: its own fingerprint question with the same key, and its one signed proposal kept
+    // sealed in the safe ([DRAWN]) until the server answered.
+    val signDrawn: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit = sign,
+    private val loadDrawn: () -> String? = { null },
+    private val saveDrawn: (String?) -> Boolean = { true },
+    // b144: where the draw page gets the site's map file (sealed on the phone); null: no map.
+    val siteMaps: SiteMapSource? = null,
 ) {
     private val replies = ConcurrentHashMap<String, Reply>()
     private val saver = Saver(tracer, Transport { method, args, id -> writer.call(method, args, id).also { replies[id] = it } })
@@ -78,6 +87,18 @@ class ServerWalk(
      */
     fun zoneWalks(): Boolean? = (read(ServerAttendance.BOOTSTRAP, emptyMap()) as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { Zones.zonesServer(it.fields["contract"]) }
 
+    /**
+     * b144 (F10): the server's limits for a fence drawn on the map (`bootstrap` `drawn_zones`, server piece P298) with
+     * the reply they came in: limits null with a good reply means this server takes no drawn fence.
+     */
+    fun drawnZones(): Pair<Reply, FenceShape.Limits?> = read(ServerAttendance.BOOTSTRAP, emptyMap()).let { reply ->
+        reply to (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { DrawnFence.limits(ServerAttendance.nested(it.fields["drawn_zones"])) }
+    }
+
+    fun keptDrawn(): String? = loadDrawn()
+
+    fun keepDrawn(text: String?): Boolean = saveDrawn(text)
+
     fun kept(): String? = load()
 
     fun keep(text: String?): Boolean = save(text)
@@ -85,6 +106,9 @@ class ServerWalk(
     companion object {
         /** The name of the kept walk in the safe (wiped with it: sign-out, another person, a key erase). */
         const val KEPT = "walk"
+
+        /** b144: the one signed drawn fence waiting for its answer, in the safe (wiped with it). */
+        const val DRAWN = "drawn-fence"
     }
 }
 
@@ -515,8 +539,13 @@ fun WalkInvitesScreen(server: ServerWalk, place: PlaceReader, onLeave: () -> Uni
     val grants = remember { server.grants() }
     val zones = rememberZoneWalks(server)
     var open by remember { mutableStateOf<Pair<Grant.SiteBoundary, Boolean>?>(null) }
+    var drawing by remember { mutableStateOf<Grant.SiteBoundary?>(null) }
     open?.let { (grant, zoneWalk) ->
         WalkPage(server, grant.site, grant.siteLabel ?: grant.site, zoneWalk, place, onBack = { open = null })
+        return
+    }
+    drawing?.let { grant ->
+        DrawFencePage(server, grant.site, grant.siteLabel ?: grant.site, place, onWalk = { drawing = null; open = grant to zones }, onBack = { drawing = null })
         return
     }
     AdminPage(onLeave, "Walk a site") {
@@ -528,6 +557,7 @@ fun WalkInvitesScreen(server: ServerWalk, place: PlaceReader, onLeave: () -> Uni
             RowCard(R.drawable.ic_fact_check, label, "Invited to walk it once. Open until ${Format.dateTime(grant.expiresAt, now)}")
             OutlineButton("Walk the edge of $label", { open = grant to false })
             if (zones) OutlineButton("Walk a new zone of $label", { open = grant to true })
+            if (buildFenceMap() != null) OutlineButton("Draw a new zone of $label on the map", { drawing = grant })
         }
     }
 }

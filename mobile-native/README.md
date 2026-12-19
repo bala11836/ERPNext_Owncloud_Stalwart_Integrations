@@ -872,6 +872,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
   `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
+- **Draw a new zone on the map** (b144; `core` `DrawnFence` F1-F19 with `FenceShape`, `app` `DrawFenceScreen.kt`,
+  `MapLibreFenceMap.kt`, `SiteMaps.kt`; plan draw-fence-on-map-2026-12-19, design spec M2 of 19 Dec): beside the walk,
+  for the same people (the admin, or an invited person; the server decides). The site's own map file (one picture per
+  site made by the server from Copernicus Sentinel-2) comes from the server's `site_map` read, is checked (size and
+  SHA-256) and kept sealed with the app's data key, so the page also works without signal; a plain copy for the map
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner
+  is dragged to move it, tapped to pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown
+  as a band; "Close the shape" checks the shape as the server checks a walked boundary and shows the area ("About 1.2
+  hectares"). The credit and the photo's date are always on solid panels over the map. Then the zone's name, the note
+  "Drawn on the map. Someone must confirm it on site.", one fingerprint ("Sign the fence"), and one proposal marked
+  `source: drawn`, kept sealed until answered and sent again by itself after a lost or busy answer. A zone's on-site
+  state shows only when the server sends it. **Not live:** the server has no drawn-zone calls yet (P298: `bootstrap`
+  `drawn_zones`, `propose_drawn`, `site_map`), so the page says the map is not ready or not available and offers "Walk
+  the edge instead". Tested against a stand-in map and a pretend server.
 - **People, Settings and Site setup** (b113; `core` `AdminPhone`, `app` `AdminPhoneScreens.kt`; plan rows R30, A1, A2,
   A4; MD, 8 and 13 Dec: every admin job on the phone): under More, group Admin, for the admin only (`manager`) and only
   where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server

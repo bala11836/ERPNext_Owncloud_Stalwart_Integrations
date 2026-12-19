@@ -723,6 +723,30 @@ DESKWIN_DIAG = ('echo "--- now"; ls -l /dev/disk/by-uuid/ 2>&1 | tail -n +2; '
                 'journalctl -b --no-pager -o short-monotonic -u systemd-udev-settle.service -u systemd-udev-trigger.service '
                 '2>&1 | tail -4')
 
+# The desks start only once the PC itself is set up (its own enrolment and approval; tchost.host_ready). A virtual PC
+# has no company server, so the case stands in for that, in memory only: the enrolment and approval flags go and the
+# "joined at this start" file is written. Then the host screen takes monitor 1 and the desks start from the checked
+# copy of the system in memory (next to Windows).
+DESKWIN_SETUP = ('rm -f /run/thinclient/enrol-needed /run/thinclient/approval-needed; '
+                 'echo 100.64.0.99 > /run/thinclient/tailnet-ip; echo stand-in done')
+DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC set up)"; '
+                 'systemctl is-active thinclient-desk@1.service thinclient-desk@2.service thinclient-host-screen.service '
+                 '2>&1 | tr "\\n" " "; echo; echo "qemu=$(pgrep -c -f qemu-system || true)"')
+DESKWIN_UP_S = 480
+
+
+def desks_up(p, case):
+    """After the stand-in for the PC's own set-up: wait until both desks say "running" (their first page is up), at
+    most DESKWIN_UP_S. Returns (up, last state text)."""
+    p.sh(DESKWIN_SETUP, 30)
+    end, state = time.monotonic() + DESKWIN_UP_S * p.factor, ''
+    while time.monotonic() < end:
+        time.sleep(15)
+        state = p.sh(DESKWIN_STATE, 60)
+        if re.search(r'^desk 1: running', state, re.M) and re.search(r'^desk 2: running', state, re.M):
+            return True, state
+    return False, state
+
 
 def desk_windows(run, case='desk-windows'):
     """Desks on a PC with Windows and the thin client (UEFI, Secure Boot, TPM, 8 GB, 4 processors, graphics with two
@@ -758,6 +782,13 @@ def desk_windows(run, case='desk-windows'):
         out = p.sh(DESKWIN_SHELL, 120)
         with contextlib.suppress(RuntimeError):
             out += '\n' + p.sh(DESKWIN_DIAG, 120)
+        up, state = None, ''
+        if re.search(r'^host=yes', out, re.M):
+            t0 = time.monotonic()
+            up, state = desks_up(p, case)
+            p.shot('desks')
+            state += f'\nwaited {round(time.monotonic() - t0)} s'
+            out += '\n--- desks after the stand-in for the PC\'s own set-up\n' + state
     finally:
         p.off()
     with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:
@@ -773,6 +804,11 @@ def desk_windows(run, case='desk-windows'):
     run.result(f'{case} desks', PASS if host else FAIL,
                f"{'host: desks run' if host else 'native, no desks'}"
                f"{': ' + why.group(1) if why else ''} ({facts})")
+    if up is not None:
+        lines = '; '.join(ln.strip() for ln in state.splitlines() if ln.strip())
+        run.result(f'{case} desks up', PASS if up else FAIL,
+                   f"{'both desks running' if up else 'desks not running'} after the stand-in for the PC's own "
+                   f"set-up: {lines[:300]} (shots/{case}-desks.png)")
 
 
 def reset_old(run, case='reset-old'):

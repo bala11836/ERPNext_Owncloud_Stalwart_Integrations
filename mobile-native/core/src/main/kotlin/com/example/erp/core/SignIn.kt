@@ -384,7 +384,7 @@ object SignIn {
         "4eb884e227ec", "3048e22cb2b4", "70f315748538",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
-        // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (04853b047267): b00727192a23; both sides kept.
+        // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
         "b00727192a23",
     )
 

@@ -67,7 +67,7 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
     when the thing leaves it, and two notices about the same thing are told apart by it. text: for `inform` only,
     the sentence the person reads in the Inbox, kept on the record as `subject`; a decision or work never carries
     a text. The person whose action caused the message gets none. Returns the names of the records made."""
-    now, made, waits = frappe.utils.now_datetime(), [], rules.waits(kind)
+    now, made, waits, homes = frappe.utils.now_datetime(), [], rules.waits(kind), []
     for user in sorted({u for u in users if u and u not in ('Guest', 'Administrator', frappe.session.user)}):
         key = rules.record_key(kind, doctype, name, user)
         again = {'open_key': key} if waits else {'record_key': key, 'state': state or ''}
@@ -81,6 +81,7 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
                 state=state or '', site=site, waiting_since=now, deadline=deadline, record_key=key,
                 open_key=key if waits else None, resolved_at=None if waits else now, **told)).insert(
                     ignore_permissions=True).name)
+            homes.append(user)
         except frappe.UniqueValidationError:
             continue  # the same event arrived twice at the same moment; the other one sends it
     if waits:
@@ -88,6 +89,8 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
         for record in made:
             frappe.enqueue(JOB + 'deliver', queue=_queue(), enqueue_after_commit=True,
                            job_id=_job_id(record), deduplicate=True, records=[record])
+        if made:
+            _home_changed(homes)
     return made
 
 
@@ -99,6 +102,16 @@ def _queue():
     """The phone channel's queue (P299, S4): `push` once the site has a worker for it, `short` until then."""
     from erpnext_drive_integrations.mobile_push import sender
     return sender.queue()
+
+
+def _home_changed(users, doctype=None, name=None):
+    """The phone app's home shows what waits (phone_app/home.py): these people's kept answers are dropped, and with
+    a decided document (`doctype`, `name`) its requester's too. It never stops the service: a failure is logged."""
+    try:
+        from erpnext_drive_integrations.phone_app import home
+        home.changed(list(users) + (home.requesters(doctype, name) if doctype else []))
+    except Exception as error:
+        frappe.log_error('App home not refreshed', f'{type(error).__name__} ({doctype or "records"})')
 
 
 def deliver(records, text=None):
@@ -296,6 +309,9 @@ def _close(rows, doctype, name):
         # P299 review: the channel as it is now (a locking read), not this request's earlier picture of it: a send
         # job that finished meanwhile wrote it, and one still sending finds the record closed and removes the alert
         row.channel = frappe.db.get_value(RECORD, row.name, 'channel', for_update=True)
+    if rows:
+        # The requester's home too: the decision moves their counts and lists.
+        _home_changed([row.user for row in rows], doctype, name)
     # P299: also a record still being tried: its first try may have reached Google with the answer lost
     # and one claimed by a send job (`sending`): the job may have died after Google took the alert
     phones = [row.user for row in rows if row.channel in rules.ON_PHONE or row.channel == rules.SENDING]
@@ -326,6 +342,7 @@ def forget(user):
     now = frappe.utils.now_datetime()
     for name in frappe.get_all(RECORD, filters=_open(user=user), pluck='name'):
         frappe.db.set_value(RECORD, name, {'resolved_at': now, 'open_key': None}, update_modified=False)
+    _home_changed([user])
 
 
 def state_now(doctype, name):

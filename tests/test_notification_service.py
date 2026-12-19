@@ -10,6 +10,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,9 @@ fake._ = lambda s: s
 fake.UniqueValidationError = Duplicate
 fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
 sys.modules['frappe'] = fake
+# P297: the phone app's home is dropped by the notification service; its own tests are in test_app_home.py.
+sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(
+    changed=lambda users=None: None, requesters=lambda doctype, name: [])
 phone = types.ModuleType('erpnext_drive_integrations.mobile_push.sender')
 chat = types.ModuleType('erpnext_drive_integrations.chat_rooms.sync')
 sys.modules[phone.__name__], sys.modules[chat.__name__] = phone, chat
@@ -561,6 +565,21 @@ class Decided(unittest.TestCase):
         still = sorted(r.reference_name for r in site.records.values() if r.resolved_at is None)
         self.assertEqual(still, ['PO-2', 'T-1'])
 
+    def test_the_hourly_run_finishes_when_the_app_home_fails_p297(self):
+        # A document type that is gone (or any fault of the phone app's home) never stops closing and reminding.
+        site = Site(phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {}})
+        decide(site, ['pm@x'], 'PO-3')   # its document, and its type, are gone
+        site.commit()
+        home = sys.modules['erpnext_drive_integrations.phone_app.home']
+        logged = []
+        fake.log_error = lambda *a: logged.append(a[0])
+        with mock.patch.object(home, 'requesters', side_effect=LookupError('DocType Purchase Order not found')):
+            self.assertEqual(service.heal(), 1)
+            service.remind()
+        self.assertEqual(logged, ['App home not refreshed'])
+        self.assertIsNotNone(site.record('pm@x')[0].resolved_at)
+
 
 class Reminders(unittest.TestCase):
     def waiting(self):
@@ -885,6 +904,11 @@ class WhatWaitsForMe(unittest.TestCase):
             'the things, oldest first, each with the mark its alert carried and the Desk link (P118)')
         self.assertEqual(answer['items'][0]['mark'], site.pushes[0][3]['pm@x'])
         self.assertNotIn('other@x', json.dumps(answer), 'nobody else who waits')
+        # P297 (MD, 18 December 2026): the locked phone's send-only token reads the count and the marks, nothing else.
+        from erpnext_drive_integrations.custom_hr import send_token
+        with mock.patch.object(send_token, 'in_use', return_value=True):
+            self.assertEqual(api.waiting(), {'count': 3, 'items': [{'mark': item['mark']} for item in answer['items']]})
+        self.assertEqual(api.waiting(), answer, 'the open app still gets everything')
         fake.session.user = 'nobody@x'
         self.assertEqual(api.waiting(), {'count': 0, 'waiting_since': None, 'longest_wait_hours': 0,
                                          'nearest_deadline': None, 'kinds': [], 'sites': [], 'items': []})

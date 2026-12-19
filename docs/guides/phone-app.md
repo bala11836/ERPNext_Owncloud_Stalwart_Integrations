@@ -114,12 +114,30 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   (late save); an approved leave is cancelled by the leave approver or HR. Own check-ins are read by month and the
   team sheet in pages of 500, so nothing needs the web because of a size limit.
 
+- **The home in one answer** (P297, 19 December 2026): on opening, and when the server says its home changed, the
+  app asks `app_home` once instead of Cockpit's cards, each count, the Inbox and the bell separately. Every part
+  comes from the call the app used before, run as the person, so the business system's permissions decide as
+  before; only a count carries a figure there (any other card, an amount, the app reads itself). The Inbox and the
+  bell are kept per person in the system's own cache for at most 60 seconds and dropped at once when they change:
+  a decision waiting or closed (the notification service), a bell notice, notices marked read in the app. A decision
+  also drops the requester's: the document's maker and, when it has an employee (leave entered by HR), that
+  employee's user. Cockpit's counts are kept 10 seconds and not dropped by changes, so a morning of check-ins does
+  not recompute everyone's home; they are at most 10 seconds old. The app sends the versions it holds and gets back
+  only the parts that changed. When a person's home is dropped, their phone gets a data message `home_changed` that
+  carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
+  window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
+  marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
+  decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
+  app.
+
 ## 5. In the code
 
 - **Server:** `custom_hr/api.py` (`bootstrap`), `custom_hr/contract.py` (the fingerprint, tested by
   `tests/test_mobile_contract.py`), `custom_hr/handshake.py` (version and clock), `custom_hr/request_log.py`
   (`once`, `request_status`), `custom_hr/face_phone.py` (attestation, the face part), `portal/native_app.py` and
-  `portal/mobile.py` (the OAuth client, the app link, the token gate), `mobile_push/` (alerts).
+  `portal/mobile.py` (the OAuth client, the app link, the token gate), `mobile_push/` (alerts), `phone_app/home.py`
+  (`app_home`, tested by `tests/test_app_home.py`).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
   `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks

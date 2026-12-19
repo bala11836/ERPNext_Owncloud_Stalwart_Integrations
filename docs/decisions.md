@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
+
+- **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
+  Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
+  with a version; the phone sends the versions it holds and gets only the changed parts. The Inbox and the bell are
+  kept per person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed
+  them (the notification service's records for their people, and on a decision also the requester's: the
+  document's maker and its employee's user, for leave entered by HR; a bell notice for its person; notices marked
+  read in the app). Cockpit's counts are kept 10 seconds and never dropped for everyone (review, 19 December 2026:
+  the morning's check-ins would otherwise recompute every home). A drop sends the person's phone a data message
+  `home_changed` with no other field, at normal priority (it shows nothing), at most once every 10 seconds; a
+  change inside that window gets one more message at the next minute's run. Only a count carries a figure here, so
+  no amount is kept in the cache. The send-only token may not call it; it may call the Inbox's `waiting`
+  (MD, 18 December 2026: the locked phone's background check reads the waiting count and ids only), which under
+  that token answers only `{count, items: [{mark}]}`. Additive: the contract adds a call, older apps keep working, no minimum raised.
+- **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a
+  busy server or a weak signal; one cached answer and a message when it changes make the app current when opened.
+  Every part is the call the app already used, run as the person, so no new permission logic exists and no business
+  data leaves the business system.
+- **Where:** `phone_app/home.py`, `phone_app/api.py`, `phone_app/hooks.py`, `notifications/service.py`,
+  `custom_hr/send_token.py`, `custom_hr/contract.py`; guide [phone app](guides/phone-app.md) ("The home in one
+  answer"); tests `tests/test_app_home.py`.
+
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous

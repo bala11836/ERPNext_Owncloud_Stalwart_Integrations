@@ -3,6 +3,12 @@
 **Status:** draft, applies when released (P233; built and tried on virtual PCs, 13 December 2026) · **Owner of this
 SOP:** operator · **Last reviewed:** 13 December 2026
 
+> **P296 (owner, 18 December 2026):** the line **"Erase this PC and install the thin client only"** is on the stick's
+> start menu (our own menu: Space while the stick starts, then Enter on "Started from: USB stick"; on an old BIOS PC
+> Space opens it at once), on UEFI and BIOS PCs, whenever a PC disk has something on it. It is not shown on a blank PC
+> ("Install the thin client on this PC" takes the whole disk there, with the same screens) and never on a start from the
+> PC's own disk. The screens and the two ERASE confirmations are unchanged.
+
 ## Purpose
 
 An old office PC that runs the kiosk well (for example a Windows 7 PC from around 2010 on an MBR disk) is turned into a
@@ -40,8 +46,10 @@ wrong").
 
 1. Plug the stick into the PC and start it from the stick (an old BIOS PC: USB first in the BIOS setup's boot order,
    see "An old BIOS PC" in the [thin-client image SOP](thin-client-image.md)).
-2. Hold **Space** while the stick starts (every PC since P249; on an old BIOS PC **Shift** or Esc work too) and choose
-   **"Erase this PC and install the thin client only"**.
+2. Hold **Space** while the stick starts, press Enter on "Started from: USB stick" (on an old BIOS PC the start menu
+   opens at once) and choose **"Erase this PC and install the thin client only"** (after "Install the thin client on this
+   PC", or, when the thin client is installed on the PC, after the Remove lines). On a blank disk the line is "Install
+   the thin client on this PC" instead: the same screens, under that title.
 3. The screen shows the stick's version and its image check ("verified" is expected; "unverified" means the PC starts
    unchecked until its first update online: carry on only if no current stick is at hand).
 4. The screen lists the PC's **internal** disks only (the stick and every USB disk are never listed): each with its

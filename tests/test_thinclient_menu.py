@@ -1,0 +1,634 @@
+"""The start menu (P296; owner, 18 December 2026: "agreed, add both to next update", the texts agreed the same day):
+Space while the PC starts shows ONE line saying where the PC started from; Enter opens our own menu (thinclient-menu)
+in that same start, with only the lines that apply; the tools run there; "Update the installed thin client from this
+stick" writes the stick's version into the installed thin client, which takes it at its next start.
+
+Written with AI assistance (Claude Code)."""
+import contextlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / 'integrations' / 'thinclient'
+SBIN = MODULE / 'rootfs/usr/local/sbin'
+LIB = MODULE / 'rootfs/usr/local/lib/thinclient'
+UNITS = MODULE / 'rootfs/etc/systemd/system'
+GENERATOR = MODULE / 'rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator'
+sys.path.insert(0, str(LIB))
+import tcothers  # noqa: E402
+
+WIN = 'aaaaaaaa-1111-2222-3333-444444444444'
+LNX = 'cccccccc-1111-2222-3333-444444444444'
+TCP = 'dddddddd-1111-2222-3333-444444444444'
+
+AGREED = {
+    'Started from: USB stick', 'Started from: this PC (installed thin client)',
+    'Thin client', 'Thin client (from this stick)', 'Thin client (installed on this PC)',
+    'Check this PC', 'Install the thin client on this PC', 'Update the installed thin client from this stick',
+    'Reset this thin client', 'Reset the installed thin client', 'Remove the installed thin client',
+    'Remove {} (keep the thin client)', 'Make a new stick', 'Erase this PC and install the thin client only',
+    "A thin-client stick is plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu "
+    '(usually F12).',
+    "Updating the installed thin client from this stick… Don't remove the stick.",
+    'Done. The new version starts at the next restart. Press Enter to restart.',
+    'The update did not work. The installed thin client was not changed. Press Enter to go back.',
+    'This could not be started. Nothing was changed. Press Enter to go back.',
+}
+
+
+def load_menu(name='thinclient-menu'):
+    sys.dont_write_bytecode = True   # never a compiled copy in the folder that is copied into the image
+    os.environ['THINCLIENT_LIB'] = str(LIB)
+    module_name = name.replace('-', '_') + '_p296_test'
+    loader = importlib.machinery.SourceFileLoader(module_name, str(SBIN / name))
+    spec = importlib.util.spec_from_loader(module_name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def part(path, **kw):
+    out = {'path': path, 'type': 'part', 'label': '', 'partlabel': '', 'parttype': '', 'fstype': '', 'partuuid': '',
+           'uuid': '', 'mountpoints': [None]}
+    out.update(kw)
+    return out
+
+
+def disk(path, *children, rm=False, tran='nvme', pttype='gpt'):
+    return {'path': path, 'type': 'disk', 'rm': rm, 'tran': tran, 'pttype': pttype, 'children': list(children)}
+
+
+def stick(path='/dev/sdb'):
+    return disk(path, part(path + '1', label='TC_EFI'), part(path + '2', label='TC_A'), part(path + '3', label='TC_B'),
+                part(path + '4', label='TC_DATA'), rm=True, tran='usb')
+
+
+def desktop_pc():
+    return disk('/dev/nvme0n1', part('/dev/nvme0n1p1', parttype=tcothers.ESP_TYPE, partuuid=TCP),
+                part('/dev/nvme0n1p3', fstype='ntfs', partuuid=WIN),
+                part('/dev/nvme0n1p5', fstype='vfat', label='TC_DATA', uuid='ABCD-1234'))
+
+
+def system(name, kind='windows', key=WIN, ident=''):
+    return {'name': name, 'kind': kind, 'key': key, 'id': ident, 'disk': desktop_pc()}
+
+
+def found(case='stick', **kw):
+    out = {'case': case, 'uefi': True, 'others': [], 'installed': None, 'state': {}, 'newer': False,
+           'stick_in': False, 'blank': False, 'used': True, 'running': '/dev/sdb'}
+    out.update(kw)
+    return out
+
+
+SETUP = {'disk': desktop_pc(), 'layout': 'desktop',
+         'parts': {'TC_DATA': part('/dev/nvme0n1p5', label='TC_DATA', uuid='ABCD-1234')}}
+
+
+class TheLines(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_menu()
+
+    def texts(self, facts):
+        return [text for text, _ in self.mod.lines(facts)]
+
+    def test_only_the_agreed_texts(self):
+        texts = {value for name, value in vars(self.mod).items() if name.isupper() and isinstance(value, str)
+                 and (' ' in value) and not value.startswith(('/', 'thinclient'))}
+        texts |= set(self.mod.HEADING.values())
+        self.assertEqual(texts, AGREED)
+
+    def test_a_start_from_the_pcs_own_disk(self):
+        self.assertEqual(self.texts(found('disk', others=[system('Windows')])),
+                         ['Thin client', 'Windows', 'Reset this thin client', 'Make a new stick'])
+        self.assertEqual(self.texts(found('disk')), ['Thin client', 'Reset this thin client', 'Make a new stick'])
+        self.assertEqual(self.texts(found('disk', used=True)), self.texts(found('disk')), 'never erase on a disk start')
+        self.assertEqual(self.mod.HEADING['disk'], 'Started from: this PC (installed thin client)')
+
+    def test_a_stick_on_a_pc_with_nothing_installed(self):
+        self.assertEqual(self.texts(found(others=[system('Windows')])),
+                         ['Thin client (from this stick)', 'Windows', 'Check this PC',
+                          'Install the thin client on this PC', 'Erase this PC and install the thin client only',
+                          'Make a new stick'])
+        self.assertEqual(self.mod.lines(found())[2][1], ('tool', 'install'))
+        self.assertEqual(self.mod.lines(found())[3][1], ('tool', 'erase'))
+        # a blank PC: the install takes the whole disk, so no erase line (owner, 18 December 2026)
+        self.assertEqual(self.texts(found(used=False, blank=True)),
+                         ['Thin client (from this stick)', 'Check this PC', 'Install the thin client on this PC',
+                          'Make a new stick'])
+
+    def test_an_old_bios_pc_offers_the_install_on_a_blank_disk_and_the_erase_otherwise(self):
+        texts = self.texts(found(uefi=False))
+        self.assertNotIn('Install the thin client on this PC', texts)
+        self.assertIn('Erase this PC and install the thin client only', texts, 'the old-BIOS-PC way in')
+        menu = self.mod.lines(found(uefi=False, blank=True, used=False))
+        self.assertIn(('Install the thin client on this PC', ('tool', 'install-bios')), menu)
+        self.assertNotIn('Erase this PC and install the thin client only', [t for t, _ in menu])
+
+    def test_a_stick_on_a_pc_with_the_thin_client_installed(self):
+        facts = found(installed=SETUP, newer=True, others=[system('Windows'), system('Linux', 'linux', LNX)])
+        self.assertEqual(self.texts(facts),
+                         ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Windows', 'Linux',
+                          'Check this PC', 'Update the installed thin client from this stick',
+                          'Reset the installed thin client', 'Remove the installed thin client',
+                          'Remove Windows (keep the thin client)', 'Remove Linux (keep the thin client)',
+                          'Erase this PC and install the thin client only', 'Make a new stick'])
+        facts['newer'] = False
+        self.assertNotIn('Update the installed thin client from this stick', self.texts(facts), 'only when newer')
+        facts['others'] = []
+        self.assertEqual(self.texts(facts),
+                         ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Check this PC',
+                          'Reset the installed thin client', 'Remove the installed thin client',
+                          'Erase this PC and install the thin client only', 'Make a new stick'])
+
+    def test_the_stick_notice_shows_on_a_disk_start_only(self):
+        self.assertEqual(self.mod.notice(found('disk', stick_in=True)), self.mod.STICK_IN)
+        self.assertEqual(self.mod.notice(found('disk')), '')
+        self.assertEqual(self.mod.notice(found('stick', stick_in=True)), '')
+
+
+class WhatThePCHas(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_menu()
+        self.cmd = Path(tempfile.mkdtemp()) / 'cmdline'
+        self.cmd.write_text('boot=live tc_slot=A\n', encoding='utf-8')
+        self.mod.CMDLINE = str(self.cmd)
+
+    def test_where_the_pc_started(self):
+        devs = [stick(), desktop_pc()]
+        self.assertEqual(self.mod.started_case(devs, '/dev/sdb'), 'stick')
+        self.assertEqual(self.mod.started_case(devs, '/dev/nvme0n1'), 'disk', 'a disk written with the stick layout')
+        self.assertEqual(self.mod.started_case(devs, ''), 'stick', 'not known: a stick')
+        self.cmd.write_text('boot=live tc_route=desktop tc_slot=A\n', encoding='utf-8')
+        self.assertEqual(self.mod.started_case(devs, ''), 'disk')
+
+    def test_the_installed_thin_client_is_found_on_the_pcs_own_disks_only(self):
+        setup = self.mod.installed_setup([stick(), desktop_pc()], '/dev/sdb')
+        self.assertEqual((setup['disk']['path'], setup['layout']), ('/dev/nvme0n1', 'desktop'))
+        layout = disk('/dev/sda', part('/dev/sda1', label='TC_EFI'), part('/dev/sda2', label='TC_A'),
+                      part('/dev/sda3', label='TC_B'), part('/dev/sda4', label='TC_DATA'), tran='sata')
+        self.assertEqual(self.mod.installed_setup([stick(), layout], '/dev/sdb')['layout'], 'disk')
+        self.assertIsNone(self.mod.installed_setup([stick(), stick('/dev/sdc')], '/dev/sdb'), 'another stick: no')
+        self.assertIsNone(self.mod.installed_setup([layout], '/dev/sda'), 'never the disk this start came from')
+
+    def test_a_plugged_in_stick(self):
+        self.assertTrue(self.mod.stick_plugged_in([desktop_pc(), stick()], '/dev/nvme0n1'))
+        self.assertFalse(self.mod.stick_plugged_in([desktop_pc(), disk('/dev/sdc', rm=True, tran='usb')],
+                                                   '/dev/nvme0n1'), 'a USB disk that is not a thin-client stick')
+
+    def test_a_blank_disk(self):
+        self.assertTrue(self.mod.used_disk([desktop_pc()]))
+        self.assertFalse(self.mod.used_disk([disk('/dev/sda', pttype='', tran='sata'), stick()]), 'a stick: never')
+        self.assertTrue(self.mod.blank_disk([disk('/dev/sda', pttype='', tran='sata')]))
+        self.assertFalse(self.mod.blank_disk([desktop_pc()]))
+        self.assertFalse(self.mod.blank_disk([disk('/dev/sdc', pttype='', rm=True, tran='usb')]), 'never a stick')
+
+    def test_newer(self):
+        self.assertTrue(self.mod.newer('20261218', '20261216'))
+        self.assertTrue(self.mod.newer('20261218.2', '20261218.1'))
+        self.assertFalse(self.mod.newer('20261216', '20261216'))
+        self.assertFalse(self.mod.newer('20261216', '20261218'))
+        self.assertFalse(self.mod.newer('20261218', ''), 'an installed version not read is never overwritten')
+
+
+class Tools(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_menu()
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / 'cmdline').write_text('boot=live quiet tc_slot=A tc_loader=grub-pc tc_menu=1 tc_wait=5\n')
+        self.mod.CMDLINE = str(self.root / 'cmdline')
+        self.mod.TOOL_CMDLINE = str(self.root / 'tool-cmdline')
+
+    def run_tool(self, facts, action):
+        calls = []
+
+        def fake(command, **kw):
+            calls.append((command, kw.get('env') or {}))
+            return subprocess.CompletedProcess(command, 0)
+        with mock.patch.object(self.mod.subprocess, 'run', fake):
+            result = self.mod.run_tool(facts, action)
+        return result, calls
+
+    def test_a_tool_runs_here_with_its_mode(self):
+        result, calls = self.run_tool(found(), ('tool', 'makestick'))
+        self.assertEqual(result, 0)
+        self.assertEqual(calls[0][0], [self.mod.INSTALL])
+        line = (self.root / 'tool-cmdline').read_text()
+        self.assertEqual(line, 'boot=live quiet tc_slot=A tc_loader=grub-pc tc_mode=makestick '
+                               'systemd.unit=thinclient-install.target\n')
+        self.assertEqual(calls[0][1]['THINCLIENT_CMDLINE'], str(self.root / 'tool-cmdline'))
+
+    def test_reset_the_installed_thin_client_names_its_tc_data_and_its_title(self):
+        _, calls = self.run_tool(found(installed=SETUP), ('tool', 'reset-installed'))
+        self.assertIn(' tc_mode=reset systemd.unit=thinclient-install.target tc_data=ABCD-1234',
+                      (self.root / 'tool-cmdline').read_text())
+        self.assertEqual(calls[0][1]['THINCLIENT_SCREEN_TITLE'], 'Reset the installed thin client')
+        bad = dict(SETUP, parts={'TC_DATA': part('/dev/x', uuid='')})
+        self.assertEqual(self.run_tool(found(installed=bad), ('tool', 'reset-installed')), ('refused', []))
+
+    def test_remove_windows_and_the_bios_install(self):
+        self.run_tool(found(), ('tool', 'remove-os', system('Windows')))
+        self.assertIn(f'tc_mode=remove systemd.unit=thinclient-install.target tc_os={WIN}',
+                      (self.root / 'tool-cmdline').read_text())
+        _, calls = self.run_tool(found(uefi=False, blank=True), ('tool', 'install-bios'))
+        self.assertIn('tc_mode=erase', (self.root / 'tool-cmdline').read_text())
+        self.assertEqual(calls[0][1]['THINCLIENT_SCREEN_TITLE'], 'Install the thin client on this PC')
+        _, calls = self.run_tool(found(), ('tool', 'erase'))   # its own screens and title, unchanged
+        self.assertIn('tc_mode=erase systemd.unit=thinclient-install.target', (self.root / 'tool-cmdline').read_text())
+        self.assertNotIn('THINCLIENT_SCREEN_TITLE', calls[0][1])
+
+    def test_the_screens_take_only_their_agreed_titles(self):
+        reset = (SBIN / 'thinclient-reset').read_text(encoding='utf-8')
+        self.assertIn("TITLES = ('Reset this thin client', 'Reset the installed thin client')", reset)
+        erase = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
+        self.assertIn("TITLES = ('Erase this PC and install the thin client only', 'Install the thin client on this "
+                      "PC')", erase)
+        for text in (reset, erase):
+            self.assertIn('(title if title in TITLES else TITLES[0])', text)
+
+    def test_the_thin_client_starts_in_this_start(self):
+        mark = self.root / 'mark'
+        mark.write_text('how=sdboot\n')
+        self.mod.MARK = str(mark)
+        with mock.patch.object(self.mod.subprocess, 'run') as run:
+            self.assertEqual(self.mod.start_thin_client(), 0)
+        self.assertFalse(mark.exists(), 'the thin client\'s units check the mark')
+        run.assert_called_once_with(['systemctl', '--no-block', 'isolate', 'graphical.target'])
+
+    def test_without_the_mark_nothing_shows(self):
+        self.mod.MARK = str(self.root / 'none')
+        self.assertEqual(self.mod.main(), 2)
+
+
+LISTING = ('BootOrder: 0003,0000\n'
+           f'Boot0000* Windows Boot Manager\tHD(1,GPT,{TCP},0x800,0x32000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)\n'
+           f'Boot0003* Thin Client\tHD(1,GPT,{TCP},0x800,0x32000)/File(\\EFI\\thinclient\\shimx64.efi)\n'
+           f'Boot0005* ubuntu\tHD(1,GPT,{TCP},0x800,0x32000)/File(\\EFI\\ubuntu\\shimx64.efi)\n')
+
+
+class StartedOnce(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_menu()
+
+    def start(self, facts, action, listing=LISTING):
+        calls = []
+        with mock.patch.object(self.mod, 'efibootmgr', side_effect=lambda args: calls.append(args) or listing), \
+                mock.patch.object(self.mod.subprocess, 'run') as run:
+            result = self.mod.start_once(facts, action)
+        return result, calls, run
+
+    def test_windows_linux_and_the_installed_thin_client_through_the_firmware(self):
+        result, calls, run = self.start(found(), ('system', system('Windows')))
+        self.assertEqual((result, calls[-1]), (0, ['-n', '0000']))
+        run.assert_called_once_with(['systemctl', 'reboot'])
+        _, calls, _ = self.start(found(), ('system', system('Linux', 'linux', LNX, 'ubuntu')))
+        self.assertEqual(calls[-1], ['-n', '0005'])
+        _, calls, _ = self.start(found(installed=SETUP), ('installed',))
+        self.assertEqual(calls[-1], ['-n', '0003'])
+
+    def test_no_entry_is_refused_and_nothing_restarts(self):
+        result, calls, run = self.start(found(), ('system', system('Windows')), listing='BootOrder: 0001\n')
+        self.assertEqual(result, 'refused')
+        self.assertEqual(calls, [['-v']])
+        run.assert_not_called()
+
+    def test_an_old_bios_pc_asks_the_sticks_grub(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / 'EFI/debian').mkdir(parents=True)
+        self.mod.write_state(str(root / 'EFI/debian/grubenv'), {'slot': 'A'})
+
+        @contextlib.contextmanager
+        def mounted(device, rw=False):
+            yield str(root)
+        with mock.patch.object(self.mod, 'mounted', mounted), \
+                mock.patch.object(self.mod.tcown, 'own_partition', return_value=str(root)), \
+                mock.patch.object(self.mod.subprocess, 'run'):
+            self.assertEqual(self.mod.start_once(found(uefi=False), ('installed',)), 0)
+        state = self.mod.read_state(str(root / 'EFI/debian/grubenv'))
+        self.assertEqual(state, {'slot': 'A', 'tc_once': 'own'})
+        self.assertEqual(os.path.getsize(root / 'EFI/debian/grubenv'), 1024)
+        self.assertEqual(self.mod.start_once(found('disk', uefi=False), ('system', system('Windows'))), 'refused')
+
+
+class UpdateFromTheStick(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_menu()
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        medium = self.root / 'medium'
+        (medium / 'live').mkdir(parents=True)
+        for name, blob in (('vmlinuz', b'k2'), ('initrd.img', b'i2'), ('live/filesystem.squashfs', b's2'),
+                           ('latest.json', b'{}'), ('latest.json.sig', b'sig'), ('boot.tar', b'b'),
+                           ('install.tar', b't'), ('version', b'v2\n')):
+            (medium / name).write_bytes(blob)
+        self.mod.MEDIUM = str(medium)
+        self.devices = {}
+        self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
+
+        @contextlib.contextmanager
+        def mounted(device, rw=False):
+            folder = self.root / 'parts' / device.strip('/').replace('/', '_')
+            folder.mkdir(parents=True, exist_ok=True)
+            yield str(folder)
+        self.mounted = mounted
+        real_run = self.mod.run
+
+        def run(command, check=True):
+            if command[0] == self.mod.VERIFY_SLOT:
+                self.checked = command
+                return self.verify
+            return real_run(command, check)
+        self.patches = [mock.patch.object(self.mod, 'mounted', mounted), mock.patch.object(self.mod, 'run', run)]
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def folder(self, device):
+        return self.root / 'parts' / device.strip('/').replace('/', '_')
+
+    def desktop(self, state):
+        data = self.folder('/dev/nvme0n1p5')
+        (data / 'live').mkdir(parents=True)
+        (data / 'live/version').write_text('v1\n')
+        (data / 'live-b').mkdir()
+        (data / 'live-b/old').write_text('x')
+        return found(installed=SETUP, state=state, newer=True)
+
+    def test_a_desktop_gets_the_version_in_its_idle_folder_and_the_mark(self):
+        facts = self.desktop({'slot': 'A', 'version_a': 'v1'})
+        self.assertTrue(self.mod.update_installed(facts))
+        data = self.folder('/dev/nvme0n1p5')
+        self.assertEqual(sorted(os.listdir(data / 'live-b')), ['boot.tar', 'filesystem.squashfs', 'initrd.img',
+                                                               'latest.json', 'latest.json.sig', 'version', 'vmlinuz'])
+        self.assertEqual((data / 'live-b/version').read_text(), 'v2\n')
+        self.assertEqual((data / 'live/version').read_text(), 'v1\n', 'the running version is not touched')
+        mark = json.loads((data / 'update-staged.json').read_text())
+        self.assertEqual((mark['version'], mark['slot']), ('v2', 'B'))
+        self.assertEqual(self.checked[1:], ['check', str(data / 'live-b'), str(data / 'live-b/filesystem.squashfs')])
+
+    def test_the_stick_layout_on_a_pc_disk(self):
+        layout = {'disk': disk('/dev/sda'), 'layout': 'disk',
+                  'parts': {n: part(f'/dev/sda{i}', label=n) for i, n in
+                            enumerate(('TC_EFI', 'TC_A', 'TC_B', 'TC_DATA'), 1)}}
+        facts = found(installed=layout, state={'slot': 'B', 'version_b': 'v1'}, newer=True)
+        self.assertTrue(self.mod.update_installed(facts))
+        slot = self.folder('/dev/sda2')
+        self.assertEqual((slot / 'live/filesystem.squashfs').read_bytes(), b's2')
+        self.assertTrue((slot / 'install.tar').exists())
+        mark = json.loads((self.folder('/dev/sda4') / 'update-staged.json').read_text())
+        self.assertEqual((mark['version'], mark['slot']), ('v2', 'A'))
+
+    def test_nothing_is_marked_when_it_does_not_work(self):
+        facts = self.desktop({'slot': 'A', 'version_a': 'v1', 'trial': 'B'})
+        self.assertFalse(self.mod.update_installed(facts), 'one trial at a time')
+        self.verify = subprocess.CompletedProcess([], 3, 'refused a file does not match\n', '')
+        facts['state'] = {'slot': 'A'}
+        self.assertFalse(self.mod.update_installed(facts))
+        self.assertFalse((self.folder('/dev/nvme0n1p5') / 'update-staged.json').exists())
+        facts['newer'] = False
+        self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
+        self.assertFalse(self.mod.update_installed(facts), 'never an older or the same version')
+
+    def test_the_screens(self):
+        shown = []
+        with mock.patch.object(self.mod, 'show', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'wait_enter', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'update_installed', return_value=False):
+            self.assertEqual(self.mod.do_update(found(installed=SETUP), 'h'), 'back')
+        self.assertEqual(shown, [self.mod.UPDATING, self.mod.UPDATE_FAILED])
+        shown.clear()
+        with mock.patch.object(self.mod, 'show', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'wait_enter', lambda h, t: shown.append(t)), \
+                mock.patch.object(self.mod, 'update_installed', return_value=True), \
+                mock.patch.object(self.mod, 'efibootmgr', return_value=LISTING) as fw, \
+                mock.patch.object(self.mod.subprocess, 'run') as run:
+            self.assertEqual(self.mod.do_update(found(installed=SETUP), 'h'), 0)
+        self.assertEqual(shown, [self.mod.UPDATING, self.mod.UPDATED])
+        fw.assert_called_with(['-n', '0003'])
+        run.assert_called_once_with(['systemctl', 'reboot'])
+
+
+class TheStagedVersion(unittest.TestCase):
+    """thinclient-stick staged: the installed thin client's next start takes the version written from a stick."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        cmd = self.root / 'cmdline'
+        cmd.write_text('boot=live tc_route=desktop tc_data=ABCD-1234 tc_slot=A\n')
+        os.environ['THINCLIENT_CMDLINE'] = str(cmd)
+        os.environ['THINCLIENT_LIB'] = str(LIB)
+        loader = importlib.machinery.SourceFileLoader('thinclient_stick_staged_test', str(SBIN / 'thinclient-stick'))
+        spec = importlib.util.spec_from_loader('thinclient_stick_staged_test', loader)
+        self.mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(self.mod)
+        self.mod.CMDLINE = str(cmd)
+        self.data = self.root / 'TC_DATA'
+        (self.data / 'live-b').mkdir(parents=True)
+        (self.data / 'live-b/version').write_text('v2\n')
+        self.mod.write_state(str(self.data / 'grubenv'), {'slot': 'A', 'version_a': 'v1'})
+
+        @contextlib.contextmanager
+        def mounted(label, rw=True):
+            yield str(self.data)
+        for name, value in (('mounted', mounted), ('sd_sync', lambda: 0)):
+            patch = mock.patch.object(self.mod, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def staged(self, check=0, sealed=True):
+        (self.data / 'update-staged.json').write_text(json.dumps({'version': 'v2', 'slot': 'B'}))
+        result = subprocess.CompletedProcess([], check, 'verified v2\n', '')
+        with mock.patch.object(self.mod.subprocess, 'run', return_value=result) as run, \
+                mock.patch.object(self.mod, 'sealed_for_next', return_value=sealed):
+            code = self.mod.staged()
+        return code, run
+
+    def test_the_version_becomes_the_trial_and_the_pc_restarts(self):
+        code, run = self.staged()
+        self.assertEqual(code, 1)
+        state = self.mod.read_state(str(self.data / 'grubenv'))
+        self.assertEqual((state['trial'], state['tries'], state['version_b']), ('B', '2', 'v2'))
+        self.assertFalse((self.data / 'update-staged.json').exists(), 'used once')
+        run.assert_called_with(['systemctl', 'reboot'])
+
+    def test_a_slot_that_fails_its_check_or_its_seal_is_not_tried(self):
+        code, _ = self.staged(check=3)
+        self.assertEqual(code, 0)
+        self.assertNotIn('trial', self.mod.read_state(str(self.data / 'grubenv')))
+        code, _ = self.staged(sealed=False)
+        state = self.mod.read_state(str(self.data / 'grubenv'))
+        self.assertEqual((code, state['trial'], state['untried']), (0, '', 'B'))
+
+
+class TheWiring(unittest.TestCase):
+    def test_the_install_program_hands_over_to_the_menu(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / 'cmdline').write_text('boot=live tc_slot=A\n')
+        (root / 'mark').write_text('how=sdboot\n')
+        os.environ['THINCLIENT_CMDLINE'] = str(root / 'cmdline')
+        mod = load_menu('thinclient-install')
+        mod.CMDLINE, mod.MENU_MARK = str(root / 'cmdline'), str(root / 'mark')
+        with mock.patch.object(mod.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(mod.main(), 0)
+        run.assert_called_once_with([mod.MENU])
+        os.unlink(root / 'mark')
+        self.assertEqual(mod.main(), 2, 'no menu and no mode: nothing')
+
+    def test_the_units(self):
+        service = (UNITS / 'thinclient-install.service').read_text(encoding='utf-8')
+        self.assertIn('ConditionPathExists=|/run/thinclient-menu', service)
+        for name in ('thinclient-vault.service', 'thinclient-tailnet.service', 'thinclient-enrol.service',
+                     'thinclient-stick-update.timer', 'thinclient-stick-staged.service'):
+            self.assertIn('ConditionPathExists=!/run/thinclient-menu', (UNITS / name).read_text(encoding='utf-8'),
+                          name)
+        custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        self.assertIn('"$root/usr/local/sbin/thinclient-menu"', custom)
+        self.assertIn('thinclient-menu-generator', custom)
+        self.assertIn('systemctl enable thinclient-stick-staged.service', custom)
+
+    def test_the_installers_write_the_same_one_line_layout(self):
+        # 19 December 2026, Windows 11 virtual PC: before the thin client had ever started, Space showed the heading and
+        # "Windows" (the installer copied the bundle's Windows line). The bundle's esp-entries is empty now, and the
+        # installers' upgrade lines take the bundle's own words (no "(new version)", no "(GRUB)").
+        ps1 = (MODULE / 'windows/install-thinclient.ps1').read_text(encoding='utf-8')
+        sh = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        for text in (ps1, sh):
+            self.assertNotIn('(new version)', text)
+            self.assertNotIn('(GRUB)', text)
+        self.assertIn("(Sd-Entry $idle $uuid $version '')", ps1)
+        self.assertIn('sd_entry "$idle" "$uuid" "$version" \'\' >', sh)
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', build, 'the folder is still made')
+        lib = (LIB / 'tcsdboot.py').read_text(encoding='utf-8')
+        main = lib[lib.index('def main(argv):'):]
+        self.assertNotIn('windows_entry()', main, 'no Windows line in a new bundle')
+
+    def test_the_desktops_grub_menu_has_the_one_line_and_its_other_systems(self):
+        cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
+        code = '\n'.join(line for line in cfg.splitlines() if not line.lstrip().startswith('#'))
+        self.assertIn('set tcstarted="Started from: this PC (installed thin client)"', code)
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', code)
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1', code)
+        self.assertIn('tc_loader=grub-efi $tcmenu; then', code)
+        for old in ('Make a new stick', 'Reset this thin client', 'tc_mode=makestick', 'tc_mode=reset', '@NAME@'):
+            self.assertNotIn(old, code)
+        self.assertIn('menuentry "Windows" --id tc-other', code, 'the admin\'s "other" default still needs it')
+
+    def test_the_bios_menu_has_one_line_and_space_opens_ours(self):
+        cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
+        code = '\n'.join(line for line in cfg.splitlines() if not line.lstrip().startswith('#'))
+        self.assertIn('set tctitle="Started from: this PC (installed thin client)"', code)
+        self.assertIn('set tctitle="Started from: USB stick"', code)
+        self.assertIn('submenu "$tctitle" --hotkey " " {', code)
+        self.assertEqual(code.count('menuentry "'), 2, 'the line, and the way back while a version is on trial')
+        self.assertEqual(code.count('menuentry "$tctitle"'), 2)
+        body = code[code.index('submenu "$tctitle"'):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1', body, 'started by a key: our menu')
+        self.assertIn('tc_esp=$tcespid $tcmenu; then', code)
+        self.assertIn('if [ "$tc_once" = own ]; then\n  set tc_once=""\n  save_env tc_once', code)
+        for old in ('Erase this PC', 'Install on this PC', 'Make a new stick', 'Reset this', 'Check PC', 'tc_mode=',
+                    '@NAME@'):
+            self.assertNotIn(old, code)
+
+
+@unittest.skipUnless(shutil.which('sh'), 'needs a POSIX shell')
+class TheGenerator(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / 'efivars').mkdir()
+
+    def run_it(self, cmdline, shown=None, started=None, info=True, init=True):
+        (self.root / 'cmdline').write_text(cmdline + '\n')
+        (self.root / 'kmsg').write_text('')
+        (self.root / 'thinclient-menu').unlink(missing_ok=True)
+        for name in ('LoaderInfo', 'LoaderTimeInitUSec'):
+            path = self.root / 'efivars' / f'{name}-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
+            if (info if name == 'LoaderInfo' else init and shown is not None):
+                path.write_bytes(b'\x06\0\0\0' + 'x'.encode('utf-16-le') + b'\0\0')
+            elif path.exists():
+                path.unlink()
+        for name, value in (('LoaderTimeMenuUSec', shown), ('LoaderTimeExecUSec', started)):
+            path = self.root / 'efivars' / f'{name}-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'
+            if value is not None:
+                path.write_bytes(b'\x06\0\0\0' + f'{value}'.encode('utf-16-le') + b'\0\0')
+        env = dict(os.environ, PATH=getattr(self, 'path', os.environ.get('PATH', '')),
+                   TC_MENU_CMDLINE=(self.root / 'cmdline').as_posix(),
+                   TC_MENU_EFIVARS=(self.root / 'efivars').as_posix(), TC_MENU_RUN=self.root.as_posix(),
+                   TC_MENU_KMSG=(self.root / 'kmsg').as_posix())
+        subprocess.run(['sh', GENERATOR.as_posix(), 'n', (self.root / 'early').as_posix(), 'l'], env=env, check=True)
+        mark = self.root / 'thinclient-menu'
+        return mark.read_text() if mark.exists() else ''
+
+    def test_space_on_grub_opens_the_menu(self):
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_menu=1'), 'how=grub\n')
+        if os.name != 'nt':   # Git Bash makes no link to a path that is not there
+            self.assertTrue(os.path.lexists(self.root / 'early' / 'default.target'))
+
+    def test_a_shown_systemd_boot_screen_opens_it(self):
+        self.assertEqual(self.run_it('boot=live tc_slot=A', shown=1500000, started=4000000), 'how=sdboot\n')
+
+    def test_the_variable_is_read_without_a_seek(self):
+        # 19 December 2026, a debug virtual PC: efivarfs files cannot be seeked, and `tail -c +5 FILE` returned nothing
+        # ("Illegal seek"), so the menu never opened even with LoaderTimeMenuUSec there. Here every tail, head and dd
+        # given a file to open refuses as efivarfs does; the generator must read through a pipe.
+        bin_dir = self.root / 'bin'
+        bin_dir.mkdir()
+        for tool in ('tail', 'head', 'dd'):
+            real = shutil.which(tool)
+            if not real:
+                self.skipTest(f'no {tool}')
+            wrapper = bin_dir / tool
+            wrapper.write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in if=*) a=${a#if=} ;; esac\n'
+                               f'  if [ -f "$a" ]; then echo "{tool}: cannot seek: Illegal seek" >&2; exit 1; fi\n'
+                               f'done\nexec "{Path(real).as_posix()}" "$@"\n', newline='\n')
+            wrapper.chmod(0o755)
+        self.path = bin_dir.as_posix() + os.pathsep + os.environ.get('PATH', '')
+        self.assertEqual(self.run_it('boot=live tc_slot=A', shown=1500000, started=4000000), 'how=sdboot\n')
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=6000000), '',
+                         'LoaderTimeExecUSec read the same way')
+        self.assertIn('timed out after its 5 seconds', (self.root / 'kmsg').read_text())
+
+    def test_no_efivarfs_file_is_read_with_a_seek_anywhere(self):
+        import re
+        for path in (GENERATOR, MODULE / 'rootfs/usr/lib/live/boot/0032-thinclient-own-device'):
+            code = '\n'.join(line for line in path.read_text(encoding='utf-8').splitlines()
+                              if not line.lstrip().startswith('#'))
+            self.assertFalse(re.search(r'\b(tail|head|dd)\b[^|\n]*(EFIVARS|_TC_VARS|efivars)', code), path.name)
+            self.assertRegex(code, r'cat "\$\{?(EFIVARS|_TC_VARS)')
+
+    def test_it_says_why_in_the_log(self):
+        self.run_it('boot=live tc_slot=A tc_menu=1')
+        self.assertEqual((self.root / 'kmsg').read_text(), '<5>thinclient-menu-generator: the start menu opens (grub)\n')
+        self.run_it('boot=live tc_slot=A', init=False)
+        # 19 December 2026, the virtual PC: systemd-boot sets no times under a hypervisor
+        self.assertIn('systemd-boot set no times (a virtual machine: no clock)', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_slot=A', info=False)
+        self.assertIn('no systemd-boot variables', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=6000000)
+        self.assertIn('the screen timed out after its 5 seconds', (self.root / 'kmsg').read_text())
+        self.run_it('boot=live tc_mode=reset')
+        self.assertEqual((self.root / 'kmsg').read_text(), '', 'a tool\'s start says nothing')
+
+    def test_no_key_a_tool_or_a_timed_out_wait_do_not(self):
+        self.assertEqual(self.run_it('boot=live tc_slot=A'), '')
+        self.assertEqual(self.run_it('boot=live tc_mode=reset tc_menu=1'), '', 'a tool\'s start never')
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=6000000), '')
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=2000000), 'how=sdboot\n')
+
+
+if __name__ == '__main__':
+    unittest.main()

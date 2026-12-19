@@ -168,6 +168,29 @@ class TheNewStick(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_a_pcs_own_disk_gets_the_pc_disk_boot_screen_from_its_first_start(self):
+        # P296 (the virtual PC, 19 December 2026): erase-install's disk showed "Started from: USB stick" at its first
+        # start; the PC-disk heading and GRUB's tc_case are written with the disk now
+        disk = self.mod.efi_files(self.info, 'disk')['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', disk)
+        stick = self.mod.efi_files(self.info)['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: USB stick\n', stick)
+        self.assertEqual(self.mod.fresh_state('v9', 'disk')['tc_case'], 'disk')
+        self.assertNotIn('tc_case', self.mod.fresh_state('v9'))
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': False, 'tran': 'nvme'}]):
+            self.assertEqual(self.mod.target_case('/dev/nvme0n1'), 'disk')
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': True, 'tran': 'usb'}]):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=OSError):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=self.mod.Refused('lsblk -J failed')):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        self.assertIn("for rel, blob in efi_files(info, case).items():", text)
+        self.assertIn("fresh_state(info['version'], case)", text)
+        erase = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
+        self.assertIn("ms.write_stick(dev['path'], info, src, code, case='disk')", erase)
+
     def test_its_efi_partition_is_build_stick_sh_s_with_the_new_line(self):
         files = self.mod.efi_files(self.info)
         self.assertEqual(files['EFI/BOOT/BOOTX64.EFI'], b'shim')
@@ -175,8 +198,7 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/debian/grub.cfg'], b'loader')
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
-        self.assertEqual(entries, ['loader/entries/tc-l0-reset.conf', 'loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m3-erase.conf', 'loader/entries/tc-m4-install.conf', 'loader/entries/tc-m5-check.conf',
-                                   'loader/entries/tc-z1-good-A.conf'])
+        self.assertEqual(entries, ['loader/entries/tc-z1-good-A.conf'], 'P296: the tools are our own menu\'s')
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
@@ -302,22 +324,18 @@ class TheSource(unittest.TestCase):
 
 class TheMenus(unittest.TestCase):
     def test_a_stick_and_a_desktop_offer_it_never_as_the_default_and_without_a_slot(self):
+        # P296 (owner, 18 December 2026): the last line of our own start menu in every case, run in that same start
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        for facts in (menu_tests.found(), menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP)):
+            self.assertEqual(menu.lines(facts)[-1], ('Make a new stick', ('tool', 'makestick')))
+        with mock.patch.object(menu, 'cmdline', return_value='boot=live tc_slot=A tc_menu=1'):
+            self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
-        line = stick['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=makestick systemd.unit=thinclient-install.target',
-                      line)
-        self.assertNotIn('tc_slot=', line)
-        desk = tcsdboot.desktop_entries({'slot': 'B', 'trial': 'A'}, {'B': 'boot=live'}, 'Unformat', 'ABCD-1234')
-        line = desk['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-uuid/ABCD-1234 live-media-path=/live-b tc_route=desktop '
-                      'tc_data=ABCD-1234 tc_mode=makestick', line, 'the good slot, never the trial')
-        self.assertNotIn('tc_slot=', line)
-        self.assertFalse(re.match(tcsdboot.DEFAULT.replace('*', '.*'), 'tc-m0-makestick'))
-        grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
-        body = grub.split('menuentry "Make a new stick"')[1].split('\n}')[0]
-        self.assertIn('live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ tc_mode=makestick', body)
-        self.assertNotIn('tc_slot', body)
-        self.assertLess(grub.index('menuentry "@NAME@"'), grub.index('menuentry "Make a new stick"'))
+        self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
+            self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / name).read_text(encoding='utf-8'), name)
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

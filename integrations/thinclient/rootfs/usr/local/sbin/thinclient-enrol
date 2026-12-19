@@ -49,6 +49,7 @@ from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcdesks  # noqa: E402   (P295: a desk takes the PC's enrolment from its host)
 import tcenrol  # noqa: E402
 import tcnet  # noqa: E402   (P248: does the PC have a network, and which Wi-Fi adapters)
 import tcown  # noqa: E402   (P274: the partitions of the device this start came from)
@@ -284,6 +285,39 @@ def migrate(base):
     return True
 
 
+# ---------- a desk of a multi-desk PC (P295) ----------
+
+DESK_ENROL_WAIT = 120   # seconds a desk waits for its host's answer before it shows the first-start page as a PC would
+
+
+def from_host(base, wait=DESK_ENROL_WAIT):
+    """A desk VM (P281) of a Universal Client takes its PC's company from its host (owner, 18 December 2026: "approval
+    per desk is not necessary"): the host passes the enrolment it keeps, over the desk's channel, and the desk keeps it
+    in its own vault as the PC did, checked the same way (tcenrol.load). Returns True when it was kept."""
+    for path in (tcdesks.ENROL_FILE,):
+        remove(path)
+    open(tcdesks.ENROL_WANTED, 'w').close()
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and not os.path.exists(tcdesks.ENROL_FILE):
+        time.sleep(1)
+    got = read_json(tcdesks.ENROL_FILE, {}) or {}
+    remove(tcdesks.ENROL_FILE)
+    remove(tcdesks.ENROL_WANTED)
+    if not got or got.get('none'):
+        log('desk: the host passed no enrolment' + ('' if got else ' in time'))
+        return False
+    try:
+        import base64
+        data = base64.b64decode(got['bundle'], validate=True)
+        signature = base64.b64decode(got['signature'], validate=True) or None
+        tcenrol.store(base, data, signature, got['code'], got['server'], got['source'], None, now())
+    except (KeyError, ValueError, TypeError, OSError, tcenrol.EnrolError) as exc:
+        log(f'desk: the host\'s enrolment was not kept ({exc.__class__.__name__})')
+        return False
+    log('desk: the PC\'s enrolment taken from the host')
+    return True
+
+
 # ---------- start ----------
 
 def show_page(on):
@@ -351,6 +385,8 @@ def cmd_start():
     base, where = state_base()
     got = tcenrol.load(base, workdir())
     if got is None and migrate(base):
+        got = tcenrol.load(base, workdir())
+    if got is None and tcdesks.desk_number() and from_host(base):
         got = tcenrol.load(base, workdir())
     if got is None:
         show_page(True)

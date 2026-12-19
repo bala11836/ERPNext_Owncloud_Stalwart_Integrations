@@ -967,7 +967,8 @@ client](../sop/thin-client-approval.md).
 |:--|:--|
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): the disk list (`listed`, `refusal`, `held`), what is on each disk read-only (`systems`, `look_inside`, `found_in`), the words (`choose_kind`, `confirmed`), the erase (`quick_erase`, `full_erase`, `overwrite`), the boot entry (`firmware_entry`), the stick taken out (`wait_for_stick_out`); writes with `thinclient-make-stick`'s `write_stick`; started by `thinclient-install` for `tc_mode=erase`; `thinclient-stick`'s `fixed_disk` keeps an installed disk's partition table as written; tests `tests/test_thinclient_erase.py` |
 | `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): the facts (`firmware`, `storage`, `disks`, `virtualization`, `memory_mb`, `graphics`, `network`), the result (`decide`, `desk_count`, `screen_lines`), `check-pc.txt` on TC_DATA (`keep`); started by `thinclient-install` for `tc_mode=check`, exit 10 hands over to the install screens; tests `tests/test_thinclient_check_pc.py` (section 14) |
-| `rootfs/usr/local/sbin/thinclient-journal`, `rootfs/etc/systemd/system/thinclient-journal.service`, `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | The log kept across restarts on TC_DATA (P296, section 15); tests `tests/test_thinclient_journal.py` |
+| `rootfs/usr/local/sbin/thinclient-journal`, `rootfs/etc/systemd/system/thinclient-journal.service`, `rootfs/etc/systemd/journald.conf.d/thinclient.conf` | The log kept across restarts on TC_DATA (P296, section 15.1); tests `tests/test_thinclient_journal.py` |
+| `rootfs/usr/local/sbin/thinclient-menu`, `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`, `thinclient-stick` (`staged`) | The start menu (P296, section 15.2): the one line on the loader's screen, our menu's lines, the tools in the same start, the update from a stick; tests `tests/test_thinclient_menu.py` |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
@@ -1726,6 +1727,11 @@ test; it is never set on a thin client.
 
 ## 11. The start menu by how the PC started, and "Remove Windows from this PC" (P265, P266, P259, P270)
 
+> **Replaced by P296 (owner, 18 December 2026), from the update that carries it:** the start menu is our own program
+> and its lines and words are those of section 15 ("The start menu (P296)"). The tables below are kept as the record of
+> what images before P296 show. "Remove Windows from this PC" and its two ERASE warnings stay; the line now reads
+> "Remove Windows (keep the thin client)".
+
 The owner, 15 December 2026, with photos of an old PC installed on its own disk (it showed the stick's menu) and of an
 all-in-one next to Windows (its menu showed by itself at every start, with the old version and a company's name):
 "ok, agreed. add it to next update" for both tables below; "keep 'Thin Client'"; and for removing Windows: "this is such
@@ -2128,11 +2134,43 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   client only", from a stick). At its next start the PC checks itself (below). When every condition holds it becomes a
   host. First, monitor 1 shows the PC's own first-start page and then its approval code, labelled "This PC"; the admin
   approves it once in "Thin clients waiting". Then the host screen takes over: desk 1 appears on monitor 1 and desk 2 on
-  monitor 2 as soon as it is plugged in, each showing the first-start page of a new thin client. Each desk is set up
-  like any thin client: its company's server, its own approval code and approval, its own sign-in.
+  monitor 2 as soon as it is plugged in. ~~Each desk is set up like any thin client: its company's server, its own
+  approval code and approval, its own sign-in.~~ (replaced 18 December 2026 by P295, below) Each desk joins by itself
+  with a key the PC gets for it: no first-start page and no approval code on a desk; each desk has its own sign-in.
 - **A PC already installed on its disk** (enrolled and approved before P281): after the update it keeps its own
-  enrolment, private-network node and vault as the host ("This PC"), with no new approval; desk 1 and desk 2 are new
-  thin clients, each with its own first-start page and approval.
+  enrolment, private-network node and vault as the host ("This PC"), with no new approval; ~~desk 1 and desk 2 are new
+  thin clients, each with its own first-start page and approval~~ (replaced by P295) desk 1 and desk 2 join by
+  themselves. A desk that was approved with its own code before P295 keeps its node: it logs in again with the PC's
+  key, keeps its number and address, and is renamed `<PC>-d<N>`.
+- **The desks join without codes (P295; owner, 18 December 2026: "yes, build it for next update. purpose of approval is
+  to bind the usb.key. approval per desk is not necessary").** The approval binds the PC (its stick or its disk, sealed
+  to the PC); a new PC or a new stick still shows its one approval code. A desk never shows the approval page:
+  1. A desk with no node yet, whose node needs a new login (it expired or was deleted), or that joined before P295 under
+     a name of its own asks its PC over its channel for its key. A Universal Client's desk first asks for the PC's
+     enrolment, so it shows no first-start page either (the PC's company is the desk's company).
+  2. The PC asks the desks' keys service on the private network, through the sign-in gate (port 8088): "a key for my
+     desk N". The service knows the PC only by its private-network address, so a PC gets keys only for its own desks,
+     and only while it is an approved thin client that is not itself a desk.
+  3. The key is single-use, lasts 10 minutes and gives tag:thinclient only. The PC passes it to the desk once; the desk
+     keeps it in memory, joins with it under the name `<PC's name>-d<N>` and removes it. It is never logged.
+  4. The service finds the joined desk by its key and names it `<PC>-d<N>`; if the desk had another node before (its
+     disk was made anew), that node is deleted.
+  5. After each of its own joins and every hour the PC tells the service which desks it has. A desk it no longer has
+     (fewer desks, or the PC is no longer a host) is deleted; when the PC's own node is deleted or replaced (a new
+     stick), its desks are deleted at the service's next sweep (15 minutes).
+  While a desk waits for its key it shows what any thin client shows before it has joined; no new text.
+  - **Accepted (owner, 18 December 2026):** the service cannot see that a PC is really a host, so any approved thin
+    client may ask for up to 4 desk keys named after itself. Those nodes carry no more rights than the PC itself, and
+    its next report of its desks deletes the ones it does not have.
+  - **Order (owner, 18 December 2026):** the server side (the service, the gate's port 8088, the policy line) goes
+    live before the thin-client update that carries the desks' side.
+- **Host settings while the PC runs one desk (P295 fix, owner, 18 December 2026):** the PC keeps its host settings on
+  TC_DESKS every time its settings service applies them (`thinclient-host keep-settings`, also while it runs one
+  desk). Before, only the host service kept them, so a PC that ran one desk because of `host.desks_max: 1` or
+  `host.enabled: false` never saw them published back; now the next start decides with the newly published ones.
+  The PC fetches its settings every `settings_interval_minutes` (5 by default) and at each start; a start decides
+  its mode before that start's fetch. So after publishing the setting back, the desks return at the first restart
+  after the PC has fetched it (within the interval); a restart sooner than that needs one more restart.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -2181,12 +2219,14 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   monitor is the N-th port in port order (a built-in panel first), unless `host.seats` pins a port. Desk 1 always
   starts; desk N starts when its monitor is connected ("a desk with nothing connected takes no resources").
 - **Each desk is its own thin client:** the same system as the PC (the slot it runs, read-only: an update reaches
-  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment, approval, private-network
-  node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
+  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment (since P295 taken from the
+  PC), private-network node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
   (root only), so its vault (bound to its IDs: a VM has no TPM) and its private-network name are its own. Inside, the
   stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`). The
   desk tells the host only its version, that its first page is up, and that it is shutting down by itself (then the
-  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once.
+  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once. Since
+  P295 it also asks for its key (`{"join": "want"}`) and the PC's enrolment (`{"enrol": "want"}`), and the host answers
+  them on the same channel; nothing else crosses it.
 - **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
   host screen ignores all input).
 - **Keyboards are bound by a key press** (owner, 18 December 2026; replaces "a hub with a keyboard and a mouse takes a
@@ -2277,10 +2317,11 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
 | A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
-| Every desk's screens in host mode (sign-in, approval code, Desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| Every desk's screens in host mode (sign-in, Desk; since P295 no first-start page and no approval code on a desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| A desk waits for its key from the PC (P295, 18 December 2026) | nothing new: what any thin client shows before it has joined | none; it joins by itself |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
 | A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
-| A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
+| A monitor for another desk is plugged in later | that desk starts by itself and joins with its key (P295; before: its first-start page) | none |
 | A desk's monitor has no keyboard bound and a free keyboard is plugged in (owner, 18 December 2026) | "Desk 2: press any key on the keyboard for this screen." (with its number; one desk asks at a time) | press a key on the keyboard for that screen |
 | A desk's monitor has no keyboard bound and no free keyboard is plugged in | "Desk 2: plug in a keyboard and mouse for this screen." | plug in a keyboard and mouse |
 | A key on a keyboard already bound to another desk | nothing changes; the screen keeps asking | press a key on a free keyboard |
@@ -2335,16 +2376,40 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the number of desks and memory apply at the next start, pins within seconds.
 - Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
   and `tcdesk1..4` in `customize.sh`.
+- The desks' keys (P295): `rootfs/usr/local/lib/thinclient/tcdesks.py` (the host's asks to the service `desk_key`,
+  `sync`; the PC's enrolment for its desks `host_enrolment`; the desk's side `wanted`, `answer`, `take`); in
+  `thinclient-host`: `key_ask`, `keys_round`, `desks_sync` and the command `desks-sync` (its own
+  `thinclient-desks-sync.service`, started without waiting after every join by thinclient-tailnet.service; it waits
+  for this start's mode, never tells "no desks" while the mode is unknown, and tries again every
+  `DESK_SYNC_RETRY_SECONDS` (15) up to `DESK_SYNC_TRIES` (12) while the gate does not answer yet; the host's own
+  hourly report is tried again after a minute when it was not reached); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
+  in `thinclient-enrol`: `from_host`; in `thinclient-desk`: `wants`. Constants in `tchost.py`: `DESK_ASKS`,
+  `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600); in `thinclient-host`
+  `KEY_RETRY_SECONDS` (60: a desk the service refused is asked for again after this); `keep_host_settings` and the
+  command `keep-settings` (`thinclient-settings.service` `ExecStartPost` and the settings service's `host` action). `thinclient-desk.service` starts
+  before `thinclient-enrol.service`. A PC whose name Headscale numbered (`<name>-1`, a second node with the same name)
+  is still a PC; its desks are `<name>-1-d<N>`.
+- The service: `integrations/headscale/thinclient_desks.py` with `systemd/headscale-thinclient-desks.service`; the gate's
+  port 8088 (`signin-gate-nginx.conf`, PROXY protocol to the service; `signin-gate.compose.yml` `DESK_KEYS_ADDRESS`); the
+  policy line `tag:thinclient` to `tag:signin-gate:8088`. Refusal codes: `not_allowed_from`, `no_private_address`,
+  `unknown_node`, `not_a_thin_client`, `expired`, `not_a_host`, `bad_request`, `host_limit`, `daily_limit`, `no_user`,
+  `headscale_unreachable`. Settings (environment, `/etc/headscale-thinclient-desks.env`): `DESKS_BIND`, `DESKS_PORT`
+  (8088), `DESKS_ALLOW_FROM`, `HEADSCALE_URL`, `HEADSCALE_USER` (thinclient-approvals), `THINCLIENT_NAME_PREFIX`,
+  `DESKS_MAX` (4, 1-4), `DESK_KEY_MINUTES` (10, 1-60), `DESK_KEYS_PER_HOST_HOUR` (6, 1-20), `DESK_KEYS_PER_DAY_MAX` (200,
+  1-1000), `DESKS_SWEEP_MINUTES` (15, 5-1440). SOP: `docs/sop/thin-client-approval.md`, "The desks' keys".
 - Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the label bar); `tests/test_thinclient_bt_share.py`
-  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node).
+  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node);
+  `tests/test_thinclient_desk_keys.py` (P295: the service, the channel, the desk's join, the PC's sync).
 
 ### Setup checklist
 
 1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
 2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
 3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
-4. Desk 1 then shows its first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
-5. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
+4. Desk 1 then joins by itself; plug in the second monitor, keyboard and mouse; desk 2 starts and joins by itself.
+5. ~~Set up each desk as a thin client (server address, approval in "Thin clients waiting").~~ (replaced by P295: no
+   code per desk) Once per server: the desks' keys service, the gate's port 8088 and the policy line (SOP
+   `docs/sop/thin-client-approval.md`, "The desks' keys"). In the admin's node list each desk is `<PC>-d<N>`.
 6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
    If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
 7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
@@ -2433,7 +2498,9 @@ Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py
    "All fine", I leads to the install screens.
 
 
-## 15. The log kept across restarts (P296)
+## 15. The log kept across restarts, and the start menu (P296)
+
+### 15.1 The log kept across restarts
 
 Owner, 18 December 2026 ("agreed, add it to next update"): the admin needs the logs of earlier starts. Before, the log
 lived in memory only (P166) and every restart lost it, including the log of a menu tool run such as "Make a new stick".
@@ -2461,9 +2528,13 @@ lived in memory only (P166) and every restart lost it, including the log of a me
 - **Never stops a start:** a damaged file is repaired (`e2fsck -p`) or made again; any failure leaves the log in
   memory (`Storage=auto`: journald writes to `/var/log/journal` only when it exists, and the image has no such
   folder). At shutdown journald goes back to memory and the file is unmounted.
-- **What it holds:** the same lines as the log in memory (no secret values are logged). TC_DATA is not encrypted:
-  someone holding the stick can read the log of its earlier starts, as they can read `make-stick.log` and the update
-  log there today.
+- **What it holds:** the same lines as the log in memory. TC_DATA is not encrypted: someone holding the stick can read
+  the log of its earlier starts, as they can read `make-stick.log` and the update log there today.
+- **No secret is ever logged** (checked 18 December 2026 over every thin-client unit and script): Wi-Fi passwords go
+  to iwd's file only, the private network's join key to `tailscale up` as `--auth-key=file:`, the build VM's join key
+  to QEMU as a file, the vault's key never leaves the TPM's unseal; the enrolment code that is logged is the settings
+  key's fingerprint, which is public (it is on the setup sheet). A test fails when a script logs a value whose name says
+  it is secret (`NoSecretsInTheLog`).
 
 ### Code
 
@@ -2481,5 +2552,138 @@ Tests: `tests/test_thinclient_journal.py`.
 1. The thin client carries an update with P296.
 2. After two restarts, `journalctl -D /var/log/journal --list-boots` over SSH lists more than one start;
    `journalctl -u thinclient-journal` says "the log is kept on TC_DATA".
+
+### 15.2 The start menu (P296)
+
+Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
+the same day (below, exact). It replaces the menus of section 11 (P265, P266, the P274 update) and P293's line name.
+Before, the menu was systemd-boot's (or GRUB's) own list, written at the stick's normal starts: a stick showed what the
+PC it last started on had, the words were long, and an old PC installed on its own disk showed the stick's menu.
+
+### Workflow
+
+- **Every start:** no key, and what started runs (the thin client, as before).
+- **Space while the PC starts:** a UEFI PC shows systemd-boot's screen with ONE line saying where the PC started from:
+  **"Started from: USB stick"** or **"Started from: this PC (installed thin client)"**. Enter on it opens our menu.
+  An old BIOS PC (GRUB) goes straight to our menu on Space (Shift or Esc show GRUB's screen with the same one line;
+  Enter on it opens our menu too). While a new version is on trial, a second line with the same words is the way back
+  to the version before.
+- **Our menu** has the same heading, and only the lines that apply. Arrows and Enter choose (or a line's number):
+
+  | How the PC started | Lines |
+  |---|---|
+  | From this PC's disk (an office desktop next to Windows or Linux, or a disk written with the stick's layout) | Thin client · [Windows] · Reset this thin client · Make a new stick |
+  | From a USB stick, nothing installed on this PC | Thin client (from this stick) · [Windows] · Check this PC · Install the thin client on this PC · Erase this PC and install the thin client only · Make a new stick |
+  | From a USB stick, the thin client installed on this PC | Thin client (from this stick) · Thin client (installed on this PC) · [Windows] · Check this PC · Update the installed thin client from this stick · Reset the installed thin client · Remove the installed thin client · [Remove Windows (keep the thin client)] · Erase this PC and install the thin client only · Make a new stick |
+
+  [Windows] names what was found, "Windows" or "Linux", one line for each (two of a kind keep the names of section 11:
+  "Windows 10", "Linux (Ubuntu 24.04 LTS)"), and shows only when there is one. "Remove Linux (keep the thin client)"
+  when it is Linux. "Update the installed thin client from this stick" shows only when the stick's version is newer.
+  On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. "Erase this PC and install
+  the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has something on it,
+  never on a blank PC (the install takes the whole disk there) and never on a start from the PC's own disk; on an old
+  BIOS PC with a used disk it is the way in. Started from the PC's disk
+  with a thin-client stick plugged in when the menu opens, a line under the heading says: **"A thin-client stick is
+  plugged in. To start from it, restart and choose the USB stick in the PC's start-up menu (usually F12)."**
+- **What each line does:**
+  - "Thin client" and "Thin client (from this stick)": the thin client starts in this same start.
+  - "Thin client (installed on this PC)", "Windows", "Linux": the PC restarts and starts that system once (UEFI: the
+    firmware's own boot entry for it, BootNext; an old BIOS PC: the stick's GRUB starts the PC's own disk once). When
+    that cannot be set up: **"This could not be started. Nothing was changed. Press Enter to go back."**
+  - Check this PC, Install, Reset, Remove, Make a new stick: their screens as before (sections 11 and 14, P226, P235),
+    in this same start. "Reset the installed thin client" uses the reset screens, titled so; it resets the thin client
+    installed on the PC, not the stick. "Erase this PC and install the thin client only" runs the erase-install
+    screens (P233) unchanged, with their two ERASE confirmations, on UEFI and BIOS PCs. An old BIOS PC's install on a
+    blank disk uses the same screens, titled "Install the thin client on this PC".
+  - "Update the installed thin client from this stick": **"Updating the installed thin client from this stick… Don't
+    remove the stick."**, then **"Done. The new version starts at the next restart. Press Enter to restart."** or **"The
+    update did not work. The installed thin client was not changed. Press Enter to go back."** The PC restarts twice
+    (the second time by itself, after the installed thin client has sealed its vault for the new version), which the
+    owner accepted, with no extra text. No new approval: the installed thin client keeps its company and Wi-Fi.
+
+### Logic
+
+- **One line on systemd-boot's screen** (owner, 18 December 2026): systemd-boot cannot start a program on Space (only
+  1 to 9 and an entry's own key do that), so Space shows its screen and Enter on the one line starts the thin client;
+  systemd-boot notes that its menu was shown (`LoaderTimeMenuUSec`) and `thinclient-menu-generator` then starts
+  `thinclient-install.target` instead of the kiosk, with the mark `/run/thinclient-menu`. GRUB passes `tc_menu=1`
+  instead. A desktop whose admin set a wait (`boot_menu.seconds`) shows the screen at every start: its line carries
+  `tc_wait=`, and a screen that was up for the whole wait (it timed out, nobody chose) opens no menu.
+- **Known limit, virtual machines** (found on the virtual PC, 19 December 2026): systemd-boot reads no clock under a
+  hypervisor (it does not trust a virtualised TSC), so it sets none of its `LoaderTime*` variables and Space then Enter
+  cannot be told from no key there: the thin client starts. Real PCs are not affected. A virtual PC that tests the menu
+  hides the hypervisor flag from its firmware (QEMU: `-cpu host,hypervisor=off`). The generator writes one line per
+  start to the log saying what it decided and why ("the start menu opens", "systemd-boot set no times ...").
+- **The same one line from the installer's first start** (the Windows 11 virtual PC, 19 December 2026, showed
+  "Windows" as a second line until the thin client had started once): a new desktop bundle carries no Windows line
+  for the EFI partition (`efi/esp-entries/` is empty), and the installers' upgrade lines keep the bundle's words (no
+  "(new version)", no "(GRUB)"). The running thin client then writes the EFI partition's lines as before: none, or
+  Windows' own line when the admin chose "start Windows by default".
+- **"Start Windows by default"** (`boot_menu.default` "other"): the PC starts Windows when no key is pressed. systemd-boot
+  needs Windows' own line to do that, so on such a PC Space shows two lines, "Started from: this PC (installed thin
+  client)" and "Windows", with "Windows" highlighted (it is the default). Enter on "Windows" starts Windows; Enter on the
+  first line opens our menu, as on every PC. Both texts are the agreed ones; the second line is the admin's choice.
+- **A PC's own disk shows its own heading from its first start:** "Erase this PC and install the thin client only"
+  (and "Make a new stick" onto a fixed disk) writes the disk's boot screen as "Started from: this PC (installed thin
+  client)" and GRUB's `tc_case=disk` when it writes the disk (`thinclient-make-stick`'s `efi_files`, `fresh_state`,
+  `target_case`). Before, the running system rewrote them only at its first good start, so the first start showed the
+  stick's heading.
+- **Nothing of the thin client runs while the menu shows:** no kiosk, no network, no vault, no private network (they
+  are wanted by `graphical.target`; the timers and services that could start anyway have
+  `ConditionPathExists=!/run/thinclient-menu`). "Thin client" removes the mark and starts `graphical.target`.
+- **The menu looks at the PC when it opens** (read-only): where it started from (`tc_route=desktop`, or the running
+  disk is not removable), the other systems (`tcothers`, as section 11), a thin client installed on one of the PC's own
+  disks (a `TC_DATA` partition: an office desktop's, or the stick's layout), its version (its boot state), a
+  plugged-in thin-client stick, a blank disk.
+- **The tools run in the same start**, through `thinclient-install` with the tool's mode on a command line of their own
+  (`THINCLIENT_CMDLINE`, the start's own words with `tc_mode=` added and `tc_menu`, `tc_wait` dropped), so they show
+  the screens they showed from the old lines and restart the PC at their end, as before.
+- **The update from a stick** writes the stick's running version (the kernel, start-up image, system image, signed
+  list, boot files; on a stick-layout disk also the install bundle) into the installed thin client's idle slot, each
+  file read back, then runs the image check (`tc-verify-slot`: verified, or unverified without a signed list), and
+  only then leaves `update-staged.json` on its `TC_DATA`. Refused when the installed thin client is trying a version
+  already (one trial at a time) or the stick is not newer. A stick cannot seal the PC's vault for the new version (only
+  the PC's own start opens it), so the installed thin client's next start does it (`thinclient-stick staged`): the slot
+  checked again, made the trial, the vault sealed, and a restart into it. Anything that does not fit leaves it on the
+  version it runs, and the log says why. The menu then asks the firmware (or GRUB) to start the installed thin client
+  at the next start, so the stick may stay in.
+- **The desktop's GRUB menu** (a desktop that still starts GRUB: one that has not moved to systemd-boot, or cannot)
+  matches: its thin client line reads "Started from: this PC (installed thin client)" and is a submenu on Space;
+  started by the wait it starts the thin client, opened by a key it starts it with `tc_menu=1` (our menu). Its
+  "Make a new stick" and "Reset this thin client" lines are gone (our menu has them); the other systems' lines stay,
+  because the admin's `boot_menu.default` "other" needs them.
+- **Replaced:** section 11's tables (P265, P266, the P274 update) and the line names "Install on this PC (keep
+  Windows)", "Check PC compatibility to install Thin Client
+  alongside your OS", "Remove the thin client from this PC", "Remove Windows from this PC", "This PC's own system"
+  and "Thin Client" as the boot line's name.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-menu` | the menu: `facts` (what the PC has), `lines` (the agreed lines for it), `notice`, `choose` (arrows and Enter), `start_thin_client`, `run_tool` (`tool_cmdline`), `start_once` (`firmware_entry`, `start_once_bios`), `update_installed` (`write_slot`, `write_mark`), `do_update`; every text a constant at the top |
+| `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator` | opens the menu in the same start (`LoaderTimeMenuUSec`, `tc_menu=1`, `tc_wait=`) |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
+| `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
+| `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
+| `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
+| `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
+| `rootfs/usr/local/sbin/thinclient-reset`, `thinclient-erase-install` | their screen title from the menu (`THINCLIENT_SCREEN_TITLE`, only the agreed titles) |
+
+Tests: `tests/test_thinclient_menu.py` (the lines, the texts, the tools, the one-time starts, the update, `staged`,
+the generator, the GRUB menu); `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`,
+`tests/test_thinclient_install.py` (the one line).
+
+### Setup checklist
+
+1. The thin client and the stick carry an update with P296 (a stick older than that shows its old menu).
+2. On a UEFI PC: hold Space while the stick starts; the screen shows "Started from: USB stick" only. Enter: our menu
+   with the lines of the table for this PC. "Thin client (from this stick)" starts the kiosk in that start.
+3. On an office desktop: the same with "Started from: this PC (installed thin client)"; with a stick plugged in, the
+   F12 line shows under the heading.
+4. SOPs: [Thin-client image](../sop/thin-client-image.md) (Make a new stick, a PC that has the thin client),
+   [Checking a PC](../sop/thin-client-check-pc.md), [Enrolment](../sop/thin-client-enrolment.md) (Reset),
+   [Removing another system](../sop/thin-client-remove-other-system.md),
+   [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (changed: see its note).
 
 Written with AI assistance (Claude Code).

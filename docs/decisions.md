@@ -4,6 +4,15 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
+  user the sign-in service evaluates at the discovery address, as the `chat` mapping does since the same day; a
+  signed-in person without a mailbox is still refused.
+- **Why:** that hourly evaluation logged a mapping error each time (42 in two days on the live service), so real
+  refusals were hard to see.
+- **Where:** `deployment/scope-mappings.example.json`; guide [mail](guides/mail.md) (step 5); register AUTHENTIK-14.
+
 ### Mail in the Desk says "You don't have a mailbox yet. Ask your administrator."; chat's discovery logs no error (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** (1) a person the ERP knows has no mailbox who opens Mail in the Desk
@@ -11306,6 +11315,54 @@ check themselves in keep their existing workflows.
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
 
+### Thin clients: a multi-desk PC's desks join with keys the PC gets for them, never with codes — P295 (owner, 18 December 2026)
+
+- **What:** a PC with several desks (P281) is approved once with its own code, as before. Its desks no longer show a
+  first-start page or an approval code: a desk asks its PC over its channel for a key (and, on a Universal Client,
+  for the PC's enrolment); the PC asks the desks' keys service (`integrations/headscale/thinclient_desks.py`) through
+  the sign-in gate on the private network; the service gives a single-use, 10-minute, `tag:thinclient` key for that
+  PC's desk N only; the desk joins with it as `<PC>-d<N>`. Desks the PC no longer has (fewer desks, or no longer a
+  host) and the desks of a PC whose node is gone are deleted by the service. A new PC or a new stick still shows its
+  one approval code. Replaces P281's "each desk with its own first-start page and approval" (17 December 2026).
+- **Why:** owner, 18 December 2026: "yes, build it for next update. purpose of approval is to bind the usb.key.
+  approval per desk is not necessary". On the old PC, after the multi-desk release, desk 1 asked for its own code and
+  became a separate approved node.
+- **How the PC is known:** only by its private-network address. The gate passes the PC's connection to the service with
+  a PROXY protocol line; the address is the node's own (WireGuard), and the service looks it up in Headscale's node
+  list: exactly `tag:thinclient`, a thin client's name, not expired, not itself a desk. The request carries only a desk
+  number, never a PC's name, so no one asks for another PC's desk. Considered and set aside: a token kept on the PC
+  (a second secret to protect and rotate when the node's own address already proves it); the desk asking the server
+  itself (a desk has no private network before its key; the host's firewall keeps desks off the PC's private network).
+- **Limits:** a key a PC may get per hour (6) and per day in all (200), desks 1 to 4. A stolen unused key gives one
+  `tag:thinclient` node for at most 10 minutes; the service finds it by its key and counts it as that PC's desk, so the
+  PC's next sync deletes what it does not have.
+- **A desk approved before P295** (the old PC's desk 1): it has no desk name kept, so it asks for a key and logs in
+  again with it on its own machine key; Headscale keeps the node (its number and address) and the service renames it.
+  Checked on the test trial (v0.29.8) on 18 December 2026: the same node, its key and hostname updated.
+- **Accepted by the owner (18 December 2026):** any approved thin client may ask for up to 4 desk keys named after
+  itself (host mode cannot be proved from outside; the nodes have no more rights than the PC and its next report
+  deletes the ones it does not have). The server side goes live before the thin-client update that carries the desks'
+  side.
+- **Fixed with it (owner, 18 December 2026):** a PC that ran one desk because of its kept host settings
+  (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
+  brought the desks back. The PC now keeps its host settings every time the settings service applies them
+  (`thinclient-host keep-settings`), host or not.
+- **Found on the combined test round (19 December 2026), fixed:** a PC that came back as one desk told the service
+  nothing (its desk nodes stayed, offline): the report ran once inside the join, when the private network may not yet
+  reach the gate. It now runs in its own unit after the join, waits for the start's mode, and tries again for about 3
+  minutes; the host's hourly report is retried after a minute. And a desk made anew could not take its name while the
+  service had lost count of the earlier node holding it: such a holder is deleted when it is offline and counted as no
+  other PC's desk. The setting published back applies at the first restart after the PC has fetched it.
+- **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
+  new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
+  client shows before it has joined).
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/headscale/README.md` "The desks' keys (P295)";
+  `thinclient_desks.py`, `systemd/headscale-thinclient-desks.service`, `signin-gate-nginx.conf`,
+  `signin-gate.compose.yml`, `policy.hujson`; thin client `tcdesks.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, `thinclient-tailnet`, `thinclient-enrol`, `thinclient-desk.service`, `thinclient-tailnet.service`;
+  tests `tests/test_thinclient_desk_keys.py`. AI-assisted by Claude Code.
+
 ### The thin client's log kept across restarts, and "Make a new stick" logs why each disk was left out — P296 (owner, 18 December 2026)
 
 - **Why:** the owner's promise for the next update ("agreed, add it to next update"): the admin needs earlier starts'
@@ -11324,6 +11381,54 @@ check themselves in keep their existing workflows.
   `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
   `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
   `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### The start menu: one line on the loader's screen, our own menu with only the lines that apply — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's words for the next update ("agreed, add it to next update", "agreed, add both to next update",
+  and the texts agreed the same day). The old menus were the loader's own lists, written at the stick's normal starts:
+  a stick showed what the PC it last started on had (start it once first), the lines were long, an old PC installed
+  on its own disk showed the stick's menu, and "Erase this PC and install the thin client only" sat next to "Install".
+- **Decision:** Space shows ONE line saying where the PC started from ("Started from: USB stick", "Started from: this
+  PC (installed thin client)"); Enter opens our own menu (`thinclient-menu`) in that same start, which looks at the PC
+  first and shows only the agreed lines that apply (guide section 15.2, the table there). Old BIOS PCs (GRUB): the same
+  one line, Space straight to our menu. The tools run in that start through `thinclient-install`; Windows, Linux and
+  the installed thin client start once at the next start (the firmware's BootNext; GRUB's `tc_once` on BIOS). New:
+  "Update the installed thin client from this stick" (only when the stick is newer; the installed thin client's next
+  start seals its vault for it and restarts, so two restarts, accepted by the owner). "Erase this PC and install the
+  thin client only" left the menus in the first version of this work and came back the same day (below); an old BIOS
+  PC with a blank disk gets "Install the thin client on this PC" (the erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
+  checked for logging secrets now that the log is kept on TC_DATA; none found; a test keeps it so.
+- **Alternatives set aside:** keeping the tools as systemd-boot lines (no way to show only what applies without a
+  normal start first, and the long list was what the owner asked to end); starting each tool once through a
+  one-time loader entry and a restart (the earlier draft of this work: an extra restart for every tool, and nothing
+  like it on BIOS); a curses screen (a new library in the image for a list of lines).
+- **Closed (18 December 2026):** the question raised here, a PC whose disk still holds an old system (Windows 7 on a
+  BIOS PC) with no way to be erased and installed from the stick, is closed by the erase line's return (below).
+- **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
+  the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Found on the virtual PC (19 December 2026), fixed:** a disk written by "Erase this PC and install the thin client
+  only" showed the stick's heading at its first start (now written with the disk); and Enter did not open the menu in
+  a virtual machine, because systemd-boot sets no `LoaderTime*` variables under a hypervisor (src/boot/ticks.c, systemd
+  257): a known limit of virtual machines only, logged by the generator; the virtual-PC tests hide the hypervisor flag.
+- **Found on the Windows 11 virtual PC (19 December 2026), fixed:** before the thin client had started once, Space
+  showed a second line, "Windows", copied by the installer from the bundle; the bundle carries none now, and the
+  installers' upgrade lines keep the bundle's words. With "start Windows by default" Space shows the heading and
+  "Windows" (systemd-boot needs that line to start Windows by itself); recorded in guide section 15.2.
+- **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
+  on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
+  (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and
+  their two ERASE confirmations unchanged, on UEFI and BIOS. The desktop's GRUB menu follows the new layout (the one
+  line as a submenu on Space; its Make-a-new-stick and Reset lines gone, the other systems kept). The owner also
+  accepted the two choices raised: same-kind systems keep the names of 15 December 2026, and the tools run in the same
+  start.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu`, `thinclient-menu-generator`,
+  `tcsdboot.py`, `templates/stick-grub.cfg`, `thinclient-install`, `thinclient-install.service`, `thinclient-stick`
+  (`staged`), `thinclient-stick-staged.service`, `thinclient-reset`, `thinclient-erase-install`, `customize.sh`; guide
+  `docs/guides/thin-clients.md` section 15.2 (section 11 marked replaced); SOPs `thin-client-image.md`,
+  `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
+  `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
+  AI-assisted by Claude Code.
+
 
 ### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
 

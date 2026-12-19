@@ -53,6 +53,8 @@ SBIN = os.environ.get('THINCLIENT_SBIN', '/usr/local/sbin')
 EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
 SYSFS = os.environ.get('THINCLIENT_SYSFS', '/sys/class/block')
 GO_WORD = 'ERASE'
+# P296: the screen's title; an old BIOS PC's "Install the thin client on this PC" (the start menu) titles it so
+TITLES = ('Erase this PC and install the thin client only', 'Install the thin client on this PC')
 MIB = 1048576
 CHUNK = 4 * MIB                       # a full erase writes this much at a time
 PROGRESS_SECONDS = 5                  # a full erase shows its progress this often
@@ -525,7 +527,9 @@ def target_text(dev):
 
 
 def main():
-    say('\033[2J\033[H' + 'Erase this PC and install the thin client only')
+    # P296: started from the start menu's "Install the thin client on this PC" (an old BIOS PC with a blank disk)
+    title = os.environ.get('THINCLIENT_SCREEN_TITLE', '')
+    say('\033[2J\033[H' + (title if title in TITLES else TITLES[0]))
     say('=' * 60)
     try:
         with ms.source() as src:
@@ -572,7 +576,7 @@ def main():
             target = target_text(dev)
             try:
                 (full_erase if kind == FULL else quick_erase)(dev['path'], again)
-                line = ms.write_stick(dev['path'], info, src, code)
+                line = ms.write_stick(dev['path'], info, src, code, case='disk')   # P296: the PC-disk boot screen
                 name = 'Thin Client'   # tcsdboot.BOOT_NAME: the boot entry's name, never the company's (15 December 2026)
                 entry = firmware_entry(dev['path'], name, old_uuids)
             except (OSError, Refused, subprocess.SubprocessError) as exc:

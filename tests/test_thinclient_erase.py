@@ -231,7 +231,7 @@ class Run(unittest.TestCase):
         for target, name, value in (
                 (ms, 'source', source), (ms, 'check_source', lambda src: info),
                 (ms, 'started_from_disk', lambda: ''), (ms, 'start_code', lambda info, src: b'C' * 440),
-                (ms, 'write_stick', lambda d, i, s, c: self.done.append(('write', d)) or 'verified'),
+                (ms, 'write_stick', lambda d, i, s, c, case='stick': self.done.append(('write', d, case)) and False or 'verified'),
                 (ms, 'note', lambda src, text: self.done.append(('note', text))),
                 (self.mod, 'block_devices', lambda: [STICK, dict(WINDOWS7)]),
                 (self.mod, 'look_inside', lambda part: ''),
@@ -289,7 +289,7 @@ class Run(unittest.TestCase):
             self.assertEqual(self.mod.main(), 0)
         kinds = [d[0] for d in self.done]
         self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
-        self.assertEqual(self.done[1], ('write', '/dev/sda'))
+        self.assertEqual(self.done[1], ('write', '/dev/sda', 'disk'), 'P296: the PC-disk boot screen')
         self.assertEqual(self.done[2][2], 'Thin Client')
         self.assertEqual(len(self.done[2][3]), 2, 'the erased partitions, so their boot entries go')
         self.assertIn('erase and install (quick): version v9 -> WDC WD2500 250.0 GB serial WD-1: written', self.done[3][1])
@@ -307,7 +307,7 @@ class Run(unittest.TestCase):
         self.assertEqual(self.done, [])
 
     def test_a_failure_is_noted(self):
-        def broken(d, i, s, c):
+        def broken(d, i, s, c, case='stick'):
             raise self.mod.Refused('the BIOS loader does not fit its partition')
         with mock.patch.object(self.mod.ms, 'write_stick', broken), self.answers('1', '', 'ERASE', 'ERASE'):
             self.assertEqual(self.mod.main(), 1)
@@ -478,28 +478,25 @@ class StickOut(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_the_menu_line_on_a_stick_only_never_the_default(self):
+    def test_the_line_is_on_the_sticks_menus_only(self):
+        # P296 (owner, 18 December 2026): back on the stick's start menus (our own menu, thinclient-menu), after
+        # "Install the thin client on this PC", or with the Remove lines when the thin client is installed; never on a
+        # blank PC (the install takes the whole disk) and never on a start from the PC's own disk
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        line = ('Erase this PC and install the thin client only', ('tool', 'erase'))
+        for facts in (menu_tests.found(), menu_tests.found(installed=menu_tests.SETUP), menu_tests.found(uefi=False)):
+            self.assertIn(line, menu.lines(facts))
+        for facts in (menu_tests.found('disk'), menu_tests.found(used=False, blank=True),
+                      menu_tests.found(uefi=False, used=False, blank=True)):
+            self.assertNotIn(line, menu.lines(facts))
+        texts = [t for t, _ in menu.lines(menu_tests.found())]
+        self.assertEqual(texts.index(line[0]), texts.index('Install the thin client on this PC') + 1)
+        self.assertEqual(texts[-1], 'Make a new stick')
         entries = tcsdboot.stick_entries({'slot': 'B', 'trial': 'A'}, {'A': 'boot=live', 'B': 'boot=live'}, 'Unformat')
-        tries, text = entries['tc-m3-erase']
-        self.assertEqual(tries, 0)
-        self.assertIn('title Erase this PC and install the thin client only', text)
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=erase systemd.unit=thinclient-install.target', text,
-                      'the good slot, never the trial')
-        self.assertNotIn('tc_slot', text)
-        self.assertFalse(tcsdboot.NAME.match('tc-m3-erase') is None)
-        import fnmatch
-        self.assertFalse(fnmatch.fnmatch('tc-m3-erase', tcsdboot.DEFAULT))
-        self.assertNotIn('tc-m3-erase', tcsdboot.desktop_entries({'slot': 'A'}, {'A': 'x'}, 'U', 'ABCD-1234'))
-
-    def test_the_grub_menu_has_the_line(self):
-        cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        body = cfg.split('menuentry "Erase this PC and install the thin client only" {')[1].split('\n    }')[0]
-        self.assertIn('live-media=/dev/disk/by-label/TC_$slot tc_mode=erase systemd.unit=thinclient-install.target', body)
-        self.assertNotIn('tc_slot', body)
-        erase = cfg.index('menuentry "Erase this PC')
-        self.assertEqual(cfg.index('menuentry "Make a new stick"'), cfg.index('menuentry', erase + 1),
-                         'P265: after Install; the P274 update: no Remove line in GRUB')
-        self.assertLess(cfg.index('menuentry "@NAME@"'), erase, 'never the default')
+        self.assertNotIn('tc_mode=erase', ''.join(t for _, t in entries.values()), 'not a systemd-boot line')
+        self.assertNotIn('tc_mode=erase', (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8'))
 
     def test_the_install_program_hands_it_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

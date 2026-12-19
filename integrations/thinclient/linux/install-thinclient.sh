@@ -288,15 +288,14 @@ upgrade_setup() {
     rm -f "$tc_mnt"/loader/entries/tc-*.conf
     if [ "$moving" = yes ]; then gname="tc-z1-good-$good+2-0.conf"; else gname="tc-z1-good-$good.conf"; fi
     sd_entry "$good" "$uuid" "$(genv_get "$tc_mnt/grubenv" "version_${good,,}")" '' > "$tc_mnt/loader/entries/$gname"
-    sd_entry "$idle" "$uuid" "$version" "$(sed -n 's/^title //p' "$bundle/efi/entries/tc-z1-good-A.conf") (new version)" \
-      > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"
+    sd_entry "$idle" "$uuid" "$version" '' > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"   # P296: the same words
     cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"
     # P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
     for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then cp "$f" "$esp_mnt/loader/entries/"; fi; done
     if [ "$moving" = yes ]; then
       mkdir -p "$esp_mnt/EFI/thinclient/grub"
       cp "$esp_mnt/EFI/thinclient/grubx64.efi" "$esp_mnt/EFI/thinclient/grub/grubx64.efi"
-      printf '# thinclient-sdboot\ntitle %s (GRUB)\nefi /EFI/thinclient/grub/grubx64.efi\n' \
+      printf '# thinclient-sdboot\ntitle %s\nefi /EFI/thinclient/grub/grubx64.efi\n' \
         "$(sed -n 's/^title //p' "$bundle/efi/entries/tc-z1-good-A.conf")" > "$esp_mnt/loader/entries/tc-z0-grub.conf"
       genv_set "$tc_mnt/grubenv" sdboot trial
     fi

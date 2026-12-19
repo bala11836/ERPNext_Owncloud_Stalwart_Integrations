@@ -354,8 +354,13 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Space (on every PC; Shift or Esc too on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
-   pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
+   Linux: start from the stick, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: USB stick"; on an old BIOS PC Space opens the start menu at once). Since P296 (owner, 18 December 2026) the start menu sees the installed thin
+   client and offers **"Update the installed thin client from this stick"** (only when the stick is newer: "Updating
+   the installed thin client from this stick… Don't remove the stick.", then "Done. The new version starts at the next
+   restart. Press Enter to restart."; the PC restarts twice, the second time by itself; no new approval) and
+   **"Remove the installed thin client"** (the Remove screens below). Before P296: choose **"Remove from this PC"** (or
+   "Install on this PC": it lists it too), pick the disk. The screen shows **"Installed: X · This stick: Y"** and
+   **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
      approval**; if it does not start twice, the version before starts again. A `TC_DATA` smaller than 4 GB grows when
@@ -372,7 +377,8 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      can be set up again.", 1 Remove or 2 Cancel (P296): type 1, then set it up again.
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
-   It is hidden (P249): **hold Space** while the PC starts to see it (Shift or Esc too on a desktop that starts GRUB).
+   It is hidden (P249): **hold Space** while the PC starts and press Enter on "Started from: this PC (installed thin
+   client)" to open the start menu (P296: Thin client · Windows or Linux · Reset this thin client · Make a new stick).
    Its wait and default line are the signed settings `boot_menu.seconds` (0 to 30, default 0: hidden) and
    `boot_menu.default` (`thinclient` or `other`); change them in the private profile and sign the settings again
    (below). Set them only once every thin client runs a P218 image (an older image refuses a file that carries them);
@@ -397,8 +403,8 @@ administrator. It needs at least 4 GB of memory.
 
 1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
 2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
-   The PC's own system is untouched: hold Space (or Shift) while the stick starts and choose "This PC's own system", or take the
-   stick out.
+   The PC's own system is untouched: hold Space while the stick starts (the start menu opens at once, P296) and choose
+   its line ("Windows" or "Linux": it starts once, at the next start), or take the stick out.
 3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
    network"). Record the PC with the device record, with "BIOS" in its notes.
 4. Check the support report after the first start: `start: BIOS`, `vault lock:` (a TPM 2.0 seal or the hardware IDs),
@@ -420,9 +426,8 @@ operator (IT or the administrator). It needs a running thin client (a stick or a
 stick of 8 GB or more; everything on that stick is erased. The screen texts are the agreed table (P264) in
 `integrations/thinclient/README.md`.
 
-1. A stick: start the PC from it and hold Space while it starts (on every PC since P249; Shift or Esc too on an old
-   BIOS PC), then choose **"Make a new stick"**. An office desktop: hold Space while it starts and choose **"Make a
-   new stick"** in its start menu (hidden by default since P249).
+1. A stick or an office desktop: start the PC, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: ..."; on an old BIOS PC Space opens the start menu at once),
+   then choose **"Make a new stick"**, the last line of the start menu (P296).
 2. The screen says "Make a new thin-client stick. Plug in the USB stick you want to make (at least 8 GB). Everything
    on it will be erased." Plug in the empty stick and press Enter. Leave the stick the PC started from where it is:
    the screen never offers it and never asks for it.

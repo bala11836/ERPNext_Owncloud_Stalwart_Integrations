@@ -107,9 +107,12 @@ class Settings(unittest.TestCase):
         profile = tc.merged({'host': {'desks_max': 4}})
         self.assertEqual(tc.leave_out_defaults(tc.operational(profile))['host'], {'desks_max': 4})
 
-    def test_settings_service_restarts_nothing_for_the_group(self):
+    def test_settings_service_restarts_nothing_for_the_group_and_keeps_the_copy(self):
+        # P295: nothing restarts; the PC keeps the applied host settings on TC_DESKS at once, also on one desk
         source = (RFS / 'usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
-        self.assertIn("'host': [],", source)
+        self.assertIn("'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],", source)
+        unit = (UNITS / 'thinclient-settings.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPost=-/usr/local/sbin/thinclient-host keep-settings', unit)
 
     def test_kept_copy_checked_again(self):
         with tempfile.TemporaryDirectory() as tmp:

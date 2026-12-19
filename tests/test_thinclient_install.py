@@ -117,59 +117,33 @@ class TheStickMenu(unittest.TestCase):
     def setUp(self):
         self.cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
 
-    def test_hidden_with_the_thin_client_first_and_two_more_lines(self):
+    # P296 (owner, 18 December 2026: "agreed, add both to next update"): GRUB shows ONE line saying where the PC
+    # started from, and Space (or Enter on that line) opens our own start menu; the tools are that menu's lines
+    # (tests: test_thinclient_menu.py). This replaces the P218 to P293 lists tested here before.
+    def test_hidden_with_one_line(self):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
-        names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
-        # P265 (owner, 15 December 2026): the agreed order and words for a PC started from a stick. The P274 update
-        # (owner, 16 December 2026): the "Remove" lines are the systemd-boot menu's, on a PC with another system only.
-        # P293 (owner, 17 December 2026): "Check PC compatibility to install Thin Client alongside your OS", on the stick only, just above the install it leads to.
-        self.assertEqual(names, ['@NAME@', 'Check PC compatibility to install Thin Client alongside your OS', 'Install on this PC (keep Windows)',
-                                 'Erase this PC and install the thin client only',
-                                 'Make a new stick', 'Reset this thin client',
-                                 "This PC's own system"],
-                         'install is never the default')
+        code = '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
+        self.assertEqual(re.findall(r'^ *(?:menuentry|submenu) "([^"]+)"', code, re.M),
+                         ['$tctitle', '$tctitle', '$tctitle'], 'the line (a submenu holding it) and the way back')
 
-    def test_the_pcs_own_disk_gets_the_thin_client_only_menu(self):
-        # P265: tc_case=disk (noted by thinclient-stick on a disk written by "Erase this PC and install") leaves only
-        # Thin Client, Make a new stick and Reset this thin client.
-        tools = self.cfg.split('function tc_tools {')[1].split('\nsubmenu')[0]
-        guarded = tools.split('if [ "$tc_case" != disk ]; then')[1].split('\n  fi\n  # P226')[0]
-        for name in ('Install on this PC (keep Windows)', 'Erase this PC and install the thin client only'):
-            self.assertIn(f'menuentry "{name}"', guarded)
-        self.assertNotIn('Make a new stick', guarded)
-        self.assertIn('if [ "$tc_case" != disk -a "$grub_platform" = pc ]; then', self.cfg, 'no "own system" there')
-        self.assertIn('export slot pick tc_bootset tc_case', self.cfg, 'the submenu sees tc_case')
-
-    def test_no_remove_line_in_grub_since_the_p274_update(self):
-        # Owner, 16 December 2026 ("agreed. add it to this update"): the two "Remove" lines are the stick's systemd-boot
-        # lines on a PC with the thin client next to another system (tcsdboot.stick_entries); GRUB has none.
-        self.assertNotIn('Remove the thin client from this PC', self.cfg.split('\nset timeout_style')[1])
-        self.assertNotIn('tcinst', self.cfg)
-
-    def test_space_shift_and_esc_show_the_menu(self):
-        # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line
-        # whose hotkey a key is. The first (default) line is a submenu on Space holding the whole menu; started by the
-        # wait it starts its own first line, the thin client.
+    def test_space_shift_and_esc(self):
+        # P249: GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line whose hotkey a key is. The
+        # first (default) line is a submenu on Space; started by the wait (a wait of 0) it starts the thin client as
+        # before; opened by a key it starts it with tc_menu=1.
         top = [line for line in self.cfg.splitlines() if line and not line.startswith((' ', '#'))]
         lines = [line for line in top if line.startswith(('menuentry', 'submenu', 'tc_'))]
-        self.assertEqual(lines, ['submenu "@NAME@" --hotkey " " {', 'tc_tools'], 'the submenu is line 0, the default')
-        body = self.cfg[self.cfg.index('submenu "@NAME@"'):]
-        body = body[:body.index('\n}\n')]
-        self.assertEqual(re.findall(r'^  (\S+)', body, re.M), ['#', 'set', 'tc_thinclient', 'tc_tools'])
-        self.assertIn('set timeout_style=hidden', body, 'started by the wait: no "Booting" line')
-        self.assertIn('export slot pick tc_bootset', self.cfg, 'a submenu sees only exported variables')
-        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('function tc_tools {')]
+        self.assertEqual(lines, ['submenu "$tctitle" --hotkey " " {'], 'the submenu is line 0, the default')
+        self.assertIn('export slot pick tc_bootset tc_case tcown tcroot_pick tcroot_slot tcespid tctitle tcmenu',
+                      self.cfg, 'a submenu sees only exported variables')
+        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "$tctitle"'))
+        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('submenu "$tctitle"')]
         self.assertIn('search --no-floppy --label --set=root TC_$pick', thin, 'its own root inside the submenu too')
-        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "@NAME@"'))
 
-    def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'makestick', 'erase', 'reset'):
-            body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
-            self.assertIn('TC_$slot', body, 'the good slot, never a trial')
-            self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')
-            self.assertIn('systemd.unit=thinclient-install.target', body)
-            self.assertNotIn('reboot', body)
+    def test_no_tool_line_and_no_remove_line(self):
+        code = self.cfg.split('\nset timeout_style')[1]
+        for old in ('tc_mode=', 'Remove the thin client from this PC', 'tcinst', "This PC's own system"):
+            self.assertNotIn(old, code)
 
 
 class InstallMode(unittest.TestCase):
@@ -991,10 +965,11 @@ class DesktopMenuVariables(unittest.TestCase):
     def test_the_search_never_sets_a_variable_the_thin_client_line_reads(self):
         text = (Path(__file__).resolve().parents[1] / 'integrations/thinclient/templates/desktop-grub.cfg').read_text(
             encoding='utf-8')
-        entry = text[text.index('menuentry "@NAME@"'):]
+        entry = text[text.index('menuentry "$tcstarted"'):]
         entry = entry[:entry.index('\n}\n')]
         reads = set(re.findall(r'\$\{?([A-Za-z_]+)', entry))
         search = text[text.index('for tcdev in (*)'):]
+        search = search[:search.index('\nsubmenu ')]   # P296: the line's own submenu, after the search, sets tcmenu
         sets = set(re.findall(r'\b(?:set|for)\s+([A-Za-z_]+)(?:=|\s+in\b)', search))
         sets |= set(re.findall(r'--set=(?:1:)?([A-Za-z_]+)', search))
         self.assertIn('tcdir', reads)
@@ -1174,13 +1149,17 @@ class DesktopMenuHidden(unittest.TestCase):
         self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
 
     def test_hidden_at_0_with_a_submenu_on_space(self):
+        # P296 (owner, 18 December 2026): the thin client's line is a submenu on Space at every wait: started by the
+        # wait (a wait of 0) the thin client starts as before; opened by a key it starts with tc_menu=1 (our menu).
         self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden; set timeout=1; fi', self.cfg)
-        tail = self.cfg[self.cfg.rindex('\nif [ -n "$tchidden" ]; then'):]
-        self.assertIn('submenu "@NAME@" --hotkey " " --id thinclient {', tail)
-        sub = tail[tail.index('submenu'):tail.index('\n  }\n')]
-        self.assertEqual(re.findall(r'^    (\S+)', sub, re.M), ['#', 'set', 'tc_thinclient', 'tc_others'])
-        self.assertIn('else\n  tc_thinclient\nfi\ntc_others\n', tail, 'shown: the thin client first, as before')
-        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default', self.cfg,
+        tail = self.cfg[self.cfg.rindex('\nsubmenu "$tcstarted"'):]
+        sub = tail[:tail.index('\n}\n')]
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', sub)
+        self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', 'tc_thinclient'])
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
+                      sub)
+        self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
+        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
 

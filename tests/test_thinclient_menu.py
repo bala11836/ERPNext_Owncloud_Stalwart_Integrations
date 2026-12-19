@@ -610,6 +610,27 @@ class TheWiring(unittest.TestCase):
                     '@NAME@'):
             self.assertNotIn(old, code)
 
+    def test_on_an_old_bios_pc_a_menu_opened_by_a_key_stays_until_a_line_is_picked(self):
+        # Owner, 19 December 2026, an old BIOS PC with the thin client on its own disk: "it showed the menu for a split
+        # second and booted normally without giving me a chance". GRUB 2.12 (normal/menu.c) ends the hidden wait on
+        # Shift, Esc or F4 and unsets "timeout": the menu it then shows has no countdown. But core.img's own config
+        # read the menu with "configfile", so that menu was a menu inside a menu, and Esc on it ("ESC to return previous
+        # menu") left it: normal mode read the menu again, hidden, and the thin client started a second later (shown
+        # the same day on a virtual BIOS PC). Now the menu is read once, by normal mode, as the top menu.
+        cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
+        code = [line.strip() for line in cfg.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+        self.assertEqual(code[:2], ['set timeout_style=hidden', 'set timeout=1'], 'hidden, the thin client after 1 s')
+        waits = [line for line in code if line.startswith('set timeout')]
+        self.assertEqual(waits, ['set timeout_style=hidden', 'set timeout=1', 'set timeout_style=hidden',
+                                 'set timeout=0'], 'no other wait: none comes back once a key opened the menu')
+        self.assertNotIn('countdown', '\n'.join(code))
+        build = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        early = build[build.index("cat > \"$work/early.cfg\" <<'EARLY'"):build.index('\nEARLY\n')]
+        self.assertNotIn('configfile', early.split('\n', 1)[1])
+        # Space goes to our own start menu, which waits for a key with no time limit
+        menu = (SBIN / 'thinclient-menu').read_text(encoding='utf-8')
+        self.assertNotRegex(menu, r'(?i)\b(timeout|countdown|alarm)\b')
+
 
 @unittest.skipUnless(shutil.which('sh'), 'needs a POSIX shell')
 class TheGenerator(unittest.TestCase):

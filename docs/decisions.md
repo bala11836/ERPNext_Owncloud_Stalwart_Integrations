@@ -12008,3 +12008,30 @@ check themselves in keep their existing workflows.
   `thinclient-check-pc` (`MIN_CPU_CORES`, `cpu_cores`, `desk_count`); tests `tests/test_thinclient_desk_screens.py`
   (`DeskLabel`, `DeskMinimums`), `tests/test_thinclient_host.py`, `tests/test_thinclient_check_pc.py`.
   AI-assisted by Claude Code.
+
+### Thin clients: on an old BIOS PC a start menu opened by a key stays; the boot files follow the good mark at once — P296 follow-up (owner, 19 December 2026)
+
+- **Decision (owner: "go, add both fixes to this update")**, after an old BIOS PC with the thin client on its own disk
+  ("Erase this PC and install the thin client only"): "i tried to make a stick by stopping with Shift key. it showed
+  the menu for a split second and booted normally without giving me a chance".
+- **Cause, proven:** GRUB 2.12 (Debian 2.12-9+deb13u4, `normal/menu.c`) ends the hidden wait on Shift, Esc or F4 and
+  unsets `timeout`, so the menu it shows has no countdown. But the BIOS loader's own first file (`core.img`'s early
+  config) read the menu with `configfile`: a menu inside a menu. Esc on it ("ESC to return previous menu") left it,
+  GRUB's normal mode then read the menu a second time, hidden for a second, and the thin client started. Reproduced on
+  a virtual BIOS PC (QEMU with SeaBIOS, a 19 December image): with that PC's own old menu and with this update's menu,
+  Shift showed the menu and it stayed; Esc on it started the thin client a second later. The UEFI way (systemd-boot)
+  does not use this file.
+- **Fix 1:** the early config only finds `TC_EFI` and sets `prefix` (then `clear`); normal mode reads the menu once, as
+  GRUB's top menu, where Esc does nothing. A menu opened by a key stays until a line is chosen. No new text.
+- **Fix 2:** the boot files (the new menu and the new `core.img` among them) were written only by
+  `thinclient-stick-boot.timer`, seven minutes into a version's first good start, and used from the start after
+  (P222). That PC's log: Shift was pressed in the first start of the new version, before its boot files existed; they
+  were written seven minutes later. Now `thinclient-stick-good.service` starts the boot-files step as soon as the start
+  is marked good; the timer stays as a second try. P222's rule is unchanged (boot files only after a good start, tried
+  before they count), so the first start of a new version still shows the menu before it.
+- **Limit:** the new `core.img` goes into the BIOS boot partition when its boot files become current (P221's hook), so
+  the one start that tries them still runs the old `core.img`.
+- **Where:** guide `docs/guides/thin-clients.md` section 15.2 (logic: "On an old BIOS PC, a menu opened by a key stays
+  until a line is chosen", "The boot files follow the good mark at once"; code table); `integrations/thinclient/build_stick.sh`
+  (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service`; tests `tests/test_thinclient_menu.py`,
+  `tests/test_thinclient_boot_files.py`. AI-assisted by Claude Code.

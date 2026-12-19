@@ -2709,6 +2709,24 @@ PC it last started on had, the words were long, and an old PC installed on its o
   started by the wait it starts the thin client, opened by a key it starts it with `tc_menu=1` (our menu). Its
   "Make a new stick" and "Reset this thin client" lines are gone (our menu has them); the other systems' lines stay,
   because the admin's `boot_menu.default` "other" needs them.
+- **On an old BIOS PC, a menu opened by a key stays until a line is chosen** (P296 follow-up; owner, 19 December 2026:
+  "go, add both fixes to this update", after an old BIOS PC with the thin client on its own disk "showed the menu for
+  a split second and booted normally"). GRUB 2.12 ends the hidden wait on Shift, Esc or F4 and shows the menu with no
+  countdown (`normal/menu.c` unsets `timeout`). But the BIOS loader's own first file (`core.img`'s early config, in
+  `build_stick.sh`) read the menu with `configfile`, so that menu was a menu inside a menu: Esc on it ("ESC to return
+  previous menu") left it, GRUB's normal mode then read the menu once more, hidden, and the thin client started a
+  second later. Shown on a virtual BIOS PC (SeaBIOS) the same day, with the PC's old menu and with this menu, from a
+  stick and from a disk. Now the early config only finds `TC_EFI` and sets `prefix`; normal mode reads the menu once,
+  as GRUB's top menu, where Esc does nothing. Same texts; no new screen. The new `core.img` reaches a PC with the boot
+  files: it is written into the BIOS boot partition when the boot files become current (P221's hook), so the first
+  start that tries them still runs the old `core.img`.
+- **The boot files follow the good mark at once** (same go). A new version's boot files (the menu among them) are
+  written in its first good start and used from the start after (P222). They were written only by
+  `thinclient-stick-boot.timer`, seven minutes into that start: on the old BIOS PC above, Shift was pressed in the
+  first start of the new version, when only the old menu was there, and the new one was written seven minutes into
+  that start (its log, 19 December 2026); a restart within those seven minutes keeps the old menu one start more. Now `thinclient-stick-good.service` starts `thinclient-stick-boot.service` as soon as the start is
+  marked good (about 90 seconds in, or when desk 1 is ready on a host); the timer stays as a second try. The rule of
+  P222 is unchanged: no boot files from a start that was not marked good, and new ones are tried before they count.
 - **Replaced:** section 11's tables (P265, P266, the P274 update) and the line names "Install on this PC (keep
   Windows)", "Check PC compatibility to install Thin Client
   alongside your OS", "Remove the thin client from this PC", "Remove Windows from this PC", "This PC's own system"
@@ -2722,6 +2740,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
 | `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator` | opens the menu in the same start (`LoaderTimeMenuUSec`, `tc_menu=1`, `tc_wait=`) |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
 | `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
+| `build_stick.sh` (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service` | The BIOS loader reads the menu once, as the top menu, so a menu opened by a key stays; the boot files are written as soon as a start is marked good (`ExecStartPost`); tests `tests/test_thinclient_menu.py` (`test_on_an_old_bios_pc_a_menu_opened_by_a_key_stays_until_a_line_is_picked`), `tests/test_thinclient_boot_files.py` (`test_the_bios_loader_reads_the_menu_once`, `test_the_boot_files_follow_the_good_mark_at_once`) |
 | `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |

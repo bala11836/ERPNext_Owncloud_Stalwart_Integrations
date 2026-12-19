@@ -354,6 +354,13 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   | An upgrade that failed | "The update did not finish. The thin client still starts its previous version." | Windows: "Run install.cmd again, or tell IT."; Linux: "Run the installer again, or tell IT." |
   | An upgrade that failed while a larger TC_DATA was being made, after the old one was deleted (P222, Windows only: Linux grows it in place; the version before does not start until it is run again) | "The update did not finish. Run install.cmd again, or tell IT." (owner's text, 18 December 2026) | (in the text) |
   | A removal that stopped part-way, finishing in Windows a removal started from the stick, or the undo of a failed setup | "The removal did not finish. Run it again to complete it." | (in the text) |
+  | The stick's "Install on this PC": a disk in the list (P296, owner, 19 December 2026) | "1. QEMU NVMe Ctrl, 43 GB (has Windows)": the model and size, then "(has Windows)", "(has Linux)" or "(has Windows and Linux)" as the start menu finds them (tcothers), "(blank)" for a blank disk; a disk with data but neither system recognised has no bracket yet (its text is not agreed) | its number |
+  | The same, the plan line for a disk with free space | "adds the thin client's data (4096 MB) in the free space and uses the PC's start-up partition; nothing else on the disk changes" | |
+  | "Erase this PC and install the thin client only": a disk in the list and the last line before erasing | the disk by its model and size ("WDC WD2500, 250.0 GB"), with "partition table:" and "systems:"; no partition lines | |
+  | The same, after "EVERYTHING ON THIS DISK IS ERASED, FOR GOOD." and the first ERASE | Remove Windows' second warning (P266), word for word, with the disk's name: "Last check. <disk> and all its files will be erased now. This cannot be undone." "Make sure nothing on <disk> is still needed." "type ERASE again: go ahead · Enter: stop" | ERASE again goes ahead; anything else: "Stopped. Nothing was changed." |
+
+  On both stick screens no device path, serial or partition label is shown: they go to the journal
+  (`thinclient-install:` and `thinclient-erase-install:` lines).
 
   Every on-screen "TC_DATA" says "the thin client's data", and "TC_INSTALL" "the installer stick" (owner, 18 December
   2026), the stick's install screen (its choice of a disk, its install summary and the part-way screen) and the Linux

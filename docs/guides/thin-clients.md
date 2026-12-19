@@ -3037,9 +3037,10 @@ in section 18.9.
     stops: the desk does not start and its monitor shows the agreed "Desk N could not start…" text.
   - **Memory:** the copy takes about 700 MiB (the system image's size); 900 MiB is taken off before the desks' memory
     is shared out (`tchost.DESK_SYSTEM_RESERVE_MB`). A whole-disk PC is unchanged (its slot partition, read-only).
-  - **One copy per start, outside each desk's own mount namespace:** made by `thinclient-desk@N.service`'s
-    `ExecStartPre=+` (the "+" runs it in the PC's namespace; the desk units have `PrivateTmp`), under a lock, so the
-    second desk uses the first one's copy. After an update the PC restarts into the new version, and the copy is
+  - **One copy per start, outside each desk's own mount namespace:** made by the host service itself
+    (`thinclient-host run`, `Host.system_ready`) before it starts a desk's unit, under a lock, so the second desk uses
+    the first one's copy. (First built as the desk unit's `ExecStartPre=+`; on the virtual PC, 20 December 2026, each
+    desk then found the copy "not ready", made a new one at its next try and failed three times.) After an update the PC restarts into the new version, and the copy is
     made from it.
   - **Space for TC_DESKS from Windows' own shrink.** The thin client cannot shrink Windows from Linux safely: C: is
     NTFS and usually BitLocker-encrypted (`ntfsresize` cannot read an encrypted volume, and resizing NTFS from Linux
@@ -3051,8 +3052,9 @@ in section 18.9.
     (`desks_offset`, `desks_mb`); the stick's removal deletes the partition named TC_DESKS of the Linux type only.
 - **Code:** `rootfs/usr/local/lib/thinclient/tchost.py` (`decide`, `desktop_disk`, `desktop_slot_dir`,
   `desk_system_mb`, `desk_system_commands`, `qemu_command`'s `system_cache`, `DESK_SYSTEM_*`);
-  `rootfs/usr/local/sbin/thinclient-host` (`facts`, `cmd_mode`, `desk_system`, `cmd_desk_system`, `cmd_desk`);
-  `rootfs/etc/systemd/system/thinclient-desk@.service` (`ExecStartPre=+... desk-system`, `TimeoutStartSec=300`);
+  `rootfs/usr/local/sbin/thinclient-host` (`facts`, `cmd_mode`, `desk_system`, `Host.system_ready`, `cmd_desk_system`,
+  `cmd_desk`);
+  `rootfs/etc/systemd/system/thinclient-desk@.service` (no `ExecStartPre`; `TimeoutStartSec=300`);
   `windows/install-thinclient.ps1` (`-Desks`, `$desksMB`, `$desksAskText`, `$desksNoRoomText`, `Ask-Desks`,
   `Shrink-ForDesks`); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
   `linux/uninstall-thinclient.sh` (TC_DESKS by name and type). Tests `tests/test_thinclient_desks_windows.py`,

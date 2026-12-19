@@ -16,7 +16,7 @@
                                  desk at a time, tcbt.py), shows the agreed texts, keeps the PC's own host settings for the next start,
                                  powers the PC off when every desk has gone to sleep
   thinclient-host desk N         thinclient-desk@N.service: desk N's own disk (made once), then QEMU
-  thinclient-host desk-system    next to Windows (thinclient-desk@N.service's ExecStartPre): the desks' system, a
+  thinclient-host desk-system    next to Windows (by hand; the host service does it before a desk starts): the desks' system, a
                                  read-only copy of the running system in memory, made once per start (desk_system)
   thinclient-host desk-stop N    desk N shuts down cleanly (ACPI power button), at most 60 seconds
   thinclient-host desk-ended N   after desk N ended: a desk that failed at once with 3D graphics starts without next time
@@ -360,8 +360,8 @@ def cmd_desk(desk):
             os.unlink(paths[name])
     kernel, initrd, cache = os.path.join(tchost.MEDIUM, 'vmlinuz'), os.path.join(tchost.MEDIUM, 'initrd.img'), 'none'
     if info.get('desktop'):
-        # made by desk-system (this unit's ExecStartPre, outside the unit's own mount namespace, so every desk uses
-        # the one copy)
+        # made by the host service before it starts this unit (Host.system_ready, in the PC's own mount namespace,
+        # so every desk uses the one copy)
         folder = tchost.DESK_SYSTEM_DIR
         if not tchost.read_json(os.path.join(folder, tchost.DESK_SYSTEM_READY), None):
             log(f'desk {desk}: the desks\' system is not ready in memory')
@@ -469,8 +469,9 @@ def desk_system():
 
 
 def cmd_desk_system():
-    """thinclient-host desk-system (thinclient-desk@.service's ExecStartPre, with "+": in the host's own mount
-    namespace): next to Windows, make the desks' system in memory once (desk_system); nothing on a whole-disk PC."""
+    """thinclient-host desk-system (by hand; the host service makes it itself before a desk starts,
+    Host.system_ready): next to Windows, make the desks' system in memory once (desk_system); nothing on a whole-disk
+    PC."""
     if not mode_info().get('desktop'):
         return 0
     try:
@@ -601,7 +602,27 @@ class Host:
             self.pids[desk] = pid
         return values[0], values[1]
 
+    def system_ready(self, desk):
+        """Next to Windows: the desks' system in memory, made here, in the host service (the PC's own mount
+        namespace), before a desk's unit starts. Found on the virtual PC, 20 December 2026: made by the desk unit's
+        ExecStartPre=+, the copy's tmpfs did not stay where the desk's QEMU looks for it, so each desk found "not ready",
+        made a new copy at its next try and failed three times. False (the desk is marked failed and its monitor shows
+        the agreed "could not start" text) when the copy cannot be made or does not match its signed list."""
+        if not self.info.get('desktop'):
+            return True
+        try:
+            desk_system()
+            return True
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            log(f'desk {desk}: the desks\' system could not be prepared in memory: {exc}')
+            self.failed.add(desk)
+            self.want[desk] = 'off'
+            self.set_state(desk, 'failed')
+            return False
+
     def start(self, desk):
+        if not self.system_ready(desk):
+            return
         mem = self.info.get('desk_memory_mb', 0)
         run(['systemctl', 'set-property', '--runtime', tchost.DESK_SLICE.format(desk)]
             + tchost.slice_properties(desk, mem), quiet=True)

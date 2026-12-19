@@ -124,6 +124,9 @@ build(){   # REF [--fresh-base]
   local raw=(); grep -q -- '--no-xz' "$src/integrations/thinclient/stick_in_container.sh" && raw=(--no-xz)
   (cd "$src" && $L integrations/thinclient/stick_in_container.sh --out "$T" --version "$v" --signed-list "$TC_WORK/list-$v" "${raw[@]}") > "$TC_WORK/stick-$v.log" 2>&1 < /dev/null \
     || die "test stick (log $TC_WORK/stick-$v.log)"
+  # a source without --no-xz also packs the stick (not used by a test), and wrote its empty partitions as zeros: the
+  # .xz goes, the zeros become holes (the same bytes, a fraction of the disk)
+  rm -f "$tv/stick.img.xz" "$tv/stick.img.xz.sha256"; fallocate -d "$tv/stick.img" 2>/dev/null || true
   GNUPGHOME=$TC_GNUPGHOME gpg --batch --export "$TC_GPG_KEY" > "$tv/test-public.gpg"
   python3 -I "$MODULE/test_addon.py" build --test-keyring "$tv/test-public.gpg" --out "$tv/tc-test-addon.img" | sed 's/^/   /'
   addon apply "$tv/stick.img" "$tv/tc-test-addon.img" | sed 's/^/   /'

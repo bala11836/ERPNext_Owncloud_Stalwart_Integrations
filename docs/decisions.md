@@ -11388,6 +11388,341 @@ check themselves in keep their existing workflows.
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
 
+### Thin clients: a multi-desk PC's desks join with keys the PC gets for them, never with codes — P295 (owner, 18 December 2026)
+
+- **What:** a PC with several desks (P281) is approved once with its own code, as before. Its desks no longer show a
+  first-start page or an approval code: a desk asks its PC over its channel for a key (and, on a Universal Client,
+  for the PC's enrolment); the PC asks the desks' keys service (`integrations/headscale/thinclient_desks.py`) through
+  the sign-in gate on the private network; the service gives a single-use, 10-minute, `tag:thinclient` key for that
+  PC's desk N only; the desk joins with it as `<PC>-d<N>`. Desks the PC no longer has (fewer desks, or no longer a
+  host) and the desks of a PC whose node is gone are deleted by the service. A new PC or a new stick still shows its
+  one approval code. Replaces P281's "each desk with its own first-start page and approval" (17 December 2026).
+- **Why:** owner, 18 December 2026: "yes, build it for next update. purpose of approval is to bind the usb.key.
+  approval per desk is not necessary". On the old PC, after the multi-desk release, desk 1 asked for its own code and
+  became a separate approved node.
+- **How the PC is known:** only by its private-network address. The gate passes the PC's connection to the service with
+  a PROXY protocol line; the address is the node's own (WireGuard), and the service looks it up in Headscale's node
+  list: exactly `tag:thinclient`, a thin client's name, not expired, not itself a desk. The request carries only a desk
+  number, never a PC's name, so no one asks for another PC's desk. Considered and set aside: a token kept on the PC
+  (a second secret to protect and rotate when the node's own address already proves it); the desk asking the server
+  itself (a desk has no private network before its key; the host's firewall keeps desks off the PC's private network).
+- **Limits:** a key a PC may get per hour (6) and per day in all (200), desks 1 to 4. A stolen unused key gives one
+  `tag:thinclient` node for at most 10 minutes; the service finds it by its key and counts it as that PC's desk, so the
+  PC's next sync deletes what it does not have.
+- **A desk approved before P295** (the old PC's desk 1): it has no desk name kept, so it asks for a key and logs in
+  again with it on its own machine key; Headscale keeps the node (its number and address) and the service renames it.
+  Checked on the test trial (v0.29.8) on 18 December 2026: the same node, its key and hostname updated.
+- **Accepted by the owner (18 December 2026):** any approved thin client may ask for up to 4 desk keys named after
+  itself (host mode cannot be proved from outside; the nodes have no more rights than the PC and its next report
+  deletes the ones it does not have). The server side goes live before the thin-client update that carries the desks'
+  side.
+- **Fixed with it (owner, 18 December 2026):** a PC that ran one desk because of its kept host settings
+  (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
+  brought the desks back. The PC now keeps its host settings every time the settings service applies them
+  (`thinclient-host keep-settings`), host or not.
+- **Found on the combined test round (19 December 2026), fixed:** a PC that came back as one desk told the service
+  nothing (its desk nodes stayed, offline): the report ran once inside the join, when the private network may not yet
+  reach the gate. It now runs in its own unit after the join, waits for the start's mode, and tries again for about 3
+  minutes; the host's hourly report is retried after a minute. And a desk made anew could not take its name while the
+  service had lost count of the earlier node holding it: such a holder is deleted when it is offline and counted as no
+  other PC's desk. The setting published back applies at the first restart after the PC has fetched it.
+- **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
+  new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
+  client shows before it has joined).
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/headscale/README.md` "The desks' keys (P295)";
+  `thinclient_desks.py`, `systemd/headscale-thinclient-desks.service`, `signin-gate-nginx.conf`,
+  `signin-gate.compose.yml`, `policy.hujson`; thin client `tcdesks.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, `thinclient-tailnet`, `thinclient-enrol`, `thinclient-desk.service`, `thinclient-tailnet.service`;
+  tests `tests/test_thinclient_desk_keys.py`. AI-assisted by Claude Code.
+
+### The thin client's log kept across restarts, and "Make a new stick" logs why each disk was left out — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's promise for the next update ("agreed, add it to next update"): the admin needs earlier starts'
+  logs. On the old PC (installed on its own disk, 20261218-01d5e0b) "Make a new stick" kept saying "No new USB stick
+  found" for a stick plugged in before the menu choice, and neither the log in memory (gone at the restart) nor
+  `make-stick.log` (one line per run) could say why.
+- **Decision:** the log is kept in a file of at most 50 MB on this device's TC_DATA where there is room (32 MB on a
+  stick, 48 MB on an office desktop that keeps room for one more version), in memory otherwise, as before. Earlier
+  starts are trimmed oldest first so this start always has 18 MB. "Make a new stick" notes the start's facts and, at
+  each look, every disk with why it was or was not offered. No screen text changes.
+- **Alternatives set aside:** a plain folder on TC_DATA (an office desktop's TC_DATA is FAT32, where journald's
+  files and their caps are not reliable; a file system of its own caps the size by itself); the vault (sealed to the
+  normal start: the menu's tool runs, whose logs matter most, never open it); a stable machine ID (it would change
+  how the PC is known on the network; out of scope).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-journal`, `thinclient-journal.service`,
+  `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
+  `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
+  `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### The start menu: one line on the loader's screen, our own menu with only the lines that apply — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's words for the next update ("agreed, add it to next update", "agreed, add both to next update",
+  and the texts agreed the same day). The old menus were the loader's own lists, written at the stick's normal starts:
+  a stick showed what the PC it last started on had (start it once first), the lines were long, an old PC installed
+  on its own disk showed the stick's menu, and "Erase this PC and install the thin client only" sat next to "Install".
+- **Decision:** Space shows ONE line saying where the PC started from ("Started from: USB stick", "Started from: this
+  PC (installed thin client)"); Enter opens our own menu (`thinclient-menu`) in that same start, which looks at the PC
+  first and shows only the agreed lines that apply (guide section 15.2, the table there). Old BIOS PCs (GRUB): the same
+  one line, Space straight to our menu. The tools run in that start through `thinclient-install`; Windows, Linux and
+  the installed thin client start once at the next start (the firmware's BootNext; GRUB's `tc_once` on BIOS). New:
+  "Update the installed thin client from this stick" (only when the stick is newer; the installed thin client's next
+  start seals its vault for it and restarts, so two restarts, accepted by the owner). "Erase this PC and install the
+  thin client only" left the menus in the first version of this work and came back the same day (below); an old BIOS
+  PC with a blank disk gets "Install the thin client on this PC" (the erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
+  checked for logging secrets now that the log is kept on TC_DATA; none found; a test keeps it so.
+- **Alternatives set aside:** keeping the tools as systemd-boot lines (no way to show only what applies without a
+  normal start first, and the long list was what the owner asked to end); starting each tool once through a
+  one-time loader entry and a restart (the earlier draft of this work: an extra restart for every tool, and nothing
+  like it on BIOS); a curses screen (a new library in the image for a list of lines).
+- **Closed (18 December 2026):** the question raised here, a PC whose disk still holds an old system (Windows 7 on a
+  BIOS PC) with no way to be erased and installed from the stick, is closed by the erase line's return (below).
+- **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
+  the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Found on the virtual PC (19 December 2026), fixed:** a disk written by "Erase this PC and install the thin client
+  only" showed the stick's heading at its first start (now written with the disk); and Enter did not open the menu in
+  a virtual machine, because systemd-boot sets no `LoaderTime*` variables under a hypervisor (src/boot/ticks.c, systemd
+  257): a known limit of virtual machines only, logged by the generator; the virtual-PC tests hide the hypervisor flag.
+- **Found on the Windows 11 virtual PC (19 December 2026), fixed:** before the thin client had started once, Space
+  showed a second line, "Windows", copied by the installer from the bundle; the bundle carries none now, and the
+  installers' upgrade lines keep the bundle's words. With "start Windows by default" Space shows the heading and
+  "Windows" (systemd-boot needs that line to start Windows by itself); recorded in guide section 15.2.
+- **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
+  on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
+  (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and
+  their two ERASE confirmations unchanged, on UEFI and BIOS. The desktop's GRUB menu follows the new layout (the one
+  line as a submenu on Space; its Make-a-new-stick and Reset lines gone, the other systems kept). The owner also
+  accepted the two choices raised: same-kind systems keep the names of 15 December 2026, and the tools run in the same
+  start.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu`, `thinclient-menu-generator`,
+  `tcsdboot.py`, `templates/stick-grub.cfg`, `thinclient-install`, `thinclient-install.service`, `thinclient-stick`
+  (`staged`), `thinclient-stick-staged.service`, `thinclient-reset`, `thinclient-erase-install`, `customize.sh`; guide
+  `docs/guides/thin-clients.md` section 15.2 (section 11 marked replaced); SOPs `thin-client-image.md`,
+  `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
+  `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
+  AI-assisted by Claude Code.
+
+
+### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
+
+- **Why:** a laptop whose Windows setup had stopped at stage `partition` was offered Upgrade, which stopped with a
+  PowerShell error; its TC_DATA had been left as a visible drive, Windows' automatic device encryption began
+  BitLocker on it, and every removal then stopped on BitLocker's own locked file. Another laptop was told "nothing to
+  do" while it started the version before (the bundle's version sat in the other slot, its trial fallen back).
+- **Decision:** (owner's agreed texts and go, 18 December 2026)
+  - A setup that stopped part-way (record stage not `done`; on Windows also a damaged record with leftovers, which
+    replaces P271's "Clean up and start again") shows only "The thin client's setup on this PC stopped part-way. It
+    has to be removed before it can be set up again.", "1. Remove (the PC starts Windows as before)" (Linux and the
+    stick: "...its own system as before"), "2. Cancel": in the Windows installer, the Linux installer and the stick's
+    install screen. Never Upgrade.
+  - A failure shows one agreed text, true for where the script was: "It did not work. Nothing was changed." (nothing
+    changed yet, or a setup that was undone), "The update did not finish. The thin client still starts its previous
+    version.", "The removal did not finish. Run it again to complete it." (also finishing in Windows a removal started
+    from the stick, and an undo that did not finish); on Windows followed by "Run install.cmd again, or tell IT."
+    Details, the undo's lines and the tools' error output go to `install-errors.log`; no PowerShell error, file path
+    or TC_DATA on the screen; progress lines say "the thin client's data". Kept: "Type 1 or 2", "Stopped. Nothing was
+    changed."
+  - TC_DATA gets no drive letter from the moment it is made, is hidden right after the format, and is mounted per
+    step only (hidden again in a finally block), in a new setup and when it is made larger (P222).
+  - Remove: when `Get-BitLockerVolume` reports BitLocker started on TC_DATA (encrypting, encrypted, paused,
+    decrypting, or locked), TC_DATA is not wiped but deleted as it is (a conversion in progress paused first), and C:
+    grows back; C:'s BitLocker is never touched beyond the one-restart suspend. Otherwise the wipe skips
+    `System Volume Information`, `$RECYCLE.BIN` and files Windows holds open (logged).
+  - The installed version compared with the bundle is the one the PC starts (the good slot in TC_DATA's grubenv), not
+    the record; the record is put right.
+- **Settled by the owner the same day** (after the first build of this): an upgrade that fails while a larger
+  TC_DATA is being made, after the old one was deleted, shows "The update did not finish. Run install.cmd again, or
+  tell IT." (Linux would say "...Run the installer again, or tell IT.", but it grows TC_DATA in place, so the case does
+  not arise there). Linux's next step, wherever Windows shows its own: "Run the installer again, or tell IT." A damaged
+  earlier setup keeps the same Remove/Cancel screen. Every on-screen TC_DATA is "the thin client's data" and TC_INSTALL
+  "the installer stick" (the stick's install screen and the Linux dry run's lines too); the logs keep the names.
+  Pausing an encryption in progress on TC_DATA before deleting it is accepted.
+- **Alternatives set aside:** keeping P271's "Clean up and start again" (a second part-way screen besides the agreed
+  one); pausing and wiping a BitLocker TC_DATA (owner: it is removed anyway); comparing versions by the record only.
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Show-Failure`, `$phase`, `Ask-PartWay`,
+  `Run-Uninstall`, `Hide-TcData`, `Mount-TcData`, `Read-RunningVersion`), `uninstall-thinclient.ps1` (trap,
+  `Changing`, `-FromInstaller`, `Wipe-TcData`, `Run-Quiet`), `install.cmd`; `linux/install-thinclient.sh` (`fail`,
+  `log`, `existing_setup`), `linux/uninstall-thinclient.sh` (`die`, `finish`); `rootfs/usr/local/sbin/thinclient-install`
+  (`choose`); guide `docs/guides/thin-clients.md` ("Installer texts and failures"); SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: the real scripts with every disk, boot and BitLocker
+  command faked), `tests/test_thinclient_install.py` (`LinuxPartWayAndFailures`, `AlreadyOnThePC`). AI-assisted by
+  Claude Code.
+
+### The Windows installers find a partition by its place, never by its number; its type changed by diskpart — P296 (19 December 2026)
+
+- **Why:** on a Windows 11 virtual PC (Recovery partition after C:, Setup's default) a setup died with
+  CRITICAL_PROCESS_DIED and Windows never started again: `Set-Partition -GptType` (XBOOTLDR) on TC_DATA, made between
+  C: and Recovery and numbered 5 though 4th on the disk, wrote the Recovery partition's ID into TC_DATA's entry. A probe
+  on the same virtual PC also showed Windows renumbering the partitions in disk order after a restart (TC_DATA 4,
+  Recovery 5), so a number kept from before names another partition.
+- **Decision:** no `-PartitionNumber` in either script. A partition is found by its offset and checked (one there,
+  Windows' number names it alone, no two partitions share an ID); the object itself goes to Set-Partition (hidden and
+  no-letter only), the access-path cmdlets and Remove-Partition; the whole disk's layout is compared before and after
+  every change (only that partition, only that change; C: keeps its letter), and anything else stops the script before
+  more is written. The type (XBOOTLDR at setup and upgrade, basic data at remove) is changed only by diskpart
+  `set id=... override` at a number diskpart first confirms by the byte offset it reports, and the same diskpart run
+  puts back the partition's attributes (it clears no-letter; Set-Partition refuses a partition that is no longer a data
+  partition), checked against diskpart's own `Attrib` value. Remove also requires the size the record names.
+- **Tested:** the setup and removal steps (shrink, new partition, no-letter, format, hide, mount, write, type to
+  XBOOTLDR; restart; type back, mount, read, delete, C: grown back) on the Windows 11 virtual PC (`fresh-bl-off`):
+  every ID distinct, EFI, MSR and Recovery unchanged, Windows started after the restart. The full install.cmd round is
+  the Windows-VM helper's retest.
+- **Alternatives set aside:** `New-Partition -GptType` XBOOTLDR at creation (Windows does not format or mount that
+  type, and the files are written before); Set-Partition by object for the type (the cmdlet itself wrote the wrong
+  entry on that layout).
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install-thinclient.ps1` and `uninstall-thinclient.ps1` (block "partitions
+  by place, never by number": `Find-Part`, `Get-Layout`, `Assert-Layout`, `Set-Part`, `Set-PartType`, `Add-PartPath`,
+  `Remove-PartPath`, `Remove-Part`); tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: a Windows 11 layout,
+  renumbering, fakes that refuse numbers, diskpart misnumbering, a change landing on Recovery). AI-assisted by Claude
+  Code.
+
+### Remove on a TC_DATA that BitLocker encrypted, every letter taken away, and install-errors.log written again — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round ("eenc": TC_DATA encrypted with BitLocker, protection on, mounted as T:, the
+  real laptop's case) stopped at "Removing the thin client's data" with "The removal did not finish": TC_DATA, C: and
+  the record were left, and install-errors.log was empty. Two more findings in the code: install.cmd's `2>>` held
+  install-errors.log open, so every line the scripts wrote there was refused ("being used by another process", tried
+  on Windows); and the label was read while TC_DATA was hidden, when Windows names no volume for it, so a TC_DATA was
+  taken for one never formatted and deleted without a wipe (no "Wiping" lines in either run).
+- **Decision:** `Remove-Part` takes every drive letter of the partition away first (`AccessPaths`: a partition can have
+  Windows' or a person's letter and ours), then `Remove-Partition`; when Windows refuses, diskpart's
+  `delete partition override` at the number confirmed by the offset, with the reason in the log; the layout check
+  after it as before. `Hide-TcData` takes every letter away too. The uninstaller mounts TC_DATA first and reads its
+  label then (not TC_DATA: stopped before anything is deleted). install.cmd writes PowerShell's error output to a file
+  of its own and adds it to install-errors.log afterwards. The uninstaller logs its failure itself, also when the
+  installer runs it. A second run after a removal that stopped (boot entry gone, record still "done") finishes.
+- **Tested:** the Windows flow tests (a TC_DATA protected and mounted as T: that Remove-Partition refuses; a second run
+  after diskpart also failed; a hidden TC_DATA now wiped; a partition labelled otherwise never deleted); the cmd lock
+  and its fix on a Windows laptop with a scratch file. Not yet on the virtual PC (no memory free on the build VM):
+  the probe is ready for the Windows-VM helper.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
+  (`Part-Letters`, `DiskPart-Number`, `Remove-Part`, `Wipe-TcData`, the trap); tests `tests/test_thinclient_desktop.py`
+  (`WindowsFlows`). AI-assisted by Claude Code.
+
+### Remove decides about the wipe first; a wipe never blocks the delete — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round "r2": after a restart BitLocker had locked TC_DATA, which kept its letter
+  T: (Windows showed no file system, size 0, protection unknown). The wipe asked for a second letter, Windows refused
+  ("Cannot assign multiple drive letters to a partition"), and since a failed wipe stopped the removal before the
+  delete (P218), Remove never reached its delete step.
+- **Decision:** (coordinator, on the owner's go for this build) whether TC_DATA can be wiped is decided first. No wipe,
+  straight to the delete, when BitLocker has started on it in any way, when it is locked or its protection unknown,
+  when Get-BitLockerVolume fails for it, when its volume cannot be read (no file system, size 0), or when it cannot be
+  given a letter. A letter it already has is used (and the installer's `Mount-TcData` does the same). A wipe that fails
+  is logged and TC_DATA is deleted as it is: it was checked as ours by its place, the record's size and its label where
+  readable; only a label that is not TC_DATA stops the removal. Taking a letter away that fails is logged; diskpart's
+  override deletes the partition anyway. This replaces P218's "if the wipe fails, nothing is deleted".
+- **Where:** `integrations/thinclient/windows/uninstall-thinclient.ps1` (`Wipe-TcData`, the partition step),
+  `install-thinclient.ps1` (`Mount-TcData`), both (`Remove-Part`); module README, SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (a locked BitLocker TC_DATA with its letter; BitLocker unreadable; a letter
+  that cannot be taken away; a failed wipe; a letter it already has), `tests/test_thinclient_install.py`. AI-assisted by
+  Claude Code.
+
+### The stick's install and erase screens name a disk by its model and size; erase asks for ERASE twice — P296 (19 December 2026)
+
+- **Decision (owner's go, 19 December 2026):** the "Install on this PC" disk line is the disk's model and size with
+  what it holds in a bracket ("has Windows", "has Linux", "has Windows and Linux" from the start menu's own detection,
+  tcothers; "blank"), and the plan line says "adds the thin client's data (N MB) in the free space and uses the PC's
+  start-up partition; nothing else on the disk changes". Device paths, serials and partition labels go to the journal,
+  on this screen and on "Erase this PC and install the thin client only" (whose list keeps its "partition table:" and
+  "systems:" lines and drops the partition lines). The erase asks for ERASE twice: after "EVERYTHING ON THIS DISK IS
+  ERASED, FOR GOOD." and the first ERASE, Remove Windows' second warning (P266) is shown, its own function called with
+  the disk's name, so no new text.
+- **Open for the owner:** a disk with data on which neither Windows nor Linux is recognised gets no bracket until its
+  text is agreed ("has data" was suggested, not shipped).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-install` (`describe`, `holds`, `classify`,
+  `log`), `thinclient-erase-install` (`describe`, `show`, `log`, `rs.second_warning` in `main`); guide
+  `docs/guides/thin-clients.md` (texts table); tests `tests/test_thinclient_install.py`, `tests/test_thinclient_erase.py`.
+  AI-assisted by Claude Code.
+
+### The stick's disk writer waits for the partitions after every change; erase-install's failure texts — P296 (19 December 2026)
+
+- **Why:** on the final image, "Erase this PC and install the thin client only" on a UEFI virtual PC with an NVMe disk
+  stopped at "Writing the system" with "/dev/nvme0n1p2 could not be mounted: ... Can't lookup blockdev", on the
+  person's screen. Writing the start code into the disk's first sector (and the BIOS loader, and sgdisk's last
+  attribute) makes udev re-read the disk; its partitions' device nodes go away and come back for a moment, and the
+  next mount fell in that moment (a SATA disk on a BIOS PC happened not to).
+- **Decision:** `thinclient-make-stick` (the writer shared with "Make a new stick" and the stick install) waits for
+  udev and for every partition node, as a block device, after each change (`wait_nodes`, at most about 10 seconds);
+  a mount that finds no device node waits and tries again (up to 5 times; any other mount error stops at once as
+  before); before the disk is cleared, its mounted partitions are unmounted and a swap partition switched off
+  (`release`). Partitions are named by the kernel (sysfs), so NVMe and MMC names (p2) were and stay right.
+  `thinclient-erase-install` shows no device path or tool error: the details go to the journal and the stick's note;
+  before anything was written to the disk it shows "It did not work. Nothing was changed."; after the erase,
+  `FAILED_AFTER_ERASE`, a marked placeholder until the owner agrees its text.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick` (`is_block`, `wait_nodes`,
+  `mounted_dev`, `reread`, `release`, `write_stick`), `thinclient-erase-install` (`FAILED_NOTHING_CHANGED`,
+  `FAILED_AFTER_ERASE`, `main`); tests `tests/test_thinclient_make_stick.py` (`TheNodesComeBack`),
+  `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.
+
+### Host mode: virtualization is given its chance before "no"; the kept host settings are logged in both modes — P281, P295 (19 December 2026)
+
+- **Why:** two findings of the virtual-PC round on the combined test build. (1) One start of a PC that can run two
+  desks decided "no virtualization" and ran one desk; its next start ran two. `thinclient-host-mode.service` decides
+  early (after the udev trigger only), and looked at `/dev/kvm` before the processor's kvm module had loaded. (2) On
+  a PC that runs one desk, newly published host settings were kept on TC_DESKS correctly, but "new host settings
+  kept" never reached the journal: there the line is written by `thinclient-host keep-settings`, run by the settings
+  service, which dropped its commands' output.
+- **Decision:** (1) one check, `tchost.kvm_present`, used by `thinclient-host mode` and by `thinclient-check-pc`
+  (which loaded both modules without a wait before), so the two cannot disagree: yes at once when `/dev/kvm` is
+  there; no at once when the processor has neither `vmx` nor `svm`; otherwise the processor's own module is loaded
+  (at most 20 s), "no" at once when the kernel refuses it (switched off in the firmware: such a PC's start is not
+  slowed), and when it loaded or modprobe did not end, udev is given 10 s and `/dev/kvm` 5 s more. The bounds are
+  fixed in code (they are not operational choices) and stay far inside the unit's 120 s. The unit is also ordered
+  after `systemd-modules-load.service`. (2) The settings service passes on what `thinclient-host` prints (`SAYS`),
+  as it is; every other command's output is still dropped. The line is said once per change, by whichever step
+  wrote the copy, in the same words as before.
+- **Not changed:** every reason text and every screen text (the "no virtualization ..." reason, and check-pc's agreed
+  "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."); the build VM's own
+  look at `/dev/kvm` (P279: it is decided later in the start, and on a host after this check).
+- **Replaced:** `thinclient-host`'s bare look at `/dev/kvm` at the mode decision, and check-pc's own loading of both
+  modules (kept only for an image without `tchost.kvm_present`).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py` (`cpu_virtualization`,
+  `kvm_present`, `KVM_MODULES`, `KVM_MODPROBE_SECONDS`, `KVM_SETTLE_SECONDS`, `KVM_WAIT_SECONDS`, `KVM_WAIT_STEP`),
+  `usr/local/sbin/thinclient-host` (`facts`), `thinclient-check-pc` (`virtualization`), `thinclient-settings`
+  (`SAYS`, `run_command`), `etc/systemd/system/thinclient-host-mode.service`; guide `docs/guides/thin-clients.md`
+  (P281, Logic); tests `tests/test_thinclient_host.py` (`KvmHasItsChance`, `KeptSettingsAreLogged`),
+  `tests/test_thinclient_check_pc.py` (`VirtualizationIsTheHostsCheck`). AI-assisted by Claude Code.
+
+### The stick's last screen texts: the update line only where it can finish, plain words at the install and the erase — P296 (19 December 2026)
+
+- **Why:** the owner's last pass over the stick's screens on the combined test build (owner, 19 December 2026, six
+  points, the texts word for word). The start menu offered "Update the installed thin client from this stick" on a
+  PC whose installed version is from before the staged update: the stick wrote the version, and that PC never took
+  it. The erase's failure after the disk was erased still showed a placeholder. The screens showed a firmware entry's
+  number, the partition tool's own lines, a folder and a loader's name, and the bundle's fingerprint line.
+- **Decision:**
+  1. **The update line** shows only when the installed thin client can finish it: every version from this one on
+     notes `staged_ok=1` in its boot state (`grubenv`) at each good start, while it carries
+     `thinclient-stick-staged.service`; the menu reads it in the read-only look it already takes at that boot state
+     (no read-write mount, no vault). An install with no note never shows the line, and the update refuses there too.
+     Stays: the stick is newer, no trial is running. No new text.
+  2. **Erase and install, a failure after the disk was erased:** "It did not work. The disk has already been erased.
+     Start the PC from the stick again and choose the same line once more." (replaces the placeholder).
+  3. **Erase and install, finished, on a UEFI PC:** "The PC now starts the thin client first." (replaces "Boot:
+     firmware boot entry Boot0003 "Thin Client", first in the boot order."); the entry's number and name and the
+     removed entries go to the journal. A firmware that does not keep the entry first is a failure as before, and
+     shows the text of point 2, without a number. An old BIOS PC keeps its line.
+  4. **The stick's install:** the tools' own output (the partition tool's warning and "The operation has completed
+     successfully.", the file check's lines) goes to the installer's log, never to the screen: `run` in
+     `install-thinclient.sh` sends it there, so it holds for the Linux installer in the PC's own system too.
+  5. **The install plan:** "the start-up files on the PC's start-up partition" (replaces "the signed boot files in
+     \EFI\thinclient (systemd-boot), its settings in \loader\loader.conf"), and, to match the disk list's agreed
+     words, "the thin client's data (N MB) in the free space; the PC's start-up partition is used as it is" (replaces
+     "in the unallocated space; the EFI partition is used as it is").
+  6. **The fingerprint line** ("SHA-256 of SHA256SUMS: …") is not shown on the stick's own install screen; it is in
+     the log. The Linux installer in the PC's own system, a dry run and Windows' `install.cmd` keep it.
+- **Not changed, left for the owner:** the other lines of these screens that still use technical words (listed in
+  report to the owner of the same day), among them an old BIOS PC's "Boot: started the BIOS way…" line.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"; section 15.2, the start menu: the
+  table's note, Logic, Code); SOP `docs/sop/thin-client-erase-and-install.md` (step 8);
+  `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu` (`can_finish`, `lines`, `update_installed`),
+  `thinclient-stick` (`staged_note`, `STAGED_OK`, `good`), `thinclient-erase-install` (`FAILED_AFTER_ERASE`,
+  `STARTS_FIRST`, `BIOS_START`, `firmware_entry`), `thinclient-install` (`do_install`),
+  `integrations/thinclient/linux/install-thinclient.sh` (`run`, the fingerprint line); tests
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_erase.py`, `tests/test_thinclient_install.py`.
+  AI-assisted by Claude Code.
+
 ### Phone app: a work item only when the owner and the MD both agree — P300 (owner, 19 December 2026)
 
 - **Why:** the owner, 19 December 2026: "app's gone so much beyond the original plan / colleagues agent is aggressively building so much features i'm not aware of / best if we could discuss and agreed on the plan whenever theres a change"; and "this way we can consolidate our position, efforts and we will not drift off our objectives". Since 1 December the phone app's work had grown

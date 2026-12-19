@@ -320,6 +320,10 @@ def good():
         firmware_name()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'firmware boot entry not renamed: {exc}', file=sys.stderr)
+    try:   # P296 (owner, 19 December 2026): the start menu of a stick reads that this version takes a staged update
+        staged_note()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'staged-update note not written: {exc}', file=sys.stderr)
     try:   # P224: this start was good; seal the vault to it and to every start that can come next (after sd_sync)
         seal_refresh()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tcseal.SealError) as exc:
@@ -2171,22 +2175,20 @@ def sd_wanted(state, kind, data_uuid=''):
             name = slot_name
     fallback = state.get('sdboot') == 'trial'
     if kind == 'stick':
-        case = boot_case()
-        here = case == 'stick' and installed_here()
-        # The P274 update's menu change (owner, 16 December 2026): the "Remove" lines are the stick's, on a PC with the
-        # thin client next to another system
-        others = [(system['name'], system['key']) for system in other_systems()] if here else []
-        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case,
-                                         installed_here=here, others=others)
+        # P296 (owner, 18 December 2026): only the lines that start the thin client, called by where the PC started
+        # from; the tools and the other systems are started once from our menu (thinclient-menu), which looks at the PC
+        # itself (before, the stick's menu showed what the PC it last started on had: installed_here, other_systems)
+        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=boot_case())
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions)   # no "Remove" lines (P274 update)
+    # P296: the admin's wait goes on the line (tc_wait=), so a menu that only timed out does not open ours
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions, wait=menu_settings()['seconds'])
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
-    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(name, '/' + GRUB_KEPT))}
+    return slots, entries, ({'tc-z0-grub': (0, tcsdboot._efi_entry(tcsdboot.HEADING_DISK, '/' + GRUB_KEPT))}
                             if fallback else {})
 
 
@@ -2323,7 +2325,8 @@ def sd_write(esp, kind):
         slots, entries, on_esp = sd_wanted(state, kind, uuid)
         with sd_entries(esp, kind) as folder:
             apply_plan(folder, entries)
-        on_esp.update(tcsdboot.other_entries(esp))
+        if menu_settings()['default'] == 'other':   # P249: the PC starts Windows by default, so its line is needed;
+            on_esp.update(tcsdboot.other_entries(esp))   # else (P296) the other systems are in our menu only
         apply_plan(os.path.join(esp, tcsdboot.ENTRIES), on_esp)
     conf = sd_conf(state, kind).encode()
     path = os.path.join(esp, tcsdboot.LOADER_CONF)
@@ -2451,9 +2454,102 @@ def status():
     return 0
 
 
+# ---------- a version written from a stick (P296) ----------
+
+STAGED = 'update-staged.json'   # P296: on TC_DATA, written by thinclient-menu's "Update the installed thin client
+VERIFY_SLOT = os.environ.get('THINCLIENT_VERIFY_SLOT', '/usr/local/lib/thinclient/tc-verify-slot')   # from this stick"
+
+
+STAGED_OK = 'staged_ok'   # the boot state (grubenv): "1" while the version marked good carries the staged step
+STAGED_UNIT = os.environ.get('THINCLIENT_STAGED_UNIT', '/etc/systemd/system/thinclient-stick-staged.service')
+
+
+def staged_note():
+    """P296 (owner, 19 December 2026): at each good start, the boot state says whether this version can finish an
+    update written from a stick (it carries thinclient-stick-staged.service, as every version from this one on).
+    thinclient-menu on a stick reads it from the installed thin client's boot state, mounted read-only, without the
+    vault, and shows "Update the installed thin client from this stick" only then: a version from before has no
+    such value, and would never take what the stick wrote. Written only when it changes."""
+    want = '1' if os.path.isfile(STAGED_UNIT) else ''
+    with mounted(state_label(), rw=False) as folder:
+        if (read_state(state_path(folder)).get(STAGED_OK) or '') == want:
+            return 0
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        if want:
+            state[STAGED_OK] = want
+        else:
+            state.pop(STAGED_OK, None)
+        write_state(state_path(folder), state)
+    return 0
+
+
+def staged():
+    """P296 (owner, 18 December 2026): "Update the installed thin client from this stick" wrote the stick's version
+    into this thin client's idle slot, checked, and left STAGED on its TC_DATA. A stick cannot seal this PC's vault
+    for the new version (only this start can open it), so this start finishes what a delta update does at its end:
+    the slot is checked again, becomes the next start's trial, its systemd-boot line is written, the vault is sealed
+    for it, and the PC restarts at once into it (before the kiosk). The mark is used once; anything that does not fit
+    (another slot, a trial running, a slot that fails its check, a seal that cannot be made) leaves this PC on the
+    version it runs, and says why in the log. 1: the PC restarts now."""
+    slot = my_slot()
+    if not slot:
+        return 0
+    with mounted('TC_DATA') as data:
+        mark = os.path.join(data, STAGED)
+        if not os.path.isfile(mark):
+            return 0
+        try:
+            with open(mark, encoding='utf-8') as handle:
+                info = json.load(handle)
+        except (OSError, ValueError):
+            info = {}
+        os.unlink(mark)   # used once: whatever happens below, the next start does not try it again
+    info = info if isinstance(info, dict) else {}
+    version, target = str(info.get('version') or ''), str(info.get('slot') or '')
+    with mounted(state_label()) as efi:
+        state = read_state(state_path(efi))
+    good_slot = state.get('slot') or 'A'
+    idle = 'B' if good_slot == 'A' else 'A'
+    if not VERSION.match(version) or target != idle or slot != good_slot or state.get('trial') or \
+            state.get('boot_trial'):
+        print(f'version from a stick not used: slot {target or "?"} version {version or "?"} (good slot {good_slot}, '
+              f'running {slot}, trial {state.get("trial") or "none"})', file=sys.stderr)
+        return 0
+    with slot_folder(idle) as folder:
+        held = read_or_empty(os.path.join(folder, 'version')).decode('ascii', 'replace').strip()
+        check = subprocess.run([VERIFY_SLOT, 'check', folder, file_path(folder, 'filesystem.squashfs')],
+                               capture_output=True, text=True)
+    result = (check.stdout.strip().splitlines() or [''])[-1]
+    if held != version or check.returncode not in (0, 10, 11):
+        print(f'version from a stick not used: slot {idle} holds "{held}", its check said "{result}" '
+              f'(exit {check.returncode})', file=sys.stderr)
+        return 0
+    with mounted(state_label()) as efi:
+        state = read_state(state_path(efi))
+        state.update(trial=idle, tries='2')
+        state[f'version_{idle.lower()}'] = version
+        state.pop(UNTRIED, None)
+        write_state(state_path(efi), state)
+    sd_sync()
+    if not sealed_for_next('version from a stick'):
+        with mounted(state_label()) as efi:
+            state = read_state(state_path(efi))
+            state.update(trial='', tries='0')
+            state[UNTRIED] = idle
+            write_state(state_path(efi), state)
+        sd_sync()
+        print(f'version {version} from a stick is in slot {idle}, but the vault could not be sealed for it: this PC '
+              'stays on the version it runs', file=sys.stderr)
+        return 0
+    print(f'version {version} from a stick is the next start\'s trial (slot {idle}, check: {result}); restarting')
+    subprocess.run(['systemctl', 'reboot'])
+    return 1
+
+
 def main(argv):
     commands = {'good': good, 'update': update, 'status': status, 'install': install, 'menu': menu, 'boot': boot,
-                'seal': seal, 'giveup': giveup, 'trial': trial}
+                'seal': seal, 'giveup': giveup, 'trial': trial, 'staged': staged}
     if len(argv) == 2 and argv[1] in commands:
         return commands[argv[1]]()
     print(__doc__.split('\n\n')[0], file=sys.stderr)

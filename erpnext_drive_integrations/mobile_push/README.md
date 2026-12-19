@@ -82,7 +82,7 @@ details only after the app lock, from ERPNext, as the signed-in person.
   app's contract fingerprint (`custom_hr/contract.py`).
 - **Alert life (`rules.TTL`):** a day for `approval`, `verify`, `returned` and `approve_on_phone` (P299, S3: a phone
   switched off or in a tunnel for more than an hour still gets it; Firebase: hours to a day for an actionable alert)
-  and for `send_wake`; an hour for every other kind.
+  and for `send_wake` and `remove` (so the alert never arrives without its removal); an hour for every other kind.
 - **`send_wake` (BG-S9, 10 December 2026):** a day instead of an
   hour, carrying nothing but its kind, at high priority, so a silent key phone with unsent work sends it as soon as
   it is back in signal (`custom_hr/send_token.wake_job`). Like `receiver_wake` it shows nothing; if Android lowers

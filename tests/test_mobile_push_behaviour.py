@@ -397,8 +397,15 @@ class Retrying(unittest.TestCase):
     def test_approval_and_returned_alerts_live_a_day_others_an_hour(self):
         for kind, ttl in (('approval', '86400s'), ('returned', '86400s'), ('verify', '86400s'),
                           ('approve_on_phone', '86400s'), ('send_wake', '86400s'), ('reminder', '3600s'),
-                          ('given', '3600s'), ('remove', '3600s')):
+                          ('given', '3600s'), ('remove', '86400s')):
             self.assertEqual(rules.message(TOKEN, kind)['message']['android']['ttl'], ttl, kind)
+
+    def test_a_removal_outlives_every_day_long_alert_it_takes_away(self):
+        # Owner's review of #418: a phone offline 2 to 24 hours must get the removal with the alert, never the alert alone.
+        remove = rules.message(TOKEN, 'remove', mark='m1', seq=2)['message']['android']
+        for kind in ('approval', 'verify', 'returned', 'approve_on_phone'):
+            self.assertGreaterEqual(int(remove['ttl'][:-1]), int(rules.message(TOKEN, kind)['message']['android']['ttl'][:-1]), kind)
+        self.assertNotIn('collapse_key', remove, 'each removal names its own alert, so none is collapsed away')
 
     def test_a_try_for_a_decision_made_meanwhile_is_dropped_and_the_service_told_of_the_outcome(self):
         service = mock.Mock()

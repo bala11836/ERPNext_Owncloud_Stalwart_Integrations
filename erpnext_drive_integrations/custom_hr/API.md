@@ -2743,7 +2743,7 @@ What the app does with it:
 The messages are data only (no notification block), so there is no `android.notification.tag`; the app's own
 notification id per mark keeps one banner per thing. An alert that asks for a decision (`approval`, `verify`,
 `approve_on_phone`) or says an entry was `returned` now lives a day at Google instead of an hour (a phone switched
-off for longer still gets it when it comes back); every other kind keeps an hour, `send_wake` a day.
+off for longer still gets it when it comes back); `remove` and `send_wake` a day too, every other kind an hour.
 
 ## Site boundary (P177)
 

@@ -130,7 +130,8 @@ theirs; the rest was the agent's proposal, accepted with it.
      phone is still reminded.
   3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
      approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
-     day for any actionable alert); every other kind keeps an hour, `send_wake` a day.
+     day for any actionable alert); `remove` lives a day too, so an alert never reaches a phone without its
+     removal (owner's review of #418); every other kind keeps an hour, `send_wake` a day.
   4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` and a live
      worker listens on it (RQ asked at most once a minute); otherwise `short`, because Frappe refuses an unknown queue
      (every save that alerts would fail) and a named queue without a worker would hold every alert. That is not
@@ -164,9 +165,10 @@ theirs; the rest was the agent's proposal, accepted with it.
   back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
   retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
 - **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
-  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3`.
+  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3` (`b00727192a23` on the owner's main
+  `e364eb40225b`).
 - **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
-  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `event`, `outcome`, `retry_after`, `next_try`,
+  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `alert_id`, `outcome`, `retry_after`, `next_try`,
   `alert_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
   `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
   `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,

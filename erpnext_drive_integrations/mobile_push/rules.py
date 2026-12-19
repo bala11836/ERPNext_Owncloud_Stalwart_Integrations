@@ -35,8 +35,9 @@ SEND_WAKE = 'send_wake'
 # P299 (S3 on #225, 17 December 2026): an alert that asks the person to decide something (approve, verify, approve
 # on the phone) or tells them their entry was returned is kept a day too, so a phone switched off or in a tunnel for
 # more than an hour still gets it (Firebase: hours to a day for an actionable alert). Every other kind keeps an hour.
+# `remove` lives a day too (owner's review of #418): else a phone offline 2 to 24 hours gets the alert without its removal.
 DAY = '86400s'
-TTL = {SEND_WAKE: DAY, 'approval': DAY, 'verify': DAY, 'returned': DAY, 'approve_on_phone': DAY}
+TTL = {SEND_WAKE: DAY, 'approval': DAY, 'verify': DAY, 'returned': DAY, 'approve_on_phone': DAY, 'remove': DAY}
 
 
 def priority(kind):

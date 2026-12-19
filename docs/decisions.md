@@ -4,6 +4,50 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
+
+- **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
+  Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
+  with a version; the phone sends the versions it holds and gets only the changed parts. The Inbox and the bell are
+  kept per person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed
+  them (the notification service's records for their people, and on a decision also the requester's: the
+  document's maker and its employee's user, for leave entered by HR; a bell notice for its person; notices marked
+  read in the app). Cockpit's counts are kept 10 seconds and never dropped for everyone (review, 19 December 2026:
+  the morning's check-ins would otherwise recompute every home). A drop sends the person's phone a data message
+  `home_changed` with no other field, at normal priority (it shows nothing), at most once every 10 seconds; a
+  change inside that window gets one more message at the next minute's run. Only a count carries a figure here, so
+  no amount is kept in the cache. The send-only token may not call it; it may call the Inbox's `waiting`
+  (MD, 18 December 2026: the locked phone's background check reads the waiting count and ids only), which under
+  that token answers only `{count, items: [{mark}]}`. Additive: the contract adds a call, older apps keep working, no minimum raised.
+- **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a
+  busy server or a weak signal; one cached answer and a message when it changes make the app current when opened.
+  Every part is the call the app already used, run as the person, so no new permission logic exists and no business
+  data leaves the business system.
+- **Where:** `phone_app/home.py`, `phone_app/api.py`, `phone_app/hooks.py`, `notifications/service.py`,
+  `custom_hr/send_token.py`, `custom_hr/contract.py`; guide [phone app](guides/phone-app.md) ("The home in one
+  answer"); tests `tests/test_app_home.py`.
+
+### Who has which mailbox is one list: the person's `office_mailbox` in the sign-in service (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go for option B):** the mailbox a person signs in to Mail as is the attribute
+  `office_mailbox` on the person in the sign-in service. The `office_mail` scope mapping reads it (and refuses a
+  person without it), replacing its hand-written table; the ERP reads the same attribute, first, for the Desk's "no
+  mailbox" message and the phone app's `has_mailbox`, and falls back to the mail server's list with
+  `cloud_mail_logins` only when the sign-in service cannot tell. Giving a mailbox is setting that field (SOP
+  mailboxes-and-membership step 3). Which mailbox other people get stays the owner's decision, person by person.
+- **Why:** three copies (the mapping's table, `cloud_mail_logins`, the mail server's list) could disagree, and the
+  ERP could not read the first, so on the live site `has_mailbox` was false for everyone. With one field the Desk's
+  message is shown exactly to the people the webmail sign-in refuses.
+- **Account:** the ERP uses its existing issuing account in the sign-in service (`cloud_signup_authentik`, P82),
+  which already holds `view_user` (it reads people's `app_keys`). No new account, token or right was needed. This
+  corrects the entry below, which said reading the sign-in service's answer would need a new permission.
+- **Alternatives set aside:** (a) copy the table into `cloud_mail_logins` and roll out the mail server's
+  account-listing login on production: a third copy to keep in step; (c) leave it: `has_mailbox` stays false.
+- **Where:** `custom_hr/mail_reach.py`, `deployment/scope-mappings.example.json`,
+  `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
+  [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
+  register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
+
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
@@ -105,6 +149,78 @@ theirs; the rest was the agent's proposal, accepted with it.
   `amend_doctypes`, `amend_refusal`, `deciding_roles`, `judged_amount`, `NOT_MONEY`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
   `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
   tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P299, 17 December 2026)
+
+- **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
+  S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with
+  a 120 s timeout, one worker for `short,default` and one for `long`, Redis snapshots without an append-only file (a
+  restart can lose about a minute of queued jobs), no retry middleware in the proxy.
+- **Why:** on 17 December 2026 one send failed during a short network drop (`ConnectionError`). The sender never
+  tried again; the record switched to mail at once; and the hourly reminder skipped it, because it reminded only
+  records that had reached the phone. An approval alert also lived only an hour at Google, and pushes queued behind
+  face syncs and send drains on `short`, where a lost job was never run again.
+- **Decision:**
+  1. **S1, retries by Firebase's rules** ("Best practices when sending FCM messages at scale", "ErrorCode"): only
+     network trouble, timeouts and 429, 500 and 503 are tried again; 400, 401, 403 and 404 never; `UNREGISTERED`
+     still removes the phone (P158). Waits grow with a random spread (about 10 s, 30 s, 90 s, 4.5 min, 13.5 min,
+     then 20 min, each up to a quarter longer), at least 60 s after a 429, never shorter than `Retry-After`; given up
+     after 60 minutes (Error Log). The next try and the count are kept per phone in the database (`Mobile Push Send`,
+     without the push address), so a worker or Redis restart loses nothing. One worker-log line per try: kind,
+     sent / retry / failed, try number.
+  2. **S2, mail only after the hour:** a decision or work whose phone was not reached yet is marked `phone not
+     reached yet` and reminded like any other; the mail (or the workflow's own) goes when the tries end, or from the
+     hourly run 70 minutes after the first try at the latest; the record then says `mail, phone not reached` and the
+     phone is still reminded.
+  3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
+     approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
+     day for any actionable alert); `remove` lives a day too, so an alert never reaches a phone without its
+     removal (owner's review of #418); every other kind keeps an hour, `send_wake` a day.
+  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` and a live
+     worker listens on it (RQ asked at most once a minute); otherwise `short`, because Frappe refuses an unknown queue
+     (every save that alerts would fail) and a named queue without a worker would hold every alert. That is not
+     silent: an `info` admin alert stays open until the queue is named and has a worker. A minute sweep queues each
+     due try once (job id per send, `deduplicate`). Each decision or work is sent by its own job, whose job id the
+     second minute sweep uses too, so a lost first job is queued again (2 to 60 minutes old) and the two never both
+     send it. The send job claims its record (`sending`, committed) under a short lock and holds no lock while Google
+     or the mail answers, so a decision never waits on them; it writes the outcome after, and removes the alert if
+     the record was closed meanwhile (the closing reads the channel with a locking read). A claim older than 10
+     minutes (a job that died midway) counts as unsent. A job still waiting on a queue that is no longer the current
+     one (the push worker died) is deleted and queued again on the current queue, so it costs a minute or two; the
+     queue changes only after two readings of RQ's workers in a row disagree with the current choice. One still
+     not sent after 60 minutes (no worker, or the job keeps failing) gets the mail and is reminded from then on, so
+     nothing waits unseen; without a mail address a person with a phone stays `phone not reached yet` and is still
+     reminded. A record nothing could be sent for (no phone took it, no mail address) is
+     marked `not sent, no mail address`, so the sweep does not queue it again. The mail after a phone not reached
+     waits while another try for the same record still runs (another phone of the person); the hourly run mails it
+     past 70 minutes anyway. A try whose time comes after the phone channel was switched off (or its key removed) is
+     dropped quietly, and a decision among them is mailed.
+  5. **S6, a watchdog** every 5 minutes: one admin alert, critical when sends are more than 10 minutes past their
+     next try or decisions and works wait unsent for more than 10 minutes; a warning when the waiting count grew over
+     three runs or an alert for a decision or work was given up in the last hour (it says what they are); resolved
+     when none holds. Without the admin inbox, one Error Log entry per set of problem kinds: the counts in the text
+     are not compared, so a changing count neither logs nor mails again. Counts only.
+  6. **The alert id:** every message carries `alert_id` in `data` (the owner said "event id"; named `alert_id`
+     because the app already reads a push with `event_id` as a chat message), the same in every try of one alert (a hash of the
+     waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so
+     there is no `android.notification.tag`. The app's part (drop repeats) is described in custom_hr API.md; until
+     the app reads it, a repeat may ring twice.
+- **Alternatives set aside:** RQ's own `Retry` (lives in Redis, needs RQ's scheduler, lost with a restart); falling
+  back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
+  retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
+- **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
+  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3` (`b00727192a23` on the owner's main
+  `e364eb40225b`).
+- **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
+  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `alert_id`, `outcome`, `retry_after`, `next_try`,
+  `alert_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
+  `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
+  `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,
+  `MAILED_INSTEAD`, `ON_PHONE`, `TRYING_MINUTES`), `notifications/hooks.py`; tests
+  `tests/test_mobile_push_behaviour.py` (`Retrying`), `tests/test_notification_service.py` (`NotReachedYet`); guide
+  `docs/guides/notifications-and-phone-alerts.md` (setup step 3a with the worker line, exceptions, rules); API.md
+  "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
+  Code.
 
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
@@ -210,7 +326,7 @@ theirs; the rest was the agent's proposal, accepted with it.
   `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
 - **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
-  `custom_hr/API.md` "Site entry and exit times"; contract `8ae66ec98b64` (on the owner's main 916d33b6, after his `e364eb40225b`).
+  `custom_hr/API.md` "Site entry and exit times"; contract `3e67820e6eab` (on the owner's main d24a8c70, after his `fd05fb30087d`).
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
@@ -11829,3 +11945,43 @@ check themselves in keep their existing workflows.
   tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
   `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
   Claude Code.
+
+### Thin clients: each desk enrols with its own approval code by default; the desks' keys service is optional and off — P295 (owner, 19 December 2026)
+
+- **Why:** the desks' keys service (P295, 18 December 2026) makes each desk's key with a Headscale API key. That key
+  has full control of the private network and would have to be kept on the server. The owner refused to keep it on
+  the production server (19 December 2026): one-time approval per desk instead.
+- **Decision:** a new signed setting `host.desk_keys`, `true` or `false`, default `false`.
+  - **False (the default):** nothing on the PC contacts the service: the host does not ask it for keys, does not
+    retry, does not report its desks (`thinclient-desks-sync.service` says "not used" and ends), and says so in one
+    line when the host service starts. Each desk enrols by itself as before P295: the existing approval-code page on
+    its own monitor until an administrator approves it, then its saved node at every later start, with no code. Its
+    node keeps the name every thin client gets (`<prefix>-<six characters>`); `<PC>-d<N>` is a name only the service
+    gives, and a desk cannot be told its PC's node name without more code on the channel. The node of a removed desk
+    is deleted by the administrator.
+  - **Kept from P295 in both cases:** a desk takes the PC's enrolment (the company's server) from its PC over its
+    channel, so it shows no first-start page; that needs no service. Also the host settings kept while the PC runs
+    one desk.
+  - **True:** P295 as built and tried on the trial, unchanged.
+- **How the desk knows:** the PC starts a desk with `tc_desk_keys=1` on its kernel line only when the setting is on;
+  the desk decides at its join. Chosen over an answer on the channel, so that with the setting off a desk depends on
+  nothing from its PC to show its code. The setting applies when a desk starts (restart the PC after a change). A
+  desk that still asks for a key after it was switched off is named once in the journal and the service is not asked.
+- **Older images and old files:** a settings file without the name means `false`. The signed file carries
+  `host.desk_keys` only when it is `true` (the `host` group is left out at its defaults), so no released image meets
+  it while it is off. If it were published as `true`, a released image leaves the unknown name out, says so in its
+  journal and takes the rest of the file (P222; checked in the 18 December release's `tcsettings.merged` and
+  `thinclient-settings`); it is not refused. The copy the PC keeps on TC_DESKS holds the name only when it is on, so
+  an earlier image started again still reads that copy.
+- **Not changed:** every screen text (no new text: a desk shows the existing approval-code page); the PC's own
+  approval; the server code of the desks' keys service, which stays in the repository for a server where keeping the
+  key is accepted.
+- **Replaces:** "a desk never shows the approval page" (P295, 18 December 2026) as the default; it now holds only with
+  `host.desk_keys: true`.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/thinclient/README.md` (settings);
+  `integrations/headscale/README.md` "The desks' keys (P295): optional, off by default"; thin client `tcsettings.py`
+  (`DEFAULTS['host']['desk_keys']`, `host_errors`), `tchost.py` (`desk_cmdline`, `HOST_ONLY_KEYS`), `tcdesks.py`
+  (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
+  `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
+  (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.

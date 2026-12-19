@@ -385,11 +385,22 @@ object SignIn {
         // 17 Dec 2026, 18 Dec 2026: P284 (additive) 4eb884e227ec, and P288 db4e6b1afd16 on the owner's main 28cdbc4b, with the site entry and exit
         // times (`fence_event`, `fence_claim`, `fence_day`; core FenceTimes.CONTRACTS); 19 Dec 2026: 8ae66ec98b64, P288 on the owner's
         // main b75b0c49 (#361, #393), both sides kept, nothing of P288 changed.
-        "4eb884e227ec", "db4e6b1afd16", "8ae66ec98b64",
+        "db4e6b1afd16", "8ae66ec98b64",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
         "e364eb40225b",
+        // 17 Dec 2026, P299 on the owner's main 462bbf62 (additive): 3048e22cb2b4 (70f315748538 after the P293-to-P299 renumber, 19 Dec) on the owner's main with P284 (4eb884e227ec, also kept), every phone alert carries `alert_id`; retries,
+        // a day's life for approval alerts, the push queue (server only). Carries everything of ca1b57b0b8a3.
+        "4eb884e227ec", "3048e22cb2b4", "70f315748538",
+        // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
+        "b00727192a23",
+        // 19 Dec 2026 (additive): 0a9857c26983, P297 (#426) on the owner's main: new call `app_home`; `waiting` under the send-only token.
+        "0a9857c26983",
+        // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
+        "fd05fb30087d",
+        // 19 Dec 2026 (additive): 3e67820e6eab, P288 (#417) merged with the owner's main d24a8c70 (fd05fb30087d).
+        "3e67820e6eab",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

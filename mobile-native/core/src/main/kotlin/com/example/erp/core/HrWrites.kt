@@ -93,7 +93,7 @@ object HrWrites {
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      * `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`): P288 (site entry and exit times) on the owner's main 462bbf62 with #383 merged, 17 Dec 2026.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "db4e6b1afd16", "8ae66ec98b64")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

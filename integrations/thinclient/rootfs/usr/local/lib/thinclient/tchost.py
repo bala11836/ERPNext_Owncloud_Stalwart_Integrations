@@ -157,7 +157,7 @@ INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
 # Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
 HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
                   'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
-                  'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
+                  'tc_desk_gl', 'tc_desk_keys', 'tc_host_test_mb', 'quiet', 'splash')
 
 
 # ---------- the settings ----------
@@ -555,12 +555,14 @@ def desk_ids(secret, desk):
 
 # ---------- the desk VM ----------
 
-def desk_cmdline(host_line, desk, gl):
+def desk_cmdline(host_line, desk, gl, keys=False):
     """The desk's kernel line: the host's own options (console, locale and the like) without what names how the host
-    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N."""
+    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N.
+    keys (host.desk_keys, P295; off by default): tc_desk_keys=1 tells the desk that its private-network key comes from
+    its PC; without it the desk enrols by itself, with its own approval code."""
     keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
     return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
-                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'])
+                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'] + (['tc_desk_keys=1'] if keys else []))
 
 
 def gl_available(dev_dri=DEV_DRI, test=False):

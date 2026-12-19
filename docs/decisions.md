@@ -11610,3 +11610,42 @@ check themselves in keep their existing workflows.
   (`SAYS`, `run_command`), `etc/systemd/system/thinclient-host-mode.service`; guide `docs/guides/thin-clients.md`
   (P281, Logic); tests `tests/test_thinclient_host.py` (`KvmHasItsChance`, `KeptSettingsAreLogged`),
   `tests/test_thinclient_check_pc.py` (`VirtualizationIsTheHostsCheck`). AI-assisted by Claude Code.
+
+### The stick's last screen texts: the update line only where it can finish, plain words at the install and the erase — P296 (19 December 2026)
+
+- **Why:** the owner's last pass over the stick's screens on the combined test build (owner, 19 December 2026, six
+  points, the texts word for word). The start menu offered "Update the installed thin client from this stick" on a
+  PC whose installed version is from before the staged update: the stick wrote the version, and that PC never took
+  it. The erase's failure after the disk was erased still showed a placeholder. The screens showed a firmware entry's
+  number, the partition tool's own lines, a folder and a loader's name, and the bundle's fingerprint line.
+- **Decision:**
+  1. **The update line** shows only when the installed thin client can finish it: every version from this one on
+     notes `staged_ok=1` in its boot state (`grubenv`) at each good start, while it carries
+     `thinclient-stick-staged.service`; the menu reads it in the read-only look it already takes at that boot state
+     (no read-write mount, no vault). An install with no note never shows the line, and the update refuses there too.
+     Stays: the stick is newer, no trial is running. No new text.
+  2. **Erase and install, a failure after the disk was erased:** "It did not work. The disk has already been erased.
+     Start the PC from the stick again and choose the same line once more." (replaces the placeholder).
+  3. **Erase and install, finished, on a UEFI PC:** "The PC now starts the thin client first." (replaces "Boot:
+     firmware boot entry Boot0003 "Thin Client", first in the boot order."); the entry's number and name and the
+     removed entries go to the journal. A firmware that does not keep the entry first is a failure as before, and
+     shows the text of point 2, without a number. An old BIOS PC keeps its line.
+  4. **The stick's install:** the tools' own output (the partition tool's warning and "The operation has completed
+     successfully.", the file check's lines) goes to the installer's log, never to the screen: `run` in
+     `install-thinclient.sh` sends it there, so it holds for the Linux installer in the PC's own system too.
+  5. **The install plan:** "the start-up files on the PC's start-up partition" (replaces "the signed boot files in
+     \EFI\thinclient (systemd-boot), its settings in \loader\loader.conf"), and, to match the disk list's agreed
+     words, "the thin client's data (N MB) in the free space; the PC's start-up partition is used as it is" (replaces
+     "in the unallocated space; the EFI partition is used as it is").
+  6. **The fingerprint line** ("SHA-256 of SHA256SUMS: …") is not shown on the stick's own install screen; it is in
+     the log. The Linux installer in the PC's own system, a dry run and Windows' `install.cmd` keep it.
+- **Not changed, left for the owner:** the other lines of these screens that still use technical words (listed in
+  report to the owner of the same day), among them an old BIOS PC's "Boot: started the BIOS way…" line.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"; section 15.2, the start menu: the
+  table's note, Logic, Code); SOP `docs/sop/thin-client-erase-and-install.md` (step 8);
+  `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu` (`can_finish`, `lines`, `update_installed`),
+  `thinclient-stick` (`staged_note`, `STAGED_OK`, `good`), `thinclient-erase-install` (`FAILED_AFTER_ERASE`,
+  `STARTS_FIRST`, `BIOS_START`, `firmware_entry`), `thinclient-install` (`do_install`),
+  `integrations/thinclient/linux/install-thinclient.sh` (`run`, the fingerprint line); tests
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_erase.py`, `tests/test_thinclient_install.py`.
+  AI-assisted by Claude Code.

@@ -56,9 +56,14 @@ GO_WORD = 'ERASE'
 # P296 (19 December 2026): what a failure shows; the details (device paths, the tools' errors) go to the journal and
 # the stick's note. Before anything was written to the disk: the agreed general text.
 FAILED_NOTHING_CHANGED = 'It did not work. Nothing was changed.'
-# PLACEHOLDER, NOT AGREED: a failure after the disk was already erased. The owner is asked for the text (coordinator,
-# 19 December 2026); replace this value with the agreed text, and its test in tests/test_thinclient_erase.py.
-FAILED_AFTER_ERASE = '[text not agreed yet] The disk was erased, but the thin client could not be written on it.'
+# A failure after the disk was already erased (owner, 19 December 2026: the agreed text, word for word).
+FAILED_AFTER_ERASE = ('It did not work. The disk has already been erased. Start the PC from the stick again and choose '
+                      'the same line once more.')
+# The end of a finished erase and install on a UEFI PC (owner, 19 December 2026): the boot entry's number and name go
+# to the log only. An old BIOS PC keeps its own line (no boot entry is made there).
+STARTS_FIRST = 'The PC now starts the thin client first.'
+BIOS_START = ('Boot: started the BIOS way: no firmware boot entry is needed (the BIOS starts the disk from its first '
+              'sector).')
 # P296: the screen's title; an old BIOS PC's "Install the thin client on this PC" (the start menu) titles it so
 TITLES = ('Erase this PC and install the thin client only', 'Install the thin client on this PC')
 MIB = 1048576
@@ -423,9 +428,11 @@ def boot_order(text):
 
 def firmware_entry(disk, name, old_uuids):
     """The disk's boot entry, first in the boot order; entries that pointed at the erased partitions removed.
-    Returns what was done, in words for the screen."""
+    Returns the line for the screen; the entry's number and name, and what was removed, go to the log (owner,
+    19 December 2026). An entry the firmware does not keep first is a failure (Refused), shown as any failure after
+    the erase: no number there either."""
     if not uefi():
-        return 'started the BIOS way: no firmware boot entry is needed (the BIOS starts the disk from its first sector)'
+        return BIOS_START
     before = entries(run(['efibootmgr', '-v']).stdout)
     removed = []
     for number, line in before.items():
@@ -443,7 +450,8 @@ def firmware_entry(disk, name, old_uuids):
     if boot_order(run(['efibootmgr']).stdout)[:1] != [entry]:
         raise Refused('the firmware did not keep the thin client first in the boot order')
     gone = f'; {len(removed)} entr{"y" if len(removed) == 1 else "ies"} of the erased systems removed' if removed else ''
-    return f'firmware boot entry Boot{entry} "{name}", first in the boot order{gone}'
+    log(f'firmware boot entry Boot{entry} "{name}", first in the boot order{gone}')
+    return STARTS_FIRST
 
 
 # ---------- the screen ----------
@@ -594,7 +602,7 @@ def main():
                     f'it: {line}')
             say()
             say(f'The thin client is on this PC\'s disk: version {info["version"]}, image check on it: {line}.')
-            say(f'Boot: {entry}.')
+            say(entry)
             say(ms.first_start_text('it', ms.universal()))
             if not wait_for_stick_out(src['disk']):
                 say('The stick was not taken out.')

@@ -314,7 +314,7 @@ class Run(unittest.TestCase):
         self.assertIn('failed: the BIOS loader does not fit', self.done[-1][1])
 
     # P296 (19 December 2026): a failure shows no device path or tool error; before anything was written the agreed
-    # text, after the erase its own (a placeholder until the owner agrees it), the details in the journal.
+    # text, after the erase its own (owner, 19 December 2026, word for word), the details in the journal.
     def test_a_failure_after_the_erase_shows_its_own_text_and_no_device_path(self):
         out, logged = [], []
         def broken(d, i, s, c, case='stick'):
@@ -324,9 +324,36 @@ class Run(unittest.TestCase):
                 mock.patch.object(self.mod, 'log', logged.append):
             self.assertEqual(self.mod.main(), 1)
         self.assertEqual(out[-1], self.mod.FAILED_AFTER_ERASE)
-        self.assertTrue(self.mod.FAILED_AFTER_ERASE.startswith('[text not agreed yet]'), 'a placeholder until agreed')
+        self.assertEqual(out[-1], 'It did not work. The disk has already been erased. Start the PC from the stick again '
+                                  'and choose the same line once more.')
         self.assertNotIn('/dev/', '\n'.join(out))
         self.assertIn("Can't lookup blockdev", '\n'.join(logged))
+
+    def test_the_end_says_the_pc_starts_the_thin_client_first_and_no_entry_number(self):
+        # Owner, 19 December 2026: the boot entry's number and name go to the log only.
+        out = []
+        with mock.patch.object(self.mod, 'firmware_entry', lambda d, n, u: self.mod.STARTS_FIRST), \
+                self.answers('1', '', 'ERASE', 'ERASE'), \
+                mock.patch.object(self.mod, 'say', lambda text='': out.append(text)):
+            self.assertEqual(self.mod.main(), 0)
+        self.assertIn('The PC now starts the thin client first.', out)
+        screen = '\n'.join(out)
+        self.assertNotRegex(screen, r'Boot[0-9A-Fa-f]{4}')
+        self.assertNotIn('firmware boot entry', screen)
+        self.assertNotIn('Boot:', screen)
+        self.assertNotIn('/dev/', screen)
+
+    def test_an_entry_the_firmware_does_not_keep_first_shows_the_failure_text_and_no_number(self):
+        out, logged = [], []
+        def not_first(d, n, u):
+            raise self.mod.Refused('the firmware did not keep the thin client first in the boot order')
+        with mock.patch.object(self.mod, 'firmware_entry', not_first), self.answers('1', '', 'ERASE', 'ERASE'), \
+                mock.patch.object(self.mod, 'say', lambda text='': out.append(text)), \
+                mock.patch.object(self.mod, 'log', logged.append):
+            self.assertEqual(self.mod.main(), 1)
+        self.assertEqual(out[-1], self.mod.FAILED_AFTER_ERASE)
+        self.assertNotRegex('\n'.join(out), r'Boot[0-9A-Fa-f]{4}')
+        self.assertIn('did not keep the thin client first', '\n'.join(logged))
 
     def test_a_failure_before_anything_was_written_says_nothing_was_changed(self):
         out = []
@@ -454,16 +481,33 @@ class FirmwareEntry(unittest.TestCase):
 
     def test_bios_start_needs_no_entry(self):
         with mock.patch.object(self.mod, 'EFIVARS', str(self.efivars / 'none')):
-            self.assertIn('BIOS way', self.mod.firmware_entry('/dev/sda', 'Unformat', set()))
+            self.assertEqual(self.mod.firmware_entry('/dev/sda', 'Unformat', set()), self.mod.BIOS_START)
+        self.assertIn('BIOS way', self.mod.BIOS_START)
         self.assertEqual(self.calls, [])
 
     def test_the_new_entry_is_first_and_the_erased_systems_entries_go(self):
-        words = self.mod.firmware_entry('/dev/sda', 'Unformat', {'00000002-aaaa-bbbb-cccc-000000000002'})
+        logged = []
+        with mock.patch.object(self.mod, 'log', logged.append):
+            words = self.mod.firmware_entry('/dev/sda', 'Unformat', {'00000002-aaaa-bbbb-cccc-000000000002'})
         self.assertIn(['efibootmgr', '-q', '-b', '0000', '-B'], self.calls, 'Windows Boot Manager pointed at sda2')
         self.assertIn(['efibootmgr', '-q', '-c', '-d', '/dev/sda', '-p', '1', '-L', 'Unformat', '-l',
                        '\\EFI\\BOOT\\BOOTX64.EFI'], self.calls)
         self.assertEqual(self.state['order'], '0001,0003,0004')
-        self.assertIn('Boot0001 "Unformat", first in the boot order; 1 entry of the erased systems removed', words)
+        # Owner, 19 December 2026: the screen's line has no number and no name; both are in the log.
+        self.assertEqual(words, 'The PC now starts the thin client first.')
+        self.assertIn('Boot0001 "Unformat", first in the boot order; 1 entry of the erased systems removed', logged[-1])
+
+    def test_an_entry_that_is_not_first_afterwards_is_refused(self):
+        real = self.mod.run
+        def fake(command, check=True):
+            if command[0] == 'efibootmgr' and '-o' in command:
+                self.state['order'] = '0000,0001,0003,0004'   # the firmware puts its own entry first again
+                return mock.Mock(stdout=self.text(), returncode=0)
+            return real(command, check)
+        with mock.patch.object(self.mod, 'run', fake), mock.patch.object(self.mod, 'log', lambda text: None):
+            with self.assertRaises(self.mod.Refused) as caught:
+                self.mod.firmware_entry('/dev/sda', 'Unformat', set())
+        self.assertNotRegex(str(caught.exception), r'Boot[0-9A-Fa-f]{4}')
 
     def test_other_entries_stay(self):
         self.mod.firmware_entry('/dev/sda', 'Unformat', set())

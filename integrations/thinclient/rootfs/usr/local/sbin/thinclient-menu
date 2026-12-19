@@ -22,7 +22,9 @@ same heading:
 
 [Windows] is one line for each other system found (tcothers: "Windows" or "Linux"; two of a kind keep tcothers'
 names), shown only when there is one. "Update the installed thin client from this stick" shows only when the stick's
-version is newer than the installed one. On an old BIOS PC "Install the thin client on this PC" shows only when a disk
+version is newer than the installed one and the installed thin client can finish it (owner, 19 December 2026: its
+boot state says staged_ok=1, which thinclient-stick writes at each good start of a version that carries
+thinclient-stick-staged.service; an install from before has no such value and never shows the line). On an old BIOS PC "Install the thin client on this PC" shows only when a disk
 is blank (it is the stick-layout install, thinclient-erase-install; the UEFI install keeps Windows). "Erase this PC
 and install the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has
 something on it, never on a blank PC (the install takes the whole disk there) and never on a disk start; it runs
@@ -70,6 +72,7 @@ VERIFY_SLOT = os.environ.get('THINCLIENT_VERIFY_SLOT', os.path.join(LIB, 'tc-ver
 EFI_DIR = os.environ.get('THINCLIENT_EFI_DIR', '/sys/firmware/efi')
 MEDIUM = tcown.MEDIUM
 STAGED = 'update-staged.json'     # thinclient-stick's STAGED
+STAGED_OK = 'staged_ok'           # thinclient-stick's STAGED_OK: the installed version takes a staged update
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
 EXTRAS = ('latest.json', 'latest.json.sig', 'boot.tar')   # what an update keeps in a slot besides the system
 RELEASE_MARK = 'release-stick'
@@ -268,6 +271,13 @@ def newer(mine, theirs):
     return bool(mine and theirs and VERSION.match(theirs)) and version_key(mine) > version_key(theirs)
 
 
+def can_finish(state):
+    """The installed thin client can finish an update written from a stick (owner, 19 December 2026): its boot state,
+    read read-only and without its vault, carries thinclient-stick's note of a good start of a version with the staged
+    step. An install from before this update has no note: the line is not shown there."""
+    return state.get(STAGED_OK) == '1'
+
+
 def facts():
     """Everything the menu needs to know, looked at once (read-only)."""
     devs = devices()
@@ -293,7 +303,8 @@ def facts():
         mine, theirs = stick_version(), installed_version(out['state'])
         out['newer'] = newer(mine, theirs)
         log(f'installed thin client on {setup["disk"].get("path")} ({setup["layout"]}), version {theirs or "?"}; '
-            f'this stick {mine or "?"}')
+            f'this stick {mine or "?"}; it {"takes" if can_finish(out["state"]) else "cannot take"} an update '
+            'written from a stick')
     return out
 
 
@@ -315,7 +326,7 @@ def lines(found):
             out.append((ERASE, ('tool', 'erase')))
         return out + [(MAKESTICK, ('tool', 'makestick'))]
     out += [(THIN_INSTALLED, ('installed',))] + others + [(CHECK, ('tool', 'check'))]
-    if found['newer']:
+    if found['newer'] and can_finish(found['state']):   # never where the installed version would not take it
         out.append((UPDATE, ('update',)))
     out += [(RESET_INSTALLED, ('tool', 'reset-installed')), (REMOVE_TC, ('tool', 'remove'))]
     out += [(REMOVE_OS.format(s['name']), ('tool', 'remove-os', s)) for s in found['others']]
@@ -572,6 +583,8 @@ def update_installed(found):
     try:
         if not version or not found['newer']:
             raise Failed('this stick is not newer than the installed thin client')
+        if not can_finish(state):
+            raise Failed('the installed thin client is from before the staged update: it would not take it')
         if state.get('trial') or state.get('boot_trial'):
             raise Failed('the installed thin client is trying a new version: one at a time')
         parts = setup['parts']

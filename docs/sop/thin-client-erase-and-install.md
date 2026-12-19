@@ -67,8 +67,10 @@ wrong").
      from 2010; the PC must stay on. Use it when the disk held personal or confidential data (HR, accounts, mail).
 7. Read the line "Erase: …" and type **ERASE** (capital letters). Anything else stops with nothing changed.
 8. The screen shows each step and ends with "The thin client is on this PC's disk: version …, image check on it:
-   verified" and the boot line: on a UEFI PC "firmware boot entry … first in the boot order"; on a BIOS PC "no firmware
-   boot entry is needed".
+   verified" and the boot line: on a UEFI PC "The PC now starts the thin client first." (since 19 December 2026; the
+   boot entry's number and name are in the log); on a BIOS PC "no firmware boot entry is needed". If it fails after
+   the disk was erased, the screen says "It did not work. The disk has already been erased. Start the PC from the
+   stick again and choose the same line once more.": do that.
 9. **Take the stick out**, then press Enter. The screen waits until the stick is out: the PC's disk and the stick have
    the same partition names, and the thin client must not see both.
 10. The PC restarts from its own disk and shows its **approval code**. Approve it as for any new stick (step 8 of "A

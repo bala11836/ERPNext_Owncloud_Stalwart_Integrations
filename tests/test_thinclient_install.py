@@ -1446,6 +1446,51 @@ class LinuxPartWayAndFailures(unittest.TestCase):
                                                        'it was.')
         self.assertFalse(rec.exists())
 
+    def test_the_tools_own_output_goes_to_the_log_not_the_screen(self):
+        # Owner, 19 December 2026: the stick's install screen showed the partition tool's own lines.
+        (self.tmp / 'state').mkdir()
+        chatter = ('Warning: The kernel is still using the old partition table.\\n'
+                   'The operation has completed successfully.\\n')
+        script = (f'dry=$1\nerrlog={(self.tmp / "state" / "install-errors.log").as_posix()}\n'
+                  f"sgdisk() {{ printf '{chatter}'; }}\n"
+                  + self.function(self.install, 'run') + '\n'
+                  'run sgdisk -n 4:2048:4095 /dev/fakedisk\n'
+                  'run sgdisk -t 4:ea00 /dev/fakedisk >/dev/null\n')
+        done = self.bash_run(script, '0')
+        self.assertEqual((done.returncode, done.stdout), (0, ''), done.stderr)
+        log = (self.tmp / 'state' / 'install-errors.log').read_text(encoding='utf-8')
+        self.assertEqual(log.count('The operation has completed successfully.'), 2)
+        self.assertIn('The kernel is still using the old partition table', log)
+        done = self.bash_run(script, '1')   # a dry run shows what it would run, and runs nothing
+        self.assertEqual(done.stdout.splitlines(), ['[dry-run] would run: sgdisk -n 4:2048:4095 /dev/fakedisk'])
+        # every change of the installer goes through run; none writes the partition table beside it
+        for line in self.install.splitlines():
+            if re.search(r'(?<!\()\bsgdisk -[ndt] ', line) and not line.lstrip().startswith('#'):
+                self.assertRegex(line, r'^\s*run sgdisk\b', line)
+        self.assertRegex(self.install, r'(?m)^run mkfs\.vfat ')
+
+    def test_the_fingerprint_line_is_not_on_the_sticks_own_install_screen(self):
+        # Owner, 19 December 2026: from the stick it goes to the log; the Linux installer in the PC's own system and
+        # a dry run keep it.
+        block = self.install[self.install.index('if [ -n "$sums_expected" ]; then\n  [ "$sums" ='):
+                             self.install.index("say 'Checking the bundle against SHA256SUMS'")]
+        log_fn = self.function(self.install, 'log')
+        line = ('[thin client] SHA-256 of SHA256SUMS: abc123. Compare it with the release record, or run again with '
+                '--sums-sha256 <fingerprint>.')
+        for from_stick, dry, shown in ((1, 0, False), (0, 0, True), (1, 1, True)):
+            state = self.tmp / f'state-{from_stick}{dry}'
+            script = ("say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                      f'dry={dry}\nfrom_stick={from_stick}\nsums=abc123\nsums_expected=\n'
+                      f'state_dir={state.as_posix()}\nerrlog=$state_dir/install-errors.log\n' + log_fn + '\n' + block)
+            done = self.bash_run(script)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout.splitlines(), [line] if shown else [], (from_stick, dry))
+            if not shown:
+                self.assertIn('SHA-256 of SHA256SUMS: abc123', (state / 'install-errors.log').read_text(encoding='utf-8'))
+        stick = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        self.assertIn("'--from-stick'", stick[stick.index('def install_command('):stick.index('def uninstall_command(')])
+        self.assertNotIn('SHA-256', stick)
+
     def test_no_device_folder_tc_data_or_tc_install_on_the_screen(self):
         # Owner, 18 December 2026: every on-screen TC_DATA is "the thin client's data", TC_INSTALL "the installer
         # stick", the dry-run lines too; the logs keep the technical names (a dry run's log lines are translated).
@@ -1455,7 +1500,12 @@ class LinuxPartWayAndFailures(unittest.TestCase):
         install = stick[stick.index('def do_install('):stick.index('def do_remove(')]
         self.assertNotRegex(install, r"say\(f?'[^']*TC_DATA", 'the install summary says the thin client\'s data')
         self.assertIn("and the thin client\\'s data ({size} MB)')", install)
-        self.assertIn("say(f'  - the thin client\\'s data ({size} MB) in the unallocated space;", install)
+        # Owner, 19 December 2026: the plan's lines name no folder, loader or partition type.
+        self.assertIn("say(f'  - the thin client\\'s data ({size} MB) in the free space; the PC\\'s start-up partition is "
+                      "used as it is')", install)
+        self.assertIn("say('  - the start-up files on the PC\\'s start-up partition')", install)
+        for gone in ('unallocated space', 'systemd-boot', 'loader.conf', '\\\\EFI', 'signed boot files'):
+            self.assertNotIn(gone, '\n'.join(l for l in install.splitlines() if 'say(' in l), gone)
         for name, text in (('install', self.install), ('uninstall', self.uninstall)):
             self.assertIn("${*//TC_DATA/the thin client\\'s data}", text, name)
             self.assertIn('${m//TC_INSTALL/the installer stick}', text, name)

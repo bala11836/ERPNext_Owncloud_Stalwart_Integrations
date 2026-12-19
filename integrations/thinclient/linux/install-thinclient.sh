@@ -135,10 +135,12 @@ trap 'fail "A command failed (line $LINENO)."' ERR
 trap 'fail "Stopped."' INT TERM
 trap cleanup EXIT
 
-# run: carry out one change, or with --dry-run only print it.
+# run: carry out one change, or with --dry-run only print it. The tool's own output goes to the log, never to the
+# screen (owner, 19 December 2026: the stick's install screen showed the partition tool's "Warning: The kernel is still
+# using the old partition table" and "The operation has completed successfully."); its error output is there already.
 run() {
   if [ "$dry" = 1 ]; then printf '[dry-run] would run:'; printf ' %q' "$@"; printf '\n'; return 0; fi
-  "$@"
+  "$@" >> "$errlog"
 }
 # write_file PATH: write standard input to PATH (or, with --dry-run, say so).
 write_file() {
@@ -447,11 +449,15 @@ if [ -n "$sums_expected" ]; then
   [ "$sums" = "$(printf '%s' "$sums_expected" | tr 'A-F' 'a-f')" ] ||
     fail "SHA256SUMS is not the published one ($sums): the bundle was changed. Not installed."
   say 'SHA256SUMS matches the published fingerprint'
+elif [ "$from_stick" = 1 ] && [ "$dry" = 0 ]; then
+  # Owner, 19 December 2026: not shown on the stick's own install screen; it goes to the log.
+  log "SHA-256 of SHA256SUMS: $sums"
 else
   say "SHA-256 of SHA256SUMS: $sums. Compare it with the release record, or run again with --sums-sha256 <fingerprint>."
 fi
 say 'Checking the bundle against SHA256SUMS'
-(cd "$bundle" && sha256sum --quiet --strict -c SHA256SUMS) || fail 'A file in the bundle is damaged or missing (see above). Not installed.'
+# The check's own lines (which file failed) go to the log; a dry run keeps them on the screen.
+(cd "$bundle" && if [ "$dry" = 1 ]; then sha256sum --quiet --strict -c SHA256SUMS; else sha256sum --quiet --strict -c SHA256SUMS >> "$errlog"; fi) || fail 'A file in the bundle is damaged or missing (see above). Not installed.'
 head -n1 "$bundle/efi/grub.cfg" | grep -q "^$marker" || fail "The bundle's grub.cfg is not the thin client's menu."
 need_mb=$(( $(du -sbc "$bundle/live" | tail -n1 | cut -f1) / 1048576 + 160 ))
 [ "$need_mb" -le "$partition_mb" ] || fail "The partition is too small for this system: use --partition-mb $((need_mb + 64))"

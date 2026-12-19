@@ -360,7 +360,12 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   | The same, after "EVERYTHING ON THIS DISK IS ERASED, FOR GOOD." and the first ERASE | Remove Windows' second warning (P266), word for word, with the disk's name: "Last check. <disk> and all its files will be erased now. This cannot be undone." "Make sure nothing on <disk> is still needed." "type ERASE again: go ahead · Enter: stop" | ERASE again goes ahead; anything else: "Stopped. Nothing was changed." |
 
   | "Erase this PC and install the thin client only" fails before anything was written to the disk | "It did not work. Nothing was changed." | |
-  | The same fails after the disk was erased | not agreed yet: `FAILED_AFTER_ERASE` in `thinclient-erase-install` holds a marked placeholder until the owner's text | |
+  | The same fails after the disk was erased (owner, 19 December 2026; `FAILED_AFTER_ERASE`; replaces the placeholder of the same day), also when the PC's firmware does not keep the thin client first in its boot order | "It did not work. The disk has already been erased. Start the PC from the stick again and choose the same line once more." | (in the text) |
+  | The same, finished, on a PC started the UEFI way (owner, 19 December 2026; `STARTS_FIRST`; replaces "Boot: firmware boot entry Boot0003 "Thin Client", first in the boot order.") | "The PC now starts the thin client first." The entry's number and name, and how many entries of the erased systems were removed, go to the journal. | take the stick out, Enter |
+  | The same, finished, on an old BIOS PC (unchanged, `BIOS_START`) | "Boot: started the BIOS way: no firmware boot entry is needed (the BIOS starts the disk from its first sector)." | take the stick out, Enter |
+  | The stick's "Install the thin client on this PC": the plan before INSTALL, a disk with free space (owner, 19 December 2026; replaces "in the unallocated space; the EFI partition is used as it is" and "the signed boot files in \EFI\thinclient (systemd-boot), its settings in \loader\loader.conf") | "the thin client's data (4096 MB) in the free space; the PC's start-up partition is used as it is" and "the start-up files on the PC's start-up partition" | INSTALL |
+  | The same, while it sets up (owner, 19 December 2026) | the installer's own progress lines only. Not shown, in the log (`install-errors.log` beside the record): the partition tool's and every other tool's own output ("Warning: The kernel is still using the old partition table…", "The operation has completed successfully."), and the line "SHA-256 of SHA256SUMS: …" | |
+  | The Linux installer run in the PC's own system, and Windows' `install.cmd` | they keep their fingerprint line ("SHA-256 of SHA256SUMS: … Compare it with the release record, or run again with --sums-sha256 <fingerprint>."); the Linux installer's tools write to its log as from the stick | |
 
   On both stick screens no device path, serial or partition label is shown: they go to the journal
   (`thinclient-install:` and `thinclient-erase-install:` lines).
@@ -2595,7 +2600,9 @@ PC it last started on had, the words were long, and an old PC installed on its o
 
   [Windows] names what was found, "Windows" or "Linux", one line for each (two of a kind keep the names of section 11:
   "Windows 10", "Linux (Ubuntu 24.04 LTS)"), and shows only when there is one. "Remove Linux (keep the thin client)"
-  when it is Linux. "Update the installed thin client from this stick" shows only when the stick's version is newer.
+  when it is Linux. "Update the installed thin client from this stick" shows only when the stick's version is newer
+  and the installed thin client can finish it (owner, 19 December 2026; see Logic): an install from before this update
+  never shows the line.
   On an old BIOS PC "Install the thin client on this PC" shows only when a disk is blank. "Erase this PC and install
   the thin client only" (owner, 18 December 2026: back on the stick's menus) shows when a PC disk has something on it,
   never on a blank PC (the install takes the whole disk there) and never on a start from the PC's own disk; on an old
@@ -2664,6 +2671,15 @@ PC it last started on had, the words were long, and an old PC installed on its o
   checked again, made the trial, the vault sealed, and a restart into it. Anything that does not fit leaves it on the
   version it runs, and the log says why. The menu then asks the firmware (or GRUB) to start the installed thin client
   at the next start, so the stick may stay in.
+- **The update line only where the installed thin client can finish it** (owner, 19 December 2026). A version from
+  before this update has no `thinclient-stick-staged.service`: the stick would write the version and the mark, and
+  that PC would never take it. So every version from this one on notes in its boot state, at each good start,
+  `staged_ok=1` (`thinclient-stick good`, `staged_note`: only while the unit is in the system, written only when it
+  changes; the boot state is `grubenv`, on `TC_DATA` of a desktop and on `TC_EFI` of a stick-layout disk). The menu
+  already reads that boot state through a read-only mount for the installed version; it reads the note there too
+  (`can_finish`): nothing is mounted read-write and the vault is not opened. No note (an older install, or one that
+  has not had a good start on this version yet): no update line, and `update_installed` refuses as well. Before: the
+  line showed whenever the stick was newer. The rules that stay: the stick is newer, and no trial is running.
 - **The desktop's GRUB menu** (a desktop that still starts GRUB: one that has not moved to systemd-boot, or cannot)
   matches: its thin client line reads "Started from: this PC (installed thin client)" and is a submenu on Space;
   started by the wait it starts the thin client, opened by a key it starts it with `tc_menu=1` (our menu). Its
@@ -2685,6 +2701,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
 | `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
+| `rootfs/usr/local/sbin/thinclient-stick` (`staged_note`, `STAGED_OK`, in `good`), `thinclient-menu` (`can_finish`, in `lines` and `update_installed`) | the boot state's `staged_ok=1`: the update line only where the installed thin client can finish it |
 | `rootfs/usr/local/sbin/thinclient-reset`, `thinclient-erase-install` | their screen title from the menu (`THINCLIENT_SCREEN_TITLE`, only the agreed titles) |
 
 Tests: `tests/test_thinclient_menu.py` (the lines, the texts, the tools, the one-time starts, the update, `staged`,

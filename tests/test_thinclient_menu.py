@@ -134,7 +134,8 @@ class TheLines(unittest.TestCase):
         self.assertNotIn('Erase this PC and install the thin client only', [t for t, _ in menu])
 
     def test_a_stick_on_a_pc_with_the_thin_client_installed(self):
-        facts = found(installed=SETUP, newer=True, others=[system('Windows'), system('Linux', 'linux', LNX)])
+        facts = found(installed=SETUP, newer=True, state={'slot': 'A', 'staged_ok': '1'},
+                      others=[system('Windows'), system('Linux', 'linux', LNX)])
         self.assertEqual(self.texts(facts),
                          ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Windows', 'Linux',
                           'Check this PC', 'Update the installed thin client from this stick',
@@ -143,6 +144,14 @@ class TheLines(unittest.TestCase):
                           'Erase this PC and install the thin client only', 'Make a new stick'])
         facts['newer'] = False
         self.assertNotIn('Update the installed thin client from this stick', self.texts(facts), 'only when newer')
+        # Owner, 19 December 2026: only where the installed thin client can finish it (its boot state says so)
+        for state in ({'slot': 'A'}, {}, {'slot': 'A', 'staged_ok': ''}, {'slot': 'A', 'staged_ok': '0'},
+                      {'slot': 'A', 'staged_ok': 'yes'}):
+            older = found(installed=SETUP, newer=True, state=state)
+            self.assertNotIn('Update the installed thin client from this stick', self.texts(older), state)
+            self.assertIn('Reset the installed thin client', self.texts(older), 'its other lines stay')
+        self.assertIn('Update the installed thin client from this stick',
+                      self.texts(found(installed=SETUP, newer=True, state={'slot': 'B', 'staged_ok': '1'})))
         facts['others'] = []
         self.assertEqual(self.texts(facts),
                          ['Thin client (from this stick)', 'Thin client (installed on this PC)', 'Check this PC',
@@ -362,7 +371,7 @@ class UpdateFromTheStick(unittest.TestCase):
         (data / 'live/version').write_text('v1\n')
         (data / 'live-b').mkdir()
         (data / 'live-b/old').write_text('x')
-        return found(installed=SETUP, state=state, newer=True)
+        return found(installed=SETUP, state=dict({'staged_ok': '1'}, **state), newer=True)
 
     def test_a_desktop_gets_the_version_in_its_idle_folder_and_the_mark(self):
         facts = self.desktop({'slot': 'A', 'version_a': 'v1'})
@@ -380,7 +389,7 @@ class UpdateFromTheStick(unittest.TestCase):
         layout = {'disk': disk('/dev/sda'), 'layout': 'disk',
                   'parts': {n: part(f'/dev/sda{i}', label=n) for i, n in
                             enumerate(('TC_EFI', 'TC_A', 'TC_B', 'TC_DATA'), 1)}}
-        facts = found(installed=layout, state={'slot': 'B', 'version_b': 'v1'}, newer=True)
+        facts = found(installed=layout, state={'slot': 'B', 'version_b': 'v1', 'staged_ok': '1'}, newer=True)
         self.assertTrue(self.mod.update_installed(facts))
         slot = self.folder('/dev/sda2')
         self.assertEqual((slot / 'live/filesystem.squashfs').read_bytes(), b's2')
@@ -392,12 +401,46 @@ class UpdateFromTheStick(unittest.TestCase):
         facts = self.desktop({'slot': 'A', 'version_a': 'v1', 'trial': 'B'})
         self.assertFalse(self.mod.update_installed(facts), 'one trial at a time')
         self.verify = subprocess.CompletedProcess([], 3, 'refused a file does not match\n', '')
-        facts['state'] = {'slot': 'A'}
+        facts['state'] = {'slot': 'A', 'staged_ok': '1'}
         self.assertFalse(self.mod.update_installed(facts))
         self.assertFalse((self.folder('/dev/nvme0n1p5') / 'update-staged.json').exists())
         facts['newer'] = False
         self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
         self.assertFalse(self.mod.update_installed(facts), 'never an older or the same version')
+
+    def test_an_install_from_before_the_staged_update_is_never_written(self):
+        # Owner, 19 December 2026: an older install would not take the version; nothing is written on its disk.
+        facts = self.desktop({'slot': 'A', 'version_a': 'v1'})
+        facts['state'].pop('staged_ok')
+        self.assertFalse(self.mod.update_installed(facts))
+        data = self.folder('/dev/nvme0n1p5')
+        self.assertEqual(os.listdir(data / 'live-b'), ['old'], 'the idle slot is not touched')
+        self.assertFalse((data / 'update-staged.json').exists())
+
+    def test_the_note_is_read_from_the_boot_state_read_only(self):
+        # facts(): the installed thin client's boot state is read through a read-only mount, nothing else is opened
+        modes = []
+
+        @contextlib.contextmanager
+        def mounted(device, rw=False):
+            modes.append((device, rw))
+            folder = self.folder(device)
+            folder.mkdir(parents=True, exist_ok=True)
+            yield str(folder)
+        data = self.folder('/dev/nvme0n1p5')
+        data.mkdir(parents=True)
+        self.mod.write_state(str(data / 'grubenv'), {'slot': 'A', 'version_a': 'v1', 'staged_ok': '1'})
+        with mock.patch.object(self.mod, 'mounted', mounted), \
+                mock.patch.object(self.mod, 'devices', lambda: [stick(), desktop_pc()]), \
+                mock.patch.object(self.mod.tcown, 'own_disk', lambda: '/dev/sdb'), \
+                mock.patch.object(self.mod.tcothers, 'find', lambda devs, run: []), \
+                mock.patch.object(self.mod, 'log', lambda text: None):
+            facts = self.mod.facts()
+            self.assertEqual(modes, [('/dev/nvme0n1p5', False)])
+            self.assertTrue(facts['newer'])
+            self.assertIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(facts)])
+            self.mod.write_state(str(data / 'grubenv'), {'slot': 'A', 'version_a': 'v1'})
+            self.assertNotIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(self.mod.facts())], 'an older install')
 
     def test_the_screens(self):
         shown = []
@@ -461,6 +504,30 @@ class TheStagedVersion(unittest.TestCase):
         self.assertEqual((state['trial'], state['tries'], state['version_b']), ('B', '2', 'v2'))
         self.assertFalse((self.data / 'update-staged.json').exists(), 'used once')
         run.assert_called_with(['systemctl', 'reboot'])
+
+    def test_a_good_start_notes_that_this_version_takes_a_staged_update(self):
+        # Owner, 19 December 2026: the stick's menu reads this from the boot state; written only when it changes.
+        unit = self.root / 'thinclient-stick-staged.service'
+        unit.write_text('[Unit]\n')
+        writes = []
+        real = self.mod.write_state
+        with mock.patch.object(self.mod, 'STAGED_UNIT', str(unit)), \
+                mock.patch.object(self.mod, 'write_state', lambda p, s: writes.append(dict(s)) or real(p, s)):
+            self.assertEqual(self.mod.staged_note(), 0)
+            state = self.mod.read_state(str(self.data / 'grubenv'))
+            self.assertEqual((state['staged_ok'], state['slot'], state['version_a']), ('1', 'A', 'v1'))
+            self.assertEqual(self.mod.staged_note(), 0)
+            self.assertEqual(len(writes), 1, 'not written again when it is there')
+            unit.unlink()   # a version without the staged step takes the note away
+            self.assertEqual(self.mod.staged_note(), 0)
+        self.assertNotIn('staged_ok', self.mod.read_state(str(self.data / 'grubenv')))
+        text = (SBIN / 'thinclient-stick').read_text(encoding='utf-8')
+        good = text[text.index('def good():'):text.index("UNTRIED = 'untried'")]
+        self.assertIn('staged_note()', good, 'at each good start')
+        self.assertLess(good.index('staged_note()'), good.index('seal_refresh()'))
+        menu = load_menu()
+        self.assertEqual(menu.STAGED_OK, self.mod.STAGED_OK)
+        self.assertTrue((ROOT / 'integrations/thinclient/rootfs' / self.mod.STAGED_UNIT.lstrip('/')).is_file())
 
     def test_a_slot_that_fails_its_check_or_its_seal_is_not_tried(self):
         code, _ = self.staged(check=3)

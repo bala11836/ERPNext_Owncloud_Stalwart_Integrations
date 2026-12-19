@@ -19,6 +19,7 @@ import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.WaitingItem
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -297,6 +298,33 @@ class OfflineCopiesScreensTest {
         assertTrue(writes.isEmpty())
     }
 
+    /**
+     * b120 (Opus review): a live read whose book equals the kept copy still turns the bar's number live; the book
+     * compares equal, so only the copy's time going away can say it. The bar's two states as AppFrame keeps them.
+     */
+    @Test
+    fun aLiveReadEqualToTheKeptCopyTurnsTheBarLive() {
+        val tasks = ServerTasks(reader, writer, Tracer())
+        var count: Int? = null
+        var asLastRead = false
+        show {
+            ServerTasksScreen(tasks, ME, { _, done -> done(true, null) }, AppSettings.DEFAULTS,
+                onCountLost = { last -> if (!last) { count = null; asLastRead = false } else if (count != null) asLastRead = true },
+            ) { count = it; asLastRead = false }
+        }
+        shown("Order safety helmets")
+        compose.waitUntil(WAIT_MS) { count == 1 }
+        offline()
+        shown(AS_OF_LINE)
+        compose.waitUntil(WAIT_MS) { asLastRead }
+        // Back online, and the server's answer is the very book that was kept.
+        connected = true
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { !asLastRead }
+        absent(AS_OF_LINE)
+        assertEquals(1, count)
+    }
+
     /** Review fix 2: a copy kept late on day 1 and shown on day 2 never moves the phone's day back: day 1's task is late. */
     @Test
     fun aCopyFromYesterdayNeverSetsTheDay() {
@@ -326,6 +354,29 @@ class OfflineCopiesScreensTest {
         absent("I have looked at everything above")
         pastTheHours("Attendance to approve", "No connection, or no answer came. Nothing could be read.")
         assertTrue(writes.isEmpty())
+    }
+
+    /**
+     * b120 (Samsung, 15 Dec): without a connection Inbox adds no line about what the computer sent (the top line says
+     * it already), and the bar keeps the last number read (drawn "as last read" by the frame).
+     */
+    @Test
+    fun b120_offlineInboxKeepsTheBarsNumberAndAddsNoComputerLine() {
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
+        var count: Int? = null
+        var reading: Reading<List<WaitingItem>>? = null
+        val order = ReadOrder<List<WaitingItem>>(offline = { reading = Reading(true, null) }) { list -> reading = Reading(true, list); count = list?.size }
+        show { ServerInboxScreen(inbox, { _, done -> done(true, null) }, count = order) }
+        shown("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { count == 1 }
+        offline()
+        shown(AS_OF_LINE)
+        shown("Attendance to approve")
+        // The copy's reading has answered the frame: done, nothing live, the number kept.
+        compose.waitUntil(WAIT_MS) { reading?.done == true && reading?.value == null }
+        compose.waitForIdle()
+        absent("sent from your computer could not be read")
+        assertEquals(1, count)
     }
 
     /** Review fix 4: a former HR Head with HR's day in the kept list is offered no HR decision until the live list says so. */

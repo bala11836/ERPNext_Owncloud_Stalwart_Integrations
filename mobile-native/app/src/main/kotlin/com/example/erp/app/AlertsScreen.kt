@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.erp.core.Alerts
 import com.example.erp.core.AppSettings
 
@@ -46,6 +48,8 @@ class AlertActions(
     val noLongerWaiting: (KnownAlerts) -> Unit = {},
     /** "Try again": Google is asked for the address again if it gave none, and the server is told again. */
     val registerAgain: () -> Unit = {},
+    /** b120: the phone's own settings read again (battery optimisation and the rest) each time the battery note is shown or comes back to the front. */
+    val reread: () -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -170,6 +174,9 @@ fun BackgroundRunning(view: AlertsView, actions: AlertActions) {
 
 @Composable
 private fun MakerSteps(view: AlertsView, actions: AlertActions, intro: String) {
+    // b120 (Samsung, 15 Dec): the battery setting can change while the app stays open (another screen, adb); read again
+    // on opening and at every resume, never only at the app's start.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.reread() }
     Text(intro, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
     view.maker.steps.forEachIndexed { n, step -> Text("${n + 1}. $step", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     if (view.batteryFree) Notice(StatusKind.OK, "Battery: Android's battery optimisation is off for this app.")

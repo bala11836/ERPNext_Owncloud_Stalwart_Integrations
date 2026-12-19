@@ -53,8 +53,8 @@ object FenceTimes {
     const val EVENT = HR + "fence_event"
     const val CLAIM = HR + "fence_claim"
 
-    /** F1: the contracts with these calls: P288's (renewed 18 Dec 2026 on the owner's main 28cdbc4b). */
-    val CONTRACTS = setOf("db4e6b1afd16")
+    /** F1: the contracts with these calls: P288's (renewed 18 Dec 2026 on the owner's main 28cdbc4b; 8ae66ec98b64 on his main b75b0c49, 19 Dec 2026). */
+    val CONTRACTS = setOf("db4e6b1afd16", "8ae66ec98b64")
 
     fun server(contract: String?): Boolean = contract != null && contract in CONTRACTS
 

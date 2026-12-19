@@ -351,7 +351,7 @@ object LeaveSend {
      * 15 Dec 2026: #383 on that main (`ca1b57b0b8a3`, HR's writes); 17 Dec 2026: P288 on the owner's main 462bbf62 (`db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`)).
      * Any older server (or one without a contract): Frappe HR's own list only, and nothing is asked for or cancelled.
      */
-    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "4eb884e227ec", "db4e6b1afd16")
+    val CONTRACTS = setOf("b0a2a89e096e", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "4eb884e227ec", "db4e6b1afd16", "8ae66ec98b64", "04853b047267")
 
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

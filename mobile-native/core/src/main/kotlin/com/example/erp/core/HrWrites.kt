@@ -91,8 +91,9 @@ object HrWrites {
      * HW1: the contracts with these calls: `ca1b57b0b8a3` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
+     * `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): P299 (alert retries, 17 Dec 2026) on the owner's main with #383; the same calls.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "0a9857c26983")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

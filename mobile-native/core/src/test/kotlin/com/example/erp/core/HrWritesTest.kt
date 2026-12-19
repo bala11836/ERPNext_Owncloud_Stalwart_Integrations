@@ -41,12 +41,14 @@ class HrWritesTest {
         assertFalse(HrWrites.server("fa6ff30a58d0"))
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
-        // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs.
-        val pr383 = "ca1b57b0b8a3"
-        assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
-        assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
-        assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
-        assertTrue(AdminPhone.server(pr383) && pr383 in AdminPhone.ADMIN_CONTRACTS)
+        // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs; so does P299's on it.
+        for (pr383 in listOf("ca1b57b0b8a3", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23")) {
+            assertTrue(HrWrites.server(pr383) && pr383 in SignIn.KNOWN_CONTRACTS)
+            assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
+            assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)
+            assertTrue(LeaveSend.served(pr383) && pr383 in LeaveSend.CONTRACTS)
+            assertTrue(AdminPhone.server(pr383) && pr383 in AdminPhone.ADMIN_CONTRACTS)
+        }
     }
 
     @Test

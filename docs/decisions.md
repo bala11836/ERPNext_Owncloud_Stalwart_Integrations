@@ -11387,3 +11387,18 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### Phone app: a work item only when the owner and the MD both agree — P300 (owner, 19 December 2026)
+
+- **Why:** the owner, 19 December 2026: "app's gone so much beyond the original plan / colleagues agent is aggressively building so much features i'm not aware of / best if we could discuss and agreed on the plan whenever theres a change"; and "this way we can consolidate our position, efforts and we will not drift off our objectives". Since 1 December the phone app's work had grown
+  through proposals built before both sides had agreed them, some under work-item numbers chosen by the builder.
+- **Decision (owner):** "its not like whose go / as far as mobile app is concerned, both has to agree before one p item is registered and anybody starts woring on it". Then: "what the agent is proposing, review and think about any better ways of doing it / bring it to me of your agreemen or disagreement / then it goes to build". For the phone app, a proposal is posted on the working thread;
+  the owner's agent reviews it and brings the owner its agreement or disagreement, with a better way if there is one;
+  the owner and the MD both agree it by name; only then is a P item registered and work started. A pull request
+  covers only its agreed item. A general approval does not open an item. Items recorded before this rule without
+  both agreements are proposals until agreed (owner and MD decide keep, park or drop).
+- **Alternatives set aside:** one person's go (the owner: "its not like whose go"); reviewing pull requests after they
+  are built (the drift this rule stops).
+- **Where:** `AGENTS.md` ("Phone app: one plan, agreed by both before any work"); SOP `docs/sop/work-items.md`
+  (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
+  Code.

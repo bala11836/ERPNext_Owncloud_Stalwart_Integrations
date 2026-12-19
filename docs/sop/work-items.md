@@ -22,6 +22,12 @@ redundant or irrelevant.
 
 ## Steps
 
+0. **Phone app: agreed by both first** (owner, 19 December 2026; P300). A proposal for the phone app (what, why, who
+   asked, roughly how big, what it touches) is posted on the working thread. The owner's agent reviews it (needed?
+   something we already run? a smaller change, a setting, another place? cost and risk?) and tells the owner it agrees
+   or disagrees, with the better way if any. The item is opened only when the owner's agreement and the MD's (in the
+   MD's own words on the thread) are both recorded, each with date and words; until then nobody works on it. A
+   general approval does not open an item. Record both in the item's `**Agreed by:**` line.
 1. **Which list** (owner, 28 November 2026): a **P item** for work in the public repository; a **PP item** for anything
    about accounts, clients, commercial matters or anything that must stay private. If unclear, ask the owner. PP work
    that needs a public change gets its own public-safe P item; public text never names a PP item.

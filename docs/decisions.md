@@ -11952,3 +11952,27 @@ check themselves in keep their existing workflows.
   (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
   `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
   (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### Thin clients: build once — one image with the production keys, the test parts only in a test add-on, the release is the tested files — P303 (owner, 19 December 2026)
+
+- **Decided** (owner, 19 December 2026: "go, all six as recommended" on the fast-builds design, then "go, full
+  throttle, now"): a thin-client release is built once, with the production profile. Its six release files are what
+  the round tests and, byte for byte, what is signed. The version is named after the tested commit; the release record
+  names the tested head and the merge commit, and the release checks that main's thin-client and headscale folders
+  equal the tested head.
+- **The test parts** (the throwaway test key's public part, the test shell on the second serial port, the software
+  renderer) are in a test add-on, a second start-up image that only test sticks load and that writes into the running
+  system's memory only (`test_addon.py`). Production code has no switch for it. A second system layer was not chosen:
+  the image check refuses any layer its signed list does not name, and that check stays as it is.
+- **Before signing**, the six files are compared with the tested set (any difference stops the release) and a
+  cleanliness scan runs (no test shell, no add-on part, `kiosk-test.env` empty, every update keyring exactly the
+  production keys) (`release_scan.py`). **After signing**, a release check starts the signed files from a release
+  stick in a virtual PC without the add-on and serves the files locally, never on the public server.
+- **Why:** one build instead of two (about an hour less per release), and the released files are the tested files:
+  before, the production image was a second build nobody had started before it was signed.
+- **Replaces:** the TEST image built with the test profile, with the test shell laid into its system image, and the
+  second production build after the round (15 to 19 December 2026).
+- **Where:** guide `docs/guides/thin-clients.md` section 17 (workflow, logic, code, checklist); SOP
+  `docs/sop/thin-client-image.md` (step 2, and step 3 "Before signing"); `integrations/thinclient/README.md`;
+  `integrations/thinclient/test_addon.py`, `release_scan.py`, `build_stick.sh --no-xz`; tests
+  `tests/test_thinclient_build_once.py`. AI-assisted by Claude Code.

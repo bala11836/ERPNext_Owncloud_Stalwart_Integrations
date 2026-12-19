@@ -158,6 +158,8 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
 | `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
+| `test_addon.py` | P303 (build once): the test add-on, a small second start-up image that only test sticks load (the test key's public part, the test shell on the second serial port, the software renderer; written into the running system's memory only); `apply`, `remove` and `status` lay it on a stick's EFI partition and its boot lines. Never used by a release script. |
+| `release_scan.py` | P303: the tested set (`sums`), the comparison of the six release files with it (`compare`), and the cleanliness scan before signing (`scan`: no test shell, no add-on part, `kiosk-test.env` empty, every update keyring exactly the production keys). |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
 | `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`; from P240, the system image's piece index (`chunks`), which it writes first (`--no-chunks` to leave it out). |
 | `rootfs/usr/local/lib/thinclient/tcchunks.py` | P240: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
@@ -1075,6 +1077,8 @@ services, keyrings, the start-up image) and packs it. The base is checked agains
 package. `stick_in_container.sh --bundle-only` writes only `install.tar` and `boot.tar`. The test tool, the tier
 table and the quick check are in [`testing/`](testing/README.md); the guide's section 16 has the rules and the
 measurements.
+
+**Build once (P303, 19 December 2026).** A release is built once, with the production profile; the round tests those six files on a test stick that also loads the test add-on (`test_addon.py`), and the same six files, compared with the tested set and scanned (`release_scan.py`), are signed and released. There is no second, test-keyed build. The workflow is in the guide, `docs/guides/thin-clients.md` section 17.
 
 The stick image carries the install bundle for office desktops on its TC_INSTALL drive (P218); there is no separate
 desktop download any more. A new version reaches the sticks and the office desktops through their update address

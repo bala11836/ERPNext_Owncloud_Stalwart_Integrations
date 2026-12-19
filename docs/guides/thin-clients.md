@@ -2759,8 +2759,6 @@ the generator, the GRUB menu); `tests/test_thinclient_sdboot.py`, `tests/test_th
    [Removing another system](../sop/thin-client-remove-other-system.md),
    [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (changed: see its note).
 
-Written with AI assistance (Claude Code).
-
 ## 16. Fast builds and tests sized to the change (P303)
 
 Owner, 19 December 2026 ("go, all six as recommended", then "go" to build it): a small thin-client change should go
@@ -2847,5 +2845,94 @@ These are build-time constants, not settings: they follow the owner's decisions 
 3. Set up the test tool's configuration as in `integrations/thinclient/testing/README.md`.
 4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
    schedule.
+
+## 17. Build once: the release is the files that were tested (P303)
+
+Owner, 19 December 2026 ("go, all six as recommended", decisions 1 and 2 of the fast-builds design; built on the
+owner's go the same evening). Before, each release was built twice: a TEST image (the throwaway test key, the test
+shell laid into the system image, the software renderer) that the round tested, and then the production image,
+built again from scratch, which nobody had started before it was signed. Now there is one build.
+
+### Workflow
+
+1. **Build once** (release operator, on the build VM): the pull request head is built with the **production
+   profile** (its public update keys, no software renderer). The six release files (`vmlinuz`, `initrd.img`,
+   `filesystem.squashfs`, `filesystem.squashfs.chunks`, `install.tar`, `boot.tar`) are written once, and their
+   SHA-256 are recorded as **the tested set** (`release_scan.py sums`). The cleanliness scan runs on them at once.
+   The version is named after the tested commit (decision 1), for example `20261220-3008c8b`.
+2. **Test stick** (release operator): from a copy of the six files, a list signed with the throwaway test key and a
+   test stick (`stick_in_container.sh --signed-list ... --no-xz`), then the **test add-on** laid on it:
+   `test_addon.py build --test-keyring <test public key> --out tc-test-addon.img` and
+   `test_addon.py apply stick.img --addon tc-test-addon.img`. The release folder itself is never written by a test;
+   it is compared with the tested set afterwards.
+3. **The round** runs on the test stick. The harness runs `test_addon.py apply` again before each power-on of a
+   disk that was started (the thin client rewrites its boot lines: an update, a new boot set, the PC's own menu).
+4. **Merge** (owner). The release then checks that main's thin-client and headscale folders equal the tested head,
+   compares the six files with the tested set again and scans them again.
+5. **Stage** (VPS): the six files are compared with the tested set (any difference stops the release), the
+   cleanliness scan runs before signing, `latest.json` is signed, and the files are compared once more.
+6. **Release check** (build VM, after signing; about 5 minutes): the signed list is checked with the production
+   public keys only (the test key must not verify it); the six files are served from the build VM on 127.0.0.1 and
+   each is fetched against the list; the **release stick** is made from a copy with the signed list and started in a
+   virtual PC (UEFI, Secure Boot, TPM) **without the add-on**: the console must say "verified <version>" and no test
+   shell may start. That stick is the one published.
+7. **Publish** on the owner's word, as before.
+
+### Logic
+
+- **One build, one set of bytes** (decision 1): what the round tested is what is signed. The squashfs is not
+  byte-identical across rebuilds, so a second build could never be "the tested image".
+- **Test parts only in the add-on** (decision 2): a second start-up image, `tc-test-addon.img`, that only a test
+  stick's boot lines load after the release start-up image. Linux unpacks both into one start-up file system. It
+  brings the test key's **public** part (`/etc/thinclient/update-keyring-test.gpg`, read by the start-time image
+  check next to the production key) and a step that runs once the system is mounted (initramfs-tools' live-bottom
+  folder, which the release start-up image does not have) and writes into the running system's **memory** only: the
+  test shell on the second serial port (`singletest-shell.service`), the test key added to the running system's
+  update keyring, `kiosk-test.env` with `WLR_RENDERER=pixman`, and a console line "TEST start: test add-on loaded".
+  Nothing is written to a slot, the stick's system or a release file.
+- **No switch in production:** the image, the stick builder and the update carry nothing that loads an add-on (a test
+  fails if they name it). A second **system** layer is not possible: the image check refuses any layer its signed
+  list does not name (exit 6); that check is unchanged.
+- **The cleanliness scan stops a release** when: the release folder holds anything but the six files; the system
+  image holds the test shell or any path the add-on brings; `kiosk-test.env` is not empty; any
+  `update-keyring*.gpg` in the system image or the start-up image holds other keys than exactly the production keys
+  (printed as "production keys: same" or "DIFFERENT", never a key); `install.tar` or `boot.tar` holds an add-on file.
+- **Stage stops a release** when the six files' SHA-256 differ from the tested set, when the set does not name exactly
+  the six files, or when the signed list does not name exactly the tested set.
+- **A test stick is a test tool, not a protection boundary:** whoever can write a stick's EFI partition can already
+  change its start-up image; Secure Boot checks the kernel, the image check the system, and the TPM seal keeps a
+  changed stick out of our network. Test sticks are made only in the build VM's throwaway folders and never handed
+  out; the add-on and the test key's private part stay on the build VM.
+- **Not covered by the add-on:** the office desktop's layout (TC_DATA as systemd-boot's extra boot partition); its
+  cases keep their own handling until the harness covers that layout. A change that must behave differently with the
+  production key than with the test key is covered by the release check, not by the round.
+- **Replaces:** the TEST image built with the test profile and the test shell laid into its squashfs (the round's
+  "test addition", 15 to 19 December 2026), and the second, production build after the round
+  (`build-prod-<date>.sh build`).
+
+### Code
+
+| What | Where |
+|---|---|
+| the add-on (build, lay on, take off, status) | `integrations/thinclient/test_addon.py` (`build_addon`, `step_text`, `apply`, `remove`, `status`, `ADDON_PATHS`) |
+| the tested set, the comparison, the scan | `integrations/thinclient/release_scan.py` (`sums`, `compare`, `scan`, `verify_record`); exit 1 on a finding, 2 when it cannot run |
+| a test stick without xz | `build_stick.sh --no-xz`, `stick_in_container.sh --no-xz` (never with a release stick) |
+| the image check that refuses extra layers | `rootfs/usr/local/lib/thinclient/tc-verify-slot` (exit 6), unchanged |
+| tests | `tests/test_thinclient_build_once.py` |
+
+Refusal lines of the scan and the comparison: "not a release file: NAME", "NAME: SHA-256 differs from the tested
+set (not the tested file)", "the tested set names [...], not the six release files", "system image: PATH (a test
+part)", "system image: etc/thinclient/kiosk-test.env is not empty (a test setting)", "... does not hold exactly the
+production keys", "start-up image: PATH (a test part)", "install.tar: NAME (a test part)". No settings: nothing here
+is an operational choice.
+
+### Setup checklist
+
+- [ ] The production profile on the build VM (root-only): public update keys only, `boot.software_render` off.
+- [ ] The throwaway test key on the build VM (root-only); its public part exported for the add-on.
+- [ ] The release script built from the private template (build, teststick, release, releasecheck on the build VM;
+      prepare and stage on the VPS), and the SOP [Building and rolling out the thin-client image](../sop/thin-client-image.md).
+- [ ] The VPS has squashfs-tools and zstd for the scan at stage, or the build VM's scan record is sent with the six
+      files (stage then checks that the record names exactly the tested set).
 
 Written with AI assistance (Claude Code).

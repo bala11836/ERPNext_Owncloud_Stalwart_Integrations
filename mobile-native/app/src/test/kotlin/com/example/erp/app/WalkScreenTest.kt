@@ -284,9 +284,10 @@ class WalkScreenTest {
         type("Name of the zone", "Camp")
         fixes += listOf(fix(0), fix(1), fix(2))
         tap("Start the walk")
-        assertEquals("Camp", sent.first { it.method == BoundaryWalk.START }.args["zone"])
         shown("Points: 3")
+        // b120 (slower build machine): the start is sent off the main thread; read once its answer is on screen.
         shown("All points are sent.")
+        assertEquals("Camp", sent.first { it.method == BoundaryWalk.START }.args["zone"])
         tap("Finish the walk")
         answers += Reply.Answer(409, "taken", mapOf("ok" to "false", "code" to "zone_label_taken", "walk_open" to "true"))
         tap("Save with your fingerprint")

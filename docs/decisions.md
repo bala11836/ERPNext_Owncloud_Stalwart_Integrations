@@ -4,7 +4,7 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades (20 December 2026; no P item recorded yet)
+### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
   Synapse 1.166.0 to `v1.167.1` and from the Matrix Authentication Service 1.30.0 to `1.31.1`; Coolify's proxy from
@@ -47,7 +47,8 @@ discussion that led to a decision is not repeated here.
   advisories for the old versions either, so GitHub is the source here.
 - **Where:** `deployment/stacks/chat.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
   `integrations/chat/mas-templates/`, `integrations/chat/mas-templates-base.json`,
-  `erpnext_drive_integrations/portal/components.json`; register: the chat entries and the Traefik section.
+  `erpnext_drive_integrations/portal/components.json`; register: the chat entries and the Traefik section; guide
+  [operations: release and promotion](guides/operations-release-and-promotion.md) (the proxy's pinned version).
 
 ### Thin clients: the image is built on a cached Debian base, and tests are sized to the change — P303 (owner, 19 December 2026)
 

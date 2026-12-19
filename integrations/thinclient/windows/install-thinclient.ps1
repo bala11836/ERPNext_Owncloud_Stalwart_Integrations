@@ -374,7 +374,10 @@ function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
   $p = Find-Part $disk $offset
   if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
   # Its drive letters go first (one Windows or a person gave it: a removal stopped on a TC_DATA mounted as T:).
-  foreach ($path in @(Part-Letters $p)) { Remove-PartPath $disk $offset $path }
+  foreach ($path in @(Part-Letters $p)) {
+    try { Remove-PartPath $disk $offset $path }
+    catch { Part-Note "the letter $path could not be taken from the partition at offset $offset ($($_.Exception.Message)); deleting it anyway" }
+  }
   try { Find-Part $disk $offset | Remove-Partition -Confirm:$false }
   catch {
     # Windows may refuse to delete a volume BitLocker protects (a removal stopped there on a Windows 11 PC):
@@ -414,6 +417,9 @@ function Hide-TcData($p) {
 # TC_DATA at a free letter for one step: returns "X:". The caller hides it again (Hide-TcData) in a finally block.
 function Mount-TcData($p) {
   $disk = [int]$p.DiskNumber; $at = [int64]$p.Offset
+  # A letter it has already is used: Windows refuses a second one ("Cannot assign multiple drive letters").
+  $have = @(Part-Letters (Find-Part $disk $at))
+  if ($have.Count) { return $have[0].Substring(0, 2) }
   if ((Find-Part $disk $at).IsHidden) { Set-Part $disk $at @{ IsHidden = $false } }
   $letter = Free-Letter
   if (-not $letter) { throw 'No free drive letter for TC_DATA.' }

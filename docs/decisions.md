@@ -11525,3 +11525,22 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
   (`Part-Letters`, `DiskPart-Number`, `Remove-Part`, `Wipe-TcData`, the trap); tests `tests/test_thinclient_desktop.py`
   (`WindowsFlows`). AI-assisted by Claude Code.
+
+### Remove decides about the wipe first; a wipe never blocks the delete — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round "r2": after a restart BitLocker had locked TC_DATA, which kept its letter
+  T: (Windows showed no file system, size 0, protection unknown). The wipe asked for a second letter, Windows refused
+  ("Cannot assign multiple drive letters to a partition"), and since a failed wipe stopped the removal before the
+  delete (P218), Remove never reached its delete step.
+- **Decision:** (coordinator, on the owner's go for this build) whether TC_DATA can be wiped is decided first. No wipe,
+  straight to the delete, when BitLocker has started on it in any way, when it is locked or its protection unknown,
+  when Get-BitLockerVolume fails for it, when its volume cannot be read (no file system, size 0), or when it cannot be
+  given a letter. A letter it already has is used (and the installer's `Mount-TcData` does the same). A wipe that fails
+  is logged and TC_DATA is deleted as it is: it was checked as ours by its place, the record's size and its label where
+  readable; only a label that is not TC_DATA stops the removal. Taking a letter away that fails is logged; diskpart's
+  override deletes the partition anyway. This replaces P218's "if the wipe fails, nothing is deleted".
+- **Where:** `integrations/thinclient/windows/uninstall-thinclient.ps1` (`Wipe-TcData`, the partition step),
+  `install-thinclient.ps1` (`Mount-TcData`), both (`Remove-Part`); module README, SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (a locked BitLocker TC_DATA with its letter; BitLocker unreadable; a letter
+  that cannot be taken away; a failed wipe; a letter it already has), `tests/test_thinclient_install.py`. AI-assisted by
+  Claude Code.

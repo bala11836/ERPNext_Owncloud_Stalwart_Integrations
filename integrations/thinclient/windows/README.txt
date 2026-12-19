@@ -47,9 +47,10 @@ Undo
 - Start Windows (choose "Windows" in the menu), then as administrator, from the TC_INSTALL drive:
   .\uninstall-thinclient.ps1
   It removes the boot entry, the task and the boot files, wipes TC_DATA (its files overwritten and deleted, then
-  Windows' cipher /w over its free space; a few minutes), deletes it and gives the space back to C:. If the wipe
-  fails it stops before deleting TC_DATA and says "The removal did not finish. Run it again to complete it." A
-  TC_DATA on which BitLocker has started is deleted without a wipe.
+  Windows' cipher /w over its free space; a few minutes), deletes it and gives the space back to C:. A TC_DATA on
+  which BitLocker has started (also one locked after a restart), or one that cannot be read, is deleted without a
+  wipe; a wipe that fails is noted in C:\ProgramData\ThinClient\install-errors.log and TC_DATA is deleted all the same
+  (P296). If something else stops it, it says "The removal did not finish. Run it again to complete it."
 
 If something goes wrong
 - BitLocker asks for the recovery key: type it in. The script suspends BitLocker for one restart, but some PCs still ask.

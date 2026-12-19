@@ -636,18 +636,24 @@ function Update-Disk { param($Number, $ErrorAction) }
 function Get-Volume { param($Partition, $DriveLetter, $ErrorAction)
   if ($DriveLetter) {
     $m = $global:TF.mounted["$DriveLetter"]
+    if (-not $m) { $m = @($global:TF.parts | Where-Object { @($_.AccessPaths) -contains "$($DriveLetter):\" })[0] }
+    # A volume BitLocker has locked: Windows shows its letter, no file system, size 0.
+    if ($m -and $m.Locked) { return [pscustomobject]@{ FileSystemLabel = ''; FileSystem = ''; Size = 0; SizeRemaining = 0 } }
     $label = if ($m) { $m.Label } else { 'TC_DATA' }
     return [pscustomobject]@{ FileSystemLabel = $label; FileSystem = $(if ($label) { 'FAT32' } else { '' }); Size = 4095 * $MB; SizeRemaining = 4000 * $MB } }
   if ($Partition.IsHidden) { return $null }
   [pscustomobject]@{ FileSystemLabel = $Partition.Label } }
 function Add-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
-  process { No-Number $PartitionNumber; Fake "mount $($InputObject.Name)"; $global:TF.mounted[$AccessPath.Substring(0, 1)] = $InputObject
+  process { No-Number $PartitionNumber
+            if (@($InputObject.AccessPaths | Where-Object { $_ -match '^[A-Z]:\\$' }).Count) { throw 'fake: Cannot assign multiple drive letters to a partition.' }
+            Fake "mount $($InputObject.Name)"; $global:TF.mounted[$AccessPath.Substring(0, 1)] = $InputObject
             $InputObject.AccessPaths = @(@($InputObject.AccessPaths) + $AccessPath | Where-Object { $_ })
             if (-not $InputObject.DriveLetter) { $InputObject.DriveLetter = $AccessPath.Substring(0, 1) }
             Map-Letter $AccessPath.Substring(0, 1) $global:TF.data } }
 function Remove-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
   process {
     No-Number $PartitionNumber
+    if ($global:TF.letterRemoveFails -and $AccessPath -eq 'T:\') { throw 'fake: the access path could not be removed' }
     Fake "unmount $($InputObject.Name) $($AccessPath.Substring(0, 1))"
     $InputObject.AccessPaths = @(@($InputObject.AccessPaths) | Where-Object { $_ -and $_ -ne $AccessPath })
     $InputObject.DriveLetter = $(if ($InputObject.AccessPaths.Count) { $InputObject.AccessPaths[0].Substring(0, 1) } else { $null })
@@ -666,7 +672,10 @@ function Resize-Partition { param($DriveLetter, $Size)
   Fake "Resize-Partition $([math]::Round($Size / $MB))"; $global:TF.c.Size = $Size }
 function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMin = 1000 * $MB; SizeMax = $global:TF.cMax } }
 function Get-Disk { param($Number) [pscustomobject]@{ PartitionStyle = 'GPT' } }
-function Get-BitLockerVolume { param($MountPoint, $ErrorAction) if ($MountPoint -eq 'C:') { return $null }; $global:TF.bitlocker }
+function Get-BitLockerVolume { param($MountPoint, $ErrorAction) if ($MountPoint -eq 'C:') { return $null }
+  if ($global:TF.bitlockerThrows) { throw 'fake: the BitLocker volume could not be read' }
+  if ($global:TF.tcLocked) { return [pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'Unknown'; LockStatus = 'Locked' } }
+  $global:TF.bitlocker }
 function Suspend-BitLocker { Fake 'Suspend-BitLocker' }
 function manage-bde.exe { Fake "manage-bde $args"; $global:LASTEXITCODE = 0; 'paused' }
 function cipher.exe { Fake "cipher $args"; $global:LASTEXITCODE = $global:TF.cipherCode }
@@ -781,12 +790,14 @@ if ($s.noTc) {{ $F.parts = @($F.parts | Where-Object {{ $_.Name -ne 'TC' }}) }}
 foreach ($q in $F.parts) {{ $q | Add-Member -Force AccessPaths @($(if ($q.DriveLetter) {{ "$($q.DriveLetter):\" }})) }}
 foreach ($q in $F.parts) {{ if ($q.Name -eq 'TC') {{
   $q | Add-Member -Force Protected ([bool]$s.tcProtected)
+  $q | Add-Member -Force Locked ([bool]$s.tcLocked)
   if ($s.tcLetter) {{ $q.DriveLetter = $s.tcLetter; $q.AccessPaths = @("$($s.tcLetter):\") }}
   if ($s.tcHidden) {{ $q.IsHidden = $true; $q.NoDefaultDriveLetter = $true }}
   if ($s.tcType) {{ $q.GptType = $s.tcType }}
   if ($null -ne $s.tcLabel) {{ $q.Label = $s.tcLabel }} }} }}
 $F.bitlocker = {"[pscustomobject]@{ VolumeStatus = '" + bitlocker + "'; ProtectionStatus = 'Off'; LockStatus = 'Unlocked' }" if bitlocker else '$null'}
 {FAKES}
+if ($s.tcLetter -and -not $s.tcLocked) {{ Map-Letter $s.tcLetter $F.data }}   # the letter it was given, a real drive here
 $held = @()
 {hold_lines}
 $global:LASTEXITCODE = 0
@@ -891,13 +902,14 @@ Write-Host '---- end'
         self.assertEqual(screen[-1], '[thin client] Done. The part-way setup is undone; the PC is as it was.')
         self.assertFalse(self.state.exists())
 
-    def test_a_failed_wipe_stops_before_the_delete(self):
+    def test_a_failed_wipe_is_logged_and_tc_data_deleted_as_it_is(self):
+        # P296 (19 December 2026): a wipe never blocks the delete of a partition checked as ours.
         self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
         screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], cipher=5)
-        self.assertEqual(code_, 2)
-        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
-        self.assertNotIn('Remove-Partition TC', calls, 'TC_DATA is not deleted when its wipe failed')
-        self.assertIn('cipher /w ended with code 5', log)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('Remove-Partition TC', calls)
+        self.assertIn('the wipe of TC_DATA did not finish (cipher /w ended with code 5', log)
+        self.assertFalse(self.state.exists())
 
     def test_cancel_and_upgrade_change_nothing_on_a_part_way_setup(self):
         self.record(stage='efi')
@@ -1160,3 +1172,44 @@ Write-Host '---- end'
         self.assertEqual(code_, 2, screen)
         self.assertIn("is 'PHOTOS', not TC_DATA", log)
         self.assertFalse([c for c in calls if 'Remove-Partition' in c or 'diskpart delete' in c])
+
+    # P296 (19 December 2026), round r2: after a restart BitLocker had locked TC_DATA, which kept its letter T:; Windows
+    # showed no file system, size 0, protection unknown, and refused a second letter ("Cannot assign multiple drive
+    # letters"), so the wipe stopped the removal before the delete.
+    def test_a_locked_bitlocker_tc_data_with_its_letter_is_deleted_without_a_wipe(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcLetter='T', tcLocked=True, tcProtected=True,
+                                                 tcLabel='')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertNotIn('Wiping', '\n'.join(screen))
+        self.assertFalse([c for c in calls if c.startswith('cipher')])
+        self.assertIn('TC_DATA has BitLocker (FullyEncrypted, protection Unknown, Locked): not wiped, deleted as it is', log)
+        self.assertIn('diskpart delete TC', calls)
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)
+        self.assertFalse(self.state.exists())
+
+    def test_bitlocker_that_cannot_be_read_or_a_letter_that_cannot_go_never_blocks_the_delete(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], bitlockerThrows=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('BitLocker could not be read for TC_DATA', log)
+        self.assertFalse([c for c in calls if c.startswith('cipher')])
+        self.assertIn('Remove-Partition TC', calls)
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcLetter='T', tcLocked=True, tcProtected=True,
+                                                 tcLabel='', letterRemoveFails=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('the letter T:\\ could not be taken from the partition', log)
+        self.assertIn('diskpart delete TC', calls)
+
+    def test_a_letter_tc_data_has_already_is_used_for_the_wipe(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        # The uninstaller run by hand (install.cmd's look at the running version takes the letter away first).
+        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here), tcLetter='T')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('cipher /w:T:\\', calls, 'wiped at its own letter')
+        self.assertNotIn('mount TC', calls, 'no second letter')
+        self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
+                      screen)
+        self.assertIn('Remove-Partition TC', calls)

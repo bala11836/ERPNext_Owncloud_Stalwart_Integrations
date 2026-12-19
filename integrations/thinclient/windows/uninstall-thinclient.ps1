@@ -217,7 +217,10 @@ function Remove-Part([int]$disk, [int64]$offset, [int64]$size) {
   $p = Find-Part $disk $offset
   if ([int64]$p.Size -ne $size) { throw "LAYOUT: the partition at offset $offset is $($p.Size) bytes, not $size`: not removed." }
   # Its drive letters go first (one Windows or a person gave it: a removal stopped on a TC_DATA mounted as T:).
-  foreach ($path in @(Part-Letters $p)) { Remove-PartPath $disk $offset $path }
+  foreach ($path in @(Part-Letters $p)) {
+    try { Remove-PartPath $disk $offset $path }
+    catch { Part-Note "the letter $path could not be taken from the partition at offset $offset ($($_.Exception.Message)); deleting it anyway" }
+  }
   try { Find-Part $disk $offset | Remove-Partition -Confirm:$false }
   catch {
     # Windows may refuse to delete a volume BitLocker protects (a removal stopped there on a Windows 11 PC):
@@ -401,52 +404,80 @@ function Run-Quiet([scriptblock]$program) {
 function Get-TcBitLocker([string]$mount) {
   try { Get-BitLockerVolume -MountPoint $mount -ErrorAction SilentlyContinue } catch { $null }
 }
-# P296 (19 December 2026): TC_DATA is mounted first, and only then its label read: hidden, it has no volume Windows
-# can name, so its label read before came back empty, and a TC_DATA was taken for one never formatted and deleted
-# without a wipe. Returns after the checks; throws (before anything is deleted) when the volume is not TC_DATA.
+# P296 (19 December 2026): whether TC_DATA can be wiped is decided first, and a wipe never blocks the delete of a
+# partition already checked as ours (its place, the record's size, its label where it can be read); only a label that is
+# not TC_DATA stops the removal. A letter it has already (Windows' or a person's, such as T:) is used: Windows refuses a
+# second ("Cannot assign multiple drive letters", a laptop's TC_DATA that BitLocker had locked after a restart). No
+# wipe, straight to the delete, when BitLocker has started on it in any way (encrypting, encrypted, paused,
+# decrypting), when it is locked or its protection is unknown, when Get-BitLockerVolume fails for it, when its volume
+# cannot be read (no file system, size 0), or when it cannot be mounted. Hidden, TC_DATA has no volume Windows can
+# name: its label is read once it has a letter. Every decision and every failure is in the log.
 function Wipe-TcData($part) {
   $mb = [int64]($part.Size / 1MB)
   # P296: by its place on the disk, never by Windows' partition number ("partitions by place" above)
   $at = [int64]$part.Offset
   $hidden = $part.IsHidden
-  $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
-  if (-not $letter) { throw 'No free drive letter for TC_DATA, so it could not be wiped' }
-  if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
-  Add-PartPath $s.disk $at "$($letter):\"
+  $added = $false
+  $have = @(Part-Letters $part)
+  if ($have.Count) {
+    $letter = $have[0].Substring(0, 1)
+    Log "TC_DATA at offset $at has the letter $($letter): already; it is used"
+  } else {
+    $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
+    if (-not $letter) { Log 'no free drive letter for TC_DATA: not wiped, deleted'; return }
+    try {
+      if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
+      Add-PartPath $s.disk $at "$($letter):\"
+      $added = $true
+    } catch {
+      if ("$_" -like 'LAYOUT:*') { throw }
+      Log "TC_DATA could not be given a letter ($($_.Exception.Message)): not wiped, deleted"
+      return
+    }
+  }
   try {
     $vol = Get-Volume -DriveLetter $letter -ErrorAction SilentlyContinue
     $label = [string]$vol.FileSystemLabel
-    Log "TC_DATA at offset $at mounted at $($letter): label '$label', file system '$($vol.FileSystem)'"
+    Log "TC_DATA at offset $at at $($letter): label '$label', file system '$($vol.FileSystem)', size $($vol.Size)"
     if ($label -and $label -ne 'TC_DATA') { throw "LAYOUT: the partition at the recorded place is '$label', not TC_DATA: not removed." }
-    $bv = Get-TcBitLocker "$($letter):"
-    if ($bv -and (([string]$bv.VolumeStatus -and [string]$bv.VolumeStatus -ne 'FullyDecrypted') -or [string]$bv.LockStatus -eq 'Locked')) {
-      Log "TC_DATA has BitLocker ($($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)): not wiped, deleted as it is"
-      if ([string]$bv.VolumeStatus -like '*InProgress') {
-        Changing
-        $paused = Run-Quiet { & manage-bde.exe -pause "$($letter):" }
-        Log "manage-bde -pause: $($paused -join ' ')"
-      }
-      return
+    # BitLocker first, whatever the label says (a locked volume shows none).
+    $why = ''
+    if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
+      try {
+        $bv = Get-BitLockerVolume -MountPoint "$($letter):" -ErrorAction Stop
+        if ($bv) {
+          $state = "$($bv.VolumeStatus), protection $($bv.ProtectionStatus), $($bv.LockStatus)"
+          if ([string]$bv.VolumeStatus -ne 'FullyDecrypted' -or [string]$bv.LockStatus -eq 'Locked' -or
+              [string]$bv.ProtectionStatus -eq 'Unknown') { $why = "TC_DATA has BitLocker ($state)" }
+          if ([string]$bv.VolumeStatus -like '*InProgress') {
+            Changing
+            $paused = Run-Quiet { & manage-bde.exe -pause "$($letter):" }
+            Log "manage-bde -pause: $($paused -join ' ')"
+          }
+        }
+      } catch { $why = "BitLocker could not be read for TC_DATA ($($_.Exception.Message))" }
     }
-    if (-not $label) {
-      # No file system: a setup that stopped before the format (nothing of the thin client was ever written there).
-      Log 'TC_DATA has no file system label (never formatted): not wiped, deleted'
-      return
+    if (-not $why -and (-not $vol -or -not [string]$vol.FileSystem -or -not [int64]$vol.Size)) {
+      $why = 'its volume cannot be read (no file system: never formatted, or locked)'
     }
-    Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
-    $files = Wipe-Files "$($letter):\"
-    Say "Wiping the free space of the thin client's data with Windows' cipher /w (zeros, ones, then random; this takes a few minutes)"
-    Changing
-    $out = Run-Quiet { & cipher.exe "/w:$($letter):\" }
-    $code = $LASTEXITCODE
-    if ($code -ne 0) {
-      Log "cipher /w ended with code $($code): $(($out | Select-Object -Last 3) -join ' ')"
-      throw "cipher /w ended with code $code"
+    if ($why) { Log "$($why): not wiped, deleted as it is"; return }
+    try {
+      Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
+      $files = Wipe-Files "$($letter):\"
+      Say "Wiping the free space of the thin client's data with Windows' cipher /w (zeros, ones, then random; this takes a few minutes)"
+      Changing
+      $out = Run-Quiet { & cipher.exe "/w:$($letter):\" }
+      $code = $LASTEXITCODE
+      if ($code -ne 0) { throw "cipher /w ended with code $($code): $(($out | Select-Object -Last 3) -join ' ')" }
+      Say "Wiped $files files and all the free space of the thin client's data ($mb MB in all)"
+    } catch {
+      Log "the wipe of TC_DATA did not finish ($($_.Exception.Message)): it is deleted as it is"
     }
-    Say "Wiped $files files and all the free space of the thin client's data ($mb MB in all)"
   } finally {
-    try { Remove-PartPath $s.disk $at "$($letter):\" } catch { Log "the letter could not be taken from TC_DATA: $_" }
-    if ($hidden) { try { Set-Part $s.disk $at @{ IsHidden = $true } } catch { if ("$_" -like 'LAYOUT:*') { throw }; Log "TC_DATA could not be hidden again: $_" } }
+    if ($added) {
+      try { Remove-PartPath $s.disk $at "$($letter):\" } catch { Log "the letter could not be taken from TC_DATA: $_" }
+      if ($hidden) { try { Set-Part $s.disk $at @{ IsHidden = $true } } catch { if ("$_" -like 'LAYOUT:*') { throw }; Log "TC_DATA could not be hidden again: $_" } }
+    }
   }
 }
 
@@ -476,9 +507,12 @@ if ($s.partition_offset -and -not $fromStick) {
     }
     # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place. The
     # label is read once TC_DATA is mounted (in Wipe-TcData), and a volume that is not TC_DATA stops it there.
+    # Only a partition that turns out not to be TC_DATA stops here (LAYOUT); a wipe that cannot be done is logged and
+    # TC_DATA is deleted as it is (P296, 19 December 2026).
     try { Wipe-TcData $part }
     catch {
-      throw "The wipe of TC_DATA failed ($($_.Exception.Message)). TC_DATA is not deleted and C: is not grown back; nothing else was changed in this step."
+      if ("$_" -like 'LAYOUT:*') { throw "$_ TC_DATA is not deleted and C: is not grown back." }
+      Log "the wipe step failed ($($_.Exception.Message)): TC_DATA is deleted as it is"
     }
     Changing
     Remove-Part $s.disk ([int64]$part.Offset) ([int64]$part.Size)   # P296: only this partition; the disk checked after

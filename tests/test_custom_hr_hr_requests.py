@@ -904,7 +904,7 @@ class Calls(unittest.TestCase):
         self.assertIsNotNone(self.r.shaped_by(self.site.get_doc(ATT, name), 'hr2@x'))
         self.assertIsNotNone(self.refused(self.r.cancel, ATT, name, modified, 'Not needed'))
         self.assertEqual(self.site.docs[(ATT, name)]['docstatus'], 1)
-        self.as_user('hr-alt@x')
+        self.as_user('hr3@x')  # the one who approved it
         self.assertEqual(self.r.cancel(ATT, name, modified, 'Not needed')['outcome'], 'cancelled')
 
     def test_with_nobody_on_record_another_hr_person_cancels_never_the_maker(self):

@@ -8,7 +8,7 @@ discussion that led to a decision is not repeated here.
 
 - **Decision (owner, 19 December 2026: "go, all six as recommended", then "go" to build):** the image is made in
   three steps. *Base:* mmdebstrap and the package-only work (`customize-base.sh`), kept under the build VM's
-  `/srv/erp/tc-cache` (root-only, at most 6 GB, two bases) and reused while its key is unchanged (suite, sources with
+  `/srv/tc-cache` (root-only, at most 6 GB, two bases) and reused while its key is unchanged (suite, sources with
   the snapshot, package list, mmdebstrap's options, builder image and tools mirror, the stage-1 script, the dropped
   module folders, Wi-Fi firmware, language, Tailscale pin, a format number); checked against its file manifest before
   every use, made again after 7 days, for every full round and when the key changes. *Assemble:* a copy of the base,

@@ -3,7 +3,7 @@
 #
 #   sudo ./build_in_container.sh --profile PROFILE.json --out DIR [--version VERSION] [--cache DIR [--rebuild-base]]
 #
-# --cache DIR (P303): keep the installed Debian base in DIR (root-only; on the build VM /srv/erp/tc-cache) and reuse it
+# --cache DIR (P303): keep the installed Debian base in DIR (root-only; on the build VM /srv/tc-cache) and reuse it
 # while its key is unchanged (build.sh); --rebuild-base makes it again from scratch (every full test round).
 #
 # The container's own tools (mmdebstrap, squashfs-tools) come from the same Debian snapshot as the image, installed

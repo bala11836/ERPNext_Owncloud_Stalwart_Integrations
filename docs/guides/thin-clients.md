@@ -2771,7 +2771,7 @@ tested files is the second part (its own pull request).
 ### Workflow
 
 - **The builder** (whoever builds the image, on the build VM) runs
-  `build_in_container.sh --profile P --out O --cache /srv/erp/tc-cache` as before, with the cache folder. The first
+  `build_in_container.sh --profile P --out O --cache /srv/tc-cache` as before, with the cache folder. The first
   build of a Debian snapshot and package list makes the base and keeps it; every later build with the same key copies
   it, lays our files over the copy and packs it. Nothing else changes for the builder.
 - **The tester** picks the test tier from the files the change touches (`testing/tiers.py --base main --head
@@ -2807,7 +2807,7 @@ tested files is the second part (its own pull request).
   root-only (700). A base is made again from scratch when it is older than 7 days, for every full round
   (`--rebuild-base`), and when its key changes; a rebuild with the same key reports whether the manifest came out the
   same.
-- **Disk** (owner's decision 3): at most 6 GB under `/srv/erp/tc-cache`, two bases kept (the one in use and the
+- **Disk** (owner's decision 3): at most 6 GB under `/srv/tc-cache`, two bases kept (the one in use and the
   newest other one); the build removes older, unfinished and bad ones itself (`tcbase.py prune`).
 - **What a build records:** `build-info.json` names the base's key, its manifest hash and whether it was cached or
   made; `base-key.json` holds the key document. Anyone can make the base again from the repository and the snapshot
@@ -2842,8 +2842,8 @@ These are build-time constants, not settings: they follow the owner's decisions 
 
 ### Setup checklist
 
-1. On the build VM: `sudo mkdir -p /srv/erp/tc-cache && sudo chmod 700 /srv/erp/tc-cache` (the build makes it too).
-2. Build with `--cache /srv/erp/tc-cache`; the first build prints "base: made", later ones "base: cached, checked".
+1. On the build VM, a root-only cache folder (here `/srv/tc-cache` as the example; the build VM's own folder is in the private records): `sudo mkdir -p /srv/tc-cache && sudo chmod 700 /srv/tc-cache` (the build makes it too).
+2. Build with `--cache /srv/tc-cache`; the first build prints "base: made", later ones "base: cached, checked".
 3. Set up the test tool's configuration as in `integrations/thinclient/testing/README.md`.
 4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
    schedule.

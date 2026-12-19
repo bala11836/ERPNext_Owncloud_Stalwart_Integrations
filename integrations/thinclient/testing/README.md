@@ -162,6 +162,10 @@ only test boot lines load. It brings the test key's public part, the test shell 
   our entries there (`test_addon.sd_with_addon`).
 - **The release state:** a case sets `addon = 'off'` and the add-on is taken off every disk before the power-on
   (`test_addon.py remove`); `addon-off` uses it. By hand: `tc-round.sh addon status|remove|apply DISK`.
+- **A boot line written while the PC runs** (the staged update: the installed version starts, writes the new slot's
+  line and restarts into it) has no add-on, and the production key rightly refuses the test-signed list from it. The
+  `update` case catches that restart ("reboot: Restarting system"), powers the PC off and on, and so lays the add-on
+  on the new line too; the release starts it without any of this.
 - **What the harness relies on:** the console line "Started singletest-shell" and the second serial port, as before.
 
 ## The tier table

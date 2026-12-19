@@ -665,12 +665,20 @@ def update(run, case='update', disk_kind='tc-staged'):
         if got != run.version:
             # by design the installed (older) version starts first, seals its vault for the staged update and
             # restarts into it: the PC restarts twice (thinclient-menu, update_installed)
+            # The boot line for the new slot is written during that first start, after the add-on was laid on: caught
+            # at its restart, the PC is powered off and on, so the add-on is laid on that line too (the test-signed
+            # list is refused by the production key without it, as a release must)
             first = f'first start {got}, then '
-            if p.wait(r'Image check, slot \w: verified ' + re.escape(run.version), 900) and \
-                    p.wait(marker('shell'), 300, count=2):
-                got = version()
+            if p.wait(r'reboot: Restarting system', 900):
+                p.off()
+                p.start()
+                if p.wait(r'Image check, slot \w: verified ' + re.escape(run.version), 600) and \
+                        p.wait(marker('shell'), 300):
+                    got = version()
+                else:
+                    got = f'no start into the new version in 10 min ({p.addon_report})'
             else:
-                got = 'no second start into the new version in 15 min'
+                got = 'no restart into the new version in 15 min'
         run.result(case, PASS if got == run.version else FAIL, f"installed version now: {first}'{got}'")
     finally:
         p.off()
@@ -880,7 +888,8 @@ def grub(run, case):
                     hl = txt
                     break
                 time.sleep(1)
-            run.result(case, PASS if 'Windows' in hl else FAIL, f"highlighted: '{hl[:120]}'")
+            seen = re.search(r'.{0,40}Windows.{0,20}', hl)
+            run.result(case, PASS if seen else FAIL, f"highlighted: '{(seen.group(0) if seen else hl)[:120]}'")
     finally:
         p.off()
 

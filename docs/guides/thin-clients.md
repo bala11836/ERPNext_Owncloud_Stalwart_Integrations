@@ -2227,8 +2227,9 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 
 - **Host or one desk** (`tchost.decide`, at every start, before the kiosk): host when `host.enabled`; not a desk VM
   itself and not an install/erase/remove/reset/new-stick start; started from this PC's own disk (P274's own-device
-  lookup; not a stick or USB disk); not the office desktop option next to Windows (its system lives on TC_DATA, which
-  a desk VM cannot share safely in this version); virtualization (`/dev/kvm`) and QEMU; memory at least
+  lookup; not a stick or USB disk), or next to Windows (since 20 December 2026, section 18.4: the desks then run from
+  a copy of the system in memory, never from TC_DATA; replaces "not the office desktop option next to Windows");
+  virtualization (`/dev/kvm`) and QEMU; memory at least
   `host.min_memory_gb` as sold (MemTotal at least 90 % of it); at least `host.min_cpu_cores` processor cores (4;
   cores, not threads) and at least `host.min_monitors` monitors connected at the start (2) (owner, 19 December 2026,
   "go, iii and iv as proposed", after an old 2-core PC with 7.4 GB and one VGA monitor ran one desk as a virtual PC:
@@ -3004,5 +3005,68 @@ in section 18.9.
   (`SHARED_KEYS`; the line "system image: shared placeholder keys: none", the refusal "system image: PATH (a
   placeholder key shared by every PC)"); tests `tests/test_thinclient_build_once.py`
   (`test_the_ssl_cert_placeholder_key_is_refused`, `test_the_base_stage_removes_the_placeholder_key`).
+
+### 18.4 Desks next to Windows
+
+- **Workflow:**
+  - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, when the disk has no
+    1 GB free: **"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"**
+    (placeholder, not agreed). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
+    right after TC_DATA. No, or a C: that cannot give it (**"Windows (C:) cannot give 1 GB for desks: the thin client
+    runs without desks."**, placeholder, not agreed): the setup goes on as before, and the PC runs one desk.
+  - *A PC that has the thin client already (an upgrade from Windows):* the same question, before anything changes;
+    C: gives the 1 GB at the end of the upgrade, once the new version is in place. `-Desks Yes` or `-Desks No` answer
+    it without asking. Not asked when the disk already has 1 GB free, or when the room was given before.
+  - *At the thin client's next start* on a PC that can run desks (section 14's conditions: 4 cores, 2 monitors
+    connected, 8 GB, virtualization), it makes TC_DESKS (1 GB, its own file system) in that free space once, and the
+    desks start as on a whole-disk PC, each with its own approval code.
+  - *Removing the thin client* (from Windows or from the stick) deletes TC_DESKS too; from Windows, C: grows back
+    over it.
+- **Logic:**
+  - Owner, 20 December 2026: "keep windows, add desks next to windows to next update ... add this in next build
+    itself", and "shrink windows by 1 gb" (a laptop with Windows 470 GB, TC_DATA 4 GB and Recovery 2 GB has no free
+    space).
+  - **Never from TC_DATA.** Next to Windows the system lives on TC_DATA, which the PC itself keeps mounted
+    read-write (its vault file, its boot state, its logs). A desk VM reading a file system another system writes can
+    read it half-changed. So the desks get their own copy: when the first desk starts, the PC copies its running
+    version's system image (from its slot folder on TC_DATA, read through its own mount) into a disk image in its
+    memory, checks the copy against the version's signed list (size and SHA-256) and reads it back, and every desk
+    starts from that image, read-only. The kernel and start-up image are copied beside it. A copy that does not match
+    stops: the desk does not start and its monitor shows the agreed "Desk N could not start…" text.
+  - **Memory:** the copy takes about 700 MiB (the system image's size); 900 MiB is taken off before the desks' memory
+    is shared out (`tchost.DESK_SYSTEM_RESERVE_MB`). A whole-disk PC is unchanged (its slot partition, read-only).
+  - **One copy per start, outside each desk's own mount namespace:** made by `thinclient-desk@N.service`'s
+    `ExecStartPre=+` (the "+" runs it in the PC's namespace; the desk units have `PrivateTmp`), under a lock, so the
+    second desk uses the first one's copy. After an update the PC restarts into the new version, and the copy is
+    made from it.
+  - **Space for TC_DESKS from Windows' own shrink.** The thin client cannot shrink Windows from Linux safely: C: is
+    NTFS and usually BitLocker-encrypted (`ntfsresize` cannot read an encrypted volume, and resizing NTFS from Linux
+    under a live Windows is not safe). Windows' own `Resize-Partition`, the method the install already uses, shrinks
+    it in Windows, with BitLocker on. The installer only leaves the space free: the thin client makes TC_DESKS itself
+    (a Linux file system, no drive letter, so Windows does not mount it and BitLocker does not encrypt it; see P305
+    for TC_DATA).
+  - **Removal:** Windows' uninstaller deletes a Linux data partition only inside the room its record names
+    (`desks_offset`, `desks_mb`); the stick's removal deletes the partition named TC_DESKS of the Linux type only.
+- **Code:** `rootfs/usr/local/lib/thinclient/tchost.py` (`decide`, `desktop_disk`, `desktop_slot_dir`,
+  `desk_system_mb`, `desk_system_commands`, `qemu_command`'s `system_cache`, `DESK_SYSTEM_*`);
+  `rootfs/usr/local/sbin/thinclient-host` (`facts`, `cmd_mode`, `desk_system`, `cmd_desk_system`, `cmd_desk`);
+  `rootfs/etc/systemd/system/thinclient-desk@.service` (`ExecStartPre=+... desk-system`, `TimeoutStartSec=300`);
+  `windows/install-thinclient.ps1` (`-Desks`, `$desksMB`, `$desksAskText`, `$desksNoRoomText`, `Ask-Desks`,
+  `Shrink-ForDesks`); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
+  `linux/uninstall-thinclient.sh` (TC_DESKS by name and type). Tests `tests/test_thinclient_desks_windows.py`,
+  `tests/test_thinclient_host.py`, `tests/test_thinclient_desktop.py`. No new setting: the room is TC_DESKS' fixed
+  size (`tchost.DESKS_PART_MB`).
+- **Setup checklist:** (1) the PC meets section 14's conditions; (2) run `install.cmd` (new setup or upgrade) in
+  Windows and answer 1; (3) restart into the thin client: the log says "making TC_DESKS" and "the desks' system is
+  ready in memory"; each desk shows its own approval code.
+
+### 18.5 The Web browser's sites over secure WebSockets (P219 follow-up)
+
+- Owner's go, 19 December 2026, brought into this update on 20 December 2026: the Web browser allows the sites' own
+  hosts over `wss://` too (section 7). WhatsApp Web keeps its session over `wss://web.whatsapp.com/ws/chat`.
+- **Not added:** hosts the owner has not agreed. WhatsApp Web also loads from `*.whatsapp.net` (its static files,
+  media and profile pictures: `static.whatsapp.net`, `mmg.whatsapp.net`, `pps.whatsapp.net`, `media-*.cdn.whatsapp.net`)
+  and `*.whatsapp.com`; a site set up with `web.whatsapp.com` alone covers `*.web.whatsapp.com` only. These are
+  admin settings (the site's hosts), listed here for the administrator.
 
 Written with AI assistance (Claude Code).

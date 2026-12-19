@@ -12149,3 +12149,22 @@ check themselves in keep their existing workflows.
   there is no proxy.
 - **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`; guide `docs/guides/thin-clients.md`
   section 7; tests `tests/test_thinclient_web.py`. AI-assisted by Claude Code.
+
+### Thin clients: desks next to Windows, from a copy of the system in memory, with 1 GB from Windows — P281 extension (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "keep windows, add desks next to windows to next update ... add this in next
+  build itself", "shrink windows by 1 gb"): a PC with the thin client next to Windows runs desks as a whole-disk PC
+  does. Their own disks are on TC_DESKS (1 GB, made by the thin client in free space); their system is a read-only
+  copy of the running version in the PC's memory, checked against its signed list; never TC_DATA. The Windows
+  installer leaves 1 GB free for TC_DESKS, from C: when the disk has none, only after the person answers yes.
+- **Why this way:** TC_DATA is mounted read-write by the PC, so a VM must not read it; the copy costs about 700 MiB of
+  memory (900 MiB is set aside before the desks' share). Shrinking NTFS from Linux is not safe and impossible under
+  BitLocker; Windows' own shrink (the install's method) is.
+- **Taken for the owner's review** (owner away, 20 December 2026: "dont wait for my decisions"): the question's two
+  texts are placeholders, not agreed; the copy in memory rather than a second copy on disk (TC_DESKS stays 1 GB);
+  the 1 GB asked for in Windows' installer (new setup and upgrade), not from the running thin client.
+- **Replaces:** tchost's condition "not the office desktop option next to Windows" (17 December 2026).
+- **Where:** guide `docs/guides/thin-clients.md` sections 14 (logic) and 18.4; `tchost.py`, `thinclient-host`,
+  `thinclient-desk@.service`, `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`,
+  `linux/uninstall-thinclient.sh`; tests `tests/test_thinclient_desks_windows.py`. AI-assisted by Claude Code.
+

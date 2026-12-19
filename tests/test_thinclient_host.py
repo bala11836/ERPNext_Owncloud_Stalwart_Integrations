@@ -159,7 +159,8 @@ class Decide(unittest.TestCase):
         self.assertFalse(self.decide(internal=False, monitors=1)[2], 'one monitor: no suggestion')
 
     def test_office_desktop_no_kvm_no_qemu_memory_monitors(self):
-        self.assertIn('office desktop', self.decide(desktop=True)[1])
+        # Owner, 20 December 2026 ("keep windows, add desks next to windows"): next to Windows is a host too
+        self.assertEqual(self.decide(desktop=True)[0], tchost.HOST)
         self.assertIn('virtualization', self.decide(kvm=False)[1])
         self.assertIn('QEMU', self.decide(qemu=False)[1])
         self.assertIn('8 GB', self.decide(mem_mb=4000)[1])

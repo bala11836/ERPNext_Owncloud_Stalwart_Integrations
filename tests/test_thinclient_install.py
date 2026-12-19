@@ -365,7 +365,7 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertIn('throw "cipher /w ended with code $code"', w)
         self.assertIn('Say "Wiped $files files and all the free space of the thin client\'s data ($mb MB in all)"', w)
         # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
-        call = w.index('try { Wipe-TcData $part $label }')
+        call = w.index('try { Wipe-TcData $part }')
         failed = w.index('throw "The wipe of TC_DATA failed', call)
         self.assertLess(failed, w.index('Remove-Part $s.disk'))
         self.assertIn('TC_DATA is not deleted and C: is not grown back', w)

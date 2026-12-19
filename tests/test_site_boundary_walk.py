@@ -78,7 +78,7 @@ def fake_frappe():
         if doctype == 'Field Site Boundary Session':
             Walk.locked.append(('open sessions', for_update))
             rows = [s for s in Walk.sessions.values() if matches(s, filters)]
-            return Bag(name=rows[0].name, started_at=rows[0].started_at) if rows else None
+            return Bag(name=rows[0].name, started_at=rows[0].started_at, way=rows[0].way) if rows else None
         if doctype == 'Field Site Boundary Token':
             return next((t.get(fields) for t in Walk.tokens if t.name == filters), None)
         return None
@@ -431,6 +431,8 @@ class Walk(unittest.TestCase):
         answer = self.s.start('SITE-1', way='Corners')
         self.assertEqual((answer['ok'], answer['way']), (True, 'corners'))
         self.assertEqual(Walk.sessions[answer['session']].way, 'Corners')
+        again = self.s.start('SITE-1')
+        self.assertEqual((again['code'], again['way']), ('session_open', 'corners'), 'the phone goes on in that way')
         self.assertEqual(self.s.start('SITE-2', way='drawn')['code'], 'way_invalid')
 
     def test_a_typed_corner_keeps_where_one_stood_its_distance_and_direction(self):
@@ -453,7 +455,8 @@ class Walk(unittest.TestCase):
         typed = walk(1)
         typed[0].update(offset_m=10, offset_bearing=0, offset_by='compass')
         answer = self.add(walked, typed, seq=1)
-        self.assertEqual((answer['code'], answer['bad']), ('offset_invalid', [1]), 'only when tapping corners')
+        self.assertEqual(answer['code'], 'way_mismatch', 'only when tapping corners; not a corner to record again')
+        self.assertNotIn('bad', answer)
         Walk.sessions.clear()
         session = self.s.start('SITE-1', way='corners')['session']
         typed[0].update(offset_m=30.5)
@@ -546,6 +549,32 @@ class Walk(unittest.TestCase):
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
         self.assertEqual(self.s.close(session, 'signed', 'signature')['code'], 'boundary_crosses')
         self.assertEqual(Walk.sessions[session].status, 'Refused')
+
+    def test_a_corner_walk_started_before_the_switch_went_off_still_finishes_or_cancels(self):
+        self.corners_on()
+        session = self.s.start('SITE-1', way='corners')['session']
+        square = [(17.4, 78.4), (17.4, 78.401), (17.401, 78.401), (17.401, 78.4)]
+        self.add(session, [dict(latitude=a, longitude=b, accuracy_m=5.0, device_captured_at=f'2026-12-10T09:0{i}:00Z')
+                           for i, (a, b) in enumerate(square)], seq=1)
+        self.corners_on(False)
+        answer = self.s.start('SITE-1', way='corners')
+        self.assertEqual((answer['code'], answer['session'], answer['count'], answer['way']),
+                         ('session_open', session, 4, 'corners'), 'resumed, not refused corner_points_off')
+        self.patch(self.s, 'phone_key_spki', lambda user: 'key')
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
+        self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
+        self.assertTrue(self.s.close(session, 'signed', 'signature')['ok'])
+        self.assertEqual(self.s.start('SITE-2', way='corners')['code'], 'corner_points_off', 'a new one is refused')
+
+    def test_a_corner_walk_open_while_the_switch_is_off_may_be_cancelled(self):
+        self.corners_on()
+        session = self.s.start('SITE-1', way='corners')['session']
+        self.add(session, walk(4), seq=1)
+        self.corners_on(False)
+        self.assertEqual(self.s.start('SITE-1', way='corners')['session'], session)
+        self.assertEqual(self.s.cancel(session), {'ok': True})
+        self.assertEqual(self.s.start('SITE-1', way='corners')['code'], 'corner_points_off')
 
 if __name__ == '__main__':
     unittest.main()

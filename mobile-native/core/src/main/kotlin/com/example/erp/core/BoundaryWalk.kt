@@ -79,6 +79,9 @@ import java.math.RoundingMode
  * |     | corners' walking numbers) and `count`                 | phone and asked for again, each in its own words;    |                                 |
  * |     |                                                       | the rest kept; no `bad`, or one kept or not held:    |                                 |
  * |     |                                                       | damaged                                              |                                 |
+ * | W33 | `session_open` (own) with `way` (Opus review)         | the phone goes on in the server's way ([resumedWay]); | -                               |
+ * |     |                                                       | a typed corner refused `way_mismatch`: told, the     |                                 |
+ * |     |                                                       | walk may be cancelled (never asked for again)        |                                 |
  */
 object BoundaryWalk {
     private const val API = "erpnext_drive_integrations.custom_hr.site_boundary_service."
@@ -102,7 +105,7 @@ object BoundaryWalk {
      * b118 (14 Dec 2026): the owner's main after merging #364 `3d64c8d6d057`, #360 `29d3a1b6e527`, #362 `215c6c8cbc7d`: seq and zones.
      * 15 Dec 2026: #383 (HR's writes) on that main `ca1b57b0b8a3`: seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "04853b047267", "c2b67473d87d")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "04853b047267", "2a9476de1f88")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -111,7 +114,7 @@ object BoundaryWalk {
      * P302: the contracts whose `start` takes `way=corners` and whose `add_points` keeps a typed corner. Only these: an
      * older server drops both silently, and would save the spots stood on as the corners.
      */
-    val CORNER_CONTRACTS = setOf("c2b67473d87d")
+    val CORNER_CONTRACTS = setOf("2a9476de1f88")
 
     /** W27: the longest typed distance (m) when the corner way is offered here; null: only the walk. */
     fun cornerWay(contract: String?, settings: AppSettings): CornerLimits? =
@@ -335,6 +338,7 @@ object BoundaryWalk {
             "seq_invalid" -> Next.Stop(SEQ_INVALID, session)
             "point_inaccurate", "too_many_points" -> Next.Stop(sentence(code), session)
             "offset_too_far", "offset_invalid" -> redo(answer, session, code == "offset_too_far", held)
+            "way_mismatch" -> Next.Stop(WAY_MISMATCH, session)
             else -> Next.Stop(sentence(code))
         }
     }
@@ -491,6 +495,19 @@ object BoundaryWalk {
 
     /** The server's default longest typed distances, used only while `bootstrap` could not be read. */
     val DEFAULT_CORNER_LIMITS = CornerLimits(50, 15)
+
+    const val WAY_MISMATCH = "This walk was started along the edge, so a corner typed from a distance cannot be added. Cancel this walk and start again with \"Tap the corners\"."
+
+    /** W33: the way of the person's own open walk named by `start` (true: the corners), or null when not named. */
+    fun resumedWay(reply: Reply): Boolean? {
+        val answer = reply as? Reply.Answer ?: return null
+        if (answer.fields["code"] != "session_open" || answer.fields["yours"] != "true") return null
+        return when (answer.fields["way"]) {
+            "corners" -> true
+            "walk" -> false
+            else -> null
+        }
+    }
 
     const val CORNERS_OFF = "The admin has switched off tapping the corners. Walk along the edge instead."
     const val CORNERS_WHAT = "Or stand at each corner and tap \"This is a corner\". Only those taps become points."

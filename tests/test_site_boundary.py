@@ -100,8 +100,12 @@ class Corners(unittest.TestCase):
         self.assertIsNone(site_boundary.offset({'offset_m': '', 'offset_bearing': None}))
         self.assertEqual(site_boundary.offset({'offset_m': '12.345', 'offset_bearing': 359.94, 'offset_by': 'compass'}),
                          (12.35, 359.9, 'compass'))
+        self.assertEqual(site_boundary.offset({'offset_m': 0.996, 'offset_bearing': 0, 'offset_by': 'hand'}), (1.0, 0.0, 'hand'),
+                         'checked as kept: 0.996 is kept as 1.0')
         for raw in ({'offset_m': 10}, {'offset_bearing': 10, 'offset_by': 'hand'}, {'offset_m': 10, 'offset_bearing': 1},
                     {'offset_m': 0, 'offset_bearing': 10, 'offset_by': 'hand'},
+                    {'offset_m': 0.99, 'offset_bearing': 10, 'offset_by': 'hand'},
+                    {'offset_m': 10, 'offset_bearing': 359.96, 'offset_by': 'hand'},
                     {'offset_m': -5, 'offset_bearing': 10, 'offset_by': 'hand'},
                     {'offset_m': 10, 'offset_bearing': 360, 'offset_by': 'hand'},
                     {'offset_m': 10, 'offset_bearing': -1, 'offset_by': 'hand'},

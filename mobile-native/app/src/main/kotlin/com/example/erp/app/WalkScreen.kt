@@ -431,6 +431,8 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 // phone knows the one its points went to: it may be cancelled, whoever's it is (the server decides).
                 if (!takes && told is Next.Stop && told.cancel == null && sentUnder != null && answer?.fields?.get("code") == "session_open") Next.Stop(WALK_OPEN_HERE, sentUnder) else told
             }
+            // W33 (Opus review): an own open walk goes on in the way it was started, whatever this phone held.
+            if (n is Next.Send || n is Next.Close || n is Next.WaitForPoints) BoundaryWalk.resumedWay(reply)?.let { corners = it }
             answered(reply, signedOut(reply) ?: n, ::start)
         }
     }
@@ -652,6 +654,17 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
     var chosen by remember { mutableStateOf<Double?>(null) }
     var choosing by remember { mutableStateOf(false) }
     val compass = rememberCompass(typing)
+    // Opus review: the direction shown is the one sent: true north, with the declination of the last corner's place,
+    // or (no corner yet) of one reading when the typed corner's part opens.
+    var placeDeclination by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(typing, run.points.size) {
+        if (!typing) return@LaunchedEffect
+        val last = run.points.lastOrNull()
+        placeDeclination = if (last != null) declination(last.latitude, last.longitude) else {
+            val read = suspendCancellableCoroutine { going -> place.read { if (going.isActive) going.resume(it) } }
+            (read as? PlaceRead.Fix)?.let { declination(it.latitude, it.longitude) }
+        }
+    }
     // b97: as every page that asks: a page left (also by the app itself) closes its open question.
     DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(run.keyAsking) } }
     AutoRecover(run.failing && !run.busy) { run.retry() }
@@ -741,7 +754,7 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
             return@AdminPage
         }
         if (run.corners) {
-            CornerPart(run, place, cornerMax ?: BoundaryWalk.DEFAULT_CORNER_LIMITS, compass, typing, { typing = it; if (!it) { distance = ""; chosen = null; choosing = false } }, distance, { distance = it }, chosen, { chosen = it }, choosing, { choosing = it }, activity)
+            CornerPart(run, place, cornerMax ?: BoundaryWalk.DEFAULT_CORNER_LIMITS, compass, placeDeclination, typing, { typing = it; if (!it) { distance = ""; chosen = null; choosing = false } }, distance, { distance = it }, chosen, { chosen = it }, choosing, { choosing = it }, activity)
             if (asking) {
                 Notice(StatusKind.WARN, "Cancel the walk? Every point recorded is thrown away.")
                 OutlineButton("Yes, cancel the walk", { asking = false; run.cancel() }, danger = true)
@@ -852,7 +865,7 @@ private fun declination(latitude: Double, longitude: Double): Double =
  */
 @Composable
 private fun CornerPart(
-    run: WalkRun, place: PlaceReader, limits: BoundaryWalk.CornerLimits, compass: Compass,
+    run: WalkRun, place: PlaceReader, limits: BoundaryWalk.CornerLimits, compass: Compass, declination: Double?,
     typing: Boolean, onTyping: (Boolean) -> Unit, distance: String, onDistance: (String) -> Unit,
     chosen: Double?, onChosen: (Double?) -> Unit, choosing: Boolean, onChoosing: (Boolean) -> Unit, activity: FragmentActivity?,
 ) {
@@ -903,7 +916,9 @@ private fun CornerPart(
     Text(BoundaryWalk.CORNER_TYPED_WHAT, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     Field("Distance to the corner, in metres", distance, { onDistance(it.take(8)) }, KeyboardType.Decimal)
     // W30: the compass unless the person picks; a phone without one, or a compass not steady, offers the eight directions.
+    // The compass's direction from true north (null: not steady, picked by hand, or the place not known yet).
     val heading = compass.heading?.takeIf { compass.present && compass.steady && !choosing }
+    val bearing = heading?.let { h -> declination?.let { BoundaryWalk.trueBearing(h, it) } }
     // W29: without a steady compass the direction is picked by hand, and only its own shorter distance is taken.
     val byHand = heading == null
     BoundaryWalk.distanceProblem(distance, limits, byHand)?.let { Status(StatusKind.WARN, it) }
@@ -914,8 +929,12 @@ private fun CornerPart(
             for ((word, degrees) in BoundaryWalk.DIRECTIONS) OutlineButton(word, { onChosen(degrees) })
             if (compass.present) OutlineButton("Use the compass", { onChoosing(false); onChosen(null) })
         }
+        bearing != null -> {
+            Status(StatusKind.OK, BoundaryWalk.compassLine(bearing))
+            OutlineButton("Choose the direction myself", { onChoosing(true) })
+        }
         heading != null -> {
-            Status(StatusKind.OK, BoundaryWalk.compassLine(BoundaryWalk.trueBearing(heading, 0.0)))
+            Status(StatusKind.WAIT, BoundaryWalk.CORNER_FINDING)
             OutlineButton("Choose the direction myself", { onChoosing(true) })
         }
         else -> {
@@ -926,9 +945,9 @@ private fun CornerPart(
     val metres = BoundaryWalk.typedDistance(distance, limits, byHand)
     val picked = chosen?.takeIf { choosing || !compass.present }
     MainButton("Record this corner", {
-        // The compass's heading at the tap (the phone points at the corner now); its declination once the place is known.
-        val magnetic = heading
-        tap(metres, if (picked != null) BoundaryWalk.HAND else BoundaryWalk.COMPASS, if (picked != null) { _, _ -> picked } else { lat, lon -> BoundaryWalk.trueBearing(magnetic ?: 0.0, declination(lat, lon)) })
-    }, enabled = metres != null && (picked != null || heading != null) && run.recording && !run.reading)
+        // The direction shown at the tap (the phone points at the corner now) is the one sent.
+        val sent = picked ?: bearing
+        tap(metres, if (picked != null) BoundaryWalk.HAND else BoundaryWalk.COMPASS, sent?.let { b -> { _, _ -> b } })
+    }, enabled = metres != null && (picked != null || bearing != null) && run.recording && !run.reading)
     OutlineButton("Back to the corners", { onTyping(false) })
 }

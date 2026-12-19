@@ -458,4 +458,14 @@ class BoundaryWalkTest {
             assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "FSBS-1"), BoundaryWalk.afterAdd(refused("offset_too_far", *more), true, "FSBS-1", 4, 4, 8))
         }
     }
+
+    @Test
+    fun w33TheOpenWalkGoesOnInTheServersWay() {
+        assertEquals(true, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4", "way" to "corners")))
+        assertEquals(false, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4", "way" to "walk")))
+        assertEquals("an older server names no way", null, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4")))
+        assertEquals("someone else's walk", null, BoundaryWalk.resumedWay(refused("session_open", "yours" to "false", "way" to "corners")))
+        assertEquals(null, BoundaryWalk.resumedWay(ok("session" to "FSBS-1", "way" to "corners")))
+        assertEquals(Next.Stop(BoundaryWalk.WAY_MISMATCH, "FSBS-1"), BoundaryWalk.afterAdd(refused("way_mismatch", "count" to "3"), true, "FSBS-1", 4, 1, 4))
+    }
 }

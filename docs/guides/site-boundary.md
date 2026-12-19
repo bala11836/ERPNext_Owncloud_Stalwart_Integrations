@@ -57,7 +57,7 @@
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
   `signature_unavailable`, `seq_invalid`, `seq_gap`, `seq_mismatch`, `too_many_tries`, `corner_points_off`,
-  `way_invalid`, `offset_invalid`, `offset_too_far` (P302), `token_used`, `busy` (a row lock could not be had: nothing kept, sent again); zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
+  `way_invalid`, `offset_invalid`, `offset_too_far`, `way_mismatch` (P302), `token_used`, `busy` (a row lock could not be had: nothing kept, sent again); zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
   `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `reason_needed`,
   `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`

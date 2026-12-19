@@ -76,6 +76,8 @@ def _session_open(row, yours):
         error = RuleError('A recording for this site is already open. Finish or cancel it first.', 'session_open')
     more = {'yours': yours, 'started_at': str(row.started_at) if row.started_at else None,
             'count': _point_count(row.name)}
+    if yours:  # P302: the way it was started (`walk`, `corners`), so the phone goes on in that way
+        more['way'] = str(row.get('way') or 'Walk').lower()
     if yours or may_cancel_any():
         more['session'] = row.name  # the admin and the HR Head get it to cancel it (`cancel`)
         more['may_cancel'] = True
@@ -260,9 +262,6 @@ def start(site, token=None, zone=None, way=None):
         way = WAYS.get(str(way or 'walk').strip().lower())
         if not way:
             raise RuleError('The way of recording is `walk` or `corners`.', 'way_invalid')
-        if way == 'Corners' and not corner_settings()[0]:
-            raise RuleError('The admin has switched off recording a site edge by its corners. Walk the edge instead.',
-                            'corner_points_off')
         # The site's row is locked first: two starts for one site (or one invitation) never both open a recording.
         if not frappe.db.get_value('Field Site', site, 'name', for_update=True):
             raise RuleError('Unknown site.', 'site_unknown')
@@ -270,7 +269,7 @@ def start(site, token=None, zone=None, way=None):
         # NP-2: the person's own open recording first: its invitation is used up by now, and the walk goes on there.
         # Locking reads after the site's lock (REPEATABLE READ): a second start always sees the first one's session.
         own = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open', 'recorded_by': user},
-                                  ['name', 'started_at'], as_dict=True, for_update=True)
+                                  ['name', 'started_at', 'way'], as_dict=True, for_update=True)
         if own:
             return _session_open(own, True)
         admin = is_admin(user)
@@ -279,6 +278,11 @@ def start(site, token=None, zone=None, way=None):
                                         as_dict=True, for_update=True)
             if other:
                 return _session_open(other, False)
+        # P302: only a new corner recording is refused while the switch is off; one already open (above) goes on to its
+        # close or cancel (Opus review).
+        if way == 'Corners' and not corner_settings()[0]:
+            raise RuleError('The admin has switched off recording a site edge by its corners. Walk the edge instead.',
+                            'corner_points_off')
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
         tries = values()['tries_per_invitation']
         if invitation and len(frappe.db.get_values(SESSION, {'token': invitation.name}, 'name', pluck=True,
@@ -389,7 +393,11 @@ def _typed_corners(doc, checked, already, first):
     for i, (_lat, _lon, _acc, typed) in enumerate(checked):
         if i < already or typed is None:
             continue
-        if typed == INVALID or doc.get('way') != 'Corners':
+        if doc.get('way') != 'Corners':
+            # Opus review: a typed corner in a walk is the phone's way gone wrong, not a corner to record again.
+            raise RuleError('This recording was started as a walk along the edge; a typed corner is taken only when '
+                            'the corners are tapped.', 'way_mismatch')
+        if typed == INVALID:
             unread.append(first + i)
             continue
         settings = settings or corner_settings()

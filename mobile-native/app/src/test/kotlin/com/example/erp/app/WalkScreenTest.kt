@@ -802,4 +802,34 @@ class WalkScreenTest {
         assertEquals(1, rows.length())
         assertTrue("the corner recorded again stood on, not typed", !rows.getJSONObject(0).has("offset_m"))
     }
+
+    @Test
+    fun aKeptWalkGoesOnInTheWayTheServerStartedIt() {
+        cornerServer()
+        keptWalk()
+        serverCount = 3
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "session_open", "yours" to "true", "session" to "FSBS-1", "count" to "3", "way" to "corners"))
+        show()
+        tap("Go on with the walk")
+        shown("Corners: 3")
+        shown("This is a corner")
+    }
+
+    @Test
+    fun aTypedCornerRefusedByAnEdgeWalkStopsWithItsOwnSentence() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += fix(0)
+        tap("This is a corner")
+        shown("All points are sent.")
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "way_mismatch"))
+        tap("This corner cannot be reached")
+        type("Distance to the corner, in metres", "12")
+        tap("North-east")
+        fixes += fix(5)
+        tap("Record this corner")
+        shown(BoundaryWalk.WAY_MISMATCH)
+        absent("Record it again.")
+    }
 }

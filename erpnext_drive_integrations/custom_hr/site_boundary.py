@@ -81,7 +81,7 @@ DIRECTION_BY = ('compass', 'hand')  # P302: where a typed corner's direction cam
 
 def offset(raw):
     """P302: a corner nobody can reach, as (offset_m, bearing, by) typed at the nearest reachable spot, or None for a
-    point stood on. All three or none: the distance above 0, the bearing in degrees from true north, 0 to below 360,
+    point stood on. All three or none: the distance at least 1 m, the bearing in degrees from true north, 0 to below 360,
     and `by` the phone's `compass` or a direction picked by `hand`. The limits are `too_far`'s."""
     distance, bearing, by = raw.get('offset_m'), raw.get('offset_bearing'), raw.get('offset_by')
     if all(value in (None, '') for value in (distance, bearing, by)):
@@ -91,11 +91,15 @@ def offset(raw):
     except (TypeError, ValueError):
         raise RuleError('A corner needs its distance, its direction and where the direction came from.',
                         'offset_invalid')
-    if not math.isfinite(distance) or not math.isfinite(bearing) or distance <= 0 or not 0 <= bearing < 360 \
-            or by not in DIRECTION_BY:
-        raise RuleError('A corner needs a distance above 0 m, a direction from 0 to below 360 degrees, and where the '
-                        'direction came from (compass or hand).', 'offset_invalid')
-    return round(distance, 2), round(bearing, 1), by
+    if not math.isfinite(distance) or not math.isfinite(bearing):
+        raise RuleError('A corner needs its distance, its direction and where the direction came from.',
+                        'offset_invalid')
+    # Checked as kept (Opus review): 359.96 degrees would be kept as 360.0; at least 1 m, as the app takes.
+    distance, bearing = round(distance, 2), round(bearing, 1)
+    if distance < 1 or not 0 <= bearing < 360 or by not in DIRECTION_BY:
+        raise RuleError('A corner needs a distance of at least 1 m, a direction from 0 to below 360 degrees, and '
+                        'where the direction came from (compass or hand).', 'offset_invalid')
+    return distance, bearing, by
 
 
 def too_far(typed, maximum_m, hand_maximum_m):

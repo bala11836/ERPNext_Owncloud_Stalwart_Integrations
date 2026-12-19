@@ -1,6 +1,8 @@
 # HR acting for someone: every text, agreed by the owner
 
-**Status:** agreed as written (owner, 16 December 2026; #383, P282) · **Last reviewed:** 16 December 2026
+**Status:** agreed as written (owner, 16 December 2026; #383, P282), except section 7a (#391, added after 16 December
+2026), which waits for the owner's agreement (one table posted on #391, 19 December 2026) · **Last reviewed:** 19
+December 2026
 
 Every sentence a person sees for HR's work for other people: on the phone (`mobile-native`, `core/HrWrites.kt` and the
 HR screens in `app/DocListPage.kt`), from the server (`custom_hr/hr_writes.py`, through `custom_hr/api.py`) and the
@@ -135,6 +137,8 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | No user on the record (`no_user_linked`) | This staff record has no user linked. Ask the admin to set this person's user first. | none |
 | The account changed since the page was read (`changed`) | This changed meanwhile. Read it again, then decide. | none |
 | Not the HR Head (`not_allowed`) | Only the HR Head or the admin links a staff record to its user. | none |
+| A named account without an HR role (`not_allowed`; it links on the computer instead) | Only HR does this. | none |
+| On the computer: an account on the owner's list is renamed, merged, or deleted, or another is renamed onto it (`not_allowed`, anyone, the Administrator too) | This account is on the owner's list of accounts that link staff records, so it is not renamed or deleted. Ask the owner to take it off the list first. | Frappe's OK |
 
 ## 8. Every write: the reason, the fingerprint, no signal
 
@@ -235,7 +239,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | `hr_attendance_on_phone` (no) | HR may mark and correct an employee's day on the key phone (phone: "HR marks and corrects days on the phone") | while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen |
 | `leave_allocation_second_approver_days` (0) | Leave days above which a second HR manager approves an allocation | 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it |
 | `hr_link_trusted_users` (empty) | Accounts whose link of an Employee record to a user counts | empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts |
-| `hr_link_stamp_since` (empty, set once at install) | Staff records made before this time keep their old link reading | set once when the link stamp was installed; records made before it are listed in the release report and linked again |
+| `hr_link_stamp_since` (empty, set once at install; owner only after that) | Staff records made before this time keep their old link reading | set once when the link stamp was installed; records made before it are listed in the release report and linked again |
 
 For the owner: two server sentences are older than the decisions and differ from the phone's (`field_not_allowed`
 still names only the emergency contact and the addresses; `hr_attendance_off` says "Use the Attendance screen on the

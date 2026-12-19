@@ -85,6 +85,11 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   "Alerts in the native app", P50).
 - **The approval's full page also while the phone is in use, by the person's own switch** (the developer, 28
   November 2026; decision "Native app: the approval's full page").
+- **Every money document shows its amount; the whole document can be read; a mistaken decision is put right by
+  cancel and amend, never by delete** (decided: owner, 16 December 2026; decision "Approvals: every
+  amount, the whole document, and amend from the phone", P238). **Money is never approved without its amount**, whatever app or client asks through our approval calls (Frappe's own `apply_workflow` for the Desk is outside): `approval_decide` refuses a move towards approval (`rules.moves_forward`, from the person's own transitions: not a send, withdraw, send-back, cancel or reject) with `amount_missing` when the document is money and its amount or currency cannot be read by that person, or its amount reads exactly 0 while a line value column (`rules.VALUE_COLUMNS`: `amount`, `base_amount`, `net_amount`, `base_net_amount`, `basic_amount`; never rates, price list rates or discounts, so a real 0 stays decidable) is non-zero or cannot be read by the person (fails closed) (`rules.empty_amount`; then `amount` is `null` in `approval` and `approval_document`, never "0.00"). A Stock Entry for Manufacture or Repack shows `total_incoming_value` (ERPNext leaves `total_amount` empty for these; `rules.PURPOSE_AMOUNTS`; also when an admin's line names `total_amount` again). A Material Request's amount is its lines' `amount` summed exactly and shown to the field's decimals, in the currency the field's options give. **Who amends** (owner, 14 December 2026): the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names (any Link to Project, in its header or its lines; listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it or an earlier version it was amended from (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request");
+  refused `amend_approver` or `amend_not_maker_colleague`. ~~An amount only for payments, purchase orders and
+  invoices and expense claims~~ (P118, 28 November 2026).
 
 ## 5. In the code
 
@@ -94,6 +99,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | Triggers | `notifications/events.py` (Workflow Action, Notification Log, saves and deletes) |
 | Rules and settings | `notifications/rules.py` (`Timing`, `LIMITS`, `about`, `mark`) |
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
+| Approvals in the app (P118, P238) | `notifications/approvals.py`; calls `approvals`, `approval`, `approval_document` (GET), `approval_decide`, `approval_amend` (POST); amounts `rules.AMOUNTS` and `rules.amounts`; refusal codes in `custom_hr/API.md` (`not_cancelled`, `already_amended`, `amend_off`, `reason_needed`, ...) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
@@ -115,6 +121,8 @@ document type and the ID, keyed with the site's own encryption key.
 | Mail after (hours) | 4 | 1 to 48 |
 | Not when older than (days) | 2 | 1 to 14, and longer than "mail after" |
 | Keep closed records (days) | 90 | 30 to 3650 |
+| More money document types (`approval_amounts`, P238) | empty: the built-in money types | at most 100 lines `Document Type: amount_field, currency_field`, or `Document Type: -` for a type that carries no money (default: Task, Leave Application, Shift Request, Attendance Request, Appraisal); a business-app type, a Currency or Float field, a link to Currency. Any other workflow type with a Currency field (header or lines) is money, and the phone shows no amount and does not decide it unless one header field is named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`: name its field here |
+| Amended from the phone (`approval_amend_doctypes`, P238) | empty: Purchase Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave Application | one type per line, each a business-app type that is submitted; never Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry or Payment Request, in any capitals (payments are amended on the Desk only for now: owner, 16 December 2026); `none` for no type |
 | `mobile_push_fcm_key_file` (site config) | none: nothing sent | a path outside the site folder |
 | `cloud_features.notifications`, `cloud_features.mobile_push` | on | on / off |
 | Device calls | 30 an hour per person | fixed in code |

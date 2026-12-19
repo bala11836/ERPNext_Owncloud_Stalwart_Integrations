@@ -26,6 +26,7 @@ from erpnext_drive_integrations.custom_hr.domain import RuleError
 
 LEAVE = 'Leave Application'
 ENTRY = 'Field Attendance Entry'
+TEAM_REQUEST = 'Field Team Request'  # its approved moves change a department with no version row (department_set_by)
 
 # The "Work from home" part of Frappe HR's Leave Application (P174). The state fields are read-only and never copied
 # into an amendment: the server writes them (validate and before_submit).
@@ -150,16 +151,21 @@ def same_human(user, employee):
 def _last_change_by(doctype, name, touches, field):
     """Who made the newest change of `field`, in Frappe's version log (`touches(data)` confirms it); None. The
     query asks for that field itself, so other edits never push the change out of view."""
+    return (_last_change(doctype, name, touches, field) or {}).get('owner')
+
+
+def _last_change(doctype, name, touches, field):
+    """The version row (`owner`, `creation`) of the newest change of `field`, or None (`_last_change_by`)."""
     import json
     for row in frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name,
                                                   'data': ['like', f'%"{field}"%']},
-                              fields=['owner', 'data'], order_by='creation desc'):
+                              fields=['owner', 'data', 'creation'], order_by='creation desc'):
         try:
             data = json.loads(row.get('data') or '{}')
         except ValueError:
             continue
         if touches(data):
-            return row.get('owner')
+            return row
     return None
 
 
@@ -249,7 +255,7 @@ def _row_hands(departments, table):
 def who_shaped(employee, field='leave_approver', table='leave_approvers'):
     """Everyone who shaped who approves the person (#391: they never decide), from Frappe's version logs:
     - who made the newest change of the Employee's [field] (whatever its value; its maker when set at creation) or of
-      its `department`;
+      its `department` (an approved Field Team Request's move counts too, its asker and decider: `department_set_by`);
     - when the field's user is disabled (so the department's rows count, HRMS's `get_approvers`), who made the newest
       change of that user's `enabled`;
     - while the department's rows supply the approvers: who added, removed or changed [table] rows of those
@@ -265,7 +271,7 @@ def who_shaped(employee, field='leave_approver', table='leave_approvers'):
     rows_supply = source['rows_count'] and bool(approvers)
     # Owner's agent's review of c15f519b, 4: a department set when the Employee was made counts its maker, while that
     # department's rows supply the approvers (otherwise HR decides whatever the department).
-    found = {field_set_by(employee, field, creator=True), field_set_by(employee, 'department', creator=rows_supply)}
+    found = {field_set_by(employee, field, creator=True)} | department_set_by(employee, creator=rows_supply)
     user = source['field']
     if user and not _enabled([user]):
         found.add(_last_change_by('User', user, _changed('enabled'), 'enabled'))
@@ -321,6 +327,26 @@ def field_set_by(employee, field, creator=False):
         return who
     row = frappe.db.get_value('Employee', employee, [field, 'owner'], as_dict=True) or {}
     return row.get('owner') if row.get(field) else None
+
+
+def department_set_by(employee, creator=False):
+    """Who made the newest change of the Employee's department, as a set: the newest change in the version log, or,
+    when it is newer, the newest approved Field Team Request that moved the person to another department, whose
+    asker and decider both count (`teams.apply` writes the department without a version row; owner's agent's review
+    of b615fc88, 1). An older changer is then no longer a hand: the move replaced their value. [creator]: as
+    `field_set_by`."""
+    version = _last_change('Employee', employee, _changed('department'), 'department')
+    for move in frappe.get_all(TEAM_REQUEST, filters={'employee': employee, 'state': 'Approved'},  # approval_rules.APPROVED
+                               fields=['department', 'new_department', 'requested_by', 'decided_by', 'decided_at'],
+                               order_by='decided_at desc'):
+        if not move.get('new_department') or move.get('new_department') == move.get('department'):
+            continue  # no move: this request left the department as it was
+        if not version or str(move.get('decided_at') or '') >= str(version.get('creation') or ''):
+            return {move.get('requested_by'), move.get('decided_by')}
+        break
+    if version:
+        return {version.get('owner')}
+    return {field_set_by(employee, 'department', creator=creator)}
 
 
 # ---------- the leave application (doc events) ----------

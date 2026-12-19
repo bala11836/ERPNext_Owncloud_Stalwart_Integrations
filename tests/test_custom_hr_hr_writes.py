@@ -1098,6 +1098,9 @@ class Calls(unittest.TestCase):
                          {'user_id': 'worker@x', 'linked_by': 'hr9@x', 'link_source': 'stamp', 'link_counts': False,
                           'user_enabled': True, 'user_other_records': [], 'may_relink': False})  # hr@x is not named
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'worker@x'), 'not_allowed')
+        # Owner's agent's review of b615fc88: the phone's re-link needs both, a named account and an HR role.
+        self.as_user('boss@x')  # named, no HR role
+        self.assertEqual(self.refused(self.w.relink, 'EMP-1', modified, 'Link checked', 'worker@x'), 'not_allowed')
         self.as_user('boss@x', 'HR Manager')
         self.assertTrue(self.w.contact('EMP-1')['may_relink'])
         self.assertEqual(self.refused(self.w.relink, 'EMP-1', '2026-01-01 00:00:00', 'Link checked', 'worker@x'), 'changed')
@@ -1133,14 +1136,22 @@ class Calls(unittest.TestCase):
         self.settings['hr_link_trusted_users'] = []
         self.assertFalse(self.w.trusted_linker('boss@x'))
 
-    def test_391_a_trusted_account_is_renamed_only_by_the_administrator(self):
+    def test_391_a_trusted_account_is_neither_renamed_nor_deleted_while_on_the_list(self):
+        # Owner's agent's review of b615fc88: no name stays on the list after its account is gone, so a new account
+        # made under that name is never trusted; the Administrator too must have the owner take it off first.
         self.settings['hr_link_trusted_users'] = ['boss@x']
         user = self.site.new(dict(doctype='User', name='boss@x'))
-        for old, new in (('boss@x', 'boss2@x'), ('fake@x', 'boss@x')):  # renaming it away, or another onto it (a merge)
-            self.assertEqual(self.refused(self.w.trusted_rename, user, 'before_rename', old, new, True), 'not_allowed')
-        self.w.trusted_rename(user, 'before_rename', 'plain@x', 'plain2@x', False)  # anyone else: Frappe's rules
-        self.as_user('Administrator')
+        for who in ('hr@x', 'Administrator'):
+            self.as_user(who)
+            for old, new in (('boss@x', 'boss2@x'), ('fake@x', 'boss@x')):  # renaming it away, or another onto it
+                self.assertEqual(self.refused(self.w.trusted_rename, user, 'before_rename', old, new, True),
+                                 'not_allowed')
+            self.assertEqual(self.refused(self.w.trusted_rename, user, 'on_trash'), 'not_allowed')  # deleting it
+            self.w.trusted_rename(user, 'before_rename', 'plain@x', 'plain2@x', False)  # anyone else: Frappe's rules
+            self.w.trusted_rename(self.site.new(dict(doctype='User', name='plain@x')), 'on_trash')
+        self.settings['hr_link_trusted_users'] = []  # taken off the list by the owner: Frappe's rules again
         self.w.trusted_rename(user, 'before_rename', 'boss@x', 'boss2@x', False)
+        self.w.trusted_rename(user, 'on_trash')
 
     def test_391_install_sets_the_cut_off_once(self):
         written = []

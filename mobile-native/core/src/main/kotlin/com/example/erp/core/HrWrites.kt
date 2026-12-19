@@ -52,7 +52,7 @@ import java.time.ZoneId
  * |      | Q13)                  | @ and a dot; a new mobile: "ask them to verify it"         | person) in words                                     |
  * | HW18 | a second HR manager   | above the server's `leave_allocation_second_approver_days`:| a row of another kind: unreadable; the maker:         |
  * |      | (Q5, the owner's      | "Leave days asked ... Another HR manager approves them";   | `raised_by_you`; decided meanwhile: `not_pending`     |
- * |      | agent)                | the drafts listed, approve or reject signed, C65           |                                                      |
+ * |      | answer)               | the drafts listed, approve or reject signed, C65           |                                                      |
  * | HW19 | link again (#391,     | the HR Head (`hr_head`) on a person's page: employee, the  | not the HR Head, one's own or the owner's record, a   |
  * |      | option (b))           | `modified` read, reason; signed, C69; "Link set again."    | reason problem: not offered or not sent               |
  * | HW17 | made offline (Q8)     | a kept write and its sent line say when it was made;       |                                                      |
@@ -72,7 +72,7 @@ data class HrContact(
 /** HW19: a staff record's link to its user as `hr_employee_contact` reads it (#391). */
 data class HrLink(
     val userId: String, val counts: Boolean, val linkedBy: String?, val mayRelink: Boolean,
-    /** Whether the account is enabled, and its other staff records (the owner's agent's review of 0b557e1a, 5); null: an older server. */
+    /** Whether the account is enabled, and its other staff records (#391, the review of 0b557e1a, point 5); null: an older server. */
     val enabled: Boolean? = null, val otherRecords: List<String> = emptyList(),
 )
 
@@ -107,7 +107,7 @@ object HrWrites {
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13), and `fedeecfdd66f` (#391 on that main). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "4eb884e227ec", "ca564738c547", "0fa4b2bb04ff")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "fedeecfdd66f", "4eb884e227ec", "ca564738c547", "84283ae39460", "0fa4b2bb04ff", "2f58301064fe")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

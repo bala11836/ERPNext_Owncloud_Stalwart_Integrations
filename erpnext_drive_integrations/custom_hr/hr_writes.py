@@ -1322,17 +1322,18 @@ def stamp_link(doc, method=None):
         doc.set(STAMPED_BY, old.get(STAMPED_BY))
 
 
-RENAME_REFUSED = Invalid('An account the owner trusts to link staff records is renamed only by the Administrator.',
-                        'not_allowed')
+RENAME_REFUSED = Invalid('This account is on the owner\'s list of accounts that link staff records, so it is not '
+                        'renamed or deleted. Ask the owner to take it off the list first.', 'not_allowed')
 
 
 def trusted_rename(doc, method=None, old=None, new=None, merge=False):
-    """User, before rename (a merge too): an account on the owner's `hr_link_trusted_users` is neither renamed nor
-    taken over by renaming another to its name, except by the Administrator (#391: a rename would carry the trust)."""
-    if frappe.session.user == 'Administrator':
-        return
+    """User, before rename (a merge too) and on trash: an account on the owner's `hr_link_trusted_users` is neither
+    renamed, taken over by renaming another to its name, nor deleted, by anyone, the Administrator too (#391: a rename
+    would carry the trust; owner's agent's review of b615fc88: a name left on the list after its account was renamed
+    away or deleted would trust a new account made under that name). The owner takes it off the list first."""
     from erpnext_drive_integrations.custom_hr import presence
-    if {old, new} & set(presence.setting(TRUSTED_USERS) or ()):
+    names = {old, new} if old or new else {doc.get('name')}
+    if names & set(presence.setting(TRUSTED_USERS) or ()):
         stop(RENAME_REFUSED, frappe.PermissionError)
 
 
@@ -1375,7 +1376,8 @@ def link_counts(employee, user):
 
 
 def relink(employee, modified, reason, user_id=None):
-    """The HR Head (a trusted linker) stamps a staff record's link to its user again, from the key phone: the same
+    """The HR Head (a trusted linker who also holds an HR role: both are needed, owner's agent's review of b615fc88; an
+    account without an HR role links in the Desk) stamps a staff record's link to its user again, from the key phone: the same
     user, stamped under their name (STAMP, STAMPED_BY), with a Comment and the Activity Log line. Any status (a Left
     record too, owner's agent, 17 December 2026); never their own record or an owner's. Written with the stamp fields
     only, so no other rule of the record runs again (ERPNext disables a Left employee's user at every save)."""

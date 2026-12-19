@@ -60,10 +60,10 @@ private const val WEB = "https:" + "//"
 @Config(sdk = [35])
 class SignUpTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
-    private val rp = "sso.example.com"
+    private val rp = "sso.example.invalid"
     private val scope = KeyScope.of(rp)!!
     private val photo = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 1 })
-    private val form = SignupForm("name@example.com", "+91 90000 00000", "Ravi", "", photo)
+    private val form = SignupForm("name@example.invalid", "+91 90000 00000", "Ravi", "", photo)
     private val signupId = "S".repeat(40) + "abcdefgh"
     private val token = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 
@@ -134,7 +134,7 @@ class SignUpTest {
     private lateinit var sso: Pretend
     private lateinit var account: Account
     private lateinit var desk: SignupDesk
-    private val config get() = SignInConfig(server.base, "client-1", "erp.example.com", "/signed-in")
+    private val config get() = SignInConfig(server.base, "client-1", "erp.example.invalid", "/signed-in")
 
     /** The stand-in for the fingerprint and the chip: a software key per credential, kept here. */
     private inner class Keys : KeyAsk {
@@ -239,18 +239,18 @@ class SignUpTest {
             message(
                 *listOfNotNull(
                     "signup_id" to signupId, "state" to statusState, ("check_code" to "042517").takeUnless { rekeyStatus }, "expires_at" to "2026-12-05T10:00:00Z",
-                    ("invitation_url" to "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment").takeIf { handLink.also { handLink = false } },
+                    ("invitation_url" to "${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment").takeIf { handLink.also { handLink = false } },
                 ).toTypedArray(),
             ),
         )
         SignIn.AUTHORISE -> {
             request.param("state")?.let { stateParam = it }
             // The sign-in service's page for an unauthenticated person, then back here (contract 3a.1).
-            if (request.param("again") == "1") Answer(302, headers = listOf("Location: ${WEB}erp.example.com/signed-in?code=code-1&state=$stateParam"))
+            if (request.param("again") == "1") Answer(302, headers = listOf("Location: ${WEB}erp.example.invalid/signed-in?code=code-1&state=$stateParam"))
             else Answer(302, headers = listOf("Location: ${sso.base}/if/flow/erp-sign-in/?next=%2Fapi%2Fmethod%2F" + SignIn.AUTHORISE))
         }
         SignIn.TOKEN -> Answer(200, """{"access_token": "access-1", "refresh_token": "refresh-1", "token_type": "Bearer", "expires_in": 3600}""")
-        SignIn.BOOTSTRAP -> Answer(200, message("user" to "name@example.com", "full_name" to "Name", "contract" to SignIn.KNOWN_CONTRACTS.first()))
+        SignIn.BOOTSTRAP -> Answer(200, message("user" to "name@example.invalid", "full_name" to "Name", "contract" to SignIn.KNOWN_CONTRACTS.first()))
         else -> Answer(404)
     }
 
@@ -260,7 +260,7 @@ class SignUpTest {
         mapOf(
             "component" to "ak-stage-authenticator-webauthn",
             "registration" to mapOf(
-                "rp" to mapOf("id" to rp, "name" to "Sign-in"), "user" to mapOf("id" to WebAuthn.b64url(userHandle), "name" to "name@example.com", "displayName" to "Name"),
+                "rp" to mapOf("id" to rp, "name" to "Sign-in"), "user" to mapOf("id" to WebAuthn.b64url(userHandle), "name" to "name@example.invalid", "displayName" to "Name"),
                 "challenge" to WebAuthn.b64url(challenge), "pubKeyCredParams" to listOf(mapOf("type" to "public-key", "alg" to -7)),
                 "excludeCredentials" to emptyList<Any>(), "authenticatorSelection" to mapOf("residentKey" to "required", "userVerification" to "required"), "attestation" to "direct",
             ),
@@ -333,7 +333,7 @@ class SignUpTest {
         val body = request.json
         return when (body.getString("component")) {
             "ak-stage-identification" -> {
-                assertEquals("name@example.com", body.getString("uid_field"))
+                assertEquals("name@example.invalid", body.getString("uid_field"))
                 signInRefusal?.let { Answer(200, """{"component": "ak-stage-access-denied", "error_message": "$it"}""") }
                     ?: Answer(200, JSONObject(mapOf("component" to "ak-stage-authenticator-validate", "device_challenges" to listOf(mapOf("device_class" to "webauthn", "device_uid" to "1",
                         "challenge" to mapOf("challenge" to WebAuthn.b64url(challenge), "rpId" to rp, "allowCredentials" to keys.pairs.keys.map { mapOf("id" to it, "type" to "public-key") }, "userVerification" to "required"))))).toString())
@@ -359,7 +359,7 @@ class SignUpTest {
         app.getSharedPreferences(SignupStore.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         account = Account(app, config, "0.1.0", PhoneLock(app), Tracer())
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
     }
 
     @After
@@ -505,7 +505,7 @@ class SignUpTest {
                 return super.hop(jar, address, json, enrol)
             }
         }
-        desk = SignupDesk(app, account, recording, scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, recording, scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         desk.send(form, keys, size = 640 to 480)
         statusState = "approved"
         handLink = true
@@ -566,30 +566,30 @@ class SignUpTest {
     @Test
     fun anInvitationLinkForNoRequestOfThisPhoneIsNotUsed() {
         // A real build (no test invitations): not used, signed out as signed in.
-        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, invitations = false)
-        assertTrue(real.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() }, invitations = false)
+        assertTrue(real.link("${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
         assertEquals(SignupDesk.NOT_ASKED, real.trouble)
         assertNull(real.offered)
         assertTrue(server.requests.isEmpty() && sso.requests.isEmpty())
-        assertFalse("another link is not the sign-up's", desk.link("${WEB}erp.example.com/signed-in?code=1", keys))
+        assertFalse("another link is not the sign-up's", desk.link("${WEB}erp.example.invalid/signed-in?code=1", keys))
         // Nor while this phone's request still waits for the project manager (second review: an invitation slipped in).
         desk.send(form, keys, size = 640 to 480)
-        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertTrue(desk.link("${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
         assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
         assertTrue(sso.requests.isEmpty())
     }
 
-    private val inviteLink get() = "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment"
+    private val inviteLink get() = "${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment"
 
     /** b102: a test build makes the key from an administrator's invitation without a request of its own, by the sign-up's steps. */
     @Test
     fun aTestBuildMakesTheKeyFromAnAdministratorsInvitation() {
         org.robolectric.shadows.ShadowLog.clear()
-        val given = Signup.invitation(inviteLink, "erp.example.com")!!
+        val given = Signup.invitation(inviteLink, "erp.example.invalid")!!
         assertFalse("never printed", given.toString().contains(token))
         desk.testInvitation(given, keys)
         assertNull(desk.trouble)
-        assertEquals("the fingerprint question names the invitation's account", listOf("name@example.com"), keys.names)
+        assertEquals("the fingerprint question names the invitation's account", listOf("name@example.invalid"), keys.names)
         assertNotNull(sentKey)
         assertTrue(desk.hasKey)
         assertFalse(desk.enrolling)
@@ -604,24 +604,24 @@ class SignUpTest {
     /** b102: another person's data is named first and wiped only on the tap, as on the sign-up's path (Account S24). */
     @Test
     fun aTestInvitationForAnotherPersonWipesOnlyAfterTheTap() {
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
-        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
-        assertEquals("other@example.com", desk.erases)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.invalid").commit()
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
+        assertEquals("other@example.invalid", desk.erases)
         assertEquals("nothing made before the tap", 0, keys.pairs.size)
         desk.makeAgain(keys)
         assertNull(desk.erases)
         assertTrue(desk.hasKey)
-        assertEquals("name@example.com", account.user)
+        assertEquals("name@example.invalid", account.user)
     }
 
     /** b102 review 1: a phone that holds its key takes no second invitation (its confirmed key's record would be replaced). */
     @Test
     fun aPhoneThatHoldsItsKeyTakesNoSecondInvitation() {
-        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
         assertTrue(desk.hasKey)
         val requests = sso.requests.size
         val name = SignupStore(app).name
-        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
         assertEquals(SignupDesk.ALREADY_HOLDS, desk.trouble)
         assertTrue(desk.hasKey)
         assertEquals(name, SignupStore(app).name)
@@ -635,7 +635,7 @@ class SignUpTest {
         approve()
         assertTrue(desk.link(inviteLink, keys))
         assertNotNull(desk.offered)
-        account.forgetEarlier("someone-else@example.com") // the wipe of another person's sign-in
+        account.forgetEarlier("someone-else@example.invalid") // the wipe of another person's sign-in
         assertNull(desk.offered)
         assertTrue(desk.link(inviteLink, keys))
         assertNotNull("b121: offered again signed out, only on its own new opening", desk.offered)
@@ -647,11 +647,11 @@ class SignUpTest {
     @Test
     fun theEarlierPersonsClosedRequestIsNotKeptAfterTheWipe() {
         SignupStore(app).keep(com.example.erp.core.SignupRecord(signupId, "042517", SignupState.REFUSED, java.time.Instant.parse("2026-12-05T10:00:00Z")))
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
-        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.invalid").commit()
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         assertEquals(SignupState.REFUSED, fresh.record?.state)
-        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
-        assertEquals("other@example.com", fresh.erases)
+        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
+        assertEquals("other@example.invalid", fresh.erases)
         fresh.makeAgain(keys)
         assertTrue(fresh.hasKey)
         assertNull(fresh.record)
@@ -665,19 +665,19 @@ class SignUpTest {
      */
     @Test
     fun theKeyAfterTheEraseGoesInTheFlowsOwnSession() {
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
-        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
-        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
-        assertEquals("other@example.com", fresh.erases)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.invalid").commit()
+        val fresh = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
+        fresh.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
+        assertEquals("other@example.invalid", fresh.erases)
         val opened = sso.requests.last { it.method == "GET" && it.path.endsWith("/${Signup.FLOW}/") }
         fresh.makeAgain(keys)
-        assertFalse("the earlier person was wiped (the new one signed in after the key)", account.user == "other@example.com")
+        assertFalse("the earlier person was wiped (the new one signed in after the key)", account.user == "other@example.invalid")
         val sent = sso.requests.first { it.method == "POST" && it.path.endsWith("/${Signup.FLOW}/") }
         assertEquals("the same executor", opened.target, sent.target)
         assertTrue("the flow's cookie after the wipe", sent.headers["cookie"].orEmpty().contains("authentik_csrf=$csrf"))
         assertTrue(fresh.hasKey)
-        assertFalse(Account.samePerson("a@example.com", "b@example.com"))
-        assertTrue(Account.samePerson("A@Example.COM", "a@example.com"))
+        assertFalse(Account.samePerson("a@example.invalid", "b@example.invalid"))
+        assertTrue(Account.samePerson("A@Example.INVALID", "a@example.invalid"))
         assertFalse("a non-ASCII letter is never the same", Account.samePerson("İlker", "i̇lker"))
         assertFalse(Account.samePerson("ilker", "ılker"))
     }
@@ -688,8 +688,8 @@ class SignUpTest {
         val before = java.util.Locale.getDefault()
         try {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"))
-            assertTrue(Account.samePerson("ILKER@x.com", "ilker@x.com"))
-            assertFalse(Account.samePerson("ILKER@x.com", "ilkir@x.com"))
+            assertTrue(Account.samePerson("ILKER@example.invalid", "ilker@example.invalid"))
+            assertFalse(Account.samePerson("ILKER@example.invalid", "ilkir@example.invalid"))
         } finally {
             java.util.Locale.setDefault(before)
         }
@@ -728,7 +728,7 @@ class SignUpTest {
     @Test
     fun aTestInvitationIsNotTakenWhileTheOwnRequestIsOpen() {
         desk.send(form, keys, size = 640 to 480)
-        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        desk.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
         assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
         assertTrue(sso.requests.isEmpty())
     }
@@ -738,11 +738,11 @@ class SignUpTest {
     fun aRealBuildTakesNoAdministratorsInvitation() {
         approve() // signed in, the request done: what would open the test page in a test build
         val requests = sso.requests.size
-        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, invitations = false)
+        val real = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() }, invitations = false)
         assertTrue(real.link(inviteLink, keys))
         assertEquals(SignupDesk.NOT_ASKED, real.trouble)
         assertNull(real.offered)
-        real.testInvitation(Signup.invitation(inviteLink, "erp.example.com")!!, keys)
+        real.testInvitation(Signup.invitation(inviteLink, "erp.example.invalid")!!, keys)
         assertEquals(SignupDesk.NOT_ASKED, real.trouble)
         assertFalse(real.enrolling)
         assertEquals("nothing went to the login service", requests, sso.requests.size)
@@ -772,16 +772,16 @@ class SignUpTest {
         assertEquals("nothing runs before the tap", requests, sso.requests.size)
         // Wrong path, query or flow: not taken; another host is not an invitation link at all.
         for (bad in listOf(
-            "${WEB}erp.example.com/erp-mobile-invite?itoken=$token&flow=erp-mobile-enrollment",
-            "${WEB}erp.example.com/erp-mobile-invite/#itoken=$token&flow=erp-mobile-enrollment",
-            "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=default-enrollment",
+            "${WEB}erp.example.invalid/erp-mobile-invite?itoken=$token&flow=erp-mobile-enrollment",
+            "${WEB}erp.example.invalid/erp-mobile-invite/#itoken=$token&flow=erp-mobile-enrollment",
+            "${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=default-enrollment",
         )) {
             assertTrue(bad, desk.link(bad, keys))
             assertEquals(bad, SignupDesk.NOT_ASKED, desk.trouble)
             assertNull(bad, desk.offered)
         }
-        assertFalse(desk.link("${WEB}other.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
-        assertNull(Signup.invitation("${WEB}other.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", "erp.example.com"))
+        assertFalse(desk.link("${WEB}other.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertNull(Signup.invitation("${WEB}other.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", "erp.example.invalid"))
         assertEquals(requests, sso.requests.size)
     }
 
@@ -813,8 +813,8 @@ class SignUpTest {
     fun theFingerprintQuestionNamesTheAccountAndALinkDuringTheEnrolmentIsNotUsed() {
         keys.cancelMaking = true
         approve()
-        assertEquals(listOf("name@example.com"), keys.names)
-        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertEquals(listOf("name@example.invalid"), keys.names)
+        assertTrue(desk.link("${WEB}erp.example.invalid/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
         assertEquals(SignupDesk.ALREADY_MAKING, desk.trouble)
         assertEquals(1, sso.requests.count { it.method == "GET" })
     }
@@ -878,7 +878,7 @@ class SignUpTest {
         approve()
         assertEquals(1, keys.pairs.size)
         // The app's process ended: the session and the invitation are gone; the admin approves again.
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         promptFails = 0
         sentKey = null
         handLink = true
@@ -933,15 +933,15 @@ class SignUpTest {
 
     @Test
     fun anotherPersonsDataIsErasedOnlyAfterTheTapAndTheRequestStays() {
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.invalid").commit()
         approve()
-        assertEquals("other@example.com", desk.erases)
+        assertEquals("other@example.invalid", desk.erases)
         assertEquals("nothing made before the tap", 0, keys.pairs.size)
-        assertEquals("other@example.com", account.user)
+        assertEquals("other@example.invalid", account.user)
         desk.makeAgain(keys)
         assertNull(desk.erases)
         assertTrue(desk.hasKey)
-        assertEquals("name@example.com", account.user)
+        assertEquals("name@example.invalid", account.user)
     }
 
     @Test
@@ -1083,7 +1083,7 @@ class SignUpTest {
         approve()
         val id = SignupStore(app).keyId!!
         keys.confirmed(id)
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(502, "<html>Bad gateway</html>") else erp(it) }
         desk.startOver(keys)
         assertEquals(SignupDesk.CHECKING, desk.words)
@@ -1122,7 +1122,7 @@ class SignUpTest {
         approve()
         val id = SignupStore(app).keyId!!
         keys.confirmed(id) // the stop between the confirmation and `taken`; then the app restarted
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         assertFalse(desk.enrolling)
         assertFalse(desk.hasKey)
         statusState = "enrolled"
@@ -1182,7 +1182,7 @@ class SignUpTest {
         enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
         signInRefusal = null
         val waiting = mutableListOf<() -> Unit>()
-        val slow = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { waiting += it })
+        val slow = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { waiting += it })
         val asked = keys.asked
         slow.signIn(keys)
         assertEquals(SignupDesk.WORKING, slow.busy)
@@ -1251,7 +1251,7 @@ class SignUpTest {
         assertTrue(desk.hasKey)
         val lock = eraseTheLock()
         // A new process: a new desk reads what the phone kept; nobody tapped anything yet.
-        val restarted = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        val restarted = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         assertFalse(restarted.hasKey)
         assertEquals(com.example.erp.core.Welcome.RequestAccess, front(restarted))
         lock.forgetLoss()
@@ -1288,7 +1288,7 @@ class SignUpTest {
         var busyOnce = true
         server.route = { request ->
             when (request.path.removePrefix("/api/method/")) {
-                com.example.erp.core.SignupChecks.DETAIL -> Answer(200, message("name" to "PSR-0001", "state" to "Pending identity", "person_name" to "Ravi Kumar", "email" to "name@example.com",
+                com.example.erp.core.SignupChecks.DETAIL -> Answer(200, message("name" to "PSR-0001", "state" to "Pending identity", "person_name" to "Ravi Kumar", "email" to "name@example.invalid",
                     "version" to "2026-12-02 10:00:00.123456", "actions" to org.json.JSONArray(listOf("confirm_identity", "refuse")), "photo" to photo))
                 com.example.erp.core.SignupChecks.CONFIRM -> if (busyOnce) {
                     busyOnce = false
@@ -1321,19 +1321,19 @@ class SignUpTest {
 
     @Test
     fun aHopKeepsCookiesSendsTheCsrfAndFollowsNoRedirect() {
-        server.route = { Answer(302, "{}", listOf("Set-Cookie: authentik_csrf=abc; Path=/", "Location: ${WEB}evil.example.com/x")) }
+        server.route = { Answer(302, "{}", listOf("Set-Cookie: authentik_csrf=abc; Path=/", "Location: ${WEB}evil.example.invalid/x")) }
         val http = HttpTransport(server.base, "0.1.0", sso.base)
         val jar = CookieManager()
         val page = http.hop(jar, server.base + "/api/v3/flows/executor/x/")!!
         assertEquals(302, page.status)
-        assertEquals("${WEB}evil.example.com/x", page.location)
+        assertEquals("${WEB}evil.example.invalid/x", page.location)
         http.hop(jar, server.base + "/api/v3/flows/executor/x/", mapOf("component" to "ak-stage-identification"))
         val post = server.requests.last()
         assertEquals("abc", post.headers["x-authentik-csrf"])
         assertTrue(post.headers["cookie"].orEmpty().contains("authentik_csrf=abc"))
         assertNull("no app version or token on a hop", post.headers["x-app-version"] ?: post.headers["authorization"])
         assertEquals(2, server.requests.size)
-        assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.com/x"))
+        assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.invalid/x"))
     }
 
     @Test
@@ -1351,7 +1351,7 @@ class SignUpTest {
 
     // ---- The re-key (P172): rows RK1-RK24 of core Signup.kt that are the app's ----
 
-    private val rekeyForm = RekeyForm("name@example.com", "+91 90000 00000", RekeyReason.NEW_PHONE)
+    private val rekeyForm = RekeyForm("name@example.invalid", "+91 90000 00000", RekeyReason.NEW_PHONE)
     private val straight = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 2 })
     private val turned = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 3 })
     private fun later(seconds: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
@@ -1481,7 +1481,7 @@ class SignUpTest {
     @Test
     fun rk11_tooManyChecksTodayHidesTheFaceCheckUntilTheNextDay() {
         var day = java.time.LocalDate.of(2026, 12, 6)
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, today = { day })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() }, today = { day })
         rekeyed()
         faceRoute = { Answer(429, """{"code": "rekey_tries_exceeded"}""") }
         desk.faceCheck()
@@ -1502,7 +1502,7 @@ class SignUpTest {
         desk.faceCheck()
         assertNotNull(desk.cue)
         // The app's process ends: a new desk reads only the kept record.
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         assertNull(desk.cue)
         assertEquals(SignupState.FACE_NEEDED, desk.record?.state)
         desk.poll(keys)
@@ -1516,7 +1516,7 @@ class SignUpTest {
     fun rk13_theAppClosedAfterThePhotosWentLearnsTheMatchFromStatus() {
         rekeyed()
         desk.faceCheck()
-        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { it() })
         statusState = "face_matched"
         desk.poll(keys)
         assertEquals(SignupState.FACE_MATCHED, desk.record?.state)
@@ -1600,7 +1600,7 @@ class SignUpTest {
 
     /** A desk whose network steps wait until the test runs them: answers that come after a wipe or an end. */
     private val jobs = mutableListOf<() -> Unit>()
-    private fun deferredDesk() = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { jobs += it })
+    private fun deferredDesk() = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.invalid", main = { it() }, worker = { jobs += it })
     private fun runJobs() {
         val now = jobs.toList()
         jobs.clear()

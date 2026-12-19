@@ -148,7 +148,7 @@ open class HttpTransport(
             connection.setRequestProperty("Accept", "application/json")
             cookieHeader(jar, uri)?.let { connection.setRequestProperty("Cookie", it) }
             if (json != null) {
-                jar.cookieStore.get(uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
+                sessionCookies(jar, uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
                 val bytes = JSONObject(json).toString().toByteArray()
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.doOutput = true
@@ -865,9 +865,26 @@ internal fun keepCookies(jar: java.net.CookieManager, uri: URI, headers: Map<Str
     jar.cookieStore.cookies.forEach { it.version = 0 }
 }
 
-/** b124: the Cookie header for [uri] from the session [jar] (its host, path and Secure rules), `name=value; ...`; null for none. */
+/**
+ * b124, the owner's review of 19 Dec 2026: the cookies [uri] may receive from the session [jar]. java.net's own domain
+ * rule for a plain cookie (OpenJDK's Netscape rule, Android's RFC 2965 one) takes a bare suffix, so a host whose name
+ * ends with another host's name would receive its cookies. Here a cookie's domain must be the exact host, or end the
+ * host on a dot boundary; its path must start the request's path, and a Secure cookie goes over https only. Most
+ * specific path first, as RFC 6265 orders them.
+ */
+internal fun sessionCookies(jar: java.net.CookieManager, uri: URI): List<java.net.HttpCookie> {
+    val host = uri.host?.lowercase() ?: return emptyList()
+    val path = uri.rawPath.orEmpty().ifEmpty { "/" }
+    return jar.cookieStore.get(uri).filter { c ->
+        val domain = c.domain?.lowercase()?.removePrefix(".")
+        domain != null && (host == domain || host.endsWith(".$domain")) &&
+            path.startsWith(c.path ?: "/") && (!c.secure || uri.scheme.equals("https", ignoreCase = true))
+    }.sortedByDescending { it.path?.length ?: 0 }
+}
+
+/** b124: the Cookie header for [uri] from the session [jar] ([sessionCookies]), `name=value; ...`; null for none. */
 internal fun cookieHeader(jar: java.net.CookieManager, uri: URI): String? =
-    jar.get(uri, emptyMap())["Cookie"]?.joinToString("; ")?.takeIf { it.isNotEmpty() }
+    sessionCookies(jar, uri).joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() }
 
 /** What one face file request ended with ([HttpTransport.fetch]). */
 sealed interface Fetched {

@@ -26,8 +26,8 @@ import org.robolectric.shadows.ShadowLog
 @Config(sdk = [35])
 class GateWalkTest {
     private val web = "https:" + "//"
-    private val erp = web + "erp.example.com"
-    private val sso = web + "sso.example.com"
+    private val erp = web + "erp.example.invalid"
+    private val sso = web + "sso.example.invalid"
     private val back = "$erp/signed-in"
     private val gateCookie = "authentik_proxy_4babdc6c"
     private val gateValue = "MTczNDM0NTY3OHxEdi1CQkFFQ180SUFBUkFCRUFBQV9_aJx3abc="
@@ -60,7 +60,7 @@ class GateWalkTest {
 
         private fun answer(uri: URI, body: Map<String, Any?>?, cookie: String?): Pair<Page, Map<String, List<String>>> {
             val path = uri.rawPath
-            if (uri.host == "erp.example.com") {
+            if (uri.host == "erp.example.invalid") {
                 if (path == "/outpost.goauthentik.io/callback") {
                     // The outpost: no cookie, or not its own value exactly: 400, "auth callback without a valid session cookie".
                     if (gateReads(cookie) != gateValue) return Page(400, null, null) to emptyMap()
@@ -86,7 +86,7 @@ class GateWalkTest {
                     AuthFlow.IDENTIFY -> json(
                         mapOf(
                             "component" to AuthFlow.VALIDATE,
-                            "device_challenges" to listOf(mapOf("device_class" to "webauthn", "challenge" to mapOf("rpId" to "sso.example.com", "challenge" to challenge, "allowCredentials" to emptyList<Any>()))),
+                            "device_challenges" to listOf(mapOf("device_class" to "webauthn", "challenge" to mapOf("rpId" to "sso.example.invalid", "challenge" to challenge, "allowCredentials" to emptyList<Any>()))),
                         ),
                     )
                     // authentik's stage_ok: a plain 302 to the same executor, which then answers the flow's end.
@@ -101,8 +101,8 @@ class GateWalkTest {
     @Test
     fun theGateCookieIsSentBackAsTheGateSetItAndTheWalkComesBack() {
         val gate = Gate()
-        val flow = KeyFlow(gate, KeyScope.of("sso.example.com")!!, erp, sso, back, keyChecks = false)
-        val sign = flow.signIn(authorize, "name@example.com")
+        val flow = KeyFlow(gate, KeyScope.of("sso.example.invalid")!!, erp, sso, back, keyChecks = false)
+        val sign = flow.signIn(authorize, "name@example.invalid")
         assertTrue("the fingerprint is asked", sign is KeyFlow.Step.SignKey)
         val done = flow.sendSignature(Asserted(ByteArray(16) { 1 }, "{}".toByteArray(), ByteArray(37), ByteArray(64), ByteArray(32) { 6 }))
         assertTrue("back at the app's return link, not stopped: $done", done is KeyFlow.Step.Back)
@@ -116,7 +116,7 @@ class GateWalkTest {
         val lines = ShadowLog.getLogsForTag("KeyFlow").map { it.msg }
         assertTrue(lines.toString(), "walk: host=erp step=gate-callback status=302 next=go" in lines)
         assertTrue(lines.toString(), "walk: host=erp step=authorize status=302 next=back" in lines)
-        assertFalse(lines.any { "example.com" in it || gateValue in it || "code=" in it || "state=" in it })
+        assertFalse(lines.any { "example.invalid" in it || gateValue in it || "code=" in it || "state=" in it })
     }
 
     @Test
@@ -129,5 +129,24 @@ class GateWalkTest {
         val kept = KeyFlow.newJar().also { keepCookies(it, URI(authorize), mapOf("Set-Cookie" to listOf(setCookie))) }
         assertEquals("$gateCookie=$gateValue", cookieHeader(kept, URI("$erp/outpost.goauthentik.io/callback")))
         assertEquals("host-only: not sent to the sign-in service", null, cookieHeader(kept, URI("$sso/application/o/authorize/")))
+    }
+
+    /**
+     * The owner's review of 19 Dec 2026: a plain cookie goes to its exact host, or below its domain on a dot boundary,
+     * never to a host whose name only ends with it (java.net alone sends it there). The CSRF lookup follows the same rule.
+     */
+    @Test
+    fun aCookieNeverGoesToAHostWhoseNameOnlyEndsWithItsHost() {
+        val longer = URI(web + "xerp.example.invalid/outpost.goauthentik.io/callback")
+        val kept = KeyFlow.newJar().also { keepCookies(it, URI(authorize), mapOf("Set-Cookie" to listOf(setCookie, "authentik_csrf=c1; Path=/"))) }
+        assertTrue("java.net alone matches the bare suffix", kept.get(longer, emptyMap())["Cookie"].orEmpty().isNotEmpty())
+        assertEquals(null, cookieHeader(kept, longer))
+        assertEquals(emptyList<Any>(), sessionCookies(kept, longer))
+        assertEquals("$gateCookie=$gateValue; authentik_csrf=c1", cookieHeader(kept, URI("$erp/outpost.goauthentik.io/callback")))
+        // A Domain cookie: below its domain on a dot boundary yes, a longer name no.
+        val wide = KeyFlow.newJar().also { keepCookies(it, URI(authorize), mapOf("Set-Cookie" to listOf("d=1; Domain=erp.example.invalid; Path=/"))) }
+        assertEquals("d=1", cookieHeader(wide, URI(web + "a.erp.example.invalid/")))
+        assertEquals("d=1", cookieHeader(wide, URI("$erp/")))
+        assertEquals(null, cookieHeader(wide, URI(web + "xerp.example.invalid/")))
     }
 }

@@ -147,7 +147,7 @@ class CaptureRun {
 class FaceShot(val photo: String, val verdict: FaceVerdict? = null, /** O30: the check-in's step, only when the camera saw it done. */ val cue: Cue? = null)
 
 /**
- * What the phone's face check said (the MD's rules for picks and one's own check-in, 30 Nov; `core` `FacePicks`).
+ * What the phone's face check said (the rules for picks and one's own check-in, `core` `FacePicks`).
  * [accepted]: recorded as [employee]; otherwise it is not recorded as that person, and [words] say why and who sees it.
  * [toPm]: the capture goes to the project manager (and HR where [words] say so). The words never name another person.
  * [mark]: how an accepted team capture chose the worker (by face, or a hand mark with its failed attempt IDs).
@@ -398,7 +398,7 @@ internal fun sendOnce(
     /** b78: this page's question is open now; a second tap asks nothing (and so never clears the flag of the first). */
     isAsking: () -> Boolean = { false },
     /**
-     * b90 (cleanup 3.55; MD, 9 Dec: "automatic, no human retry"): a lost answer the outbox took is the screen's to say
+     * b90 (cleanup 3.55: automatic, no human retry): a lost answer the outbox took is the screen's to say
      * (My team's marks), not a "No answer yet" page: the draft gives its ID up to the outbox, and this is called. Null:
      * the own check-in's page (OB13).
      */

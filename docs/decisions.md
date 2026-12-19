@@ -210,7 +210,7 @@ theirs; the rest was the agent's proposal, accepted with it.
   `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
 - **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
-  `custom_hr/API.md` "Site entry and exit times"; contract `db4e6b1afd16` (on the owner's main 28cdbc4b, after P284's `4eb884e227ec`).
+  `custom_hr/API.md` "Site entry and exit times"; contract `8ae66ec98b64` (on the owner's main 916d33b6, after his `e364eb40225b`).
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 

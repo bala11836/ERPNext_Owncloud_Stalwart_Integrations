@@ -1,9 +1,12 @@
-# Screen texts of PR #393 (b120, Samsung findings)
+# Screen texts of PR #393 (P286, b120, Samsung findings)
 
-Every text on screen that this PR adds, changes, or shows in a new place, for the owner to agree to. The wording is as
+**Status:** agreed as written (owner, 16 December 2026): the "Open This phone" button on My attendance and the "as
+last read" numbers on the bar's Inbox and Tasks; the rest is unchanged wording.
+
+Every text on screen that this PR adds, changes, or shows in a new place, as agreed by the owner. The wording is as
 it is in the code at the time of writing; nothing here changes it. Source: `git diff 61897b01..HEAD -- mobile-native`.
 
-## My attendance, phone without the person's sign-in key
+## My attendance, phone without the person's sign-in key ("Open This phone": agreed, owner, 16 December 2026)
 
 The screen now says it as soon as it opens (before, only after a tap). The place is not read or shown, and no signed
 check-in or check-out button is offered, with or without signal.
@@ -16,7 +19,7 @@ check-in or check-out button is offered, with or without signal.
 | The key is made again under This phone, back on My attendance | The no-key words go; the usual screen (place, check-in or check-out button) comes back | The usual buttons |
 | Tapping check-in or check-out on a phone without the key (the tap's own check) | Unchanged: the same two texts as above, not said twice | Unchanged |
 
-## Bottom bar numbers without a connection
+## Bottom bar numbers without a connection ("as last read": agreed, owner, 16 December 2026)
 
 | Situation | Exact text | Choices (buttons) |
 |:--|:--|:--|

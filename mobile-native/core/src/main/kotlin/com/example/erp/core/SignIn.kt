@@ -382,6 +382,10 @@ object SignIn {
         // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
         // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
         "a3beb9083b9d",
+        // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
+        "04853b047267",
+        // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
+        "e364eb40225b",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

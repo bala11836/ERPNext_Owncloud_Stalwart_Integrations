@@ -835,7 +835,7 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_service.py': {'confirm_registration': 'approve'},
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},
-        'notifications/approvals.py': {'decide': 'approve'},
+        'notifications/approvals.py': {'decide': 'approve', 'amend': 'approve'},  # P238: amend from the phone
         'phone_app/signup.py': {'confirm_identity': 'verify', 'approve': 'approve', 'refuse_request': 'approve',
                                 'confirm_rekey': 'approve'},  # P174's re-key: the project manager's confirmation
         # the independent review (H1): vendor onboarding, KYC and bank changes, profile requests, face phone rights
@@ -866,7 +866,7 @@ class WhereItIsChecked(unittest.TestCase):
         'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
         # Q5 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide)
         'hr_leave_allocation_decide')} | {
-        ('notifications/api.py', 'approval_decide')} | {
+        ('notifications/api.py', 'approval_decide'), ('notifications/api.py', 'approval_amend')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
     def test_no_whitelisted_decision_is_left_out(self):
@@ -875,7 +875,7 @@ class WhereItIsChecked(unittest.TestCase):
         import re
         decision = re.compile(r'^(approve|reject|refuse|decide|review|verify|hr_confirm|confirm_identity|lift|'
                               r'.*_decide|.*_review|.*_lift|.*unblock|.*_resolve|.*_reject|.*_approve|.*_confirm|'
-                              r'confirm_.*|review_.*|approve_.*|reject_.*)$')
+                              r'confirm_.*|review_.*|approve_.*|reject_.*|amend|.*_amend)$')
         app = ROOT / 'erpnext_drive_integrations'
         for path in sorted(app.rglob('*.py')):
             if 'test' in path.name:

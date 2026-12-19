@@ -1050,6 +1050,9 @@ claims are switched on at every migrate, and unticking them is refused.
 
 ### `waiting` (GET): the Desk link
 
+P297 (MD, 18 December 2026): with the send-only token (the locked phone's background check) `waiting` answers only
+`{count, items: [{mark}]}`: how many wait and each one's mark, no other field. The open app gets the full answer.
+
 Each of `items` now also carries `path`: where the thing opens in the Desk (`/desk/<document-type>/<ID>`, the ID
 URL-encoded), for a thing the app has no screen of its own for (point 4.1). An attendance entry waits with `reason`
 `approval`, `verify` or `returned` by its state, and since 2 December 2026 `hr_confirm` while it waits for HR's
@@ -1077,7 +1080,8 @@ the list. `approval` takes `doctype` and `name` and answers one item. Each item:
 | `version` | the document's `modified`, to send back with the decision |
 | `sent_by` | `{user, name}`: who made the document |
 | `since` | since when it waits for this person (`null` when it does not wait for them) |
-| `amount`, `currency` | the amount as decimal text (`"12500.50"`) and its currency, **read from the document as it is now** (Payment Entry `paid_amount`; Purchase Order and Purchase Invoice `grand_total`; Expense Claim `total_claimed_amount`; the company's currency when the document has none); `null` for other types, and when the person may not read that field (field-level permissions) |
+| `amount`, `currency` | the amount as decimal text (`"12500.50"`, the field's own decimals) and its currency, **read from the document as it is now**: since 13 December 2026 (P238) for every money document type (Payment Entry `paid_amount`; Payment Request, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice, Delivery Note and Quotation `grand_total`; Journal Entry `total_debit`; Stock Entry `total_amount`, and `total_incoming_value` for Manufacture and Repack, whose `total_amount` ERPNext leaves empty, also when an admin's line names `total_amount` again; Expense Claim `total_claimed_amount`; Employee Advance `advance_amount`; Material Request its lines' `amount` (Material Request Item) summed exactly and shown to the field's decimals, in the currency the field's options give on every line (no lines: the company's; a line whose currency cannot be read or is empty, or lines in two currencies: `null`), `null` when the person may not read the lines' amount; plus the admin's lines in Notification Service Settings, `approval_amounts`); any other workflow document type (14 December 2026) is judged from its own fields: failing closed (Opus review, 14 December 2026): a type listed as carrying no money is not money (`money: false`; default `rules.NOT_MONEY`: Task, whose only Currency fields are computed costing and billing totals, and Leave Application, Shift Request, Attendance Request and Appraisal, which have none; an admin adds one with the line `Document Type: -` in `approval_amounts`; such a line for a built-in money type or a paying type is refused, and on save also for any type with a Currency field in its header or lines (the `NOT_MONEY` defaults apart); a stored one is judged from the fields at every read, so it never turns a type with amounts into one without money); otherwise it is money when it has any Currency field in its header or its lines, read-only or not, or is a paying type (Payment Entry, Payment Order, Payroll Entry, Salary Slip); with no Currency field anywhere it is not money. The amount of such a money type is shown only when exactly one header Currency field is named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`, in the currency its field's `options` names (a currency field, or a link path such as `Company:company:default_currency` for `base_grand_total` or `Account:paid_from:account_currency`; nothing resolvable gives no currency, never the company's by guess, and the app does not decide); otherwise `amount` is `null`, the app does not decide, and the admin names the field in `approval_amounts`; the company's currency when the type has no currency field or it is empty; `amount` `null` for other types and when the person may not read that field (field-level permissions); `currency` `null` (with the amount) when the person may not read the currency field, never the company's in its place, so the app does not decide |
+| `money` | (P238) sent on every row: true for a money document type, false for one without money (so the app may decide it without an amount): an `amount` of `null` with `money` true means it is missing (a field the person may not read, one the type lacks, or no single field to read), and the app does not decide on it |
 | `actions` | the workflow's actions this person may take now, in the workflow's order (`[]` on their own document) |
 | `own` | true when it is the person's own document |
 | `others` | `{user, name}` of the others it waits for; only for a person who may decide it themselves |
@@ -1104,6 +1108,7 @@ locked while it is decided, so a second approver waits for the first.
 | `busy` (409, `DuplicateEntryError`) | another approver is deciding it at this moment (the database refused the wait); refresh, then the answer is `decided` or the decision can be made |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
 | `own_document` (403) | the person's own document |
+| `amount_missing` (403) | (P238, 14 December 2026) a move towards approval of a money document (`money` true) whose `amount` or `currency` this person cannot read, or whose amount reads exactly 0 while a line value column (`rules.VALUE_COLUMNS`: `amount`, `base_amount`, `net_amount`, `base_net_amount`, `basic_amount`; never rates, price list rates or discounts, so a real 0 stays decidable) is non-zero or cannot be read by the person (fails closed) (16 December 2026; `amount` is then `null` in `approval` and `approval_document`, and the sentence is "The amount reads 0 while its lines carry value or cannot be read by you, so it cannot be approved here."): judged from the person's own transitions for that action (Frappe may have several, by role or condition; any forward one counts): a move into a submitted state, whatever its marks, or into a state from which one can still be reached without going back to the first state; not a send, withdraw, send-back, cancel or reject. Refused by our approval calls for every client, older apps included; Frappe's own `apply_workflow` (the Desk's workflow buttons, left open by the owner) is outside this guard. A reject or send-back still works, unless the workflow's reject state is a submitted one |
 | `raised_by_you` (403) | a Leave Application the person made for someone else (HR asking on their behalf): someone else decides it (owner's answer Q11 on #383) |
 | `not_through_workflow` (403) | (from Frappe's own calls and the REST routes) a submit or cancel beside the workflow |
 | `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
@@ -1114,6 +1119,73 @@ locked while it is decided, so a second approver waits for the first.
 
 Refusals carry only their own sentence: messages Frappe collected on the way are cleared, and ERPNext's sentence in
 `refused` is plain text.
+
+### `approval_document` (GET; P238, 13 December 2026)
+
+The whole document behind one approval, for the app's "Show the whole document" page. Takes `doctype` and `name`;
+the same documents as `approval` (refused the same: `not_allowed`, `no_workflow`, `own_screen`, `not_found`), read
+as the signed-in person with Frappe's own field-level read permissions applied to the header and the lines (a field
+they may not read is left out). Answers:
+
+| Field | Meaning |
+|:--|:--|
+| `doctype`, `name`, `title`, `state`, `docstatus` (0, 1, 2), `version` | as in `approval`; `version` is the `modified` to send back |
+| `amount`, `currency`, `money` | as in `approval` |
+| `amended_from` | the cancelled document this one amends, or `null` |
+| `fields` | the header: `[{field, label, type, value}]` in the form's order, only fields the printed form shows (not hidden, not "print hide", no layout or password fields) and only those with a value. A Currency field also has `currency` (see below); a text cut short has `truncated: true` |
+| `tables` | each table (items, taxes, ...): `{field, label, type, columns: [{field, label, type}], rows: [{<field>: value}], currencies: [{<field>: currency}], truncated: [{row, field}], more}`; a row leaves out its empty fields; `currencies` runs beside `rows` (same index) and names the currency of each Currency value in that row; `truncated` lists the cells cut short (`row` is the index in `rows`); at most 500 rows, and fewer when the answer would pass its size (below); `more` true when lines were left out |
+| `attachments` | `[{name, file_name, file_url, size, private}]`, oldest first; the app downloads `file_url` with its own sign-in (Frappe checks the person may read the file) |
+
+Values: Currency, Float and Percent as **exact decimal text** with the field's own decimals (`"62.50"`, `"1.500"`,
+`"-3.00"`); Check as `true`/`false`; Int as a whole number; everything else (links, dates, text) as text.
+
+**Each Currency value carries its own currency** (since 14 December 2026), read as Frappe's form reads the field's
+`options`: a field of the line or of the document (`currency`, `paid_to_account_currency`, a journal line's
+`account_currency`), or `Company:company:default_currency` (the `base_*` fields); the company's currency when the
+options or the named field are empty. It is `null` when the person may not read the currency field: never another
+currency in its place, so the app does not decide on that amount. The answer's own `currency` belongs to `amount`
+only.
+
+**Size:** a text value is cut at 2000 characters (`truncated`), a table at 500 lines, and lines stop being added
+before the answer passes 3.5 MB (`more`), so the answer stays under 4 MB. The app says when something was cut and
+offers the Desk link for the rest.
+
+### `approval_amend` (POST; P238, 13 December 2026)
+
+Puts a mistaken decision right from the phone: the document was cancelled through its workflow (`approval_decide`
+with the workflow's cancel action), and this call amends it into a new draft, as Frappe's **Amend** button does
+(every field kept, the lines' links to their orders and receipts included; the name, `cancel_reason` and the
+workflow state cleared; `amended_from` set; `amendment_date` today; the next `-1` name; the workflow's first state;
+the Desk's client scripts do not run here).
+Never a
+delete. Takes `doctype`, `name` (the cancelled document), `version` (its `modified` as the person saw it; required),
+`reason` (at least 5 characters; the first 500 kept) and `request_id` (required). Like a decision it is made only on
+the key phone after the day's check-in and carries the phone key's signature (`X-Signed-Decision`, as
+`approval_decide`; the device, check-in and signature refusals are those of `approval_decide`; from a computer or
+tablet it is refused `phone_only` before the document is looked at, and no phone request is made). Who may amend:
+the document type's own permissions (Frappe's **Amend** and **Create**), and the owner's rule (14 December 2026): the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names (any Link to Project, in its header or its lines; listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it or an earlier version it was amended from (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The amended draft belongs to the
+person who amended it (its owner; `amended_from` kept), and neither they nor the first document's people may approve it (nobody decides their own
+document). Only the document types in Notification Service Settings, `approval_amend_doctypes` (default: Purchase
+Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
+Application; Payment Entry, Payment Order, Payroll Entry, Salary Slip, Journal Entry and Payment Request are refused on save (payments are amended on the Desk only for now: owner, 16 December 2026); names are compared without regard to capitals). The reason is written in the Activity Log and as a comment on the new draft.
+
+Answers `code: done`, `doctype`, `name` (the new draft), `amended_from`, `state` (the workflow's first state) and
+`version` (the draft's). A repeat with the same `request_id` answers the first answer with `repeated: true`.
+
+| Code | When |
+|:--|:--|
+| `not_cancelled` | the document is not cancelled: cancel it through its workflow first |
+| `already_amended` | it was amended before (also when two amend it at the same moment; a taken name without an earlier amendment is `refused` with ERPNext's sentence); the answer's `amended` names that draft only when the person may read it |
+| `amend_off` (403) | this document type is not amended from the phone (the admin's list) |
+| `not_allowed` (403) | the person may not amend or create this document type, or may not read the document |
+| `amend_approver` (403) | the person approved this document or would approve it (approvers never transact): its maker or a colleague of theirs amends it |
+| `amend_not_maker_colleague` (403) | the person is neither its maker nor a colleague in the maker's department and in the document's project |
+| `changed` (`TimestampMismatchError`) | the document changed since it was opened; also carries `now` |
+| `busy` (409) | someone else is acting on it at this moment |
+| `refused` | ERPNext refused the new draft; the sentence is ERPNext's own, as plain text |
+| `reason_needed`, `version_needed`, `request_id_needed` | the call came without them |
+| `request_id_mismatch` | this `request_id` was used for another document |
+| `no_workflow`, `own_screen`, `not_found` | as in `approval`: only the business apps' documents under a workflow |
 
 ### Attendance review (point 4.3), confirmed
 
@@ -2101,6 +2173,14 @@ contract fingerprint:
   `frappe.client`, and the phone calls it with GET. Other skip reasons: `report_card`, `dynamic_filters`,
   `filters_invalid`, `no_method`, `no_card`, `no_doctype`. `money` marks a figure with a currency; alerts, the locked screen and the stored
   copy carry no amounts.
+- `erpnext_drive_integrations.phone_app.api.app_home` (GET or POST; P297; never with the send-only token): the
+  phone's home in one answer, `{cockpit, inbox, alerts, ttl_s}`. `cockpit` is `cockpit_cards`' answer, each
+  `get_result` card whose function is Count with its count as `value` (null: unreadable); `inbox` is `waiting`'s answer;
+  `alerts` is `{unread}` (the bell's unread notices). Each part has a `version`; with `versions` (a JSON object of
+  part to version, at most 2,048 characters) an unchanged part answers `{unchanged: true, version}`. The Inbox and
+  the bell are kept up to `ttl_s` seconds and dropped when they change (the phone then gets the data message
+  `home_changed`, no other field); the counts are kept 10 seconds. Codes:
+  `not_available`, `not_signed_in`.
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 
@@ -2654,6 +2734,28 @@ What the app does with it:
   the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
+### `alert_id`: one alert, shown once (P299, 17 December 2026)
+
+The name is `alert_id`, not `event_id`: chat pushes carry `event_id`, and the app reads a push with `event_id` as a
+chat message.
+
+Since P299 the server tries a message again when Google did not take it (no network, Google busy) for up to an
+hour. If Google took a try but its answer was lost, the phone can get the same message twice. So **every message**
+(every kind, a `remove` included) carries `alert_id` in `data`: up to 32 characters of hex text, the same in every
+try of one alert and different for each new alert (for a waiting record it is fixed by the record, so even a second
+send job for it carries the same id). It says nothing about the thing.
+
+What the app does with it:
+- Keep the `alert_id`s it has handled in the last two days (a short list is enough).
+- A message whose `alert_id` is in that list is a repeat: drop it, show and ring nothing. A message without
+  `alert_id` (queued before this release) is handled as before.
+- `alert_id` does not replace `mark` and `seq`: a repeat is dropped first, then the rules above apply.
+
+The messages are data only (no notification block), so there is no `android.notification.tag`; the app's own
+notification id per mark keeps one banner per thing. An alert that asks for a decision (`approval`, `verify`,
+`approve_on_phone`) or says an entry was `returned` now lives a day at Google instead of an hour (a phone switched
+off for longer still gets it when it comes back); `remove` and `send_wake` a day too, every other kind an hour.
+
 ## Site boundary (P177)
 
 Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`. A refusal answers HTTP 409 with
@@ -2778,7 +2880,7 @@ password session, an API key or another OAuth client is no device.
 
 **Refusals of every verify, approve and pay** (attendance `verify`, `review`, `review_many`, `hr_confirm`,
 `attendance_exception_review`, `attendance_exception_record_day`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
-`team_request_decide`, `approval_decide`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
+`team_request_decide`, `approval_decide`, `approval_amend`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
 decision and payment through the Desk or REST), and of every submit:
 
 | Code | When |
@@ -2820,6 +2922,7 @@ names another document or field than the table says.
 | `onboarding.vendor.reject` | Vendor Onboarding | `modified` | `modified` (the Desk form sends it) |
 | `onboarding.amendment.approve` | KYC Amendment | `modified` | `modified` (the Desk form sends it) |
 | `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
+| `notifications.approvals.amend` | the named (cancelled) document | `modified` | `version` as `approval_document` gives it |
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
 | `custom_hr.hr_writes.leave_apply` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.attendance_mark` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |

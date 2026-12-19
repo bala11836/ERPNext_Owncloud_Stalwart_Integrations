@@ -53,6 +53,7 @@ sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient')
 import tcseal  # noqa: E402  P224: the seal to what started
 import tcown  # noqa: E402  P274: the partitions of the device this start came from
 import tcwaiting  # noqa: E402  P234: tell the ERP this PC is waiting
+import tcdesks  # noqa: E402  P295: with host.desk_keys, a desk joins with a key from its host, not with a code
 
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
@@ -792,6 +793,79 @@ def forget(path):
         pass
 
 
+# ---------- a desk of a multi-desk PC (P295) ----------
+
+DESK_KEY_WAIT = 600   # seconds a desk waits for its key from the host; then the unit tries again (Restart=on-failure)
+
+
+def _remove(path):
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def desk_join(common, state, wait=DESK_KEY_WAIT):
+    """Only when the PC gets its desks' keys (host.desk_keys true; off by default, owner, 19 December 2026: then a desk
+    enrols with its own approval code and this is never called). Such a desk VM (tc_desk=N) never asks for an approval
+    code (owner, 18 December 2026: "approval per desk is not necessary"). With its node state and the desk name it
+    joined under kept, it starts as any thin client does. Else
+    (a new desk, a node that needs a new login, or a desk that joined before P295 under a name of its own) it asks its
+    host for a single-use key (tcdesks: the host gets it from the desks' keys service) and joins with it under the name
+    the host gives (<PC>-d<N>); a node it had is logged in again with the key, so it keeps its number and address.
+    Returns 0 when joined, 1 otherwise. The key is never logged and is removed once used."""
+    folder = state_dir() or os.path.join(RUN, 'tailscale')
+    name_path = os.path.join(folder, tcdesks.NAME_FILE)
+    try:
+        with open(name_path, encoding='utf-8') as handle:
+            saved = handle.read().strip()
+    except OSError:
+        saved = ''
+    if state != 'NeedsLogin' and tcdesks.NAME.match(saved):
+        done = subprocess.run(common[:4] + [f'--hostname={saved}'] + common[4:], capture_output=True, timeout=120)
+        if done.returncode:
+            log('starting the node failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+            return 1
+        log(f'desk: joined with the saved state as {saved}')
+        return 0
+    for path in (tcdesks.JOIN_FILE, tcdesks.KEY_FILE):
+        if os.path.exists(path):
+            forget(path)
+    open(tcdesks.JOIN_WANTED, 'w').close()
+    log('desk: ' + ('a new node' if state == 'NeedsLogin' and not saved else
+                    'its node needs a new login' if state == 'NeedsLogin' else
+                    'it joined before as a thin client of its own') + '; its key comes from the host (no approval code)')
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and not (os.path.exists(tcdesks.KEY_FILE) and os.path.exists(tcdesks.JOIN_FILE)):
+        time.sleep(1)
+    try:
+        with open(tcdesks.JOIN_FILE, encoding='utf-8') as handle:
+            name = json.load(handle).get('name') or ''
+    except (OSError, ValueError, AttributeError):
+        name = ''
+    _remove(tcdesks.JOIN_WANTED)
+    if not name or not tcdesks.NAME.match(name) or not os.path.exists(tcdesks.KEY_FILE):
+        forget(tcdesks.KEY_FILE)
+        log('desk: no key from the host in time; asked again shortly')
+        return 1
+    args = common[:4] + [f'--hostname={name}', f'--auth-key=file:{tcdesks.KEY_FILE}'] + common[4:]
+    if state != 'NeedsLogin':
+        args.append('--force-reauth')
+    done = subprocess.run(args, capture_output=True, timeout=150)
+    forget(tcdesks.KEY_FILE)
+    _remove(tcdesks.JOIN_FILE)
+    if done.returncode:
+        log('desk: joining with the host\'s key failed: ' +
+            done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+        return 1
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with open(name_path + '.new', 'w', encoding='utf-8') as handle:
+        handle.write(name + '\n')
+    os.replace(name_path + '.new', name_path)
+    log(f'desk: joined with the key from its host as {name}; the key is removed')
+    return 0
+
+
 APPROVAL_PORT = 8767
 APPROVAL_PREFIX = 'hskey-authreq-'
 # P236: thinclient-profile-ctl's sign that the company offers Personal on this computer now (the start page reads it)
@@ -1053,10 +1127,17 @@ def cmd_up():
         log('not joined: the stick vault could not be made or opened (see the SOP)')
         return 0
     name = hostname(c.get('hostname_prefix') or 'thinclient')
-    base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f'--hostname={name}',
-            '--accept-dns=false', '--accept-routes=false', '--timeout=90s']
+    common = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', '--accept-dns=false',
+              '--accept-routes=false', '--timeout=90s']
+    base = common[:4] + [f'--hostname={name}'] + common[4:]
     state = wait_backend()
-    if state == 'NeedsLogin':
+    # P295: only a desk whose PC gets its desks' keys (host.desk_keys true: tc_desk_keys=1 on the desk's kernel line).
+    # By default (owner, 19 December 2026) a desk enrols as any thin client: its own approval code, then its saved
+    # state.
+    if tcdesks.desk_number() and tcdesks.keys_from_host():
+        if desk_join(common, state):
+            return 1
+    elif state == 'NeedsLogin':
         key = key_file()
         if not key:
             if not wait_for_approval(base):

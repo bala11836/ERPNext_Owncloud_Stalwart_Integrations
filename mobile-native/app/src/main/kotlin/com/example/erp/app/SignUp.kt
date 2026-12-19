@@ -162,6 +162,8 @@ class SignupDesk internal constructor(
     private val today: () -> LocalDate = LocalDate::now,
     /** b102: a test build also takes an administrator's first-enrolment invitation ([testInvitation]); a real build never. */
     private val invitations: Boolean = TestParts.invitations,
+    /** b122: the steady clock (ms) that tells a double tap from a tap after a key's question went away unanswered. */
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtime,
 ) {
     private val app = context.applicationContext
     private val store = SignupStore(app)
@@ -277,6 +279,15 @@ class SignupDesk internal constructor(
     private val timer = Handler(Looper.getMainLooper())
     private var invitation: Invitation? = null
     private var flow: KeyFlow? = null
+
+    /**
+     * b122: a key's fingerprint question is open ([make]): cleared by its answer, a new start, an ended enrolment or a
+     * lost key. A question can go away without any answer (the phone showed "Client activity was null"), so a tap more
+     * than [DOUBLE_TAP_MS] after it opened drops it and starts over ([attempt]: its late answer, if any, is ignored).
+     */
+    private var making = false
+    private var madeAt = 0L
+    private var attempt = 0
     private var step: KeyFlow.Step? = null
     private var approvedPolls = 0
     private var polling = false
@@ -603,6 +614,8 @@ class SignupDesk internal constructor(
 
     private fun start(given: Invitation, keys: KeyAsk) {
         invitation = given
+        making = false
+        attempt++ // a question still open answers into nothing
         // A new start: a key of an earlier attempt that never finished is deleted here (the owner, b1b67a5).
         dropUnsent(keys)
         flow = KeyFlow(http!!, scope!!, bases!!.first, bases.second, account.config.returnAddress)
@@ -623,13 +636,18 @@ class SignupDesk internal constructor(
         offered = null
         when {
             enrolling || busy != null -> trouble = ALREADY_MAKING
-            // b102: a test build, signed in (someone's data is held; a cold start is not yet unlocked), with no open request of
-            // its own: the link waits for More → Test builds only.
-            invitations && found != null && record?.state?.closed != false && account.user != null -> offered = found
+            // b102: a test build with no open request of its own: the link waits for More → Test builds only, or (b121, signed
+            // out) for the same page in place of the Welcome screens. Nothing of it is used before the tap.
+            invitations && found != null && record?.state?.closed != false -> offered = found
             found == null || record?.state != SignupState.APPROVED -> trouble = NOT_ASKED
             else -> enrol(found, keys)
         }
         return true
+    }
+
+    /** b121: Back from the invitation page in place of Welcome: the waiting link goes, unused. */
+    fun dropOffered() {
+        offered = null
     }
 
     /** "Make my key" again (after a cancelled fingerprint or a lost answer), on the same session. */
@@ -726,6 +744,8 @@ class SignupDesk internal constructor(
         step = null
         invitation = null
         enrolling = false
+        making = false
+        attempt++ // a question still open answers into nothing
         enrolName = null
         erases = null
         busy = null
@@ -734,11 +754,11 @@ class SignupDesk internal constructor(
     }
 
     private fun run(keys: KeyAsk, work: (KeyFlow) -> KeyFlow.Step) {
-        val session = flow ?: return
+        val session = flow ?: return KeyFlow.note("no-session")
         busy = WORKING
         later {
             val next = work(session)
-            main { if (flow === session) handle(next, keys) }
+            main { if (flow === session) handle(next, keys) else KeyFlow.note("answer-dropped") }
         }
     }
 
@@ -751,7 +771,7 @@ class SignupDesk internal constructor(
                 enrolName = next.userName
                 // Another person's data on this phone: said first, erased only on the person's tap ([makeAgain]).
                 val kept = account.user
-                if (kept != null && !kept.equals(next.userName, ignoreCase = true)) erases = kept else make(next, keys)
+                if (kept != null && !Account.samePerson(kept, next.userName)) erases = kept else make(next, keys)
             }
             is KeyFlow.Step.Enrolled -> {
                 keys.confirmed(next.credentialId)
@@ -765,6 +785,7 @@ class SignupDesk internal constructor(
                 when (outcome) {
                     is KeyOutcome.Done -> run(keys) { it.sendSignature(outcome.value) }
                     KeyOutcome.Gone -> {
+                        KeyFlow.note("sign-in key: gone")
                         store.forgetKey()
                         keyChanged++
                         stopSignIn(KEY_GONE)
@@ -772,11 +793,16 @@ class SignupDesk internal constructor(
                     // The service named other keys, not this one: as its "no key" refusal, the key is kept and giving
                     // it up is the person's own, confirmed choice ("Ask for a new key").
                     KeyOutcome.NotNamed -> {
+                        KeyFlow.note("sign-in key: not named")
                         newKey = true
                         stopSignIn(NOT_NAMED)
                     }
-                    KeyOutcome.Cancelled -> stopSignIn(null)
+                    KeyOutcome.Cancelled -> {
+                        KeyFlow.note("sign-in key: cancelled")
+                        stopSignIn(null)
+                    }
                     is KeyOutcome.Trouble -> {
+                        KeyFlow.note("sign-in key: trouble")
                         newKey = outcome.sentence == AppKey.NO_COUNT || outcome.sentence == AppKey.DAMAGED
                         stopSignIn(outcome.sentence)
                     }
@@ -807,27 +833,67 @@ class SignupDesk internal constructor(
     }
 
     private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {
+        // b122: one key at a time. A tap while its fingerprint question is open makes no second key (a second question
+        // would take over the first one's answer).
+        if (making && clock() - madeAt < DOUBLE_TAP_MS) return KeyFlow.note("make-key: second tap ignored")
+        if (making) KeyFlow.note("make-key: unanswered question dropped")
+        making = true
+        madeAt = clock()
+        val mine = ++attempt
         trouble = null
         // FL18: a new registration in the same session (the first key's answer was lost): the unsent key goes first.
         dropUnsent(keys)
         keys.make(next.request, next.userName) { outcome ->
+            if (mine != attempt) {
+                // A dropped question answered after all: its key (if one was made) goes, nothing is sent.
+                KeyFlow.note("make-key: stale result ignored")
+                if (outcome is KeyOutcome.Done) keys.discard(outcome.value.credentialId)
+                return@make
+            }
+            making = false
             when (outcome) {
                 is KeyOutcome.Done -> {
+                    KeyFlow.note("make-key: done")
                     store.making(next.userName, outcome.value.credentialId)
                     keyChanged++
+                    KeyFlow.note("send-key")
                     run(keys) { it.sendKey(outcome.value) }
                 }
-                KeyOutcome.Cancelled, KeyOutcome.Gone, KeyOutcome.NotNamed -> trouble = NOT_MADE
+                // b121: one fixed-word line per outcome, so the next try shows whether the key was made at all.
+                KeyOutcome.Cancelled -> {
+                    KeyFlow.note("make-key: cancelled")
+                    trouble = NOT_MADE
+                }
+                KeyOutcome.Gone -> {
+                    KeyFlow.note("make-key: gone")
+                    trouble = NOT_MADE
+                }
+                KeyOutcome.NotNamed -> {
+                    KeyFlow.note("make-key: not-named")
+                    trouble = NOT_MADE
+                }
                 // Nothing on this phone can change these: the enrolment ends and the person asks the admin.
-                KeyOutcome.AlreadyRegistered -> endEnrolment(ALREADY)
-                KeyOutcome.NotSupported -> endEnrolment(NOT_SUPPORTED)
-                is KeyOutcome.Trouble -> trouble = outcome.sentence
+                KeyOutcome.AlreadyRegistered -> {
+                    KeyFlow.note("make-key: already")
+                    endEnrolment(ALREADY)
+                }
+                KeyOutcome.NotSupported -> {
+                    KeyFlow.note("make-key: not-supported")
+                    endEnrolment(NOT_SUPPORTED)
+                }
+                is KeyOutcome.Trouble -> {
+                    // AppKey.NOT_KEPT is the one trouble with its own word (the phone could not keep the key's record).
+                    if (outcome.sentence == AppKey.NOT_KEPT) KeyFlow.note("make-key: not-kept") else KeyFlow.note("make-key: trouble")
+                    trouble = outcome.sentence
+                }
             }
         }
     }
 
     private fun endEnrolment(why: String) {
         enrolling = false
+        making = false
+        attempt++ // a question still open answers into nothing
         invitation = null
         flow = null
         step = null
@@ -837,6 +903,7 @@ class SignupDesk internal constructor(
     }
 
     private fun stopped(stop: KeyFlow.Step.Stop, session: KeyFlow, keys: KeyAsk) {
+        KeyFlow.note("stop enrolling=$enrolling refusal=${stop.refusal?.name ?: "none"} again=${stop.again} prompted=${session.prompted}")
         if (enrolling && stop.refusal == FlowRefusal.INVITE_UNKNOWN && session.prompted) {
             // The prompt step's answer was lost after the service finished: the invitation is spent because the key
             // was taken. `status` says so (enrolled), and the key is confirmed there.
@@ -900,6 +967,7 @@ class SignupDesk internal constructor(
 
     private fun keyTaken() {
         store.taken()
+        KeyFlow.note("enrolled-saved")
         record = null
         words = null
         enrolling = false
@@ -932,6 +1000,9 @@ class SignupDesk internal constructor(
         const val ALREADY_HOLDS = "This phone already holds your sign-in key."
         const val NOT_GIVEN_UP = "The old key could not be removed from this phone. Try again; if it stays, ask your admin."
         const val NOT_MADE = "No key was made. Tap Make my key and touch the sensor."
+
+        /** b122: taps closer than this to a key's question opening are one tap. */
+        const val DOUBLE_TAP_MS = 1500L
         const val ALREADY = "The login service already holds a key from this phone for this account. Ask your admin to approve your request again."
         const val ALREADY_MAKING = "A key is being made already, so that link was not used."
         const val CHECKING = "Checking whether your key was taken…"

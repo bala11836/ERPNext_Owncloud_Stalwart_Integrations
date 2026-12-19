@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
+
+- **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
+  Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
+  with a version; the phone sends the versions it holds and gets only the changed parts. The Inbox and the bell are
+  kept per person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed
+  them (the notification service's records for their people, and on a decision also the requester's: the
+  document's maker and its employee's user, for leave entered by HR; a bell notice for its person; notices marked
+  read in the app). Cockpit's counts are kept 10 seconds and never dropped for everyone (review, 19 December 2026:
+  the morning's check-ins would otherwise recompute every home). A drop sends the person's phone a data message
+  `home_changed` with no other field, at normal priority (it shows nothing), at most once every 10 seconds; a
+  change inside that window gets one more message at the next minute's run. Only a count carries a figure here, so
+  no amount is kept in the cache. The send-only token may not call it; it may call the Inbox's `waiting`
+  (MD, 18 December 2026: the locked phone's background check reads the waiting count and ids only), which under
+  that token answers only `{count, items: [{mark}]}`. Additive: the contract adds a call, older apps keep working, no minimum raised.
+- **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a
+  busy server or a weak signal; one cached answer and a message when it changes make the app current when opened.
+  Every part is the call the app already used, run as the person, so no new permission logic exists and no business
+  data leaves the business system.
+- **Where:** `phone_app/home.py`, `phone_app/api.py`, `phone_app/hooks.py`, `notifications/service.py`,
+  `custom_hr/send_token.py`, `custom_hr/contract.py`; guide [phone app](guides/phone-app.md) ("The home in one
+  answer"); tests `tests/test_app_home.py`.
+
 ### Who has which mailbox is one list: the person's `office_mailbox` in the sign-in service (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go for option B):** the mailbox a person signs in to Mail as is the attribute
@@ -53,6 +76,151 @@ discussion that led to a decision is not repeated here.
   `custom_hr/mail_reach.py`; `deployment/scope-mappings.example.json`; guides
   [Desk](guides/desk-portal.md) ("Mail for a person without a mailbox") and [chat](guides/chat.md); tests
   `tests/test_desk_no_mailbox.py`.
+
+### Approvals: every amount, the whole document, and amend from the phone (P238, #225, 13 December 2026)
+
+P238 (the number kept by the owner). **Status: decided (owner, 16 December 2026: "go, as per your recommendation";
+this pull request's work accepted by name).** The rulings quoted below from the owner and the owner's agent are
+theirs; the rest was the agent's proposal, accepted with it.
+
+- **Why (the app's need 7 on #225, 13 December 2026):** the phone app refused petty cash, store and other money
+  documents because `approval` sent an amount only for four document types; an approver could not read the lines of
+  what they approve; and a mistaken decision could only be put right on a computer.
+- **Decision (owner, 16 December 2026):**
+  - **Every money document type sends `amount` and `currency`** from the document as it is now, as exact decimal
+    text with the field's own decimals. Default list in one place (`rules.AMOUNTS`): Payment Entry, Payment Request,
+    Journal Entry, Purchase Order, Purchase Invoice, Purchase Receipt, Supplier Quotation, Sales Order, Sales Invoice,
+    Delivery Note, Quotation, Stock Entry, Expense Claim, Employee Advance; Material Request its lines' `amount`
+    summed exactly and shown to the field's decimals, in the currency the field's options give (the company's) (the owner's agent, 14 December 2026: so it stays decidable on the
+    phone; `rules.lines_total`). Stock Entry for Manufacture or Repack: `total_incoming_value` (the owner's agent,
+    16 December 2026: ERPNext leaves `total_amount` empty, stored 0, for these purposes; `rules.PURPOSE_AMOUNTS`,
+    used whenever the field is `total_amount`, also when an admin's line names it again; another field an admin names
+    stays as written; Disassemble keeps `total_amount`, which ERPNext fills). **Never approved without its amount** (the owner's agent, 14 December 2026): a move
+    towards approval (`rules.moves_forward`, from the person's own transitions for the action) of a money document whose amount or currency the person cannot read, or whose amount reads exactly 0
+    while a line value column (`rules.VALUE_COLUMNS`: `amount`, `base_amount`, `net_amount`, `base_net_amount`, `basic_amount`; never rates, price list rates or discounts, so a real 0 stays decidable) is non-zero or cannot be read by the person (fails closed) (the owner's agent, 16 December 2026; `rules.empty_amount`: then `amount` is `null` in `approval` and
+    `approval_document`, the page shows no header total reading 0, and the refusal says "The amount reads 0 while its
+    lines carry value or cannot be read by you"), is refused `amount_missing` by our approval calls, for older apps and other clients too (Frappe's own
+    `apply_workflow` for the Desk is outside this guard). **Any other workflow type** (the app's
+    need of 14 December 2026: it decides any workflow document and fails closed on money) is judged from its fields
+    (`rules.judged_amount`): failing closed (Opus review, 14 December 2026): a type listed as carrying no money is not money (`money: false`; default `rules.NOT_MONEY`: Task, whose only Currency fields are computed costing and billing totals, and Leave Application, Shift Request, Attendance Request and Appraisal, which have none; an admin adds one with the line `Document Type: -` in `approval_amounts`; such a line for a built-in money type or a paying type is refused, and on save also for any type with a Currency field in its header or lines (the `NOT_MONEY` defaults apart); a stored one is judged from the fields at every read); otherwise it is money when it has any Currency field in its header or its lines, read-only or not, or is a paying type (Payment Entry, Payment Order, Payroll Entry, Salary Slip); with no Currency field anywhere it is not money. The amount of such a money type is shown only when exactly one header Currency field is named `grand_total`, `base_grand_total`, `total`, `paid_amount` or `amount`, in the currency its field's `options` names (a currency field, or a link path such as `Company:company:default_currency` for `base_grand_total` or `Account:paid_from:account_currency`; nothing resolvable gives no currency, never the company's by guess, and the app does not decide); otherwise `amount` is `null`, the app does not decide, and the admin names the field in `approval_amounts`. **An admin extends it** in Notification
+    Service Settings, `approval_amounts` (one `Document Type: amount_field, currency_field` per line, at most 100;
+    checked on save: a business-app type, a Currency or Float field, a link to Currency; a currency field the person
+    may not read gives no currency, never the company's in its place; a stored line
+    that cannot be read is logged and the defaults apply). Each item also says `money`, so the app can tell "no
+    amount expected" from "amount missing" (a field the approver may not read: they cannot judge it on the web
+    either, and the phone does not let them decide).
+  - **The whole document** (`approval_document`): the header fields the printed form shows, every table with its
+    lines (at most 500 per table, then `more`) and the attachments, for the same documents as `approval`, read as
+    the signed-in person with Frappe's field-level read permissions. A call of our own rather than Frappe's
+    `frappe.client.get`, because the standard answer carries numbers as floating-point JSON, while money must reach
+    the app as exact decimal text, and needs a second call for the attachments. Each Currency value carries its own
+    currency from the field's `options` (null when the person may not read the currency field, never another); a
+    text is cut at 2000 characters and lines stop before 3.5 MB (`truncated`, `more`; app review, 14 December 2026).
+  - **A mistaken decision is put right by cancel and amend, never by delete** (`approval_amend`): the document is
+    cancelled through its workflow (`approval_decide`), then amended into a new draft as Frappe's Amend button does
+    (every field kept, the lines' links included; name, `cancel_reason` and the workflow state cleared,
+    `amendment_date` today),
+    as the person (Frappe's Amend and Create permissions, and the owner's rule below), on the key phone after the day's check-in,
+    signed like a decision, on the version seen, with a reason (Activity Log and a comment on the draft) and a
+    request ID. One amendment per cancelled document (the cancelled document locked, a plain read of `amended_from`, which has no index, so no locking scan of the table, and a taken `-1` name, answer
+    `already_amended`; the draft is named only to someone who may read it). Only the types in `approval_amend_doctypes` (default: Purchase
+    Order, Purchase Invoice, Purchase Receipt, Material Request, Stock Entry, Expense Claim, Employee Advance, Leave
+    Application; `none` turns it off). **Payments (every paying type of the presence gates, `presence.PAY_DOCTYPES`: Payment Entry, Payment Order, Payroll Entry, Salary Slip; and Journal Entry, Payment Request; any capitals) are refused in that
+    list on save, and a stored list naming one turns amending off;** payments are amended on the Desk only, for now
+    (`rules.AMEND_NOT_YET`; owner, 14 December 2026: payments stay refused, Payroll Entry and Salary Slip included;
+    owner, 16 December 2026: no payment amended from the phone for now, Payment Entry left out of the default list).
+  - **Who may amend (owner, 14 December 2026: "the person or his colleague in his dept and in his project can also
+    do it", then "yes, go to all, as recommended"):** the person who made the cancelled document; or a colleague in the maker's department (each from their active Employee record) who is also in every project the document names (any Link to Project, in its header or its lines; listed in the project's Users table; no project named: the department alone) and who may create that document type anyway; never anyone who approved it or an earlier version it was amended from (moved its workflow state, or is named in Frappe HR's `leave_approver` or `expense_approver`) or would approve it (holds a role of any of its workflow's transitions other than those marked "Sends for approval" or "Withdraws the request"). The draft names the amender as its maker (its
+    owner) and keeps `amended_from`, so neither they nor the first maker approves it. Refused `amend_approver` (an
+    approver) or `amend_not_maker_colleague` (anyone else) (`rules.amend_refusal`, `approvals._who_amends`).
+  - **Decided by the owner (16 December 2026):** (1) the default amount fields as proposed (`rules.AMOUNTS`; Stock
+    Entry `total_amount`, and `total_incoming_value` for Manufacture and Repack, where the whole-document view leaves
+    out ERPNext's own `total_amount` when it reads 0, so its "0.00" is never taken for the amount; Journal Entry
+    `total_debit`); (2) payments are not amended from the phone for now, only on the Desk; (3) the default amend list
+    as proposed, without Payment Entry, and it stays an admin setting; (4) "print hide" fields stay out of the
+    whole-document view, so the phone shows what the printed document shows.
+- **Replaces:** an amount only for Payment Entry, Purchase Order, Purchase Invoice and Expense Claim (P118, 28 November
+  2026).
+- **Alternatives set aside:** the standard document API for the page (floats for money, two calls); undoing a
+  decision (Frappe has no undo of a submitted document; cancel and amend is its rule).
+- **Where:** guide `docs/guides/notifications-and-phone-alerts.md` (rules, settings, code); SOP
+  `docs/sop/workflow-approvals.md` (step 10); `erpnext_drive_integrations/notifications/approvals.py` (`document`,
+  `amend_once`, `check_settings`, `amount_table`), `notifications/rules.py` (`AMOUNTS`, `amounts`, `AMEND_DOCTYPES`,
+  `amend_doctypes`, `amend_refusal`, `deciding_roles`, `judged_amount`, `NOT_MONEY`), `notifications/api.py`, the Notification Service Settings doctype, the notifications README,
+  `custom_hr/API.md`, `docs/upstream-customizations.md` (FRAPPE-35), `custom_hr/contract.py` (fingerprint renewed);
+  tests `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P299, 17 December 2026)
+
+- **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
+  S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with
+  a 120 s timeout, one worker for `short,default` and one for `long`, Redis snapshots without an append-only file (a
+  restart can lose about a minute of queued jobs), no retry middleware in the proxy.
+- **Why:** on 17 December 2026 one send failed during a short network drop (`ConnectionError`). The sender never
+  tried again; the record switched to mail at once; and the hourly reminder skipped it, because it reminded only
+  records that had reached the phone. An approval alert also lived only an hour at Google, and pushes queued behind
+  face syncs and send drains on `short`, where a lost job was never run again.
+- **Decision:**
+  1. **S1, retries by Firebase's rules** ("Best practices when sending FCM messages at scale", "ErrorCode"): only
+     network trouble, timeouts and 429, 500 and 503 are tried again; 400, 401, 403 and 404 never; `UNREGISTERED`
+     still removes the phone (P158). Waits grow with a random spread (about 10 s, 30 s, 90 s, 4.5 min, 13.5 min,
+     then 20 min, each up to a quarter longer), at least 60 s after a 429, never shorter than `Retry-After`; given up
+     after 60 minutes (Error Log). The next try and the count are kept per phone in the database (`Mobile Push Send`,
+     without the push address), so a worker or Redis restart loses nothing. One worker-log line per try: kind,
+     sent / retry / failed, try number.
+  2. **S2, mail only after the hour:** a decision or work whose phone was not reached yet is marked `phone not
+     reached yet` and reminded like any other; the mail (or the workflow's own) goes when the tries end, or from the
+     hourly run 70 minutes after the first try at the latest; the record then says `mail, phone not reached` and the
+     phone is still reminded.
+  3. **S3, a day's life** at Google for `approval`, `verify`, `returned` and `approve_on_phone` (the report named
+     approval and returned; verify and approve on the phone are approvals too, and the research gives hours to a
+     day for any actionable alert); `remove` lives a day too, so an alert never reaches a phone without its
+     removal (owner's review of #418); every other kind keeps an hour, `send_wake` a day.
+  4. **S4, a queue of its own:** pushes go to the `push` queue once the site names it under `workers` and a live
+     worker listens on it (RQ asked at most once a minute); otherwise `short`, because Frappe refuses an unknown queue
+     (every save that alerts would fail) and a named queue without a worker would hold every alert. That is not
+     silent: an `info` admin alert stays open until the queue is named and has a worker. A minute sweep queues each
+     due try once (job id per send, `deduplicate`). Each decision or work is sent by its own job, whose job id the
+     second minute sweep uses too, so a lost first job is queued again (2 to 60 minutes old) and the two never both
+     send it. The send job claims its record (`sending`, committed) under a short lock and holds no lock while Google
+     or the mail answers, so a decision never waits on them; it writes the outcome after, and removes the alert if
+     the record was closed meanwhile (the closing reads the channel with a locking read). A claim older than 10
+     minutes (a job that died midway) counts as unsent. A job still waiting on a queue that is no longer the current
+     one (the push worker died) is deleted and queued again on the current queue, so it costs a minute or two; the
+     queue changes only after two readings of RQ's workers in a row disagree with the current choice. One still
+     not sent after 60 minutes (no worker, or the job keeps failing) gets the mail and is reminded from then on, so
+     nothing waits unseen; without a mail address a person with a phone stays `phone not reached yet` and is still
+     reminded. A record nothing could be sent for (no phone took it, no mail address) is
+     marked `not sent, no mail address`, so the sweep does not queue it again. The mail after a phone not reached
+     waits while another try for the same record still runs (another phone of the person); the hourly run mails it
+     past 70 minutes anyway. A try whose time comes after the phone channel was switched off (or its key removed) is
+     dropped quietly, and a decision among them is mailed.
+  5. **S6, a watchdog** every 5 minutes: one admin alert, critical when sends are more than 10 minutes past their
+     next try or decisions and works wait unsent for more than 10 minutes; a warning when the waiting count grew over
+     three runs or an alert for a decision or work was given up in the last hour (it says what they are); resolved
+     when none holds. Without the admin inbox, one Error Log entry per set of problem kinds: the counts in the text
+     are not compared, so a changing count neither logs nor mails again. Counts only.
+  6. **The alert id:** every message carries `alert_id` in `data` (the owner said "event id"; named `alert_id`
+     because the app already reads a push with `event_id` as a chat message), the same in every try of one alert (a hash of the
+     waiting record's name, else random per alert), so the app shows a repeat once. The messages stay data only, so
+     there is no `android.notification.tag`. The app's part (drop repeats) is described in custom_hr API.md; until
+     the app reads it, a repeat may ring twice.
+- **Alternatives set aside:** RQ's own `Retry` (lives in Redis, needs RQ's scheduler, lost with a restart); falling
+  back to `short` silently, or using `push` without a worker check (every alert would wait, or every save would fail);
+  retrying inside the first job with sleeps (holds the worker); mailing at the first failure (the 17 December fault).
+- **Contract:** `rules.message` is part of the app contract; the fingerprint is renewed (additive: older apps ignore
+  `alert_id`), and the app's lists of known servers take the new value beside `ca1b57b0b8a3` (`b00727192a23` on the owner's main
+  `e364eb40225b`).
+- **Where:** `erpnext_drive_integrations/mobile_push/sender.py` (`queue`, `deliver`, `resend`, `sweep`, `watchdog`,
+  `pending`), `mobile_push/rules.py` (`TTL`, `message`'s `alert_id`, `outcome`, `retry_after`, `next_try`,
+  `alert_id`), DocType `Mobile Push Send`, `mobile_push/events.py` (a week's keep for sends given up),
+  `mobile_push/hooks.py` (the two cron entries); `notifications/service.py` (`_send`, `_fallback`, `reached`,
+  `not_reached`, `still_waits`, `sweep`, `remind`, `_close`), `notifications/rules.py` (`NOT_REACHED`,
+  `MAILED_INSTEAD`, `ON_PHONE`, `TRYING_MINUTES`), `notifications/hooks.py`; tests
+  `tests/test_mobile_push_behaviour.py` (`Retrying`), `tests/test_notification_service.py` (`NotReachedYet`); guide
+  `docs/guides/notifications-and-phone-alerts.md` (setup step 3a with the worker line, exceptions, rules); API.md
+  "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
+  Code.
 
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
@@ -11335,3 +11503,446 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
   (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
   DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
+### Thin clients: a multi-desk PC's desks join with keys the PC gets for them, never with codes — P295 (owner, 18 December 2026)
+
+- **What:** a PC with several desks (P281) is approved once with its own code, as before. Its desks no longer show a
+  first-start page or an approval code: a desk asks its PC over its channel for a key (and, on a Universal Client,
+  for the PC's enrolment); the PC asks the desks' keys service (`integrations/headscale/thinclient_desks.py`) through
+  the sign-in gate on the private network; the service gives a single-use, 10-minute, `tag:thinclient` key for that
+  PC's desk N only; the desk joins with it as `<PC>-d<N>`. Desks the PC no longer has (fewer desks, or no longer a
+  host) and the desks of a PC whose node is gone are deleted by the service. A new PC or a new stick still shows its
+  one approval code. Replaces P281's "each desk with its own first-start page and approval" (17 December 2026).
+- **Why:** owner, 18 December 2026: "yes, build it for next update. purpose of approval is to bind the usb.key.
+  approval per desk is not necessary". On the old PC, after the multi-desk release, desk 1 asked for its own code and
+  became a separate approved node.
+- **How the PC is known:** only by its private-network address. The gate passes the PC's connection to the service with
+  a PROXY protocol line; the address is the node's own (WireGuard), and the service looks it up in Headscale's node
+  list: exactly `tag:thinclient`, a thin client's name, not expired, not itself a desk. The request carries only a desk
+  number, never a PC's name, so no one asks for another PC's desk. Considered and set aside: a token kept on the PC
+  (a second secret to protect and rotate when the node's own address already proves it); the desk asking the server
+  itself (a desk has no private network before its key; the host's firewall keeps desks off the PC's private network).
+- **Limits:** a key a PC may get per hour (6) and per day in all (200), desks 1 to 4. A stolen unused key gives one
+  `tag:thinclient` node for at most 10 minutes; the service finds it by its key and counts it as that PC's desk, so the
+  PC's next sync deletes what it does not have.
+- **A desk approved before P295** (the old PC's desk 1): it has no desk name kept, so it asks for a key and logs in
+  again with it on its own machine key; Headscale keeps the node (its number and address) and the service renames it.
+  Checked on the test trial (v0.29.8) on 18 December 2026: the same node, its key and hostname updated.
+- **Accepted by the owner (18 December 2026):** any approved thin client may ask for up to 4 desk keys named after
+  itself (host mode cannot be proved from outside; the nodes have no more rights than the PC and its next report
+  deletes the ones it does not have). The server side goes live before the thin-client update that carries the desks'
+  side.
+- **Fixed with it (owner, 18 December 2026):** a PC that ran one desk because of its kept host settings
+  (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
+  brought the desks back. The PC now keeps its host settings every time the settings service applies them
+  (`thinclient-host keep-settings`), host or not.
+- **Found on the combined test round (19 December 2026), fixed:** a PC that came back as one desk told the service
+  nothing (its desk nodes stayed, offline): the report ran once inside the join, when the private network may not yet
+  reach the gate. It now runs in its own unit after the join, waits for the start's mode, and tries again for about 3
+  minutes; the host's hourly report is retried after a minute. And a desk made anew could not take its name while the
+  service had lost count of the earlier node holding it: such a holder is deleted when it is offline and counted as no
+  other PC's desk. The setting published back applies at the first restart after the PC has fetched it.
+- **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
+  new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
+  client shows before it has joined).
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/headscale/README.md` "The desks' keys (P295)";
+  `thinclient_desks.py`, `systemd/headscale-thinclient-desks.service`, `signin-gate-nginx.conf`,
+  `signin-gate.compose.yml`, `policy.hujson`; thin client `tcdesks.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, `thinclient-tailnet`, `thinclient-enrol`, `thinclient-desk.service`, `thinclient-tailnet.service`;
+  tests `tests/test_thinclient_desk_keys.py`. AI-assisted by Claude Code.
+
+### The thin client's log kept across restarts, and "Make a new stick" logs why each disk was left out — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's promise for the next update ("agreed, add it to next update"): the admin needs earlier starts'
+  logs. On the old PC (installed on its own disk, 20261218-01d5e0b) "Make a new stick" kept saying "No new USB stick
+  found" for a stick plugged in before the menu choice, and neither the log in memory (gone at the restart) nor
+  `make-stick.log` (one line per run) could say why.
+- **Decision:** the log is kept in a file of at most 50 MB on this device's TC_DATA where there is room (32 MB on a
+  stick, 48 MB on an office desktop that keeps room for one more version), in memory otherwise, as before. Earlier
+  starts are trimmed oldest first so this start always has 18 MB. "Make a new stick" notes the start's facts and, at
+  each look, every disk with why it was or was not offered. No screen text changes.
+- **Alternatives set aside:** a plain folder on TC_DATA (an office desktop's TC_DATA is FAT32, where journald's
+  files and their caps are not reliable; a file system of its own caps the size by itself); the vault (sealed to the
+  normal start: the menu's tool runs, whose logs matter most, never open it); a stable machine ID (it would change
+  how the PC is known on the network; out of scope).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-journal`, `thinclient-journal.service`,
+  `journald.conf.d/thinclient.conf`, `customize.sh`, `thinclient-make-stick` (`start_facts`, `looked`); guide
+  `docs/guides/thin-clients.md` section 15; SOP `docs/sop/thin-client-look-inside.md`; tests
+  `tests/test_thinclient_journal.py`, `tests/test_thinclient_make_stick.py`. AI-assisted by Claude Code.
+
+### The start menu: one line on the loader's screen, our own menu with only the lines that apply — P296 (owner, 18 December 2026)
+
+- **Why:** the owner's words for the next update ("agreed, add it to next update", "agreed, add both to next update",
+  and the texts agreed the same day). The old menus were the loader's own lists, written at the stick's normal starts:
+  a stick showed what the PC it last started on had (start it once first), the lines were long, an old PC installed
+  on its own disk showed the stick's menu, and "Erase this PC and install the thin client only" sat next to "Install".
+- **Decision:** Space shows ONE line saying where the PC started from ("Started from: USB stick", "Started from: this
+  PC (installed thin client)"); Enter opens our own menu (`thinclient-menu`) in that same start, which looks at the PC
+  first and shows only the agreed lines that apply (guide section 15.2, the table there). Old BIOS PCs (GRUB): the same
+  one line, Space straight to our menu. The tools run in that start through `thinclient-install`; Windows, Linux and
+  the installed thin client start once at the next start (the firmware's BootNext; GRUB's `tc_once` on BIOS). New:
+  "Update the installed thin client from this stick" (only when the stick is newer; the installed thin client's next
+  start seals its vault for it and restarts, so two restarts, accepted by the owner). "Erase this PC and install the
+  thin client only" left the menus in the first version of this work and came back the same day (below); an old BIOS
+  PC with a blank disk gets "Install the thin client on this PC" (the erase-install screens). Also (the owner's go for the build, 18 December 2026): every thin-client unit and script was
+  checked for logging secrets now that the log is kept on TC_DATA; none found; a test keeps it so.
+- **Alternatives set aside:** keeping the tools as systemd-boot lines (no way to show only what applies without a
+  normal start first, and the long list was what the owner asked to end); starting each tool once through a
+  one-time loader entry and a restart (the earlier draft of this work: an extra restart for every tool, and nothing
+  like it on BIOS); a curses screen (a new library in the image for a list of lines).
+- **Closed (18 December 2026):** the question raised here, a PC whose disk still holds an old system (Windows 7 on a
+  BIOS PC) with no way to be erased and installed from the stick, is closed by the erase line's return (below).
+- **Replaced:** the menus of P265, P266 and the P274 update (guide section 11, kept as the record of older images);
+  the line names of P218, P226, P233, P235, P265, P266, P293 on the menus.
+- **Found on the virtual PC (19 December 2026), fixed:** a disk written by "Erase this PC and install the thin client
+  only" showed the stick's heading at its first start (now written with the disk); and Enter did not open the menu in
+  a virtual machine, because systemd-boot sets no `LoaderTime*` variables under a hypervisor (src/boot/ticks.c, systemd
+  257): a known limit of virtual machines only, logged by the generator; the virtual-PC tests hide the hypervisor flag.
+- **Found on the Windows 11 virtual PC (19 December 2026), fixed:** before the thin client had started once, Space
+  showed a second line, "Windows", copied by the installer from the bundle; the bundle carries none now, and the
+  installers' upgrade lines keep the bundle's words. With "start Windows by default" Space shows the heading and
+  "Windows" (systemd-boot needs that line to start Windows by itself); recorded in guide section 15.2.
+- **Addition, the same day (owner's go, 18 December 2026):** "Erase this PC and install the thin client only" is back,
+  on the stick's menus only: after "Install the thin client on this PC" (nothing installed) or after the Remove lines
+  (installed), before "Make a new stick"; never on a blank PC and never on a disk start; the erase-install screens and
+  their two ERASE confirmations unchanged, on UEFI and BIOS. The desktop's GRUB menu follows the new layout (the one
+  line as a submenu on Space; its Make-a-new-stick and Reset lines gone, the other systems kept). The owner also
+  accepted the two choices raised: same-kind systems keep the names of 15 December 2026, and the tools run in the same
+  start.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu`, `thinclient-menu-generator`,
+  `tcsdboot.py`, `templates/stick-grub.cfg`, `thinclient-install`, `thinclient-install.service`, `thinclient-stick`
+  (`staged`), `thinclient-stick-staged.service`, `thinclient-reset`, `thinclient-erase-install`, `customize.sh`; guide
+  `docs/guides/thin-clients.md` section 15.2 (section 11 marked replaced); SOPs `thin-client-image.md`,
+  `thin-client-check-pc.md`, `thin-client-enrolment.md`, `thin-client-remove-other-system.md`,
+  `thin-client-erase-and-install.md`; tests `tests/test_thinclient_menu.py` and the menu tests it changed.
+  AI-assisted by Claude Code.
+
+
+### The installers: a part-way setup is only removed, one agreed text per failure, TC_DATA never a visible drive — P296 (owner, 18 December 2026)
+
+- **Why:** a laptop whose Windows setup had stopped at stage `partition` was offered Upgrade, which stopped with a
+  PowerShell error; its TC_DATA had been left as a visible drive, Windows' automatic device encryption began
+  BitLocker on it, and every removal then stopped on BitLocker's own locked file. Another laptop was told "nothing to
+  do" while it started the version before (the bundle's version sat in the other slot, its trial fallen back).
+- **Decision:** (owner's agreed texts and go, 18 December 2026)
+  - A setup that stopped part-way (record stage not `done`; on Windows also a damaged record with leftovers, which
+    replaces P271's "Clean up and start again") shows only "The thin client's setup on this PC stopped part-way. It
+    has to be removed before it can be set up again.", "1. Remove (the PC starts Windows as before)" (Linux and the
+    stick: "...its own system as before"), "2. Cancel": in the Windows installer, the Linux installer and the stick's
+    install screen. Never Upgrade.
+  - A failure shows one agreed text, true for where the script was: "It did not work. Nothing was changed." (nothing
+    changed yet, or a setup that was undone), "The update did not finish. The thin client still starts its previous
+    version.", "The removal did not finish. Run it again to complete it." (also finishing in Windows a removal started
+    from the stick, and an undo that did not finish); on Windows followed by "Run install.cmd again, or tell IT."
+    Details, the undo's lines and the tools' error output go to `install-errors.log`; no PowerShell error, file path
+    or TC_DATA on the screen; progress lines say "the thin client's data". Kept: "Type 1 or 2", "Stopped. Nothing was
+    changed."
+  - TC_DATA gets no drive letter from the moment it is made, is hidden right after the format, and is mounted per
+    step only (hidden again in a finally block), in a new setup and when it is made larger (P222).
+  - Remove: when `Get-BitLockerVolume` reports BitLocker started on TC_DATA (encrypting, encrypted, paused,
+    decrypting, or locked), TC_DATA is not wiped but deleted as it is (a conversion in progress paused first), and C:
+    grows back; C:'s BitLocker is never touched beyond the one-restart suspend. Otherwise the wipe skips
+    `System Volume Information`, `$RECYCLE.BIN` and files Windows holds open (logged).
+  - The installed version compared with the bundle is the one the PC starts (the good slot in TC_DATA's grubenv), not
+    the record; the record is put right.
+- **Settled by the owner the same day** (after the first build of this): an upgrade that fails while a larger
+  TC_DATA is being made, after the old one was deleted, shows "The update did not finish. Run install.cmd again, or
+  tell IT." (Linux would say "...Run the installer again, or tell IT.", but it grows TC_DATA in place, so the case does
+  not arise there). Linux's next step, wherever Windows shows its own: "Run the installer again, or tell IT." A damaged
+  earlier setup keeps the same Remove/Cancel screen. Every on-screen TC_DATA is "the thin client's data" and TC_INSTALL
+  "the installer stick" (the stick's install screen and the Linux dry run's lines too); the logs keep the names.
+  Pausing an encryption in progress on TC_DATA before deleting it is accepted.
+- **Alternatives set aside:** keeping P271's "Clean up and start again" (a second part-way screen besides the agreed
+  one); pausing and wiping a BitLocker TC_DATA (owner: it is removed anyway); comparing versions by the record only.
+- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` (`Show-Failure`, `$phase`, `Ask-PartWay`,
+  `Run-Uninstall`, `Hide-TcData`, `Mount-TcData`, `Read-RunningVersion`), `uninstall-thinclient.ps1` (trap,
+  `Changing`, `-FromInstaller`, `Wipe-TcData`, `Run-Quiet`), `install.cmd`; `linux/install-thinclient.sh` (`fail`,
+  `log`, `existing_setup`), `linux/uninstall-thinclient.sh` (`die`, `finish`); `rootfs/usr/local/sbin/thinclient-install`
+  (`choose`); guide `docs/guides/thin-clients.md` ("Installer texts and failures"); SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: the real scripts with every disk, boot and BitLocker
+  command faked), `tests/test_thinclient_install.py` (`LinuxPartWayAndFailures`, `AlreadyOnThePC`). AI-assisted by
+  Claude Code.
+
+### The Windows installers find a partition by its place, never by its number; its type changed by diskpart — P296 (19 December 2026)
+
+- **Why:** on a Windows 11 virtual PC (Recovery partition after C:, Setup's default) a setup died with
+  CRITICAL_PROCESS_DIED and Windows never started again: `Set-Partition -GptType` (XBOOTLDR) on TC_DATA, made between
+  C: and Recovery and numbered 5 though 4th on the disk, wrote the Recovery partition's ID into TC_DATA's entry. A probe
+  on the same virtual PC also showed Windows renumbering the partitions in disk order after a restart (TC_DATA 4,
+  Recovery 5), so a number kept from before names another partition.
+- **Decision:** no `-PartitionNumber` in either script. A partition is found by its offset and checked (one there,
+  Windows' number names it alone, no two partitions share an ID); the object itself goes to Set-Partition (hidden and
+  no-letter only), the access-path cmdlets and Remove-Partition; the whole disk's layout is compared before and after
+  every change (only that partition, only that change; C: keeps its letter), and anything else stops the script before
+  more is written. The type (XBOOTLDR at setup and upgrade, basic data at remove) is changed only by diskpart
+  `set id=... override` at a number diskpart first confirms by the byte offset it reports, and the same diskpart run
+  puts back the partition's attributes (it clears no-letter; Set-Partition refuses a partition that is no longer a data
+  partition), checked against diskpart's own `Attrib` value. Remove also requires the size the record names.
+- **Tested:** the setup and removal steps (shrink, new partition, no-letter, format, hide, mount, write, type to
+  XBOOTLDR; restart; type back, mount, read, delete, C: grown back) on the Windows 11 virtual PC (`fresh-bl-off`):
+  every ID distinct, EFI, MSR and Recovery unchanged, Windows started after the restart. The full install.cmd round is
+  the Windows-VM helper's retest.
+- **Alternatives set aside:** `New-Partition -GptType` XBOOTLDR at creation (Windows does not format or mount that
+  type, and the files are written before); Set-Partition by object for the type (the cmdlet itself wrote the wrong
+  entry on that layout).
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install-thinclient.ps1` and `uninstall-thinclient.ps1` (block "partitions
+  by place, never by number": `Find-Part`, `Get-Layout`, `Assert-Layout`, `Set-Part`, `Set-PartType`, `Add-PartPath`,
+  `Remove-PartPath`, `Remove-Part`); tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: a Windows 11 layout,
+  renumbering, fakes that refuse numbers, diskpart misnumbering, a change landing on Recovery). AI-assisted by Claude
+  Code.
+
+### Remove on a TC_DATA that BitLocker encrypted, every letter taken away, and install-errors.log written again — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round ("eenc": TC_DATA encrypted with BitLocker, protection on, mounted as T:, the
+  real laptop's case) stopped at "Removing the thin client's data" with "The removal did not finish": TC_DATA, C: and
+  the record were left, and install-errors.log was empty. Two more findings in the code: install.cmd's `2>>` held
+  install-errors.log open, so every line the scripts wrote there was refused ("being used by another process", tried
+  on Windows); and the label was read while TC_DATA was hidden, when Windows names no volume for it, so a TC_DATA was
+  taken for one never formatted and deleted without a wipe (no "Wiping" lines in either run).
+- **Decision:** `Remove-Part` takes every drive letter of the partition away first (`AccessPaths`: a partition can have
+  Windows' or a person's letter and ours), then `Remove-Partition`; when Windows refuses, diskpart's
+  `delete partition override` at the number confirmed by the offset, with the reason in the log; the layout check
+  after it as before. `Hide-TcData` takes every letter away too. The uninstaller mounts TC_DATA first and reads its
+  label then (not TC_DATA: stopped before anything is deleted). install.cmd writes PowerShell's error output to a file
+  of its own and adds it to install-errors.log afterwards. The uninstaller logs its failure itself, also when the
+  installer runs it. A second run after a removal that stopped (boot entry gone, record still "done") finishes.
+- **Tested:** the Windows flow tests (a TC_DATA protected and mounted as T: that Remove-Partition refuses; a second run
+  after diskpart also failed; a hidden TC_DATA now wiped; a partition labelled otherwise never deleted); the cmd lock
+  and its fix on a Windows laptop with a scratch file. Not yet on the virtual PC (no memory free on the build VM):
+  the probe is ready for the Windows-VM helper.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
+  (`Part-Letters`, `DiskPart-Number`, `Remove-Part`, `Wipe-TcData`, the trap); tests `tests/test_thinclient_desktop.py`
+  (`WindowsFlows`). AI-assisted by Claude Code.
+
+### Remove decides about the wipe first; a wipe never blocks the delete — P296 (19 December 2026)
+
+- **Why:** the Windows 11 virtual PC round "r2": after a restart BitLocker had locked TC_DATA, which kept its letter
+  T: (Windows showed no file system, size 0, protection unknown). The wipe asked for a second letter, Windows refused
+  ("Cannot assign multiple drive letters to a partition"), and since a failed wipe stopped the removal before the
+  delete (P218), Remove never reached its delete step.
+- **Decision:** (coordinator, on the owner's go for this build) whether TC_DATA can be wiped is decided first. No wipe,
+  straight to the delete, when BitLocker has started on it in any way, when it is locked or its protection unknown,
+  when Get-BitLockerVolume fails for it, when its volume cannot be read (no file system, size 0), or when it cannot be
+  given a letter. A letter it already has is used (and the installer's `Mount-TcData` does the same). A wipe that fails
+  is logged and TC_DATA is deleted as it is: it was checked as ours by its place, the record's size and its label where
+  readable; only a label that is not TC_DATA stops the removal. Taking a letter away that fails is logged; diskpart's
+  override deletes the partition anyway. This replaces P218's "if the wipe fails, nothing is deleted".
+- **Where:** `integrations/thinclient/windows/uninstall-thinclient.ps1` (`Wipe-TcData`, the partition step),
+  `install-thinclient.ps1` (`Mount-TcData`), both (`Remove-Part`); module README, SOP `docs/sop/thin-client-image.md`;
+  tests `tests/test_thinclient_desktop.py` (a locked BitLocker TC_DATA with its letter; BitLocker unreadable; a letter
+  that cannot be taken away; a failed wipe; a letter it already has), `tests/test_thinclient_install.py`. AI-assisted by
+  Claude Code.
+
+### The stick's install and erase screens name a disk by its model and size; erase asks for ERASE twice — P296 (19 December 2026)
+
+- **Decision (owner's go, 19 December 2026):** the "Install on this PC" disk line is the disk's model and size with
+  what it holds in a bracket ("has Windows", "has Linux", "has Windows and Linux" from the start menu's own detection,
+  tcothers; "blank"), and the plan line says "adds the thin client's data (N MB) in the free space and uses the PC's
+  start-up partition; nothing else on the disk changes". Device paths, serials and partition labels go to the journal,
+  on this screen and on "Erase this PC and install the thin client only" (whose list keeps its "partition table:" and
+  "systems:" lines and drops the partition lines). The erase asks for ERASE twice: after "EVERYTHING ON THIS DISK IS
+  ERASED, FOR GOOD." and the first ERASE, Remove Windows' second warning (P266) is shown, its own function called with
+  the disk's name, so no new text.
+- **Open for the owner:** a disk with data on which neither Windows nor Linux is recognised gets no bracket until its
+  text is agreed ("has data" was suggested, not shipped).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-install` (`describe`, `holds`, `classify`,
+  `log`), `thinclient-erase-install` (`describe`, `show`, `log`, `rs.second_warning` in `main`); guide
+  `docs/guides/thin-clients.md` (texts table); tests `tests/test_thinclient_install.py`, `tests/test_thinclient_erase.py`.
+  AI-assisted by Claude Code.
+
+### The stick's disk writer waits for the partitions after every change; erase-install's failure texts — P296 (19 December 2026)
+
+- **Why:** on the final image, "Erase this PC and install the thin client only" on a UEFI virtual PC with an NVMe disk
+  stopped at "Writing the system" with "/dev/nvme0n1p2 could not be mounted: ... Can't lookup blockdev", on the
+  person's screen. Writing the start code into the disk's first sector (and the BIOS loader, and sgdisk's last
+  attribute) makes udev re-read the disk; its partitions' device nodes go away and come back for a moment, and the
+  next mount fell in that moment (a SATA disk on a BIOS PC happened not to).
+- **Decision:** `thinclient-make-stick` (the writer shared with "Make a new stick" and the stick install) waits for
+  udev and for every partition node, as a block device, after each change (`wait_nodes`, at most about 10 seconds);
+  a mount that finds no device node waits and tries again (up to 5 times; any other mount error stops at once as
+  before); before the disk is cleared, its mounted partitions are unmounted and a swap partition switched off
+  (`release`). Partitions are named by the kernel (sysfs), so NVMe and MMC names (p2) were and stay right.
+  `thinclient-erase-install` shows no device path or tool error: the details go to the journal and the stick's note;
+  before anything was written to the disk it shows "It did not work. Nothing was changed."; after the erase,
+  `FAILED_AFTER_ERASE`, a marked placeholder until the owner agrees its text.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick` (`is_block`, `wait_nodes`,
+  `mounted_dev`, `reread`, `release`, `write_stick`), `thinclient-erase-install` (`FAILED_NOTHING_CHANGED`,
+  `FAILED_AFTER_ERASE`, `main`); tests `tests/test_thinclient_make_stick.py` (`TheNodesComeBack`),
+  `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.
+
+### Host mode: virtualization is given its chance before "no"; the kept host settings are logged in both modes — P281, P295 (19 December 2026)
+
+- **Why:** two findings of the virtual-PC round on the combined test build. (1) One start of a PC that can run two
+  desks decided "no virtualization" and ran one desk; its next start ran two. `thinclient-host-mode.service` decides
+  early (after the udev trigger only), and looked at `/dev/kvm` before the processor's kvm module had loaded. (2) On
+  a PC that runs one desk, newly published host settings were kept on TC_DESKS correctly, but "new host settings
+  kept" never reached the journal: there the line is written by `thinclient-host keep-settings`, run by the settings
+  service, which dropped its commands' output.
+- **Decision:** (1) one check, `tchost.kvm_present`, used by `thinclient-host mode` and by `thinclient-check-pc`
+  (which loaded both modules without a wait before), so the two cannot disagree: yes at once when `/dev/kvm` is
+  there; no at once when the processor has neither `vmx` nor `svm`; otherwise the processor's own module is loaded
+  (at most 20 s), "no" at once when the kernel refuses it (switched off in the firmware: such a PC's start is not
+  slowed), and when it loaded or modprobe did not end, udev is given 10 s and `/dev/kvm` 5 s more. The bounds are
+  fixed in code (they are not operational choices) and stay far inside the unit's 120 s. The unit is also ordered
+  after `systemd-modules-load.service`. (2) The settings service passes on what `thinclient-host` prints (`SAYS`),
+  as it is; every other command's output is still dropped. The line is said once per change, by whichever step
+  wrote the copy, in the same words as before.
+- **Not changed:** every reason text and every screen text (the "no virtualization ..." reason, and check-pc's agreed
+  "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."); the build VM's own
+  look at `/dev/kvm` (P279: it is decided later in the start, and on a host after this check).
+- **Replaced:** `thinclient-host`'s bare look at `/dev/kvm` at the mode decision, and check-pc's own loading of both
+  modules (kept only for an image without `tchost.kvm_present`).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py` (`cpu_virtualization`,
+  `kvm_present`, `KVM_MODULES`, `KVM_MODPROBE_SECONDS`, `KVM_SETTLE_SECONDS`, `KVM_WAIT_SECONDS`, `KVM_WAIT_STEP`),
+  `usr/local/sbin/thinclient-host` (`facts`), `thinclient-check-pc` (`virtualization`), `thinclient-settings`
+  (`SAYS`, `run_command`), `etc/systemd/system/thinclient-host-mode.service`; guide `docs/guides/thin-clients.md`
+  (P281, Logic); tests `tests/test_thinclient_host.py` (`KvmHasItsChance`, `KeptSettingsAreLogged`),
+  `tests/test_thinclient_check_pc.py` (`VirtualizationIsTheHostsCheck`). AI-assisted by Claude Code.
+
+### The stick's last screen texts: the update line only where it can finish, plain words at the install and the erase — P296 (19 December 2026)
+
+- **Why:** the owner's last pass over the stick's screens on the combined test build (owner, 19 December 2026, six
+  points, the texts word for word). The start menu offered "Update the installed thin client from this stick" on a
+  PC whose installed version is from before the staged update: the stick wrote the version, and that PC never took
+  it. The erase's failure after the disk was erased still showed a placeholder. The screens showed a firmware entry's
+  number, the partition tool's own lines, a folder and a loader's name, and the bundle's fingerprint line.
+- **Decision:**
+  1. **The update line** shows only when the installed thin client can finish it: every version from this one on
+     notes `staged_ok=1` in its boot state (`grubenv`) at each good start, while it carries
+     `thinclient-stick-staged.service`; the menu reads it in the read-only look it already takes at that boot state
+     (no read-write mount, no vault). An install with no note never shows the line, and the update refuses there too.
+     Stays: the stick is newer, no trial is running. No new text.
+  2. **Erase and install, a failure after the disk was erased:** "It did not work. The disk has already been erased.
+     Start the PC from the stick again and choose the same line once more." (replaces the placeholder).
+  3. **Erase and install, finished, on a UEFI PC:** "The PC now starts the thin client first." (replaces "Boot:
+     firmware boot entry Boot0003 "Thin Client", first in the boot order."); the entry's number and name and the
+     removed entries go to the journal. A firmware that does not keep the entry first is a failure as before, and
+     shows the text of point 2, without a number. An old BIOS PC keeps its line.
+  4. **The stick's install:** the tools' own output (the partition tool's warning and "The operation has completed
+     successfully.", the file check's lines) goes to the installer's log, never to the screen: `run` in
+     `install-thinclient.sh` sends it there, so it holds for the Linux installer in the PC's own system too.
+  5. **The install plan:** "the start-up files on the PC's start-up partition" (replaces "the signed boot files in
+     \EFI\thinclient (systemd-boot), its settings in \loader\loader.conf"), and, to match the disk list's agreed
+     words, "the thin client's data (N MB) in the free space; the PC's start-up partition is used as it is" (replaces
+     "in the unallocated space; the EFI partition is used as it is").
+  6. **The fingerprint line** ("SHA-256 of SHA256SUMS: …") is not shown on the stick's own install screen; it is in
+     the log. The Linux installer in the PC's own system, a dry run and Windows' `install.cmd` keep it.
+- **Not changed, left for the owner:** the other lines of these screens that still use technical words (listed in
+  report to the owner of the same day), among them an old BIOS PC's "Boot: started the BIOS way…" line.
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"; section 15.2, the start menu: the
+  table's note, Logic, Code); SOP `docs/sop/thin-client-erase-and-install.md` (step 8);
+  `integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu` (`can_finish`, `lines`, `update_installed`),
+  `thinclient-stick` (`staged_note`, `STAGED_OK`, `good`), `thinclient-erase-install` (`FAILED_AFTER_ERASE`,
+  `STARTS_FIRST`, `BIOS_START`, `firmware_entry`), `thinclient-install` (`do_install`),
+  `integrations/thinclient/linux/install-thinclient.sh` (`run`, the fingerprint line); tests
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_erase.py`, `tests/test_thinclient_install.py`.
+  AI-assisted by Claude Code.
+
+### Phone app: a work item only when the owner and the MD both agree — P300 (owner, 19 December 2026)
+
+- **Why:** the owner, 19 December 2026: "app's gone so much beyond the original plan / colleagues agent is aggressively building so much features i'm not aware of / best if we could discuss and agreed on the plan whenever theres a change"; and "this way we can consolidate our position, efforts and we will not drift off our objectives". Since 1 December the phone app's work had grown
+  through proposals built before both sides had agreed them, some under work-item numbers chosen by the builder.
+- **Decision (owner):** "its not like whose go / as far as mobile app is concerned, both has to agree before one p item is registered and anybody starts woring on it". Then: "what the agent is proposing, review and think about any better ways of doing it / bring it to me of your agreemen or disagreement / then it goes to build". And: "we discuss thoroughly about the problem or objective and the solution". For the phone app, a proposal is posted on the working thread, stating the problem or objective first and then the
+  solution;
+  the owner's agent reviews it and brings the owner its agreement or disagreement, with a better way if there is one;
+  the owner and the MD both agree it by name; only then is a P item registered and work started. A pull request
+  covers only its agreed item. A general approval does not open an item. Items recorded before this rule without
+  both agreements are proposals until agreed (owner and MD decide keep, park or drop).
+- **Alternatives set aside:** one person's go (the owner: "its not like whose go"); reviewing pull requests after they
+  are built (the drift this rule stops).
+- **Where:** `AGENTS.md` ("Phone app: one plan, agreed by both before any work"); SOP `docs/sop/work-items.md`
+  (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
+  Code.
+
+### Phone app: one plan a week, agreed on Sunday, then full speed — P300 (owner, 19 December 2026)
+
+- **Why:** the owner, 19 December 2026, after the first rule of the day (a work item only when the owner and the MD
+  both agree): "we sit together and plan once in a week. Sunday. like we'll have first of such meeting tomorrow / what we all agree, we go full speed and you both will work in synch and you do merges without asking me as long as you both agree and you dont have conflict / this way, we can plan 1 week at a time".
+- **Decision (owner):** phone-app work is planned once a week, on Sunday (first meeting 20 December 2026), by the
+  owner, the MD and both agents. During the week the agreed plan runs at full speed; the owner's agent merges planned
+  pull requests without asking the owner when they are in scope, both agents agree, all checks pass, its review has no
+  blocker and nothing conflicts. Who builds: "we asked colleague app to build on server side as and when necessary / the agent has build machines / you both review and if not in agreement, you stop and come back to us for decision". "once agreed on a weekly plan, no detours and no additions. if any additional or change of plans, we stop auto mode and decide together again". Scope and production: "phone app only, production stays with me. go".
+- **Replaces, for phone-app items in the week's plan only:** the owner's acceptance of each pull request by name and
+  the owner's merge (working agreements, "Another author's work reaches main only with its own acceptance"; the
+  owner's merge rule): the owner's agent accepts and merges, naming the week's plan. Outside the plan, and for every
+  other part of the system, those rules stand. *Replaces* the owner's agent's 18 December rule of no coordination
+  with the developer's agent, for the phone app.
+- **Alternatives set aside:** agreeing each item separately as it comes (the morning's rule: slower, and it let work
+  run ahead of agreement); a plan without automatic merges (the owner wants full speed once agreed).
+- **Where:** `AGENTS.md` ("Phone app: one plan a week, agreed by all, then full speed"); SOP `docs/sop/work-items.md`
+  (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
+  Code.
+
+### Phone key: the app checks its own key before sending (#408) — P301 (owner, 16 and 19 December 2026)
+
+- **Why:** the sign-in service refused the phone's new key at enrolment ("Could not verify attestation statement
+  signature (Android Key)"). The cause was in the app: an earlier fingerprint question's answer reached the new key's
+  question, so the attestation was signed with the wrong key. Separately, a slow first answer of the enrolment flow
+  was cut off at 20 seconds after the invitation had been spent, and the forward-auth gate refused its own cookie
+  sent back quoted.
+- **Decision (agent design, accepted by the owner by name on 16 December 2026; the cookie rule from the owner's review
+  of 19 December 2026):**
+  - one fingerprint question at a time: an answer is used only with the question's own key, else it signs nothing
+    ("The fingerprint answered an earlier question, so nothing was used. Try again."); a second tap on Make my key
+    within 1.5 seconds is ignored, a later one drops the open question and its key;
+  - the self-check: before anything is kept or sent, the app runs the sign-in service's own signature and leaf-key
+    checks on the new key's attestation; loose DER of a valid r and s is re-encoded;
+  - one remake: a key that fails is deleted and one new key is made ("Make your key again"); a second failure stops
+    with nothing kept or sent;
+  - each enrolment step waits up to 60 seconds (connection, each read, the whole answer); each step logs one line in
+    fixed words, never an address, value, code or cookie;
+  - cookies: kept as plain cookies and sent as `name=value`; a cookie goes only to its exact host or to a host below
+    its domain on a dot boundary, never to a host whose name only ends with another's; the `X-authentik-CSRF` value
+    comes from a cookie chosen the same way.
+- **Alternatives set aside:** sending the key and letting the server refuse it (spends the invitation for nothing);
+  any number of remakes (a phone whose key store is broken would ask for fingerprints without end); java.net's own
+  cookie domain matching (it accepts a bare suffix, on OpenJDK and on Android alike).
+- **Not changed:** the key store and StrongBox settings, the strong-fingerprint-only policy, TLS and the other limits.
+- **Open:** the four screen texts (`AppKey.MAKE_AGAIN`, `AppKey.MAKE_AGAIN_WHAT`, `AppKey.SELF_CHECK`,
+  `PhoneLock.EARLIER`) wait for the owner's agreement (table on #408). Work item P301, given by the owner on 19 December 2026.
+- **Where:** `mobile-native/app`: `AppKey.kt` (`makeChecked`), `PhoneLock.kt`, `SignUp.kt`,
+  `KeyFlow.kt`, `HttpTransport.kt` (`hop`, `keepCookies`, `sessionCookies`, `cookieHeader`), `core` `AttestationCheck` (`WebAuthn.kt`) and `CallLimits.ENROL`;
+  tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`, `SignUpTest`, `GateWalkTest`,
+  `HttpTransportTest`; guide `docs/guides/sign-in.md` (step 4, "How the app makes and sends the key"). AI-assisted by
+  Claude Code.
+
+### Thin clients: each desk enrols with its own approval code by default; the desks' keys service is optional and off — P295 (owner, 19 December 2026)
+
+- **Why:** the desks' keys service (P295, 18 December 2026) makes each desk's key with a Headscale API key. That key
+  has full control of the private network and would have to be kept on the server. The owner refused to keep it on
+  the production server (19 December 2026): one-time approval per desk instead.
+- **Decision:** a new signed setting `host.desk_keys`, `true` or `false`, default `false`.
+  - **False (the default):** nothing on the PC contacts the service: the host does not ask it for keys, does not
+    retry, does not report its desks (`thinclient-desks-sync.service` says "not used" and ends), and says so in one
+    line when the host service starts. Each desk enrols by itself as before P295: the existing approval-code page on
+    its own monitor until an administrator approves it, then its saved node at every later start, with no code. Its
+    node keeps the name every thin client gets (`<prefix>-<six characters>`); `<PC>-d<N>` is a name only the service
+    gives, and a desk cannot be told its PC's node name without more code on the channel. The node of a removed desk
+    is deleted by the administrator.
+  - **Kept from P295 in both cases:** a desk takes the PC's enrolment (the company's server) from its PC over its
+    channel, so it shows no first-start page; that needs no service. Also the host settings kept while the PC runs
+    one desk.
+  - **True:** P295 as built and tried on the trial, unchanged.
+- **How the desk knows:** the PC starts a desk with `tc_desk_keys=1` on its kernel line only when the setting is on;
+  the desk decides at its join. Chosen over an answer on the channel, so that with the setting off a desk depends on
+  nothing from its PC to show its code. The setting applies when a desk starts (restart the PC after a change). A
+  desk that still asks for a key after it was switched off is named once in the journal and the service is not asked.
+- **Older images and old files:** a settings file without the name means `false`. The signed file carries
+  `host.desk_keys` only when it is `true` (the `host` group is left out at its defaults), so no released image meets
+  it while it is off. If it were published as `true`, a released image leaves the unknown name out, says so in its
+  journal and takes the rest of the file (P222; checked in the 18 December release's `tcsettings.merged` and
+  `thinclient-settings`); it is not refused. The copy the PC keeps on TC_DESKS holds the name only when it is on, so
+  an earlier image started again still reads that copy.
+- **Not changed:** every screen text (no new text: a desk shows the existing approval-code page); the PC's own
+  approval; the server code of the desks' keys service, which stays in the repository for a server where keeping the
+  key is accepted.
+- **Replaces:** "a desk never shows the approval page" (P295, 18 December 2026) as the default; it now holds only with
+  `host.desk_keys: true`.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (P281: workflow, screens, code, checklist); SOP
+  `docs/sop/thin-client-approval.md` section C2; `integrations/thinclient/README.md` (settings);
+  `integrations/headscale/README.md` "The desks' keys (P295): optional, off by default"; thin client `tcsettings.py`
+  (`DEFAULTS['host']['desk_keys']`, `host_errors`), `tchost.py` (`desk_cmdline`, `HOST_ONLY_KEYS`), `tcdesks.py`
+  (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
+  `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
+  (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.

@@ -187,5 +187,10 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer" tools:node="remove" />
+        <!-- b120: Firebase's automatic start looks for a google-services settings file, which this project does not have, and
+             only logs "Default FirebaseApp failed to initialize". The alerts start their own FirebaseApp with the build's
+             private values (AlertCenter.connect, from ErpApp.onCreate, before any alert service runs), so the automatic
+             start is removed, as Firebase documents for apps that initialise it themselves. -->
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />
     </application>
 </manifest>

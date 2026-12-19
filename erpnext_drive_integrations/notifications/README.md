@@ -36,7 +36,12 @@ came: one mail per person with each notice's sentence and link, between 07:00 an
 run after a release). A notice read in the Inbox in time is never mailed.
 
 Mail is the fallback for a decision or work when the person has no phone. Each event is sent once per person. When
-something is decided, by anyone and anywhere, its alert is removed from the phones.
+something is decided, by anyone and anywhere, its alert is removed from the phones. Since P299 (S2 on #225, 17
+December 2026) a phone Google did not take the alert for yet (no network, Google busy) is tried again by the phone
+channel for up to an hour; the record says `phone not reached yet`, the hourly reminder includes it, and the mail goes
+only when the tries end without reaching the phone (`not_reached`; by the hourly run after 70 minutes at the latest).
+The record then says `mail, phone not reached` (or `workflow mail, phone not reached`) and the phone is still
+reminded. Before, the first failed send mailed at once and the record was never reminded.
 
 **What leaves the server** (owner, 28 November 2026): to the phone, a reason (`approval`, `verify`, `returned`),
 `needs` and `sound` (see the table above), a short code for the sort of thing (`about`: `attendance`, `payment`, `purchase`,
@@ -54,13 +59,19 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
 
 - `service.py`
   - `notify(users, kind, doctype, name, reason, state, site, deadline, text)`: the one function. It writes one
-    `Notification Record` per person and thing and sends after the save commits (`short` queue).
+    `Notification Record` per person and thing and sends after the save commits (the `push` queue once the site
+    has a worker for it, `short` until then; P299).
   - `resolve(doctype, name, current_state)`: closes the waiting records of a thing that left the state they were
     made for, and sends the content-free "remove this alert" message (`kind: remove`, with each phone's own
     mark) to the phones that got one, the deciding person's included.
   - `remind` (hourly): closes what the events missed, then sends one reminder per person (`kind: reminder`).
   - `mail_notices` (hourly): the mail of notices still unread after 4 hours (see above).
   - `purge` (daily): removes closed records after 90 days. What still waits is never removed.
+  - `sweep` (every minute, P299): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
+    worker or a Redis restart) is queued again, under the same job id as its first job (`notify` queues one job per
+    record), so it is never sent twice; one still not sent after 60 minutes gets the mail and is then reminded.
+  - `unsent(minutes)`: the watchdog's count of decisions and works not sent yet.
+  - `reached`, `not_reached`, `still_waits` (P299): what the phone channel's later tries report back.
 - `events.py`: what makes the service speak. `Workflow Action` after insert (any ERPNext approval: every enabled
   person who holds one of its roles and may read the document, never the person who moved it there);
   `Notification Log` after insert (custom-hr's attendance notices: to approve, to verify, or returned). Any saved or
@@ -81,6 +92,22 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `apply_workflow`, on the version (required) and state the person saw, under a row lock, once per request ID
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `raised_by_you` (the HR
   person who made a leave for someone, Q11 on #383), `not_allowed`, `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
+- P238 (13 December 2026): the amount and currency of **every money document type** (`rules.AMOUNTS`, extended by
+  the admin's `approval_amounts`; `Type: -` for a type without money, default `rules.NOT_MONEY`; any other workflow type is money when it has
+  a Currency field anywhere or pays, its amount only from one header field of `rules.AMOUNT_NAMES`: `rules.judged_amount`)
+  and `money` (true for such a type, so the app knows a missing amount is missing);
+  `api.approval_document` (GET): the whole document (header, tables with their lines, attachments) as the person may
+  read it, numbers as exact decimal text,
+  each Currency value with its own currency, texts cut at 2000 characters and the answer under 4 MB; `api.approval_amend` (POST): a cancelled document amended into a new draft
+  as Frappe's Amend button does (key phone, signed, `version`, `reason`, `request_id`, Activity Log), only for the
+  types of `approval_amend_doctypes`, as the document type's own amend permission allows, and only by its maker or a
+  colleague in the maker's department and the document's project, never an approver (`amend_approver`,
+  `amend_not_maker_colleague`; owner, 14 December 2026). Settings (Notification
+  Service Settings, checked on save by `approvals.check_settings`): `approval_amounts` (default: empty, the built-in
+  list; at most 100 lines `Document Type: amount_field, currency_field`, a business-app type, a Currency or Float
+  field, a link to Currency) and `approval_amend_doctypes` (default: empty, Purchase Order, Purchase Invoice, Purchase Receipt, Material
+  Request, Stock Entry, Expense Claim, Employee Advance, Leave Application; `none` for no type; each a submittable
+  business-app type, never a payment type: payments are amended on the Desk only for now, owner, 16 December 2026).
 - `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
   and an auth hook on the REST, v2 `run_doc_method` and MCP routes, after the caller is signed in): where a person's
   own request names a document under an active workflow,
@@ -104,7 +131,10 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `setup.check_marks` refuses a mark on a deciding step when a workflow is saved, and change tracking is on for
   Workflow. See `docs/sop/workflow-approvals.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
-  since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice), reminders, when it was
+  since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice; P299: `phone not reached yet`,
+  `mail, phone not reached`, `workflow mail, phone not reached`, `sending` while a send job has claimed it (counted
+  as unsent again after 10 minutes), and `not sent, no mail address` when nothing could
+  be sent, so the minute sweep leaves it), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed
   (`mailed_at`). A decision or work holds no text.
 - `rules.py`: the decisions without Frappe (channels, one record per person and thing, reminder hours, 90 days,

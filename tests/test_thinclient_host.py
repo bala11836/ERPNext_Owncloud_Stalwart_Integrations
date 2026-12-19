@@ -19,6 +19,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
         self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'desk_memory_mb': 0, 'seats': [],
-                             'bluetooth_hold_seconds': 120})
+                             'bluetooth_hold_seconds': 120, 'desk_keys': False})
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
         self.assertIn('host', tcsettings.GROUPS)
@@ -107,9 +108,12 @@ class Settings(unittest.TestCase):
         profile = tc.merged({'host': {'desks_max': 4}})
         self.assertEqual(tc.leave_out_defaults(tc.operational(profile))['host'], {'desks_max': 4})
 
-    def test_settings_service_restarts_nothing_for_the_group(self):
+    def test_settings_service_restarts_nothing_for_the_group_and_keeps_the_copy(self):
+        # P295: nothing restarts; the PC keeps the applied host settings on TC_DESKS at once, also on one desk
         source = (RFS / 'usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
-        self.assertIn("'host': [],", source)
+        self.assertIn("'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],", source)
+        unit = (UNITS / 'thinclient-settings.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPost=-/usr/local/sbin/thinclient-host keep-settings', unit)
 
     def test_kept_copy_checked_again(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -909,6 +913,141 @@ class ReportFile(unittest.TestCase):
         host.last_report -= host_cli.REPORT_SECONDS + 1
         host.report_text_maybe()
         self.assertEqual(len(written), 5, 'and every REPORT_SECONDS')
+
+
+class KvmHasItsChance(unittest.TestCase):
+    """Virtual-PC round of 19 December 2026: one start decided "no virtualization" 44 s in, the same PC's next start
+    ran two desks: the mode was decided before the processor's kvm module had loaded. "No" is now said only after the
+    module had its chance, within fixed bounds, and at once when the processor has neither flag."""
+    INTEL = 'flags\t\t: fpu vme de pse vmx smx est\n'
+    AMD = 'flags\t\t: fpu vme svm sse4a\n'
+    PLAIN = 'flags\t\t: fpu vme de pse sse2\n'
+
+    def check(self, cpuinfo, appears_after=None, modprobe=0, at_start=False):
+        """kvm_present on a fake PC: /dev/kvm appears after that many looks (None: never)."""
+        seen = {'looks': 0, 'now': 0.0, 'slept': 0.0}
+        calls = []
+
+        def exists():
+            seen['looks'] += 1
+            return at_start or (appears_after is not None and seen['looks'] > appears_after)
+
+        def run(command, timeout):
+            calls.append((command, timeout))
+            return modprobe if command[0] == 'modprobe' else 0
+
+        def sleep(seconds):
+            seen['slept'] += seconds
+            seen['now'] += seconds
+
+        got = tchost.kvm_present(cpuinfo, exists=exists, run=run, sleep=sleep, clock=lambda: seen['now'])
+        return got, calls, seen['slept']
+
+    def test_there_already_nothing_is_run(self):
+        self.assertEqual(self.check(self.INTEL, at_start=True), (True, [], 0.0))
+        self.assertEqual(self.check(self.PLAIN, at_start=True), (True, [], 0.0))
+
+    def test_no_flag_is_no_at_once(self):
+        self.assertEqual(self.check(self.PLAIN), (False, [], 0.0), 'no module loaded, no wait')
+        self.assertEqual(self.check(''), (False, [], 0.0), 'cpuinfo not read: nothing to wait for')
+
+    def test_the_module_of_the_processor_is_loaded(self):
+        got, calls, slept = self.check(self.INTEL, appears_after=1)
+        self.assertTrue(got, 'kvm_intel had not loaded yet: loaded here, /dev/kvm is there')
+        self.assertEqual(calls, [(['modprobe', '-q', 'kvm_intel'], tchost.KVM_MODPROBE_SECONDS)])
+        self.assertEqual(slept, 0.0)
+        got, calls, _ = self.check(self.AMD, appears_after=1)
+        self.assertTrue(got)
+        self.assertEqual(calls[0][0], ['modprobe', '-q', 'kvm_amd'])
+
+    def test_switched_off_in_the_firmware_is_no_at_once(self):
+        got, calls, slept = self.check(self.INTEL, modprobe=1)
+        self.assertFalse(got)
+        self.assertEqual([c[0][0] for c in calls], ['modprobe'], 'the kernel refused the module: no settle, no wait')
+        self.assertEqual(slept, 0.0)
+
+    def test_a_late_device_is_waited_for_within_the_bounds(self):
+        got, calls, slept = self.check(self.INTEL, appears_after=6)
+        self.assertTrue(got, '/dev/kvm came a moment after the module')
+        self.assertEqual(calls[1], (['udevadm', 'settle', f'--timeout={tchost.KVM_SETTLE_SECONDS}',
+                                     f'--exit-if-exists={tchost.KVM}'], tchost.KVM_SETTLE_SECONDS + 5))
+        self.assertLess(slept, tchost.KVM_WAIT_SECONDS)
+        got, calls, slept = self.check(self.INTEL)
+        self.assertFalse(got, 'never came')
+        self.assertEqual([c[0][0] for c in calls], ['modprobe', 'udevadm'])
+        self.assertAlmostEqual(slept, tchost.KVM_WAIT_SECONDS, delta=tchost.KVM_WAIT_STEP)
+        got, calls, slept = self.check(self.INTEL, modprobe=None)
+        self.assertFalse(got, 'modprobe could not be run or did not end: the same bounded wait, then no')
+        self.assertEqual([c[0][0] for c in calls], ['modprobe', 'udevadm'])
+        self.assertLessEqual(tchost.KVM_MODPROBE_SECONDS + tchost.KVM_SETTLE_SECONDS + 5 + tchost.KVM_WAIT_SECONDS, 60,
+                             'well inside the unit\'s TimeoutStartSec')
+        self.assertGreaterEqual(int(unit('thinclient-host-mode.service')['Service']['TimeoutStartSec']), 120)
+
+    def test_the_mode_and_check_pc_use_this_check(self):
+        host = (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8')
+        self.assertIn("'kvm': tchost.kvm_present()", host)
+        with mock.patch.object(tchost, 'kvm_present', return_value=True) as present, \
+                mock.patch.object(host_cli.tcown, 'own_disk', return_value=''), \
+                mock.patch.object(tchost, 'outputs', return_value=[]), \
+                mock.patch.object(host_cli.time, 'sleep'):
+            self.assertIs(host_cli.facts()['kvm'], True)
+        present.assert_called_once_with()
+        self.assertIn('tchost.kvm_present(', (RFS / 'usr/local/sbin/thinclient-check-pc').read_text(encoding='utf-8'))
+
+    def test_the_reason_text_is_unchanged(self):
+        self.assertEqual(tchost.decide(copy.deepcopy(tcsettings.DEFAULTS['host']), dict(GOOD, kvm=False))[1],
+                         'no virtualization on this PC (/dev/kvm is missing: VT-x/AMD-V off in the firmware, or none)')
+
+
+class KeptSettingsAreLogged(unittest.TestCase):
+    """Virtual-PC round of 19 December 2026: on a PC that runs one desk the kept copy on TC_DESKS was updated, but
+    "new host settings kept" never reached the journal. The keep step says its line in both modes, once per change."""
+    LINE = 'new host settings kept (the number of desks and their memory apply at the next start)'
+
+    def keep(self, tmp, line):
+        said = []
+        write(os.path.join(tmp, 'cmdline'), line)
+        with mock.patch.object(host_cli, 'log', lambda *a: said.append(' '.join(str(x) for x in a))), \
+                mock.patch.object(host_cli, 'HOST_FILE', os.path.join(tmp, 'host.json')), \
+                mock.patch.object(tchost, 'DESKS_MOUNT', os.path.join(tmp, 'desks')), \
+                mock.patch.object(tchost, 'CMDLINE', os.path.join(tmp, 'cmdline')), \
+                mock.patch.object(host_cli.os.path, 'ismount', lambda path: path == os.path.join(tmp, 'desks')):
+            self.assertEqual(host_cli.cmd_keep_settings(), 0)
+        return said
+
+    def test_one_line_per_change_also_on_a_pc_that_runs_one_desk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'desks'))
+            one_desk = dict(copy.deepcopy(tcsettings.DEFAULTS['host']), desks_max=1)   # this PC runs one desk: no host service
+            write(os.path.join(tmp, 'host.json'), json.dumps(one_desk))
+            self.assertEqual(self.keep(tmp, 'boot=live tc_slot=A'), [self.LINE])
+            kept = os.path.join(tmp, 'desks', host_cli.SETTINGS_KEPT)
+            self.assertEqual(tchost.read_json(kept)['desks_max'], 1)
+            self.assertEqual(self.keep(tmp, 'boot=live tc_slot=A'), [], 'nothing new: no line')
+            write(os.path.join(tmp, 'host.json'), json.dumps(dict(one_desk, desks_max=2)))
+            self.assertEqual(self.keep(tmp, 'boot=live tc_slot=A'), [self.LINE])
+            self.assertEqual(tchost.read_json(kept)['desks_max'], 2)
+            write(os.path.join(tmp, 'host.json'), json.dumps(dict(one_desk, desks_max=3)))
+            self.assertEqual(self.keep(tmp, 'boot=live tc_slot=A tc_desk=2'), [], 'never in a desk VM')
+            self.assertEqual(tchost.read_json(kept)['desks_max'], 2)
+
+    def test_the_settings_service_passes_the_line_on(self):
+        import contextlib
+        import io
+        settings = load('thinclient_settings_for_host', RFS / 'usr/local/sbin/thinclient-settings')
+        self.assertEqual(settings.RESTART['host'], [['/usr/local/sbin/thinclient-host', 'keep-settings']])
+        self.assertIn(settings.RESTART['host'][0][0], settings.SAYS)
+        says = [sys.executable, '-c', f'print({self.LINE!r}); import sys; print("not this", file=sys.stderr)']
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            settings.run_command(says)
+        self.assertEqual(out.getvalue(), '', 'other commands stay silent, as before')
+        with mock.patch.object(settings, 'SAYS', (sys.executable,)), contextlib.redirect_stdout(out):
+            settings.run_command(says)
+            settings.run_command([os.path.join(os.path.dirname(sys.executable), 'no-such-command')])
+        self.assertEqual(out.getvalue(), self.LINE + '\n', 'the same words, once, with nothing put in front')
+        unit_text = (UNITS / 'thinclient-settings.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStartPost=-/usr/local/sbin/thinclient-host keep-settings', unit_text)
 
 
 if __name__ == '__main__':

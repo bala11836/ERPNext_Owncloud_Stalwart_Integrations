@@ -50,4 +50,11 @@ class CallLimitsTest {
         assertEquals(CallLimits.FILE_BASE_MS + 1_280_000, CallLimits.fileMs(CallLimits.MAIL, 10L * 1_048_576))
         assertEquals(CallLimits.FILE_CAP_MS, CallLimits.fileMs(DriveFiles.FETCH, 32L * 1_048_576))
     }
+
+    /** b121: a key enrolment's step waits the save's total; the app's other reads keep theirs. */
+    @Test
+    fun anEnrolmentStepWaitsTheLongerTotal() {
+        org.junit.Assert.assertEquals(CallLimits.SAVE_MS, CallLimits.totalMs(CallLimits.ENROL, save = false))
+        org.junit.Assert.assertEquals(CallLimits.READ_MS, CallLimits.totalMs("", save = false))
+    }
 }

@@ -15,17 +15,10 @@ the right one:
   tc-z2-trial-<S>+2-0  a slot an update just wrote, on trial
   tc-z1-good-<S>       the good slot
   tc-z0-grub           only while a stick or desktop moves from GRUB to systemd-boot: GRUB, the way back
-  tc-m5-check                   (a stick, P293) "Check PC compatibility to install Thin Client alongside your OS"
-                                (the words: owner, 18 December 2026)
-  tc-m4-install                 (a stick) "Install on this PC (keep Windows)"
-  tc-m3-erase                   (a stick, P233) "Erase this PC and install the thin client only"
-  tc-k1-removetc                (a stick on a PC with the thin client next to another system, P274 menu change)
-                                "Remove the thin client from this PC"
-  tc-k0-os<n>-<id>              (the same stick, P266 and P274 menu change) "Remove Windows from this PC", one line for
-                                each other system found
-  tc-m0-makestick               (every PC, P226) "Make a new stick"
-  tc-l0-reset                   (every PC, P235 follow-up) "Reset this thin client"
-None of the m, l and k lines is ever the default.
+  tc-o*, tc-ow-windows   (an office desktop, only when the admin's boot_menu.default is "other", P249 and P296) the
+                         PC's other systems
+Before P296 the stick and the desktop also had tool lines here (tc-m* Check, Install, Erase, Make a new stick, tc-l0
+Reset, tc-k* Remove); they are our own menu's lines now (thinclient-menu), and a refresh removes the old files.
 
 P265 (owner, 15 December 2026: "ok, agreed. add it to next update"): the menu shows only what applies to how the PC
 started. A stick: Thin Client, Install on this PC (keep Windows), Erase this PC and install the thin client only, Remove
@@ -64,6 +57,21 @@ desktop Windows' own copy) or "Reboot Into Firmware Interface". systemd-boot has
 (tc-ow-windows, the same Windows Boot Manager that systemd-boot's line started), written when the EFI partition holds
 \\EFI\\Microsoft\\Boot\\bootmgfw.efi. systemd-boot leaves out a line whose program is not there.
 
+P296 (owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update"): the menu that
+Space opens is our own program (thinclient-menu), which looks at the PC first and shows only the lines that apply
+(this replaces the lists of P265, P266 and the P274 update above, whose lines were systemd-boot's).
+systemd-boot cannot start an entry on Space (only 1 to 9 and an entry's own key do that; Type #1 entries have none),
+so Space shows systemd-boot's screen first, and it holds ONE line, which reads where the PC started from
+("Started from: USB stick" on a stick, "Started from: this PC (installed thin client)" on the PC's own disk). Enter on
+it starts the thin client's line; systemd-boot notes that its menu was shown (LoaderTimeMenuUSec), and the thin
+client then opens our menu in that same start (thinclient-menu-generator). With no key the line starts the thin client
+as before. While a new version or new boot files are on trial, their lines are there too (the same words; systemd-boot
+adds the versions), as the way back. The tool lines (Check, Install, Make a new stick, Reset, Remove) are no longer
+entries: our menu runs them in that same start (thinclient-install with the tool's mode), and starts Windows, Linux or
+the thin client installed on the PC once through the firmware (BootNext). A desktop's Windows and Linux lines stay off
+systemd-boot's screen too; they are written only when the admin's boot_menu.default is "other" (the PC starts Windows
+by default, P249), which needs the line.
+
 Written with AI assistance (Claude).
 """
 import os
@@ -82,15 +90,17 @@ NAME = re.compile(r'^tc-[a-z0-9]+(?:-[A-Za-z0-9]+)*$')
 COUNTED = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\+(?P<left>\d+)(?:-(?P<done>\d+))?\.conf$')
 PLAIN = re.compile(r'^(?P<id>tc-[a-z0-9-]+?(?:-[AB])?)\.conf$')
 TRIES = 2
+# P296: the one line systemd-boot shows on Space (the agreed words, owner, 18 December 2026)
+HEADING_STICK = 'Started from: USB stick'
+HEADING_DISK = 'Started from: this PC (installed thin client)'
 # The name of the thin client's lines (owner, 15 December 2026: "its not <company> until its enrolled"): always this,
 # whatever the image's brand or company. Replaces P206's brand name on the boot menus (10 December 2026).
 BOOT_NAME = 'Thin Client'
-# P235 follow-up (owner, 15 December 2026): back to the first start, the company removed (thinclient-install, reset)
-RESET_TITLE = 'Reset this thin client'
 # Keys a start adds to the command line; the rest is the version's own line (boot.tar's cmdline, or the running one).
 OWN_KEYS = ('panic', 'live-media', 'live-media-path', 'tc_slot', 'tc_boot', 'tc_loader', 'tc_mode', 'tc_route',
             'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd',
-            'tc_esp')   # P274: GRUB's ID of the EFI partition it started from, never carried into another menu
+            'tc_esp',   # P274: GRUB's ID of the EFI partition it started from, never carried into another menu
+            'tc_menu', 'tc_wait', 'tc_os')   # P296: our menu's marks, never carried into another line
 SDBOOT_MAGIC = b'.sdmagic'
 
 
@@ -122,99 +132,70 @@ def _efi_entry(title, path):
     return '\n'.join([MARK, f'title {title}', f'efi {path}']) + '\n'
 
 
-INSTALL_TITLE = 'Install on this PC (keep Windows)'                 # P265 (owner, 15 December 2026)
-ERASE_TITLE = 'Erase this PC and install the thin client only'      # P233
-REMOVE_TC_TITLE = 'Remove the thin client from this PC'             # P265
-MAKESTICK_TITLE = 'Make a new stick'                                # P226
-# P293 (owner, 17 December 2026); its words: owner, 18 December 2026
-CHECK_TITLE = 'Check PC compatibility to install Thin Client alongside your OS'
 CASES = ('stick', 'disk')                                           # P265: a stick, or the stick layout on a PC's disk
+
+
+def heading(case):
+    """P296: the words of the one line systemd-boot shows on Space."""
+    return HEADING_STICK if case == 'stick' else HEADING_DISK
 
 
 def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case='stick', installed_here=True,
                   others=None):
     """{entry id: (tries or 0, text)} for a stick. state is grubenv's (slot, trial, boot_trial); cmdline maps a slot to
     its version's own command line; versions maps a slot to its version. case (P265): 'stick' (a USB stick), or 'disk'
-    (the stick's layout on the PC's own disk, written by "Erase this PC and install the thin client only": the thin
-    client only, so no install, erase or remove lines). installed_here: the thin client is installed on the PC the
-    stick last started on; others: [(name, key)] of the other systems found on that PC. Only with both (the P274
-    update's menu change) does the stick show "Remove the thin client from this PC" and "Remove <system> from this
-    PC"."""
+    (the stick's layout on the PC's own disk). P296: only the lines that start the thin client, each called by where
+    the PC started from (heading); the tools are our own menu's (thinclient-menu). name,
+    installed_here and others are kept for the callers from before P296 and not used."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
+    title = heading(case)
 
-    def run(slot, boot, title):
+    def run(slot, boot):
         files = f'/{SLOT_DIR}/{slot}'
         options = (f'{cmdline.get(slot, "")} panic=10 live-media=/dev/disk/by-label/TC_{slot} tc_slot={slot} '
                    f'tc_boot={boot} tc_loader=sdboot').strip()
         return _entry(title, versions.get(slot, ''), f'{files}/vmlinuz', f'{files}/initrd.img', options)
 
-    def tool(mode, title):
-        files = f'/{SLOT_DIR}/{good}'
-        options = (f'{cmdline.get(good, "")} live-media=/dev/disk/by-label/TC_{good} tc_mode={mode} '
-                   'systemd.unit=thinclient-install.target vt.global_cursor_default=1').strip()
-        return _entry(title, '', f'{files}/vmlinuz', f'{files}/initrd.img', options)
-
-    out = {f'tc-z1-good-{good}': (0, run(good, 'current', name))}
+    out = {f'tc-z1-good-{good}': (0, run(good, 'current'))}
     if trial in ('A', 'B') and trial != good:
-        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', name))
+        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current'))
     if state.get('boot_trial'):   # no version: the good line beside it then shows its version, not the file name
-        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', name).replace(f'version {versions.get(good)}\n', '')
-                                     if versions.get(good) else run(good, 'next', name))
+        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next').replace(f'version {versions.get(good)}\n', '')
+                                     if versions.get(good) else run(good, 'next'))
     if grub_fallback:
-        out['tc-z0-grub'] = (0, _efi_entry(name, '/EFI/thinclient/grub/grubx64.efi'))
-    if case == 'stick':
-        out['tc-m5-check'] = (0, tool('check', CHECK_TITLE))   # P293: on the stick only
-        out['tc-m4-install'] = (0, tool('install', INSTALL_TITLE))
-        out['tc-m3-erase'] = (0, tool('erase', ERASE_TITLE))   # P233
-    out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
-    out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
-    if case == 'stick' and installed_here and others:   # the P274 update's menu change (owner, 16 December 2026)
-        out['tc-k1-removetc'] = (0, tool('remove', REMOVE_TC_TITLE))
-        for number, (system, key) in enumerate(others):
-            text = tool('remove', f'Remove {system} from this PC')
-            out[os_entry_id(number, key)] = (0, text.replace(' tc_mode=remove ', f' tc_mode=remove tc_os={key} '))
+        out['tc-z0-grub'] = (0, _efi_entry(title, '/EFI/thinclient/grub/grubx64.efi'))
     return out
 
 
-def os_entry_id(number, key):
-    """P266: the id of a "Remove <system> from this PC" line: the systems in the order found (Windows first; sorted
-    highest first, so the first gets 9), then the first 8 letters of the system partition's ID."""
-    return f"tc-k0-os{9 - min(number, 9)}-{re.sub(r'[^a-z0-9]', '', key.lower())[:8]}"
-
-
-def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None):
+def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None, wait=0):
     """{entry id: (tries or 0, text)} for an office desktop: on TC_DATA (systemd-boot's XBOOTLDR partition), each
-    slot a folder there (live/, live-b/), the system copied into memory (toram). others: no longer used (the P274
-    update's menu change, owner 16 December 2026: the "Remove" lines of P265 and P266 are on the stick's menu now)."""
+    slot a folder there (live/, live-b/), the system copied into memory (toram). P296: only the lines that start the
+    thin client, called "Started from: this PC (installed thin client)". wait: the
+    admin's boot_menu.seconds; when systemd-boot's screen shows for that long anyway, the line carries tc_wait= so a
+    menu that only timed out does not open ours. name and others are not used (kept for the callers); the tools are
+    our menu's (thinclient-menu)."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     folders = {'A': 'live', 'B': 'live-b'}
+    title = HEADING_DISK
+    waited = f' tc_wait={int(wait)}' if int(wait or 0) > 0 else ''
 
-    def run(slot, boot, title):
+    def run(slot, boot):
         folder = folders[slot]
         options = (f'{cmdline.get(slot, "")} toram panic=10 live-media=/dev/disk/by-uuid/{data_uuid} '
                    f'live-media-path=/{folder} tc_route=desktop tc_slot={slot} tc_data={data_uuid} tc_boot={boot} '
-                   'tc_loader=sdboot').strip()
+                   f'tc_loader=sdboot{waited}').strip()
         return _entry(title, versions.get(slot, ''), f'/{folder}/vmlinuz', f'/{folder}/initrd.img', options)
 
-    def tool(mode, title):   # P226: no tc_slot, so the slot helpers, the vault and the private network stay off
-        folder = folders[good]
-        options = (f'{cmdline.get(good, "")} toram live-media=/dev/disk/by-uuid/{data_uuid} '
-                   f'live-media-path=/{folder} tc_route=desktop tc_data={data_uuid} tc_mode={mode} '
-                   'systemd.unit=thinclient-install.target vt.global_cursor_default=1').strip()
-        return _entry(title, '', f'/{folder}/vmlinuz', f'/{folder}/initrd.img', options)
-
-    out = {f'tc-z1-good-{good}': (0, run(good, 'current', name))}
+    out = {f'tc-z1-good-{good}': (0, run(good, 'current'))}
     if trial in ('A', 'B') and trial != good:
-        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current', name))
+        out[f'tc-z2-trial-{trial}'] = (TRIES, run(trial, 'current'))
     if state.get('boot_trial'):   # no version: the good line beside it then shows its version, not the file name
-        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next', name).replace(f'version {versions.get(good)}\n', '')
-                                     if versions.get(good) else run(good, 'next', name))
-    out['tc-m0-makestick'] = (0, tool('makestick', MAKESTICK_TITLE))   # P226
-    out['tc-l0-reset'] = (0, tool('reset', RESET_TITLE))   # P235 follow-up (owner, 15 December 2026)
+        out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next').replace(f'version {versions.get(good)}\n', '')
+                                     if versions.get(good) else run(good, 'next'))
     return out
 
 
@@ -340,7 +321,9 @@ def main(argv):
       tcsdboot.py stick FOLDER VERSION NAME CMDLINE-FILE
       tcsdboot.py desktop FOLDER VERSION NAME CMDLINE-FILE   (with @DATA_UUID@ left for the installer)
 
-    A desktop's FOLDER also gets esp-entries/ (P249): Windows' line, for the PC's EFI partition (\\loader\\entries\\).
+    A desktop's FOLDER also gets esp-entries/ (P249), for the PC's EFI partition (\\loader\\entries\\): empty since P296
+    (owner, 18 December 2026: ONE line on systemd-boot's screen from the very first start; Windows is our menu's line,
+    and the running thin client writes Windows' own line only when the admin's boot_menu.default is "other").
     TC_MENU_SECONDS: the desktop's wait (default 0: hidden).
     """
     if len(argv) != 6 or argv[1] not in ('stick', 'desktop'):
@@ -356,9 +339,7 @@ def main(argv):
     else:
         entries = desktop_entries(state, {'A': cmdline}, name, '@DATA_UUID@', {'A': version})
         conf = loader_conf(int(os.environ.get('TC_MENU_SECONDS', '0')))
-        os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)
-        with open(os.path.join(folder, ESP_ENTRIES, WINDOWS_ID + '.conf'), 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(windows_entry())
+        os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)   # kept, empty: the installers copy what is in it
     os.makedirs(os.path.join(folder, ENTRIES), exist_ok=True)
     with open(os.path.join(folder, LOADER_CONF), 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(conf)

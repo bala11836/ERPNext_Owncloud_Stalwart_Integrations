@@ -47,15 +47,22 @@ Undo
 - Start Windows (choose "Windows" in the menu), then as administrator, from the TC_INSTALL drive:
   .\uninstall-thinclient.ps1
   It removes the boot entry, the task and the boot files, wipes TC_DATA (its files overwritten and deleted, then
-  Windows' cipher /w over its free space; a few minutes), deletes it and gives the space back to C:. If the wipe
-  fails it stops before deleting TC_DATA and says so: run it again, or tell IT.
+  Windows' cipher /w over its free space; a few minutes), deletes it and gives the space back to C:. A TC_DATA on
+  which BitLocker has started (also one locked after a restart), or one that cannot be read, is deleted without a
+  wipe; a wipe that fails is noted in C:\ProgramData\ThinClient\install-errors.log and TC_DATA is deleted all the same
+  (P296). If something else stops it, it says "The removal did not finish. Run it again to complete it."
 
 If something goes wrong
 - BitLocker asks for the recovery key: type it in. The script suspends BitLocker for one restart, but some PCs still ask.
 - The PC goes straight to Windows: Secure Boot may refuse the boot files. In the PC's firmware setup allow
   "Microsoft 3rd-party UEFI CA" (sometimes "Allow Microsoft UEFI CA"), or use a stick.
-- The setup stopped part-way (power cut, crash): start Windows and run .\uninstall-thinclient.ps1; it undoes only
-  what was made. If its note (C:\ProgramData\ThinClient\install.json) is empty or damaged, install.cmd says "An
-  earlier setup stopped part-way", lists what it left, and offers 1 Clean up and start again or 2 Remove it; the
-  uninstaller then removes what it finds on the disk (the damaged note is kept as install.json.damaged).
+- The setup stopped part-way (power cut, crash): run install.cmd again. It says "The thin client's setup on this PC
+  stopped part-way. It has to be removed before it can be set up again." and offers 1 Remove or 2 Cancel (P296).
+  Remove undoes only what was made; then run install.cmd again to set it up. This works also when its note
+  (C:\ProgramData\ThinClient\install.json) is empty or damaged (kept as install.json.damaged), and on a PC whose
+  Windows started its device encryption on the thin client's partition (deleted without a wipe; C:'s own BitLocker
+  is not changed).
+- Failures show one line: "It did not work. Nothing was changed." (with "Run install.cmd again, or tell IT."), "The
+  update did not finish. The thin client still starts its previous version.", or "The removal did not finish. Run it
+  again to complete it." The details are in C:\ProgramData\ThinClient\install-errors.log: send it to IT.
 - After a Windows update the PC starts Windows again: start Windows once; a task puts the thin client first again.

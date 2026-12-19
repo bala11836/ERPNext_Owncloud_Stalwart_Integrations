@@ -168,6 +168,29 @@ class TheNewStick(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_a_pcs_own_disk_gets_the_pc_disk_boot_screen_from_its_first_start(self):
+        # P296 (the virtual PC, 19 December 2026): erase-install's disk showed "Started from: USB stick" at its first
+        # start; the PC-disk heading and GRUB's tc_case are written with the disk now
+        disk = self.mod.efi_files(self.info, 'disk')['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', disk)
+        stick = self.mod.efi_files(self.info)['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: USB stick\n', stick)
+        self.assertEqual(self.mod.fresh_state('v9', 'disk')['tc_case'], 'disk')
+        self.assertNotIn('tc_case', self.mod.fresh_state('v9'))
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': False, 'tran': 'nvme'}]):
+            self.assertEqual(self.mod.target_case('/dev/nvme0n1'), 'disk')
+        with mock.patch.object(self.mod, 'block_devices', return_value=[{'rm': True, 'tran': 'usb'}]):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=OSError):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        with mock.patch.object(self.mod, 'block_devices', side_effect=self.mod.Refused('lsblk -J failed')):
+            self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        self.assertIn("for rel, blob in efi_files(info, case).items():", text)
+        self.assertIn("fresh_state(info['version'], case)", text)
+        erase = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
+        self.assertIn("ms.write_stick(dev['path'], info, src, code, case='disk')", erase)
+
     def test_its_efi_partition_is_build_stick_sh_s_with_the_new_line(self):
         files = self.mod.efi_files(self.info)
         self.assertEqual(files['EFI/BOOT/BOOTX64.EFI'], b'shim')
@@ -175,8 +198,7 @@ class TheNewStick(unittest.TestCase):
         self.assertEqual(files['EFI/debian/grub.cfg'], b'loader')
         self.assertEqual(files['EFI/thinclient/boot/current/menu.cfg'], b'menu')
         entries = sorted(n for n in files if n.startswith('loader/entries/'))
-        self.assertEqual(entries, ['loader/entries/tc-l0-reset.conf', 'loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m3-erase.conf', 'loader/entries/tc-m4-install.conf', 'loader/entries/tc-m5-check.conf',
-                                   'loader/entries/tc-z1-good-A.conf'])
+        self.assertEqual(entries, ['loader/entries/tc-z1-good-A.conf'], 'P296: the tools are our own menu\'s')
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
@@ -302,22 +324,18 @@ class TheSource(unittest.TestCase):
 
 class TheMenus(unittest.TestCase):
     def test_a_stick_and_a_desktop_offer_it_never_as_the_default_and_without_a_slot(self):
+        # P296 (owner, 18 December 2026): the last line of our own start menu in every case, run in that same start
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        for facts in (menu_tests.found(), menu_tests.found('disk'), menu_tests.found(installed=menu_tests.SETUP)):
+            self.assertEqual(menu.lines(facts)[-1], ('Make a new stick', ('tool', 'makestick')))
+        with mock.patch.object(menu, 'cmdline', return_value='boot=live tc_slot=A tc_menu=1'):
+            self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
-        line = stick['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=makestick systemd.unit=thinclient-install.target',
-                      line)
-        self.assertNotIn('tc_slot=', line)
-        desk = tcsdboot.desktop_entries({'slot': 'B', 'trial': 'A'}, {'B': 'boot=live'}, 'Unformat', 'ABCD-1234')
-        line = desk['tc-m0-makestick'][1]
-        self.assertIn('live-media=/dev/disk/by-uuid/ABCD-1234 live-media-path=/live-b tc_route=desktop '
-                      'tc_data=ABCD-1234 tc_mode=makestick', line, 'the good slot, never the trial')
-        self.assertNotIn('tc_slot=', line)
-        self.assertFalse(re.match(tcsdboot.DEFAULT.replace('*', '.*'), 'tc-m0-makestick'))
-        grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
-        body = grub.split('menuentry "Make a new stick"')[1].split('\n}')[0]
-        self.assertIn('live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ tc_mode=makestick', body)
-        self.assertNotIn('tc_slot', body)
-        self.assertLess(grub.index('menuentry "@NAME@"'), grub.index('menuentry "Make a new stick"'))
+        self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
+            self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / name).read_text(encoding='utf-8'), name)
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
@@ -620,6 +638,51 @@ class TheAgreedScreens(unittest.TestCase):
         self.assertFalse(self.mod.start_known(self.src, {'result': 'by-name', 'reason': 'the loader named no partition'}))
         self.assertFalse(self.mod.start_known(self.src, self.mod.own_device(os.path.join(folder, 'missing'))))
 
+    def test_each_look_logs_every_disk_and_why_it_was_not_offered(self):
+        """P296 (18 December 2026, the old PC): a stick plugged in before the menu choice was never offered and the log
+        could not say why. Each look now logs every disk, how it is connected and why it was or was not offered; an
+        Enter with nothing changed adds no lines. Nothing of it reaches the screen."""
+        early = dict(disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B']), vendor='SanDisk', model='Cruzer',
+                     serial='OLD1')
+        self.assertEqual(self.screens(['', '', '', 'q', 'q'], [[self.started_stick, self.own, early]]), 1)
+        looks = [n for n in self.notes if n.startswith('look:')]
+        self.assertEqual(len(looks), 1, 'the same look twice is logged once')
+        text = looks[0]
+        self.assertIn('0 offered, 0 too small, 3 not shown', text)
+        self.assertIn('/dev/sdb', text)
+        self.assertIn('[usb, removable, thin-client stick]: a thin-client stick that was in at the start', text)
+        self.assertIn('/dev/sda', text)
+        self.assertIn('never written', text)
+        self.assertIn('[nvme, fixed]: not a removable (USB) disk', text)
+        self.assertNotIn('in at the start', self.shown())
+        self.assertNotIn('/dev/', self.shown())
+
+    def test_a_changed_look_is_logged_again(self):
+        self.screens(['', '', '', 'q', 'q'], [[self.started_stick], [self.started_stick],
+                                              [self.started_stick, self.new], [self.started_stick, self.new]])
+        looks = [n for n in self.notes if n.startswith('look:')]
+        self.assertEqual(len(looks), 2)
+        self.assertIn('1 offered', looks[1])
+        self.assertIn('/dev/sdb', looks[1])
+
+    def test_the_start_facts_say_which_disk_the_system_runs_from_and_how_it_is_connected(self):
+        """A BIOS that starts a USB stick plugged in at power-on instead of the PC's own disk shows in the log: the
+        system then runs from a removable USB disk."""
+        line = 'boot=live tc_mode=makestick tc_loader=grub-pc tc_esp=0000aaaa-0000-0000-0000-000000000001'
+        note = {'result': 'own', 'disk': 'sdb', 'loader': 'grub'}
+        usb = dict(disk('/dev/sdb', children=['TC_EFI', 'TC_A', 'TC_B']), serial='STK')
+        src = dict(self.src, disk='/dev/sdb')
+        text = self.mod.start_facts(src, {'/dev/sdb'}, {'/dev/sda', '/dev/sdb'}, note=note, line=line,
+                                    devices=[self.own, usb])
+        self.assertIn('loader=grub-pc tc_esp given', text)
+        self.assertIn('own-device: disk=sdb loader=grub result=own', text)
+        self.assertIn('runs from: /dev/sdb', text)
+        self.assertIn('[usb, removable, thin-client stick]', text)
+        self.assertIn('in at the start: /dev/sda, /dev/sdb', text)
+        none = self.mod.start_facts(self.src, set(), set(), note={}, line='boot=live', devices=[])
+        self.assertIn('own-device: no note', none)
+        self.assertIn('no tc_esp', none)
+
     def test_too_small(self):
         small = dict(self.new, size=4 * GB + 10)
         self.assertEqual(self.screens(['', 'q', 'q'], [[self.started_stick, small]]), 1)
@@ -726,3 +789,97 @@ class TheKernelRestartNeedsNoCodec(unittest.TestCase):
         with mock.patch.object(mod.os, 'open', fake_open), mock.patch.object(mod.time, 'sleep'):
             mod.kernel_restart()
         self.assertEqual(len(tried), 3)
+
+
+class TheNodesComeBack(unittest.TestCase):
+    """P296 (19 December 2026): "Erase this PC and install the thin client only" on a virtual PC's NVMe disk stopped with
+    "/dev/nvme0n1p2 could not be mounted: ... Can't lookup blockdev": writing the start code into the disk's first
+    sector makes udev re-read it, and the partitions' nodes go away for a moment. The write waits for them after every
+    change, and a mount that finds no node waits and tries again."""
+
+    def setUp(self):
+        self.mod = load('boot=live tc_mode=makestick\n')
+        self.calls = []
+
+        def fake_run(command, *args, **kwargs):
+            self.calls.append(list(command))
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        patch = mock.patch.object(self.mod.subprocess, 'run', fake_run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.mod.time, 'sleep', lambda s: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_waits_for_every_node_and_settles_udev(self):
+        answers = iter([False, False, True, True, True])   # p2 away twice, then both there
+        with mock.patch.object(self.mod, 'is_block', lambda d: next(answers)):
+            self.assertTrue(self.mod.wait_nodes(['/dev/nvme0n1p1', '/dev/nvme0n1p2']))
+        self.assertGreaterEqual(self.calls.count(['udevadm', 'settle']), 2)
+
+    def test_it_gives_up_after_a_bounded_wait(self):
+        with mock.patch.object(self.mod, 'is_block', lambda d: d != '/dev/nvme0n1p2'):
+            with self.assertRaises(self.mod.Refused) as caught:
+                self.mod.wait_nodes(['/dev/nvme0n1p1', '/dev/nvme0n1p2'], tries=3)
+        self.assertIn('/dev/nvme0n1p2', str(caught.exception))
+        self.assertEqual(self.calls.count(['udevadm', 'settle']), 3)
+
+    def test_a_mount_that_found_no_node_is_tried_again(self):
+        results = iter([mock.Mock(returncode=32, stdout='', stderr="mount: fsconfig() failed: /dev/nvme0n1p2: Can't lookup blockdev."),
+                        mock.Mock(returncode=0, stdout='', stderr='')])
+        mounts = []
+
+        def fake_run(command, *args, **kwargs):
+            if command[0] == 'mount':
+                mounts.append(command)
+                return next(results)
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        waited = []
+        with mock.patch.object(self.mod.subprocess, 'run', fake_run), \
+                mock.patch.object(self.mod, 'is_block', lambda d: True), \
+                mock.patch.object(self.mod, 'wait_nodes', lambda devices: waited.append(list(devices))):
+            with self.mod.mounted_dev('/dev/nvme0n1p2', rw=True):
+                pass
+        self.assertEqual(len(mounts), 2)
+        self.assertEqual(waited, [['/dev/nvme0n1p2']])
+
+    def test_another_mount_error_is_not_retried(self):
+        mounts = []
+
+        def fake_run(command, *args, **kwargs):
+            if command[0] == 'mount':
+                mounts.append(command)
+                return mock.Mock(returncode=32, stdout='', stderr='mount: wrong fs type, bad option, bad superblock')
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        with mock.patch.object(self.mod.subprocess, 'run', fake_run), mock.patch.object(self.mod, 'is_block', lambda d: True):
+            with self.assertRaises(self.mod.Refused):
+                with self.mod.mounted_dev('/dev/sdb2'):
+                    pass
+        self.assertEqual(len(mounts), 1)
+
+    def test_the_write_waits_after_each_change_and_releases_the_disk_first(self):
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        write = text[text.index('def write_stick('):text.index('# ---------- the note for the support report')]
+        self.assertLess(write.index('release(disk)'), write.index("run(['wipefs', '-a', child['path']]"))
+        self.assertLess(write.index('os.pwrite(fd, code, 0)'), write.index('wait_nodes(parts.values())'))
+        self.assertLess(write.index('wait_nodes(parts.values())'), write.index("step('Writing the system (a few minutes)...')"))
+        self.assertGreater(write.rindex('wait_nodes(parts.values())'), write.index("run(['sgdisk', '-A', '6:set:60', disk])"))
+        reread = text[text.index('def reread('):text.index('def release(')]
+        self.assertIn('is_block(p)', reread, 'the nodes are block devices, not only names')
+
+    def test_release_unmounts_and_switches_swap_off(self):
+        dev = {'path': '/dev/nvme0n1', 'children': [
+            {'path': '/dev/nvme0n1p1', 'fstype': 'vfat', 'mountpoints': ['/boot/efi']},
+            {'path': '/dev/nvme0n1p2', 'fstype': 'swap', 'mountpoints': ['[SWAP]']},
+            {'path': '/dev/nvme0n1p3', 'fstype': 'ntfs', 'mountpoints': [None]}]}
+        ran = []
+        with mock.patch.object(self.mod, 'block_devices', lambda disk: [dev]), \
+                mock.patch.object(self.mod, 'run', lambda command, check=True: ran.append(command)):
+            self.mod.release('/dev/nvme0n1')
+        self.assertIn(['umount', '/boot/efi'], ran)
+        self.assertIn(['swapoff', '/dev/nvme0n1p2'], ran)
+        self.assertNotIn(['umount', '[SWAP]'], ran)
+
+    def test_partitions_are_named_by_the_kernel_never_by_adding_a_number(self):
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        self.assertNotRegex(text, r"f'\{disk\}p?\{")   # nvme0n1p2, mmcblk0p2: sysfs names them (partitions())

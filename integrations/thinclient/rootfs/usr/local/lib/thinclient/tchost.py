@@ -60,6 +60,7 @@ import os
 import re
 import socket
 import struct
+import subprocess
 import time
 import uuid
 
@@ -77,6 +78,12 @@ WAYLAND_DISPLAY = 'wayland-1'
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 MEMINFO = os.environ.get('THINCLIENT_MEMINFO', '/proc/meminfo')
 KVM = os.environ.get('THINCLIENT_KVM', '/dev/kvm')
+CPUINFO = os.environ.get('THINCLIENT_CPUINFO', '/proc/cpuinfo')
+KVM_MODULES = {'vmx': 'kvm_intel', 'svm': 'kvm_amd'}   # the processor's flag and the module that makes /dev/kvm
+KVM_MODPROBE_SECONDS = 20     # loading the module may take at most this
+KVM_SETTLE_SECONDS = 10       # then udev is given at most this to finish what is queued (it ends at once with /dev/kvm)
+KVM_WAIT_SECONDS = 5          # then /dev/kvm is looked for this long, every KVM_WAIT_STEP
+KVM_WAIT_STEP = 0.25
 QEMU = os.environ.get('THINCLIENT_QEMU', '/usr/bin/qemu-system-x86_64')
 SYS_DRM = os.environ.get('THINCLIENT_SYS_DRM', '/sys/class/drm')
 SYS_INPUT = os.environ.get('THINCLIENT_SYS_INPUT', '/sys/class/input')
@@ -113,6 +120,15 @@ DESK_USER = 'tcdesk{}'
 AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
 BT_PORT = 'in.unformat.bt'        # the desk's Bluetooth channel (tcbt.PORT): the PC's controller, while lent to it
 BLUETOOTH_ASKS = ('want', 'done')   # what a desk may say about the shared Bluetooth
+# P295 (owner, 18 December 2026: "approval per desk is not necessary"): a desk asks its host for its private-network
+# key ({"join": "want"}) and, on a Universal Client, for the PC's enrolment ({"enrol": "want"}); the host answers on the
+# same channel. The host gets the key from the desks' keys service (thinclient_desks.py) through the sign-in gate.
+DESK_ASKS = ('join', 'enrol')
+DESK_KEYS_PORT = 8088             # the sign-in gate's port for the desks' keys (integrations/headscale, policy.hujson)
+DESK_KEYS_TIMEOUT = 20            # seconds for one ask to the service
+DESK_SYNC_SECONDS = 3600          # the host tells the service which desks it has at every join and this often
+DESK_SYNC_RETRY_SECONDS = 15      # not reached (the private network just came up): tried again after this
+DESK_SYNC_TRIES = 12              # at most this many tries after a join (about 3 minutes)
 TABLE = 'thinclient_host'
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
@@ -375,6 +391,53 @@ def desk_cpus(cpu_threads, desk):
     else:
         share = cpu_threads // 4
     return max(2 if cpu_threads >= 2 else 1, min(cpu_threads, share))
+
+
+def cpu_virtualization(cpuinfo=None):
+    """'vmx' (Intel), 'svm' (AMD) or '' : what the processor says it has (the firmware may still have switched it off)."""
+    text = _read(CPUINFO) if cpuinfo is None else cpuinfo
+    found = re.search(r'\b(vmx|svm)\b', text)
+    return found.group(1) if found else ''
+
+
+def _kvm_run(command, timeout):
+    """The command's exit code; None when it could not be run or did not end in time."""
+    try:
+        return subprocess.run(command, capture_output=True, timeout=timeout).returncode
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def kvm_present(cpuinfo=None, exists=None, run=None, sleep=time.sleep, clock=time.monotonic):
+    """True when this PC has virtualization now (/dev/kvm). The one check for thinclient-host mode and
+    thinclient-check-pc, so the two cannot disagree. Found on the virtual PC, 19 December 2026: at a slow start the
+    mode was decided before kvm_intel had loaded, and a PC that can run two desks started with one. So "no" is said
+    only after the module had its chance:
+      - /dev/kvm is there: yes, at once;
+      - the processor has neither vmx nor svm: no, at once (nothing to wait for);
+      - otherwise its module is loaded (modprobe, at most KVM_MODPROBE_SECONDS). When the kernel refuses it (switched
+        off in the firmware, or no such module) /dev/kvm cannot come: no, at once;
+      - when it loaded, or modprobe could not be run or did not end: udev is given KVM_SETTLE_SECONDS, then /dev/kvm
+        is looked for during KVM_WAIT_SECONDS."""
+    exists = exists or (lambda: os.path.exists(KVM))
+    run = run or _kvm_run
+    if exists():
+        return True
+    flag = cpu_virtualization(cpuinfo)
+    if not flag:
+        return False
+    loaded = run(['modprobe', '-q', KVM_MODULES[flag]], KVM_MODPROBE_SECONDS)
+    if exists():
+        return True
+    if loaded not in (0, None):
+        return False
+    run(['udevadm', 'settle', f'--timeout={KVM_SETTLE_SECONDS}', f'--exit-if-exists={KVM}'], KVM_SETTLE_SECONDS + 5)
+    end = clock() + KVM_WAIT_SECONDS
+    while not exists():
+        if clock() >= end:
+            return False
+        sleep(KVM_WAIT_STEP)
+    return True
 
 
 def decide(cfg, facts):
@@ -892,8 +955,8 @@ def prompt_for(seats, devices):
 def parse_agent_line(line, desk):
     """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
     its first page is up (ready), that it is shutting down by itself (stopping), that its sign-in page wants the PC's
-    Bluetooth or is done with it (bluetooth: want, done). Nothing else: the host has its own settings and update
-    address."""
+    Bluetooth or is done with it (bluetooth: want, done), that it needs its private-network key or the PC's enrolment
+    (join, enrol: want; P295). Nothing else: the host has its own settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -909,6 +972,8 @@ def parse_agent_line(line, desk):
         return 'stopping', True
     if kind == 'bluetooth' and value in BLUETOOTH_ASKS:
         return 'bluetooth', value
+    if kind in DESK_ASKS and value == 'want':     # P295: the desk's key, or the PC's enrolment
+        return kind, 'want'
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''

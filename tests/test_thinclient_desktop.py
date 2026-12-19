@@ -17,6 +17,8 @@ sys.path.insert(0, str(MODULE))
 import thinclient as tc  # noqa: E402
 sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
 import tcsdboot  # noqa: E402
+# pwsh on the GitHub runners; Windows PowerShell 5.1 on a Windows laptop (the version install.cmd runs).
+POWERSHELL = shutil.which('pwsh') or (shutil.which('powershell') if sys.platform == 'win32' else None)
 
 
 class Bundle(unittest.TestCase):
@@ -41,7 +43,7 @@ class Bundle(unittest.TestCase):
         self.assertIn("'^([Bb][Oo][Oo][Tt]|[Mm]icrosoft|thinclient|debian)$'", cfg, 'our own files and the fallback copy')
         self.assertIn('"$tclabel" != TC_EFI -a "$tclabel" != TC_INSTALL', cfg, "a stick's partitions are left out")
         self.assertIn('{ set root=$2; chainloader $3 }', cfg)
-        self.assertLess(cfg.index('menuentry "@NAME@"'), cfg.index('menuentry "Windows"'))
+        self.assertLess(cfg.index('menuentry "$tcstarted"'), cfg.index('menuentry "Windows"'))
 
     def test_the_wait_and_the_default_line_come_from_the_signed_settings(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
@@ -49,7 +51,7 @@ class Bundle(unittest.TestCase):
         # P249: menu_wait first; menu_seconds (written for menus from before P249) only without it
         self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait\nelif [ -n "$menu_seconds" ]; then '
                       'set timeout=$menu_seconds; fi', cfg)
-        self.assertIn('menuentry "@NAME@" --id thinclient {', cfg)
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)   # P296: the line, a submenu
         self.assertEqual(cfg.count('--id tc-other'), 2, 'only the first other system can be the default')
         self.assertIn('if [ "$menu_default" = other ]; then', cfg)
         self.assertIn('-z "$trial"', cfg.split('if [ "$menu_default" = other ]')[1], 'never while a trial is pending')
@@ -57,10 +59,12 @@ class Bundle(unittest.TestCase):
     def test_the_boot_name_is_thin_client_everywhere_a_person_sees_it(self):
         # P206 (owner, 10 December 2026) named the boot by the deployment's brand; replaced 15 December 2026 (owner:
         # "its not <company> until its enrolled"): always "Thin Client", whatever the profile says
-        for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
-            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
-            self.assertRegex(cfg, r'menuentry "@NAME@" (--id thinclient )?\{')
-            self.assertNotIn('menuentry "Thin client', cfg)
+        # P296 (owner, 18 December 2026): both GRUB menus' line says where the PC started from instead
+        cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)
+        self.assertNotIn('menuentry "Thin client', cfg)
+        stick_cfg = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
+        self.assertIn('submenu "$tctitle" --hotkey " " {', stick_cfg)
         desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
         self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')
@@ -151,14 +155,15 @@ exit $bad
 
 
 class Windows(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell (pwsh) is not installed here; GitHub runners have it')
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
     def test_scripts_parse(self):
         # A text check cannot see that "$version:" is a drive-qualified variable (10 December 2026): parse for real.
         scripts = [str(p) for p in sorted(WIN.glob('*.ps1'))]
         with tempfile.TemporaryDirectory() as tmp:
             check = Path(tmp) / 'parse.ps1'
             check.write_text(PARSE, encoding='utf-8')
-            run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(check), *scripts],
+            run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                                  str(check), *scripts],
                                  capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
@@ -210,7 +215,7 @@ $out -join '|'
         self.assertIn("path '\\EFI\\thinclient\\shimx64.efi'", self.install)
         self.assertIn("displayorder $guid /addfirst", self.install)
         self.assertIn('Register-ScheduledTask -TaskName $taskName', self.install, 'a Windows update reordering is undone')
-        self.assertIn('-NoDefaultDriveLetter $true', self.install)
+        self.assertIn('@{ NoDefaultDriveLetter = $true }', self.install)
 
     def test_the_menu_gets_the_partitions_id_and_the_boot_state(self):
         self.assertIn("Write-Menu \"$e\\EFI\\debian\\grub.cfg\" $uuid", self.install)
@@ -223,8 +228,9 @@ $out -join '|'
         # Owner, 10 December 2026: "allow upgrading to the new image if it already has earlier efi image".
         self.assertNotIn('Run uninstall-thinclient.ps1 first."', self.install.split('$upgrade = $null')[1][:300])
         up = self.install[self.install.index('if ($upgrade) {'):self.install.index('$need = $system + 160MB')]
-        self.assertIn("if ($was -ne 'done' -and -not $regrowing) { throw", self.install,
-                      'a part-way setup is still undone first (a larger TC_DATA being made is picked up)')
+        # P296: a part-way setup (a larger TC_DATA being made is picked up by Upgrade) gets only Remove or Cancel
+        self.assertIn("if (([string]$was) -ne 'done' -and ([string]$was) -notlike 'regrow-*') {", self.install)
+        self.assertNotIn("$was -ne 'done' -and -not $regrowing) { throw", self.install)
         self.assertIn("$idle = if ($good -eq 'A') { 'B' } else { 'A' }", up)
         self.assertIn("$dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }", up)
         self.assertIn("-ne 'TC_DATA'", up, 'only our own partition is written to')
@@ -235,7 +241,7 @@ $out -join '|'
         # the trial is written last: until then the PC starts the version it had
         self.assertGreater(up.index("$boot['trial'] = $idle"), up.index('Write-Menu'))
         self.assertGreater(up.index("$boot['trial'] = $idle"), up.index("Copy-Item (Join-Path $here 'live\\*')"))
-        self.assertIn("-IsHidden $true", up, 'the partition is hidden again')
+        self.assertIn("Hide-TcData $part", up, 'the partition is hidden again')
 
     def test_uninstall_undoes_everything(self):
         for step in ('bcdedit /delete', 'Unregister-ScheduledTask', 'EFI\\thinclient', 'Remove-Partition',
@@ -353,10 +359,10 @@ class Linux(unittest.TestCase):
                 self.assertNotRegex(text, r'(?m)^\s*' + re.escape(change), change + ' is called without run')
 
     def test_refuses_without_root_uefi_or_a_complete_bundle(self):
-        self.assertIn('[ "$(id -u)" -eq 0 ] || fail', self.install)
+        self.assertIn('[ "$(id -u)" -eq 0 ] || { say \'Run as root: sudo bash linux/install-thinclient.sh\'; exit 1; }', self.install)
         self.assertIn('[ -d /sys/firmware/efi ] || fail', self.install)
         self.assertIn('Missing from the bundle', self.install)
-        self.assertIn('[ "$(id -u)" -eq 0 ] || die', self.uninstall)
+        self.assertIn('[ "$(id -u)" -eq 0 ] || { say \'Run as root: sudo bash uninstall-thinclient.sh\'; shown=1; exit 1; }', self.uninstall)
         checks = self.install.index('# ---- 1. checks')
         self.assertLess(checks, self.install.index('save_record\nrun cp'), 'the checks come before the first record')
 
@@ -414,8 +420,6 @@ class Linux(unittest.TestCase):
 def ps_function(text, name):
     return re.search(r'(?ms)^function ' + re.escape(name) + r'\b.*?^\}$', text).group(0)
 
-
-POWERSHELL = shutil.which('pwsh') or (shutil.which('powershell') if sys.platform == 'win32' else None)
 
 
 class RecordFields(unittest.TestCase):
@@ -479,31 +483,28 @@ class DamagedRecord(unittest.TestCase):
         self.assertEqual(ps_function(self.install, 'Read-Record'), ps_function(self.uninstall, 'Read-Record'),
                          'one way of reading the record')
 
-    def test_the_installer_offers_clean_up_and_start_again_or_remove(self):
+    def test_the_installer_offers_only_remove_or_cancel(self):
+        # P296 (owner, 18 December 2026): the same one screen as a part-way record; "Clean up and start again" is gone.
         part = self.install[self.install.index('if ($damaged) {'):self.install.index('} elseif (Test-Path $state) {')]
-        for text in ("Say 'An earlier setup stopped part-way. It left on this PC:'",
-                     "Say '  1. Clean up and start again'",
-                     "Say '  2. Remove it (the PC starts Windows as before)'",
-                     "'Type 1 or 2, or press Enter to stop'",
-                     "Say 'Stopped. Nothing was changed.'",
-                     "Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'",
-                     "Say 'Cleaned up. Setting up the thin client again.'",
+        for text in ("Say 'An earlier setup stopped before it changed anything. Setting up the thin client again.'",
+                     "if (-not (Ask-PartWay)) { return }",
                      "Say 'Done. What the earlier setup left is removed. The PC starts Windows as before.'",
-                     "Say 'The clean-up did not finish. Nothing more was changed. Run install.cmd again, or tell IT.'",
-                     "-Survey"):
+                     "-Survey -FromInstaller"):
             self.assertIn(text, part)
+        for gone in ("Say '  1. Clean up and start again'", 'function Leftover-Words', 'Cleaned up. Setting up'):
+            self.assertNotIn(gone, self.install)
         self.assertNotIn('throw', part, 'no PowerShell error on the screen')
         self.assertLess(self.install.index('if ($damaged) {'), self.install.index('try { $secureBoot = Confirm-SecureBootUEFI }'))
 
     def test_the_uninstaller_finds_what_was_left_when_the_record_is_damaged(self):
-        self.assertIn('param([switch]$Survey)', self.uninstall)
+        self.assertIn('param([switch]$Survey, [switch]$FromInstaller)', self.uninstall)
         self.assertIn('if ($Survey) { return Find-Leftovers }', self.uninstall)
         self.assertIn('$s = Find-Leftovers', self.uninstall)
         self.assertLess(self.uninstall.index('$s = Read-Record $state'), self.uninstall.index('$s = Find-Leftovers'))
 
     @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
     def test_empty_truncated_and_valid_records(self):
-        check = ps_function(self.install, 'Read-Record') + '\n' + ps_function(self.install, 'Leftover-Words') + r"""
+        check = ps_function(self.install, 'Read-Record') + r"""
 $dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
 New-Item -ItemType Directory $dir | Out-Null
 $out = @()
@@ -517,7 +518,6 @@ foreach ($body in @('', '   ', '{"stage": "started", "disk": 0, "c_size', 'null'
 $out += $(if (Read-Record (Join-Path $dir 'missing.json')) { 'ok' } else { 'none' })
 Remove-Item -Recurse -Force $dir
 $out -join '|'
-(Leftover-Words @('partition|4', 'shrunk|2', 'efi|', 'entry|')) -join '|'
 """
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'check.ps1'
@@ -527,8 +527,6 @@ $out -join '|'
         self.assertEqual(run.returncode, 0, run.stderr)
         lines = run.stdout.strip().splitlines()
         self.assertEqual(lines[0], 'none|none|none|none|none|none|ok:shrunk|none')
-        self.assertEqual(lines[1], "  - the thin client's partition (4 GB)|  - 2 GB taken from C:|  - its start files|"
-                                   "  - its entry in the PC's start list")
 
     @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
     def test_the_survey_finds_only_what_is_ours(self):
@@ -575,3 +573,643 @@ $r = Find-Leftovers
         self.assertEqual(lines[0], 'entry|1100|5095|{11111111-2222-3333-4444-555555555555}|partition|4,efi|,entry|')
         self.assertEqual(lines[1], 'shrunk||5096||shrunk|4', 'a partition that is not ours is never counted')
         self.assertEqual(lines[2], 'started|1000|0', 'free room larger than a setup takes is not ours: C: stays')
+
+
+# P296 (owner, 18 December 2026): the Windows installer and uninstaller run for real, from copies in a temporary folder,
+# with every command that would touch a disk, a boot entry, BitLocker, the registry or a scheduled task replaced by a
+# function (PowerShell prefers a function to a cmdlet or a program of the same name). The drive letter TC_DATA or the
+# EFI partition gets is a subst letter on a temporary folder (a mapping for the user, removed at the end; no disk is
+# involved), so the scripts read, write, wipe and delete real files there. The test process is not elevated, so a
+# disk command that a fake missed would be refused by Windows. Windows only: subst and the held-file case.
+FAKES = r"""
+$MB = 1048576
+$global:Calls = [System.Collections.ArrayList]@()
+function Fake($t) { [void]$global:Calls.Add([string]$t) }
+# A drive letter for a folder (subst: a mapping for this user, no disk is involved), so .NET's file calls see it too.
+$global:Mapped = [System.Collections.ArrayList]@()
+function Map-Letter($l, $folder) { & subst.exe "$($l):" $folder | Out-Null; [void]$global:Mapped.Add($l) }
+function Unmap-Letter($l) { if ($global:Mapped -contains $l) { & subst.exe "$($l):" /D | Out-Null; $global:Mapped.Remove($l) } }
+# P296 (19 December 2026): the scripts must never name a partition by Windows' number (a Windows 11 PC lost C: that
+# way): every fake that changes a partition takes the partition object only, and refuses a number. The fakes log the
+# partition's name (ESP, MSR, C, TC, Recovery), not its number.
+function Get-Partition { param($DriveLetter, $DiskNumber, $PartitionNumber, $ErrorAction)
+  if ($DriveLetter) { if ($global:TF.cFails) { throw 'fake: C: could not be read' }; return $global:TF.c }
+  if ($PartitionNumber) { Fake "BY-NUMBER Get-Partition $PartitionNumber"; return @($global:TF.parts | Where-Object { $_.PartitionNumber -eq $PartitionNumber }) }
+  @($global:TF.parts) }
+function No-Number($n) { if ($null -ne $n) { Fake "BY-NUMBER $n"; throw "fake: a partition was named by its number ($n)" } }
+function Set-Partition { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $IsHidden, $GptType, $NoDefaultDriveLetter)
+  process {
+    No-Number $PartitionNumber
+    $p = $InputObject
+    if ($null -ne $NoDefaultDriveLetter) { Fake "nodefault $($p.Name)"; $p.NoDefaultDriveLetter = [bool]$NoDefaultDriveLetter }
+    if ($null -ne $IsHidden) { Fake "hidden $($p.Name) $IsHidden"; $p.IsHidden = [bool]$IsHidden
+      if ($global:TF.hideBug) { foreach ($q in $global:TF.parts) { if ($q.Name -eq 'Recovery') { $q.Guid = $p.Guid } } } }
+    if ($GptType) {
+      Fake "type $($p.Name) $GptType"; $p.GptType = $GptType
+      # What the Windows 11 virtual PC showed: the change also landed on the Recovery partition's entry.
+      if ($global:TF.typeBug) { foreach ($q in $global:TF.parts) { if ($q.Name -eq 'Recovery') { $q.Guid = $p.Guid } } }
+    } } }
+# diskpart: "select partition N" is Windows' number; "detail partition" reports its byte offset; "set id" changes its
+# type alone. diskpartMisnumber: its partition N is another partition than Windows' N (it must then change nothing).
+function diskpart.exe {
+  $lines = [IO.File]::ReadAllLines($args[1]); $sel = $null; $out = @()
+  foreach ($l in $lines) {
+    if ($l -match '^select partition (\d+)$') {
+      $n = [int]$Matches[1]
+      if ($global:TF.diskpartMisnumber) { $n = if ($n -eq 4) { 5 } elseif ($n -eq 5) { 4 } else { $n } }
+      $sel = @($global:TF.parts | Where-Object { $_.PartitionNumber -eq $n })[0]; $out += "Partition $n is now the selected partition." }
+    elseif ($l -eq 'detail partition') { $out += "Partition $($sel.PartitionNumber)"; $out += "Type    : $($sel.GptType.Trim('{}'))"
+      $v = [uint64]0; if ($sel.NoDefaultDriveLetter) { $v += [uint64]9223372036854775808 }; if ($sel.IsHidden) { $v += [uint64]4611686018427387904 }
+      $out += ('Attrib  : 0X{0:X16}' -f $v); $out += "Offset in Bytes: $($sel.Offset)" }
+    elseif ($l -match '^set id=(\S+) override$') { Fake "diskpart set id $($sel.Name) $($Matches[1])"; $sel.GptType = '{' + $Matches[1] + '}'
+      $sel.NoDefaultDriveLetter = $false }   # as on the Windows 11 virtual PC (19 December 2026)
+    elseif ($l -eq 'delete partition override') {
+      if ($global:TF.diskpartDeleteFails) { $global:LASTEXITCODE = 2; return @('Virtual Disk Service error:', 'The volume is in use.') }
+      Fake "diskpart delete $($sel.Name)"; $global:TF.parts = @($global:TF.parts | Where-Object { $_ -ne $sel }) }
+    elseif ($l -match '^gpt attributes=0x([0-9A-F]{16})$') { Fake "diskpart attributes $($sel.Name) $($Matches[1])"
+      $v = [Convert]::ToUInt64($Matches[1], 16)
+      $sel.NoDefaultDriveLetter = [bool]($v -band [uint64]9223372036854775808); $sel.IsHidden = [bool]($v -band [uint64]4611686018427387904) }
+  }
+  $global:LASTEXITCODE = 0; $out }
+function Update-Disk { param($Number, $ErrorAction) }
+# As on Windows: a hidden partition has no volume Windows can name; a mounted one has its own label.
+function Get-Volume { param($Partition, $DriveLetter, $ErrorAction)
+  if ($DriveLetter) {
+    $m = $global:TF.mounted["$DriveLetter"]
+    if (-not $m) { $m = @($global:TF.parts | Where-Object { @($_.AccessPaths) -contains "$($DriveLetter):\" })[0] }
+    # A volume BitLocker has locked: Windows shows its letter, no file system, size 0.
+    if ($m -and $m.Locked) { return [pscustomobject]@{ FileSystemLabel = ''; FileSystem = ''; Size = 0; SizeRemaining = 0 } }
+    $label = if ($m) { $m.Label } else { 'TC_DATA' }
+    return [pscustomobject]@{ FileSystemLabel = $label; FileSystem = $(if ($label) { 'FAT32' } else { '' }); Size = 4095 * $MB; SizeRemaining = 4000 * $MB } }
+  if ($Partition.IsHidden) { return $null }
+  [pscustomobject]@{ FileSystemLabel = $Partition.Label } }
+function Add-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
+  process { No-Number $PartitionNumber
+            if (@($InputObject.AccessPaths | Where-Object { $_ -match '^[A-Z]:\\$' }).Count) { throw 'fake: Cannot assign multiple drive letters to a partition.' }
+            Fake "mount $($InputObject.Name)"; $global:TF.mounted[$AccessPath.Substring(0, 1)] = $InputObject
+            $InputObject.AccessPaths = @(@($InputObject.AccessPaths) + $AccessPath | Where-Object { $_ })
+            if (-not $InputObject.DriveLetter) { $InputObject.DriveLetter = $AccessPath.Substring(0, 1) }
+            Map-Letter $AccessPath.Substring(0, 1) $global:TF.data } }
+function Remove-PartitionAccessPath { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, $AccessPath)
+  process {
+    No-Number $PartitionNumber
+    if ($global:TF.letterRemoveFails -and $AccessPath -eq 'T:\') { throw 'fake: the access path could not be removed' }
+    Fake "unmount $($InputObject.Name) $($AccessPath.Substring(0, 1))"
+    $InputObject.AccessPaths = @(@($InputObject.AccessPaths) | Where-Object { $_ -and $_ -ne $AccessPath })
+    $InputObject.DriveLetter = $(if ($InputObject.AccessPaths.Count) { $InputObject.AccessPaths[0].Substring(0, 1) } else { $null })
+    Unmap-Letter $AccessPath.Substring(0, 1) } }
+function Remove-Partition { param([Parameter(ValueFromPipeline = $true)] $InputObject, $DiskNumber, $PartitionNumber, [switch]$Confirm)
+  process {
+    No-Number $PartitionNumber
+    if ($global:TF.removeFails) { throw 'fake: the volume is in use' }
+    if ($InputObject.DriveLetter) { throw "fake: the partition still has its letter $($InputObject.DriveLetter)" }
+    if ($InputObject.Protected) { throw 'fake: The operation is not supported on a BitLocker-protected volume' }
+    Fake "Remove-Partition $($InputObject.Name)"
+    $global:TF.parts = @($global:TF.parts | Where-Object { $_ -ne $InputObject }) } }
+function Resize-Partition { param($DriveLetter, $Size)
+  $global:TF.resizeCalls = [int]$global:TF.resizeCalls + 1
+  if ($global:TF.resizeFails -or ($global:TF.resizeFailFrom -and $global:TF.resizeCalls -ge $global:TF.resizeFailFrom)) { throw 'fake: the volume could not be resized' }
+  Fake "Resize-Partition $([math]::Round($Size / $MB))"; $global:TF.c.Size = $Size }
+function Get-PartitionSupportedSize { param($DriveLetter) [pscustomobject]@{ SizeMin = 1000 * $MB; SizeMax = $global:TF.cMax } }
+function Get-Disk { param($Number) [pscustomobject]@{ PartitionStyle = 'GPT' } }
+function Get-BitLockerVolume { param($MountPoint, $ErrorAction) if ($MountPoint -eq 'C:') { return $null }
+  if ($global:TF.bitlockerThrows) { throw 'fake: the BitLocker volume could not be read' }
+  if ($global:TF.tcLocked) { return [pscustomobject]@{ VolumeStatus = 'FullyEncrypted'; ProtectionStatus = 'Unknown'; LockStatus = 'Locked' } }
+  $global:TF.bitlocker }
+function Suspend-BitLocker { Fake 'Suspend-BitLocker' }
+function manage-bde.exe { Fake "manage-bde $args"; $global:LASTEXITCODE = 0; 'paused' }
+function cipher.exe { Fake "cipher $args"; $global:LASTEXITCODE = $global:TF.cipherCode }
+function bcdedit { Fake "bcdedit $args"; $global:LASTEXITCODE = 0
+  if ($args[0] -eq '/enum') { @('Firmware Boot Manager', 'identifier {fwbootmgr}') }
+  if ($args[0] -eq '/copy') { 'The entry was successfully copied to {11111111-2222-3333-4444-555555555555}.' } }
+function mountvol { if ($args[1] -eq '/S') { Map-Letter $args[0].Substring(0, 1) $global:TF.esp } else { Unmap-Letter $args[0].Substring(0, 1) } }
+function Get-ScheduledTask { param($TaskName, $ErrorAction) $null }
+function Unregister-ScheduledTask { Fake 'Unregister-ScheduledTask' }
+function Register-ScheduledTask { Fake 'Register-ScheduledTask' }
+function Get-ItemProperty { param($Path, $Name, $ErrorAction) [pscustomobject]@{ HiberbootEnabled = 1 } }
+function Set-ItemProperty { param($Path, $Name, $Value, $Type) Fake "Set-ItemProperty $Name $Value" }
+function Remove-ItemProperty { param($Path, $Name, $ErrorAction) Fake "Remove-ItemProperty $Name" }
+function Confirm-SecureBootUEFI { $true }
+function Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
+  if ($ClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ VolumeSerialNumber = 'ABCD1234' } } }
+function fsutil { Fake "fsutil"; if ($global:TF.fsutilFails) { $global:LASTEXITCODE = 1; return }
+  [IO.File]::WriteAllBytes((Join-Path $global:TF.data 'vault.img'), [byte[]]::new(16)); $global:LASTEXITCODE = 0 }
+function New-ScheduledTaskAction { 'action' }
+function New-ScheduledTaskTrigger { 'trigger' }
+function Start-Transcript { }
+function Stop-Transcript { }
+function New-Partition { param($DiskNumber, $Offset, $Size, [switch]$AssignDriveLetter)
+  Fake "New-Partition letter=$([bool]$AssignDriveLetter)"
+  if ($global:TF.newPartitionFails) { throw 'fake: the partition could not be made' }
+  # Windows may still give a new partition a letter by itself (automount): the installer must take it away.
+  # Windows numbers the new partition 5 (the next free entry), though it is 4th on the disk, before Recovery (4).
+  $p = [pscustomobject]@{ Name = 'TC'; PartitionNumber = 5; Offset = $Offset; Size = $Size; GptType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+                          Label = ''; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = 'Q'; AccessPaths = @('Q:\')
+                          Guid = '{55555555-0000-0000-0000-000000000005}' }
+  $global:TF.parts = @($global:TF.parts) + $p; $p }
+function Format-Volume { param($Partition, $FileSystem, $NewFileSystemLabel, $Confirm)
+  Fake "Format-Volume $($Partition.Name)"; $Partition.Label = $NewFileSystemLabel
+  # ...and after a rescan numbers them in disk order: a number kept from before now names the Recovery partition.
+  foreach ($q in $global:TF.parts) { if ($q.Name -eq 'TC') { $q.PartitionNumber = 4 } elseif ($q.Name -eq 'Recovery') { $q.PartitionNumber = 5 } }
+  'volume' }
+function Read-Host { param($Prompt) $a = if ($global:TF.answers.Count) { [string]$global:TF.answers[0] } else { '' }
+  $global:TF.answers = @($global:TF.answers | Select-Object -Skip 1); Write-Host "$($Prompt): $a"; $a }
+"""
+
+
+@unittest.skipUnless(POWERSHELL and sys.platform == 'win32', 'Windows PowerShell on Windows only (file locks)')
+class WindowsFlows(unittest.TestCase):
+    GB = 1024 ** 3
+    MB = 1024 ** 2
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.here = self.tmp / 'bundle'
+        (self.here / 'live').mkdir(parents=True)
+        for name in ('install-thinclient.ps1', 'uninstall-thinclient.ps1'):
+            text = (WIN / name).read_text(encoding='utf-8').replace('#Requires -RunAsAdministrator', '', 1)
+            (self.here / name).write_text(text, encoding='utf-8')
+        (self.here / 'live' / 'vmlinuz').write_bytes(b'kernel')
+        (self.here / 'version').write_text('v2\n', encoding='ascii')
+        import hashlib
+        (self.here / 'SHA256SUMS').write_text(hashlib.sha256(b'kernel').hexdigest() + '  live/vmlinuz\n', encoding='ascii')
+        self.pd = self.tmp / 'pd'
+        (self.pd / 'ThinClient').mkdir(parents=True)
+        self.data = self.tmp / 'tcdata'
+        (self.data / 'live').mkdir(parents=True)
+        (self.data / 'live' / 'filesystem.squashfs').write_bytes(b'x' * 3000)
+        (self.data / 'version').write_text('v1', encoding='ascii')
+        (self.data / 'System Volume Information').mkdir()
+        self.fve = self.data / 'System Volume Information' / 'FVE2.{e40ad34d-dae9-4bc7-95bd-b16218c10f72}.4'
+        self.fve.write_bytes(b'bitlocker')
+        (self.data / '$RECYCLE.BIN').mkdir()
+        (self.data / '$RECYCLE.BIN' / 'desktop.ini').write_bytes(b'r')
+        self.esp = self.tmp / 'esp'
+        self.esp.mkdir()
+        self.state = self.pd / 'ThinClient' / 'install.json'
+        self.c_before = 100 * self.GB
+        self.tc_offset = 100 * self.MB + self.c_before - 4096 * self.MB
+
+    def record(self, **fields):
+        base = {'stage': 'partition', 'disk': 0, 'c_size_before': self.c_before, 'partition_mb': 4096,
+                'installed': '2026-12-18T10:00:00', 'version': 'v1', 'hiberboot_before': 1,
+                'partition_offset': self.tc_offset, 'partition_size': 4095 * self.MB}
+        base.update(fields)
+        self.state.write_text(json.dumps(base), encoding='utf-8')
+
+    def run_ps(self, call, answers=(), hold=(), bitlocker='', cipher=0, **flags):
+        """Runs `call` (a line of PowerShell) with the fakes; returns (screen lines, exit code, calls, log)."""
+        setup = {'answers': list(answers), 'data': str(self.data), 'esp': str(self.esp), 'cipherCode': cipher,
+                 'cMax': self.c_before, 'tc_offset': self.tc_offset, **flags}
+        hold_lines = '\n'.join(f"$held += [IO.File]::Open('{p}', 'Open', 'ReadWrite', 'None')" for p in hold)
+        script = rf"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$env:ProgramData = '{self.pd}'
+$s = ConvertFrom-Json @'
+{json.dumps(setup)}
+'@
+$global:TF = @{{}}
+foreach ($p in $s.PSObject.Properties) {{ $global:TF[$p.Name] = $p.Value }}
+$F = $global:TF
+$F.answers = @($s.answers)
+$F.mounted = @{{}}
+$MB = 1048576
+# A Windows 11 disk as Setup makes it: EFI, MSR, C:, then Recovery at the end; TC_DATA between C: and Recovery is
+# numbered 5 by Windows, though it is 4th on the disk.
+$C = [pscustomobject]@{{ Name = 'C'; PartitionNumber = 3; Offset = 116 * $MB; Size = [int64]$s.tc_offset - 116 * $MB; GptType = '{{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}}'; Label = 'Windows'; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = 'C'; Guid = '{{33333333-0000-0000-0000-000000000003}}' }}
+$F.c = $C
+$F.parts = @(
+  [pscustomobject]@{{ Name = 'ESP'; PartitionNumber = 1; Offset = 1 * $MB; Size = 99 * $MB; GptType = '{{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}}'; Label = ''; IsHidden = $false; NoDefaultDriveLetter = $true; DiskNumber = 0; DriveLetter = $null; Guid = '{{11111111-0000-0000-0000-000000000001}}' }},
+  [pscustomobject]@{{ Name = 'MSR'; PartitionNumber = 2; Offset = 100 * $MB; Size = 16 * $MB; GptType = '{{e3c9e316-0b5c-4db8-817d-f92df00215ae}}'; Label = ''; IsHidden = $false; NoDefaultDriveLetter = $true; DiskNumber = 0; DriveLetter = $null; Guid = '{{22222222-0000-0000-0000-000000000002}}' }},
+  $C,
+  [pscustomobject]@{{ Name = 'TC'; PartitionNumber = 5; Offset = [int64]$s.tc_offset; Size = 4095 * $MB; GptType = '{{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}}'; Label = 'TC_DATA'; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = $null; Guid = '{{55555555-0000-0000-0000-000000000005}}' }},
+  [pscustomobject]@{{ Name = 'Recovery'; PartitionNumber = 4; Offset = [int64]$s.tc_offset + 4096 * $MB; Size = 750 * $MB; GptType = '{{de94bba4-06d1-4d40-a16a-bfd50179d6ac}}'; Label = 'Recovery'; IsHidden = $true; NoDefaultDriveLetter = $true; DiskNumber = 0; DriveLetter = $null; Guid = '{{44444444-0000-0000-0000-000000000004}}' }})
+if ($s.noTc) {{ $F.parts = @($F.parts | Where-Object {{ $_.Name -ne 'TC' }}) }}
+foreach ($q in $F.parts) {{ $q | Add-Member -Force AccessPaths @($(if ($q.DriveLetter) {{ "$($q.DriveLetter):\" }})) }}
+foreach ($q in $F.parts) {{ if ($q.Name -eq 'TC') {{
+  $q | Add-Member -Force Protected ([bool]$s.tcProtected)
+  $q | Add-Member -Force Locked ([bool]$s.tcLocked)
+  if ($s.tcLetter) {{ $q.DriveLetter = $s.tcLetter; $q.AccessPaths = @("$($s.tcLetter):\") }}
+  if ($s.tcHidden) {{ $q.IsHidden = $true; $q.NoDefaultDriveLetter = $true }}
+  if ($s.tcType) {{ $q.GptType = $s.tcType }}
+  if ($null -ne $s.tcLabel) {{ $q.Label = $s.tcLabel }} }} }}
+$F.bitlocker = {"[pscustomobject]@{ VolumeStatus = '" + bitlocker + "'; ProtectionStatus = 'Off'; LockStatus = 'Unlocked' }" if bitlocker else '$null'}
+{FAKES}
+if ($s.tcLetter -and -not $s.tcLocked) {{ Map-Letter $s.tcLetter $F.data }}   # the letter it was given, a real drive here
+$held = @()
+{hold_lines}
+$global:LASTEXITCODE = 0
+Write-Host '---- screen'
+$code = 0
+try {{ {call}; $code = $global:LASTEXITCODE }} finally {{
+  foreach ($h in $held) {{ $h.Close() }}
+  foreach ($l in @($global:Mapped)) {{ & subst.exe "$($l):" /D | Out-Null }}
+}}
+Write-Host '---- end'
+"EXIT=$code"
+'CALLS=' + ($global:Calls -join ';')
+'PARTS=' + (($F.parts | Sort-Object {{ [int64]$_.Offset }} | ForEach-Object {{ "$($_.Name):$($_.Guid)" }}) -join ',')
+"""
+        path = self.tmp / 'harness.ps1'
+        path.write_text(script, encoding='utf-8')
+        run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(path)],
+                             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180,
+                             cwd=self.tmp)
+        self.assertEqual(run.stderr.strip(), '', 'no PowerShell error text: ' + run.stdout + run.stderr)
+        out = run.stdout
+        screen = out[out.index('---- screen') + 12:out.index('---- end')].strip('\r\n').splitlines()
+        code_ = int(re.search(r'EXIT=(-?\d+)', out).group(1))
+        calls = re.search(r'CALLS=(.*)', out).group(1).split(';')
+        self.parts = re.search(r'PARTS=(.*)', out).group(1).split(',')
+        self.assertFalse([c for c in calls if c.startswith('BY-NUMBER')], 'a partition was named by its number')
+        log_path = self.pd / 'ThinClient' / 'install-errors.log'
+        log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.exists() else ''
+        for line in screen:
+            self.assertNotIn(':\\', line, 'no file path on the screen')
+            self.assertNotIn('TC_DATA', line, "the screen says the thin client's data")
+            self.assertNotRegex(line, r'(?i)exception|at line|\+ ~|CategoryInfo', 'no PowerShell error on the screen')
+        return screen, code_, calls, log
+
+    INSTALL = "& (Join-Path '{here}' 'install-thinclient.ps1')"
+    UNINSTALL = "& (Join-Path '{here}' 'uninstall-thinclient.ps1')"
+
+    def install(self, args='', **kw):
+        return self.run_ps(self.INSTALL.format(here=self.here) + ' ' + args, **kw)
+
+    PART_WAY = ["[thin client] The thin client's setup on this PC stopped part-way. It has to be removed before it can be "
+                "set up again.",
+                '[thin client]   1. Remove (the PC starts Windows as before)',
+                '[thin client]   2. Cancel']
+
+    def test_the_laptop_with_device_encryption_on_tc_data_is_removed_on_a_re_run(self):
+        # The real case: setup stopped at "partition"; Windows started its device encryption on TC_DATA; the boot
+        # entry was never made; BitLocker's own file in System Volume Information is held open by Windows. Owner,
+        # 18 December 2026: TC_DATA with BitLocker is not wiped, it is deleted as it is, and C: grows back.
+        self.record()
+        screen, code_, calls, log = self.install(answers=['1'], hold=[self.fve], bitlocker='EncryptionInProgress')
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual([line for line in screen if line.strip()][:4], self.PART_WAY + ['Type 1 or 2: 1'])
+        self.assertNotIn('Wiping', '\n'.join(screen))
+        self.assertEqual(screen[-1], '[thin client] Done. The part-way setup is undone; the PC is as it was.')
+        self.assertIn('manage-bde -pause Z:', calls, 'the encryption in progress is paused before the delete')
+        self.assertFalse([c for c in calls if c.startswith('cipher')], 'not wiped')
+        self.assertIn('Remove-Partition TC', calls)
+        self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls, 'C: grows back to its size before')
+        self.assertNotIn('Suspend-BitLocker', calls, "C:'s BitLocker is not touched (the setup never reached efi)")
+        self.assertTrue(self.fve.exists())
+        self.assertFalse(self.state.exists())
+        self.assertIn('TC_DATA has BitLocker (EncryptionInProgress', log)
+
+    def test_every_bitlocker_state_is_deleted_without_a_wipe(self):
+        for status, paused in (('FullyEncrypted', False), ('EncryptionPaused', False), ('DecryptionInProgress', True),
+                               ('EncryptionInProgress', True)):
+            self.record()
+            screen, code_, calls, log = self.install(answers=['1'], bitlocker=status)
+            self.assertEqual(code_, 0, (status, screen))
+            self.assertFalse([c for c in calls if c.startswith('cipher')], status)
+            self.assertEqual('manage-bde -pause Z:' in calls, paused, status)
+            self.assertIn('Remove-Partition TC', calls, status)
+        self.record()
+        screen, code_, calls, log = self.install(answers=['1'], bitlocker='FullyDecrypted')
+        self.assertIn('cipher /w:Z:\\', calls, 'no BitLocker on TC_DATA: wiped as before')
+
+    def test_without_bitlocker_tc_data_is_wiped_and_a_held_file_is_skipped(self):
+        self.record()
+        held = self.data / 'live' / 'held.bin'
+        held.write_bytes(b'h')
+        screen, code_, calls, log = self.install(answers=['1'], hold=[held, self.fve])
+        self.assertEqual(code_, 0, screen)
+        self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
+                      screen)
+        self.assertLess(calls.index('cipher /w:Z:\\'), calls.index('Remove-Partition TC'))
+        self.assertIn('wipe: skipped', log)
+        self.assertIn('held.bin', log)
+        self.assertTrue(self.fve.exists(), "Windows' own folders are never opened")
+        self.assertTrue((self.data / '$RECYCLE.BIN' / 'desktop.ini').exists())
+        self.assertFalse((self.data / 'live' / 'filesystem.squashfs').exists(), 'our files are wiped and deleted')
+
+    def test_a_removal_that_stops_part_way_says_so_and_a_re_run_finishes_it(self):
+        self.record()
+        screen, code_, calls, log = self.install(answers=['1'], removeFails=True, diskpartDeleteFails=True)
+        self.assertEqual(code_, 2)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertIn('fake: the volume is in use', log, 'the details go to the log')
+        self.assertTrue(self.state.exists(), 'the record is kept for the next run')
+        screen, code_, calls, log = self.install(answers=['1'])
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen[-1], '[thin client] Done. The part-way setup is undone; the PC is as it was.')
+        self.assertFalse(self.state.exists())
+
+    def test_a_failed_wipe_is_logged_and_tc_data_deleted_as_it_is(self):
+        # P296 (19 December 2026): a wipe never blocks the delete of a partition checked as ours.
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], cipher=5)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('Remove-Partition TC', calls)
+        self.assertIn('the wipe of TC_DATA did not finish (cipher /w ended with code 5', log)
+        self.assertFalse(self.state.exists())
+
+    def test_cancel_and_upgrade_change_nothing_on_a_part_way_setup(self):
+        self.record(stage='efi')
+        screen, code_, calls, _ = self.install(answers=['2'])
+        self.assertEqual([line for line in screen if line.strip()],
+                         self.PART_WAY + ['Type 1 or 2: 2', '[thin client] Stopped. Nothing was changed.'])
+        self.assertEqual(calls, [''])
+        for answer in ('', '3', 'x'):
+            screen, _, calls, _ = self.install(answers=[answer])
+            self.assertEqual(screen[-1], '[thin client] Stopped. Nothing was changed.')
+        screen, code_, calls, log = self.install('-Action Upgrade')
+        self.assertEqual(code_, 2)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertEqual(calls, [''])
+        self.assertIn('it can only be removed', log)
+        self.assertTrue(self.state.exists())
+
+    def test_a_damaged_record_with_leftovers_gets_the_same_screen(self):
+        self.state.write_text('{"stage": "started", "disk": 0, "c_size', encoding='utf-8')
+        screen, code_, calls, _ = self.install(answers=['1'])
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual([line for line in screen if line.strip()][:4], self.PART_WAY + ['Type 1 or 2: 1'])
+        self.assertEqual(screen[-1], '[thin client] Done. What the earlier setup left is removed. The PC starts Windows '
+                                     'as before.')
+        self.assertNotIn('Clean up and start again', '\n'.join(screen))
+        self.assertIn('Remove-Partition TC', calls)
+
+    def test_finishing_a_removal_started_from_the_stick_that_stops(self):
+        rec = {'stage': 'done', 'disk': 0, 'c_size_before': self.c_before, 'version': 'v1',
+               'entry': '{11111111-2222-3333-4444-555555555555}', 'partition_offset': self.tc_offset}
+        Path(str(self.state) + '.removed-from-stick').write_text(json.dumps(rec), encoding='utf-8')
+        screen, code_, calls, log = self.install(resizeFails=True)
+        self.assertEqual(code_, 2)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertNotIn('Remove-Partition TC', calls, 'the stick removed TC_DATA already')
+        self.assertIn('fake: the volume could not be resized', log)
+
+    def test_the_uninstaller_run_by_hand_shows_the_same_texts(self):
+        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here))
+        self.assertEqual(code_, 2)
+        self.assertEqual(screen, ['[thin client] It did not work. Nothing was changed.',
+                                  '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertIn('is missing', log)
+        self.record()
+        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here), removeFails=True,
+                                                diskpartDeleteFails=True)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+
+    def grubenv(self, **values):
+        text = '# GRUB Environment Block\n' + ''.join(f'{k}={v}\n' for k, v in values.items())
+        (self.data / 'grubenv').write_bytes(text.ljust(1024, '#').encode('ascii'))
+
+    def test_a_failed_upgrade_says_the_previous_version_still_starts(self):
+        self.record(stage='done')
+        self.grubenv(slot='A', trial='', tries='0', version_a='v1', version_b='', sdboot='on')
+        screen, code_, calls, log = self.install(answers=['1'])
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] The update did not finish. The thin client still starts its '
+                                       'previous version.', '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertIn('initrd.img', log, 'the bundle here has no initrd.img: the copy check stops the upgrade')
+        # A larger TC_DATA being made that stopped after the old one was deleted: the version before does not start.
+        self.record(stage='regrow-deleted', regrow_offset=self.tc_offset - self.GB)
+        screen, code_, calls, log = self.install(answers=['1'], cFails=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] Checking the bundle against SHA256SUMS',
+                                       '[thin client] The update did not finish. Run install.cmd again, or tell IT.'])
+
+    def test_the_version_the_pc_starts_decides_not_the_record(self):
+        # Owner, 18 December 2026: the record said the bundle's version (v2), but v2's trial in slot B had fallen back
+        # and the PC started v1 from slot A. Upgrade is offered and writes v2 into slot B again.
+        self.record(stage='done', version='v2')
+        self.grubenv(slot='A', trial='', tries='0', version_a='v1', version_b='v2', sdboot='on')
+        screen, code_, calls, log = self.install(answers=['1'])
+        self.assertIn('[thin client]   Installed: v1 \u00b7 This bundle: v2', screen)
+        self.assertNotIn('nothing to do', '\n'.join(screen))
+        self.assertTrue((self.data / 'live-b' / 'vmlinuz').exists(), 'written into slot B, the one not in use')
+        self.assertTrue((self.data / 'grubenv').exists())
+        self.assertIn('hidden TC True', calls, 'TC_DATA is hidden again after the look at its boot state')
+        # The PC starts the bundle's version: nothing to do, and the record is put right.
+        self.record(stage='done', version='v1')
+        self.grubenv(slot='B', trial='', tries='0', version_a='v1', version_b='v2', sdboot='on')
+        screen, code_, calls, log = self.install(answers=['1'])
+        self.assertEqual(code_, 0, screen)
+        self.assertIn('[thin client]   Installed: v2 \u00b7 This bundle: v2', screen)
+        self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
+        self.assertEqual(json.loads(self.state.read_text(encoding='utf-8-sig'))['version'], 'v2')
+
+    def bundle_efi(self):
+        efi = self.here / 'efi'
+        (efi / 'entries').mkdir(parents=True)
+        (efi / 'grub.cfg').write_text('# thinclient-desktop\nsearch --fs-uuid @DATA_UUID@\n', encoding='ascii')
+        (efi / 'loader.conf').write_text('# thinclient-sdboot\ntimeout 3\n', encoding='ascii')
+        (efi / 'entries' / 'tc-z1-good-A.conf').write_text(
+            '# thinclient-sdboot\ntitle Thin Client\nversion v\nlinux /live/vmlinuz\noptions live-media-path=/live '
+            'tc_slot=A tc_data=@DATA_UUID@\n', encoding='ascii')
+        for name in ('shimx64.efi', 'mmx64.efi', 'grubx64.efi'):
+            (efi / name).write_bytes(b'efi')
+
+    def test_a_new_tc_data_never_keeps_a_drive_letter(self):
+        # Owner, 18 December 2026: no default letter from the moment it is made, hidden right after the format, and
+        # mounted only for the copy, hidden again in a finally block.
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(noTc=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('New-Partition letter=False', calls)
+        order = [calls.index(c) for c in ('New-Partition letter=False', 'nodefault TC', 'Format-Volume TC', 'unmount TC Q',
+                                           'hidden TC True', 'mount TC')]
+        self.assertEqual(order, sorted(order), calls)
+        self.assertLess(calls.index('fsutil'), len(calls) - 1 - calls[::-1].index('hidden TC True'),
+                        'hidden again after the last write')
+        self.assertTrue((self.data / 'vault.img').exists())
+        self.assertIn('[thin client] Done. Restart the PC: it starts the thin client after a few seconds (choose Windows '
+                      'in the menu to start Windows).', screen)
+
+    def test_a_setup_that_fails_on_tc_data_hides_it_again_and_is_undone(self):
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(noTc=True, fsutilFails=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        after = calls[calls.index('fsutil'):]
+        self.assertIn('hidden TC True', after[:after.index('Remove-Partition TC')], 'hidden before the undo')
+        self.assertFalse(self.state.exists(), 'undone')
+
+    def test_a_failed_setup_is_undone_and_says_nothing_was_changed_or_the_removal_did_not_finish(self):
+        # A new setup whose shrink of C: fails: undone, so "nothing was changed" is true.
+        screen, code_, calls, log = self.install(resizeFails=True, noTc=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertIn('undo: [thin client] Done.', log, "the undo's lines go to the log")
+        self.assertFalse(self.state.exists())
+        # C: shrank, the next step failed, and the undo cannot grow C: back: the removal's text.
+        screen, code_, calls, log = self.install(resizeFailFrom=2, newPartitionFails=True, noTc=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertIn('the undo did not finish', log)
+        self.assertTrue(self.state.exists(), 'the record is kept: install.cmd offers Remove next time')
+
+    # P296 (19 December 2026): a Windows 11 virtual PC lost C: when TC_DATA's type was changed by partition number
+    # (TC_DATA, between C: and Recovery, is numbered 5 but is 4th on the disk). The layout in these tests is that one.
+    LAYOUT_AFTER_SETUP = ['ESP:{11111111-0000-0000-0000-000000000001}', 'MSR:{22222222-0000-0000-0000-000000000002}',
+                          'C:{33333333-0000-0000-0000-000000000003}', 'TC:{55555555-0000-0000-0000-000000000005}',
+                          'Recovery:{44444444-0000-0000-0000-000000000004}']
+
+    def test_a_setup_between_c_and_recovery_changes_tc_data_only(self):
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(noTc=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(self.parts, self.LAYOUT_AFTER_SETUP)
+        self.assertIn('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172', calls)
+        after = calls[calls.index('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172'):]
+        self.assertEqual(after[1], 'diskpart attributes TC C000000000000000',
+                         'the same diskpart run puts back hidden and no-letter (it clears the latter)')
+        self.assertFalse([c for c in calls if c.startswith('type ')], 'Set-Partition never changes a type')
+        changed = {c.split()[1] for c in calls if c.split()[0] in ('hidden', 'nodefault', 'mount', 'unmount',
+                                                                    'Remove-Partition', 'Format-Volume')}
+        changed |= {c.split()[3] for c in calls if c.startswith('diskpart set id')}
+        self.assertEqual(changed, {'TC'}, 'only TC_DATA is ever changed')
+
+    def test_a_disk_whose_numbers_do_not_match_changes_nothing(self):
+        # diskpart's partition 5 is not the partition Windows numbers 5: its type is not changed; the setup stops and
+        # is undone (TC_DATA, still a basic data partition, deleted; C: grown back).
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(noTc=True, diskpartMisnumber=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertIn("LAYOUT: diskpart's partition 4 on disk 0 does not report offset", log)
+        self.assertFalse([c for c in calls if c.startswith('diskpart set id')], 'no type is changed')
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+
+    def test_a_disk_that_changes_unexpectedly_stops_everything(self):
+        # A change lands on the Recovery partition too (two partitions with one ID, as Set-Partition -GptType did on
+        # the virtual PC): the setup stops, and the undo refuses to touch a disk in that state.
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(noTc=True, hideBug=True)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertIn("LAYOUT: the disk's partitions changed unexpectedly (two partitions share one ID)", log)
+        self.assertFalse([c for c in calls if c.startswith('Remove-Partition')], 'nothing is deleted on such a disk')
+
+    def test_remove_deletes_tc_data_only_and_keeps_recovery(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'])
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertEqual([c for c in calls if c.startswith('Remove-Partition')], ['Remove-Partition TC'])
+
+    def test_remove_refuses_a_partition_that_is_not_the_size_the_setup_made(self):
+        self.record(partition_size=1234 * self.MB)
+        screen, code_, calls, log = self.install(answers=['1'])
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                       '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertIn('the record says', log)
+        self.assertFalse([c for c in calls if c.startswith('Remove-Partition')])
+        self.assertIn('TC:{55555555-0000-0000-0000-000000000005}', self.parts)
+
+    def test_no_partition_is_named_by_its_number_in_either_script(self):
+        for name in ('install-thinclient.ps1', 'uninstall-thinclient.ps1'):
+            text = (WIN / name).read_text(encoding='utf-8')
+            self.assertNotRegex(text, r'-PartitionNumber', name)
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')
+        block = lambda t: t[t.index('# ---- partitions by place, never by number: begin'):
+                            t.index('# ---- partitions by place, never by number: end')]
+        self.assertEqual(block(install), block(uninstall), 'one block, the same in both scripts')
+
+    # P296 (19 December 2026), from the Windows 11 virtual PC round: Remove stopped on a TC_DATA that Windows had
+    # encrypted with BitLocker and mounted as T: (the real laptop's case), and install-errors.log stayed empty.
+    def test_remove_finishes_on_a_bitlocker_protected_tc_data_mounted_as_t_and_logs_why(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        flags = dict(bitlocker='FullyEncrypted', tcLetter='T', tcProtected=True)
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], **flags)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(screen[-1], '[thin client] Done. The PC starts Windows as before. Delete its node on the private '
+                                     'network server.')
+        self.assertNotIn('Wiping', '\n'.join(screen), 'BitLocker on TC_DATA: deleted as it is')
+        self.assertIn('unmount TC T', calls, 'its letter T: is taken away')
+        self.assertLess(calls.index('unmount TC T'), calls.index('diskpart delete TC'))
+        self.assertIn('diskpart delete TC', calls, "diskpart deletes it when Remove-Partition refuses")
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)
+        self.assertIn('Remove-Partition refused the partition', log)
+        self.assertIn('BitLocker-protected', log, 'the real reason is in the log')
+        self.assertIn('TC_DATA has BitLocker (FullyEncrypted', log)
+        self.assertFalse(self.state.exists())
+
+    def test_a_second_remove_after_one_that_stopped_finishes_and_both_log_why(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        flags = dict(bitlocker='FullyEncrypted', tcLetter='T', tcProtected=True)
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], diskpartDeleteFails=True, **flags)
+        self.assertEqual(code_, 2, screen)
+        self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
+        self.assertIn('The volume is in use', log, 'the reason is logged')
+        self.assertIn('TC:{55555555-0000-0000-0000-000000000005}', self.parts)
+        self.assertTrue(self.state.exists(), 'the record is kept, still "done"')
+        # The boot entry and the boot files are gone already; the record still says "done".
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], **flags)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertFalse(self.state.exists())
+
+    def test_a_hidden_tc_data_is_wiped_its_label_read_once_mounted(self):
+        # Hidden, TC_DATA has no volume Windows can name: its label was read as empty, and it was deleted unwiped.
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcHidden=True,
+                                                 tcType='{bc13c2ff-59e6-4262-a352-b275fd6f7172}')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
+                      screen)
+        self.assertLess(calls.index('cipher /w:Z:\\'), calls.index('Remove-Partition TC'))
+        self.assertIn("label 'TC_DATA'", log)
+
+    def test_a_partition_that_is_not_tc_data_is_never_deleted(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcHidden=True, tcLabel='PHOTOS')
+        self.assertEqual(code_, 2, screen)
+        self.assertIn("is 'PHOTOS', not TC_DATA", log)
+        self.assertFalse([c for c in calls if 'Remove-Partition' in c or 'diskpart delete' in c])
+
+    # P296 (19 December 2026), round r2: after a restart BitLocker had locked TC_DATA, which kept its letter T:; Windows
+    # showed no file system, size 0, protection unknown, and refused a second letter ("Cannot assign multiple drive
+    # letters"), so the wipe stopped the removal before the delete.
+    def test_a_locked_bitlocker_tc_data_with_its_letter_is_deleted_without_a_wipe(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcLetter='T', tcLocked=True, tcProtected=True,
+                                                 tcLabel='')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertNotIn('Wiping', '\n'.join(screen))
+        self.assertFalse([c for c in calls if c.startswith('cipher')])
+        self.assertIn('TC_DATA has BitLocker (FullyEncrypted, protection Unknown, Locked): not wiped, deleted as it is', log)
+        self.assertIn('diskpart delete TC', calls)
+        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
+        self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)
+        self.assertFalse(self.state.exists())
+
+    def test_bitlocker_that_cannot_be_read_or_a_letter_that_cannot_go_never_blocks_the_delete(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], bitlockerThrows=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('BitLocker could not be read for TC_DATA', log)
+        self.assertFalse([c for c in calls if c.startswith('cipher')])
+        self.assertIn('Remove-Partition TC', calls)
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['2', 'REMOVE'], tcLetter='T', tcLocked=True, tcProtected=True,
+                                                 tcLabel='', letterRemoveFails=True)
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('the letter T:\\ could not be taken from the partition', log)
+        self.assertIn('diskpart delete TC', calls)
+
+    def test_a_letter_tc_data_has_already_is_used_for_the_wipe(self):
+        self.record(stage='done', entry='{11111111-2222-3333-4444-555555555555}')
+        # The uninstaller run by hand (install.cmd's look at the running version takes the letter away first).
+        screen, code_, calls, log = self.run_ps(self.UNINSTALL.format(here=self.here), tcLetter='T')
+        self.assertEqual(code_, 0, screen + [log])
+        self.assertIn('cipher /w:T:\\', calls, 'wiped at its own letter')
+        self.assertNotIn('mount TC', calls, 'no second letter')
+        self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
+                      screen)
+        self.assertIn('Remove-Partition TC', calls)

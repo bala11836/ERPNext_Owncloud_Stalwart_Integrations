@@ -636,7 +636,8 @@ class AppKeyTest {
         assertEquals(WebAuthn.FLAGS_MADE, made.authenticatorData[32])
         assertArrayEquals(WebAuthn.registrationData(rp, create().aaguid, made.credentialId, chip.keys[alias]!!.public as ECPublicKey), made.authenticatorData)
         assertTrue(verify(chip.keys[alias]!!, made.authenticatorData + WebAuthn.sha256(made.clientDataJson!!), made.signature))
-        assertEquals(listOf("leaf", "root"), made.chain.map { String(it) })
+        assertArrayEquals("x5c[0] is the key's leaf", chip.keys[alias]!!.public.encoded, java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(made.chain[0].inputStream()).publicKey.encoded)
+        assertEquals("root", String(made.chain[1]))
         assertEquals("kept as new until the server takes it", mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ new 7"), records())
         assertTrue(key.confirmed(made.credentialId))
         assertEquals(mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ"), records())
@@ -1067,7 +1068,8 @@ internal class SoftChip : KeyChip {
         val pair = pair()
         keys[alias] = pair
         challenges[alias] = challenge.copyOf()
-        return pair.public as ECPublicKey to listOf("leaf".toByteArray(), "root".toByteArray())
+        // b122: a real self-signed leaf, as the app checks its own attestation against x5c[0] (PK36).
+        return pair.public as ECPublicKey to listOf(AndroidKeyAttestationTest.selfSigned(pair), "root".toByteArray())
     }
 
     override fun signer(alias: String): Signature? {

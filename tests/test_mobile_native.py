@@ -683,9 +683,41 @@ class MobileNativeTests(unittest.TestCase):
         # field's shape; never a value); its line is built and tested in KeyFlow.unknownLine.
         one = '        android.util.Log.w("KeyFlow", unknownLine(branch, last, why))\n'
         self.assertEqual(flow.count(one), 1)
+        # b121: and the one helper of the step lines after the fingerprint (fixed words and shapes; tested in KeyFlowLineTest).
+        two = '            android.util.Log.i("KeyFlow", line)\n'
+        self.assertEqual(flow.count(two), 1)
+        # Every note( takes fixed words, sentLine(what, page), or only these values (yes/no and fixed names; never a value).
+        allowed = {'$enrolment', '${made != null}', '$enrolling', '${stop.refusal?.name ?: "none"}', '${stop.again}', '${session.prompted}',
+                   '$line', '$seconds'}
+        desk = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        # $line is only ever the shape line of KeyFlow.sentLine (status, body yes/no, component).
+        self.assertEqual(flow.count('val line = '), 1)
+        self.assertIn('        val line = sentLine(what, page)\n', flow)
+        notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
+        self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
+        for arg in notes:
+            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop)'):
+                continue
+            self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
+            for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
+                self.assertIn(used, allowed, arg)
+        # b124: the walk's line: fixed names of the host, the step and the next move, and the HTTP status only.
+        self.assertIn('            return "walk: host=$host step=$step status=${page.status} next=$next"\n', flow)
+        self.assertEqual(flow.count('val host = if ('), 1)
+        # b122: the key check's line (test builds only): three lengths and three true/false facts, nothing else.
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
+        self.assertIn('    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes '
+                      'verifies=$verifies sameKey=$sameKey strictDer=$strictDer"\n', core)
+        self.assertIn('        if (keyChecks && enrolment) note(AttestationCheck.of(key).line())\n', flow)
+        # Opus review of b122: the line is test builds only. A release's TestParts says false, KeyFlow's default is that flag,
+        # and the sign-up never passes its own value.
+        release = (APP.parent / 'release/kotlin/com/example/erp/app/TestParts.kt').read_text(encoding='utf-8')
+        self.assertIn('    const val keyChecks = false\n', release)
+        self.assertIn('    private val keyChecks: Boolean = TestParts.keyChecks,\n', flow)
+        self.assertNotIn('keyChecks', desk)
         self.assertNotIn('Step.Stop(AuthFlow.UNKNOWN_STEP)', flow.replace('        return Step.Stop(AuthFlow.UNKNOWN_STEP)\n', '', 1))
         for name in ('KeyFlow.kt', 'SignUp.kt'):
-            self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, ''), r'\bLog\.|println|HttpURLConnection', name)
+            self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8').replace(one, '').replace(two, ''), r'\bLog\.|println|HttpURLConnection', name)
         # The browser sign-in is a test-build part only.
         self.assertIn('const val browserSignIn = false', (APP.parent / 'release/kotlin/com/example/erp/app/TestParts.kt').read_text(encoding='utf-8'))
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
@@ -1421,7 +1453,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val (place, tool) = alertPlace(lead)', main)
         # b102: an administrator's invitation link opens More → Test builds only (test builds; a real build never sets `offered`).
         self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null|place)', main))), ['Place.INBOX', 'Place.MORE', 'null', 'place'])
-        self.assertIn('desk.offered != null -> {\n                        goTo = Place.MORE\n                        goTool = Tool.INVITE', main)
+        self.assertIn('desk.offered != null && account.user != null -> {\n                        goTo = Place.MORE\n                        goTool = Tool.INVITE', main)
         self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null|tool)', main))), ['Tool.INVITE', 'null', 'tool'])
         self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
@@ -1761,7 +1793,7 @@ class MobileNativeTests(unittest.TestCase):
         for needed in ('KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)', 'ECGenParameterSpec("secp256r1")',
                        '.setDigests(KeyProperties.DIGEST_SHA256)', '.setAttestationChallenge(challenge)',
                        'ChipKey.everyUseStrongFingerprint(spec, strongBox)', 'ChipKey.preferStrongBox(hasStrongBox)',
-                       '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch)'):
+                       '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch, what)'):
             self.assertIn(needed, key)
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
         self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)

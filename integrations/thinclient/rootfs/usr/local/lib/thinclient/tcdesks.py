@@ -18,8 +18,14 @@ need no code of their own:
   5. The host tells the service which desks it has (POST /desks) after every join of its own and every hour; a desk it
      no longer has (fewer desks, or the PC is no longer a host) is deleted by the service.
 
-No screen text: a desk waiting for its key shows what a thin client shows before it has joined. Written with AI
-assistance (Claude Code).
+No screen text: a desk waiting for its key shows what a thin client shows before it has joined.
+
+Off by default (owner, 19 December 2026; the signed setting host.desk_keys, false): the desks' keys service needs a
+Headscale API key kept on the server, so unless the setting is true steps 1, 2, 3 and 5 do not happen. The host starts
+its desks without tc_desk_keys=1 on their kernel line, never contacts the service, and each desk enrols by itself as
+any thin client does: its own one-time approval code on its own monitor until an administrator approves it, then its
+saved state at every later start. Step 4 stays in both cases: it needs no service. Written with AI assistance (Claude
+Code).
 """
 import base64
 import http.client
@@ -189,6 +195,12 @@ def take(kind, value):
         _remove(ENROL_WANTED)
         return True
     return False
+
+
+def keys_from_host(line=None):
+    """True in a desk whose PC started it with tc_desk_keys=1 (host.desk_keys is true): its private-network key comes
+    from its PC. False, the default: the desk enrols by itself, with its own approval code."""
+    return tchost.cmdline_value(line if line is not None else tchost.cmdline(), 'tc_desk_keys') == '1'
 
 
 def desk_number(line=None):

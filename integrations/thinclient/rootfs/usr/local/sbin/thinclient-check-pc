@@ -209,7 +209,7 @@ def disks(devices=None, medium=None, free=None):
         raw, _ = install.classify(d, room, False)
         windows = any((c.get('fstype') or '').lower() in ('ntfs', 'bitlocker') for c in install.children(d))
         out.append({'path': d['path'], 'kind': kind, 'words': words, 'free_mb': room, 'raw': raw, 'windows': windows,
-                    'describe': install.describe(d)})
+                    'describe': f"{d.get('path')} {install.describe(d)}"})   # the report keeps the path (P296)
     return out, locked
 
 

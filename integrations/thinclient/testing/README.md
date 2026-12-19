@@ -65,7 +65,8 @@ and makes the signed stick.
 ### The full round
 
 All cases: the menu on UEFI and BIOS (`menu`), no key (`nokey-*`), "Make a new stick" with an old stick plugged in
-(`early`), the kept journal (`journal`), updates from a stick (`update`), installing next to Windows (`installfull`),
+(`early`), the kept journal (`journal`), an update from a stick (`update`: an older TEST version that has the staged unit,
+`TC_OLD_P296_VERSION_DIR`, installed and started once so the menu offers the Update line), installing next to Windows (`installfull`),
 the BIOS install title, erase and its heading, the second ERASE answered wrongly, the installer's texts, the office
 desktop through GRUB (`grub`), the own-device step (`owndev`), the desk cases, the multi-desk PC (8 GB) and the Windows
 11 PC with BitLocker. The last three run commands from the settings; without them they are "not run".

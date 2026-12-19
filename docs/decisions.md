@@ -4,6 +4,51 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades (20 December 2026; no P item recorded yet)
+
+- **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
+  Synapse 1.166.0 to `v1.167.1` and from the Matrix Authentication Service 1.30.0 to `1.31.1`; Coolify's proxy from
+  Traefik 3.8.2 to `v3.8.3`. All three pinned by version and multi-arch index digest, same image variants as before.
+- **Why, Synapse:** five critical advisories fixed only in 1.167.1, all reached through federation
+  (GHSA-8rmq-64fp-85fp, -gww6-985p-v6q7, -x5rg-w87j-96q7, -85qm-j8xp-c5c8, -5932-7xvf-gh5q), and one medium
+  (GHSA-g6m5-2jr6-xcjx, reflected XSS in the legacy SSO login). Our servers talk to no other server
+  (`federation_domain_whitelist: []`, no federation listener, port 8448 closed; from outside the federation version,
+  key and OpenID addresses answer 404 on production) and the legacy SSO login answers 404 under MAS delegation, so our
+  exposure to all six was low. We upgrade anyway: the fixes are only in this version and the administrator may switch
+  federation on (CHAT-2).
+- **Why, MAS:** GHSA-8ww5-r5jp-fv6r (critical, XSS through a dynamically registered client's redirect address) and
+  GHSA-fvp4-5fmc-7qx7 (high, cross-site request forgery on the GraphQL API with the browser's session cookie). Our
+  proxy already refuses client registration (CHAT-9), but the GraphQL forgery was open on the test site before the
+  upgrade (an anonymous cross-site POST answered 200) and is refused after it (403).
+- **Why, Traefik:** GHSA-jh7r-pf92-7jp8 (Compress middleware, unbounded `Accept-Encoding` parsing; production's
+  Drive and DMS routes use that middleware), GHSA-7vpc-68c2-vjw4 (TLS handshake of TCP routers without a time limit;
+  the call relay is a TCP route) and GHSA-h7j7-gm2j-mq6j (Kubernetes ingress-nginx provider, not used), all high,
+  fixed in 3.8.3, whose official image now exists.
+- **What changes for us:**
+  - MAS 1.31 changed 30 of its 49 page templates (page titles) and `pages/consent.html`. Our copy (CHAT-10) was taken
+    again from the 1.31.1 image (identical to the release's `templates/`) and our one change re-applied to the new
+    consent page, unchanged.
+  - MAS 1.31.1 refuses, at sign-in, a redirect address with a private scheme that has no dot (RFC 8252). Our phone
+    app's chat address `in.unformat.erp:/chat` has one; `configure.py` still accepts a scheme without a dot, which
+    would now be refused at sign-in (noted for a later change, not made here).
+  - MAS's GraphQL interface accepts only POST with a JSON body, and with the session cookie only from the same origin.
+    Nothing of ours calls it; MAS's own account pages are same-origin.
+  - Synapse 1.167 serves the MSC4195 call-token addresses itself and advertises `org.matrix.msc4195.stable`, because
+    no application service proxies them. Our calls still use the `livekit` kind with our token service (CHAT-11): the
+    transports and discovery file are unchanged and a ticket for a call room is still issued (tested).
+  - Traefik 3.8.3's Compress middleware ignores weights outside RFC 9110 (`q=.5`, `q=2`): such an encoding is treated
+    as not asked for. Browsers send standard weights.
+- **Database migrations:** Synapse's schema goes from 95 to 96 with no delta files and an unchanged compatibility
+  version (84), so 1.166.0 can start on it again; MAS 1.31 adds no migration. Both are reversible by changing the
+  image back; the dumps taken before are a further safety net.
+- **Advisories checked (20 December 2026):** GitHub repository advisories for `element-hq/synapse`,
+  `element-hq/matrix-authentication-service` and `traefik/traefik`: none open at 1.167.1, 1.31.1 or 3.8.3. OSV
+  (`PyPI/matrix-synapse`, `Go/github.com/traefik/traefik/v3`) lists none, but it had not yet indexed the December
+  advisories for the old versions either, so GitHub is the source here.
+- **Where:** `deployment/stacks/chat.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
+  `integrations/chat/mas-templates/`, `integrations/chat/mas-templates-base.json`,
+  `erpnext_drive_integrations/portal/components.json`; register: the chat entries and the Traefik section.
+
 ### Thin clients: the image is built on a cached Debian base, and tests are sized to the change — P303 (owner, 19 December 2026)
 
 - **Decision (owner, 19 December 2026: "go, all six as recommended", then "go" to build):** the image is made in

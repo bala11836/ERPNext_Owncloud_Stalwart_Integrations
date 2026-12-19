@@ -36,6 +36,8 @@ fake._ = lambda s: s
 fake.UniqueValidationError = Duplicate
 fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
 sys.modules['frappe'] = fake
+# P297: the phone app's home is dropped by the notification service; its own tests are in test_app_home.py.
+sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(changed=lambda users=None: None)
 phone = types.ModuleType('erpnext_drive_integrations.mobile_push.sender')
 chat = types.ModuleType('erpnext_drive_integrations.chat_rooms.sync')
 sys.modules[phone.__name__], sys.modules[chat.__name__] = phone, chat

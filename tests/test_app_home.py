@@ -66,7 +66,7 @@ class Cache:
 
 class Site:
     def __init__(self):
-        self.cache, self.counts, self.computed, self.after, self.jobs, self.hashes = Cache(), [], [], [], [], 0
+        self.cache, self.counts, self.computed, self.after, self.jobs = Cache(), [], [], [], []
         self.bell = {'a@x': 2, 'b@x': 0}
 
     def install(self):
@@ -76,12 +76,7 @@ class Site:
                                         set_value=lambda *a, **k: None)
         fake.get_attr = lambda path: self.get_result
         fake.enqueue = lambda method, **kwargs: self.jobs.append((method, kwargs))
-        fake.generate_hash = self.generate_hash
         fake.conf = {}
-
-    def generate_hash(self, length=10):
-        self.hashes += 1
-        return f'h{self.hashes}'
 
     def get_result(self, doc, filters):
         self.counts.append((fake.session.user, json.loads(doc)['name']))
@@ -191,13 +186,22 @@ class Home(unittest.TestCase):
         changed.assert_called_once_with(['b@x'])
 
     def test_the_notification_service_drops_the_homes_of_the_people_it_writes_for(self):
+        # A decision closes the approvers' records; the requester (the document's maker) is told too.
+        fake.db.get_value = lambda doctype, name, field: {('ToDo', 'T-1', 'owner'): 'req@x'}.get((doctype, name, field))
         with mock.patch.object(home, 'changed') as changed, mock.patch.object(service, '_sender', return_value=None):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None),
                             types.SimpleNamespace(name='R2', user='b@x', channel=None, waiting_since=None)],
                            'ToDo', 'T-1')
             fake.get_all = lambda *a, **k: []
             service.forget('b@x')
-        self.assertEqual(changed.call_args_list, [mock.call(['a@x', 'b@x']), mock.call(['b@x'])])
+        self.assertEqual(changed.call_args_list, [mock.call(['a@x', 'b@x', 'req@x']), mock.call(['b@x'])])
+
+    def test_a_decision_tickles_the_requester_s_phone_too(self):
+        fake.db.get_value = lambda doctype, name, field: 'req@x'
+        with mock.patch.object(service, '_sender', return_value=object()):
+            service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None)],
+                           'Leave Application', 'L-1')
+        self.assertEqual(self.site.jobs[-1][1]['users'], ['a@x', 'req@x'])
 
 
 class Tickle(unittest.TestCase):
@@ -235,6 +239,7 @@ class Contract(unittest.TestCase):
     def test_the_locked_phone_may_refresh_its_home(self):
         text = (ROOT / 'erpnext_drive_integrations/custom_hr/send_token.py').read_text(encoding='utf-8')
         self.assertIn("_P + 'phone_app.api.app_home': None,", text)
+        self.assertIn("_P + 'notifications.api.waiting': None,", text)
 
 
 if __name__ == '__main__':

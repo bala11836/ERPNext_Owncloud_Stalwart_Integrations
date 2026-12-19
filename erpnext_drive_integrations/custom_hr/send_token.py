@@ -16,7 +16,7 @@ person, but only for the calls in `CALLS`:
   `team_tasks.act` (only `start`, `wait` and `done` on a task the person is responsible for: BG-S4);
   `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`;
   a number-check receiver's `number_check_receive` and `number_check_receiver_beat` (RV-S1); the app home's
-  `app_home` (read only).
+  `app_home` and the Inbox's `waiting` (both read only).
 
 **A signature per late save (BG-S6).** Under the token, `self_correct`, `self_check_out`, `team_tasks.add` and
 `team_tasks.act` each carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when the entry was
@@ -108,6 +108,8 @@ CALLS = {
     # P297, the app home (phone_app/home.py): the locked phone refreshes its home in the background, on a `home_changed`
     # message and in its regular check, so the app is current when it is opened. Read only, as the person.
     _P + 'phone_app.api.app_home': None,
+    # The Inbox's own list (MD, 18 December 2026): the background check reads what waits while the phone is locked.
+    _P + 'notifications.api.waiting': None,
 }
 LOGGED = frozenset(name for name in CALLS.values() if name)
 # P241 (3d): the reasons that also remove the person's phone nodes from the private network.

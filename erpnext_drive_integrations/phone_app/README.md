@@ -195,7 +195,8 @@ of part to version), signed in (the send-only token too). Answers `{cockpit, inb
 
 Each part carries `version`; a part whose version the phone sent comes back as `{unchanged: true, version}`. The
 answer is kept per person in the cache for `ttl_s` (60) seconds. It is dropped by the notification service when it
-opens or closes a person's waiting records (`service.notify`, `_close`, `forget`), by a new bell notice for its
+opens or closes a person's waiting records (`service.notify`, `_close`, `forget`; a decision also drops the
+requester's, the document's `owner`), by a new bell notice for its
 person, and, for everyone, by any change to the document types of the default cards (`hooks.py`). A drop for named
 people queues the data message `home_changed` (nothing else in it) to their phones, at most once per person every 10
 seconds (`home.tickle`). Refusals: `not_available`, `not_signed_in`. Tests: `tests/test_app_home.py`.

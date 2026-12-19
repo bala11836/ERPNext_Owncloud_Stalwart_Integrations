@@ -125,6 +125,8 @@ class Base(unittest.TestCase):
         utils.get_url = lambda path='': 'https://erp.example' + str(path or '')
         sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils, 'frappe.utils.password': password,
                             'frappe.rate_limiter': limiter})
+        # P297: the phone app's home is dropped by the notification service; its own tests are in test_app_home.py.
+        sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(changed=lambda users=None: None)
         for name in [m for m in sys.modules if m.startswith(('erpnext_drive_integrations.custom_hr',
                                                              'erpnext_drive_integrations.notifications',
                                                              'erpnext_drive_integrations.admin_alerts'))]:

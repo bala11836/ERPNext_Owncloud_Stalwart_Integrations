@@ -23,6 +23,7 @@ that drops every home sends none: it would wake every phone at every check-in.
 """
 import hashlib
 import json
+import secrets
 
 import frappe
 
@@ -106,7 +107,7 @@ def changed(users=None):
         return
 
     def drop():
-        token = frappe.generate_hash(length=10)
+        token = secrets.token_hex(5)
         for name in names:
             frappe.cache.set_value(f'app_home_gen:{name}', token)
     drop()

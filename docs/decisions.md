@@ -10,11 +10,11 @@ discussion that led to a decision is not repeated here.
   Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
   with a version; the phone sends the versions it holds and gets only the changed parts. The answer is kept per
   person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed it (the
-  notification service's records for their people, a bell notice for its person, the default cards' document types
-  for everyone). A drop for named people sends their phones a data message `home_changed` with no other field, at
+  notification service's records for their people, and on a decision also the requester's, the document's maker; a
+  bell notice for its person; the default cards' document types for everyone). A drop for named people sends their phones a data message `home_changed` with no other field, at
   most once per person every 10 seconds; a drop for everyone sends none. A card with an amount carries no figure
   here, so no amount is kept in the cache. The send-only token may call it, so the locked phone refreshes in the
-  background. Additive: the contract adds a call, older apps keep working, no minimum raised.
+  background; so may the Inbox's `waiting` (MD, 18 December 2026), for the 15-minute background check. Additive: the contract adds a call, older apps keep working, no minimum raised.
 - **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a
   busy server or a weak signal; one cached answer and a message when it changes make the app current when opened.
   Every part is the call the app already used, run as the person, so no new permission logic exists and no business

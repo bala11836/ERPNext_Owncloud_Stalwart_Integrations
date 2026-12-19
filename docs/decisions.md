@@ -11497,7 +11497,7 @@ check themselves in keep their existing workflows.
 - **Alternatives set aside:** `New-Partition -GptType` XBOOTLDR at creation (Windows does not format or mount that
   type, and the files are written before); Set-Partition by object for the type (the cmdlet itself wrote the wrong
   entry on that layout).
-- **Where:** `integrations/thinclient/windows/install-thinclient.ps1` and `uninstall-thinclient.ps1` (block "partitions
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install-thinclient.ps1` and `uninstall-thinclient.ps1` (block "partitions
   by place, never by number": `Find-Part`, `Get-Layout`, `Assert-Layout`, `Set-Part`, `Set-PartType`, `Add-PartPath`,
   `Remove-PartPath`, `Remove-Part`); tests `tests/test_thinclient_desktop.py` (`WindowsFlows`: a Windows 11 layout,
   renumbering, fakes that refuse numbers, diskpart misnumbering, a change landing on Recovery). AI-assisted by Claude
@@ -11522,7 +11522,7 @@ check themselves in keep their existing workflows.
   after diskpart also failed; a hidden TC_DATA now wiped; a partition labelled otherwise never deleted); the cmd lock
   and its fix on a Windows laptop with a scratch file. Not yet on the virtual PC (no memory free on the build VM):
   the probe is ready for the Windows-VM helper.
-- **Where:** `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/windows/install.cmd`, `install-thinclient.ps1` and `uninstall-thinclient.ps1`
   (`Part-Letters`, `DiskPart-Number`, `Remove-Part`, `Wipe-TcData`, the trap); tests `tests/test_thinclient_desktop.py`
   (`WindowsFlows`). AI-assisted by Claude Code.
 
@@ -11577,7 +11577,7 @@ check themselves in keep their existing workflows.
   `thinclient-erase-install` shows no device path or tool error: the details go to the journal and the stick's note;
   before anything was written to the disk it shows "It did not work. Nothing was changed."; after the erase,
   `FAILED_AFTER_ERASE`, a marked placeholder until the owner agrees its text.
-- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick` (`is_block`, `wait_nodes`,
+- **Where:** guide `docs/guides/thin-clients.md` ("Installer texts and failures"); `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick` (`is_block`, `wait_nodes`,
   `mounted_dev`, `reread`, `release`, `write_stick`), `thinclient-erase-install` (`FAILED_NOTHING_CHANGED`,
   `FAILED_AFTER_ERASE`, `main`); tests `tests/test_thinclient_make_stick.py` (`TheNodesComeBack`),
   `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.

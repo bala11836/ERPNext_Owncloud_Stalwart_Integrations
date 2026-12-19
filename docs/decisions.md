@@ -11761,3 +11761,22 @@ check themselves in keep their existing workflows.
 - **Where:** `AGENTS.md` ("Phone app: one plan, agreed by both before any work"); SOP `docs/sop/work-items.md`
   (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
   Code.
+
+### Phone app: one plan a week, agreed on Sunday, then full speed — P300 (owner, 19 December 2026)
+
+- **Why:** the owner, 19 December 2026, after the first rule of the day (a work item only when the owner and the MD
+  both agree): "we sit together and plan once in a week. Sunday. like we'll have first of such meeting tomorrow / what we all agree, we go full speed and you both will work in synch and you do merges without asking me as long as you both agree and you dont have conflict / this way, we can plan 1 week at a time".
+- **Decision (owner):** phone-app work is planned once a week, on Sunday (first meeting 20 December 2026), by the
+  owner, the MD and both agents. During the week the agreed plan runs at full speed; the owner's agent merges planned
+  pull requests without asking the owner when they are in scope, both agents agree, all checks pass, its review has no
+  blocker and nothing conflicts. Who builds: "we asked colleague app to build on server side as and when necessary / the agent has build machines / you both review and if not in agreement, you stop and come back to us for decision". "once agreed on a weekly plan, no detours and no additions. if any additional or change of plans, we stop auto mode and decide together again". Scope and production: "phone app only, production stays with me. go".
+- **Replaces, for phone-app items in the week's plan only:** the owner's acceptance of each pull request by name and
+  the owner's merge (working agreements, "Another author's work reaches main only with its own acceptance"; the
+  owner's merge rule): the owner's agent accepts and merges, naming the week's plan. Outside the plan, and for every
+  other part of the system, those rules stand. *Replaces* the owner's agent's 18 December rule of no coordination
+  with the developer's agent, for the phone app.
+- **Alternatives set aside:** agreeing each item separately as it comes (the morning's rule: slower, and it let work
+  run ahead of agreement); a plan without automatic merges (the owner wants full speed once agreed).
+- **Where:** `AGENTS.md` ("Phone app: one plan a week, agreed by all, then full speed"); SOP `docs/sop/work-items.md`
+  (step 0); guide `docs/guides/operations-work-list-and-records.md` (workflow step 1, rules). AI-assisted by Claude
+  Code.

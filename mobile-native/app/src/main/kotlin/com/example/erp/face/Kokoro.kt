@@ -293,6 +293,8 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     enum class Kind(val label: String, val file: String?) { HEART("Heart", "af_heart"), BELLA("Bella", "af_bella"), PHONE("Phone's voice", null) }
 
     @Volatile var kind = Kind.HEART
+    // b136: read at every sentence: a phone set quiet (silent, vibrate, media volume 0) hears nothing.
+    private val app = context.applicationContext
     private val tts = TextToSpeech(context, this)
     @Volatile private var ttsReady = false
     val kokoro = Kokoro(context)
@@ -383,6 +385,11 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         val turn = latest.incrementAndGet()
         val file = kind.file
         if (closed) return
+        // b136 (owner's review): never aloud where the phone is set quiet: no step, no worker's name, no fallback voice.
+        if (com.example.erp.app.soundOff(app)) {
+            stop()
+            return
+        }
         if (file == null || !kokoro.ready) {
             stop()
             if (ttsReady) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)

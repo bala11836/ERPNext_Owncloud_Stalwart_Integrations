@@ -116,7 +116,7 @@ import java.util.Locale
  * |     |                                          | (`SteadyFace`); the camera is open first, the step's time is not     |
  * |     |                                          | spent on finding the face                                            |
  * | O46 | the step's time on the phone             | counted from the ask (never longer than the server gives); usable    |
- * |     |                                          | while more than 2 s are left                                         |
+ * |     |                                          | while more than 2 s (a fifth of a shorter window) are left           |
  * | O47 | the step runs out before the send        | a new step and a new photo by itself, the camera still open, "One    |
  * |     |                                          | moment..."; the server's `cue_expired` the same; at most 2 new steps |
  * |     |                                          | per tap, then the `cue_expired` sentence                             |
@@ -412,8 +412,11 @@ class HeldStep(val step: ServerCue, val askedAtMs: Long, val gotAtMs: Long) {
     /** The step's time left at [nowMs], in ms (below 0 once run out). */
     fun leftMs(nowMs: Long): Long = step.expiresInS * 1_000L - (nowMs - askedAtMs)
 
-    /** O46: still worth a photo and a send: more than [SEND_MARGIN_MS] left. */
-    fun usable(nowMs: Long): Boolean = leftMs(nowMs) > SEND_MARGIN_MS
+    /** O46: the least time left for a photo and a send: [SEND_MARGIN_MS], or a fifth of a shorter window, so it is never run out at once. */
+    val marginMs: Long get() = minOf(SEND_MARGIN_MS, step.expiresInS * 1_000L / 5)
+
+    /** O46: still worth a photo and a send: more than [marginMs] left. */
+    fun usable(nowMs: Long): Boolean = leftMs(nowMs) > marginMs
 
     /** O49: under [SLOW_MS] left, how full the slim line is (1 at [SLOW_MS] left, 0 at none); null while there is more time. */
     fun slowShare(nowMs: Long): Float? = leftMs(nowMs).takeIf { it < SLOW_MS }?.let { (it.coerceAtLeast(0).toFloat() / SLOW_MS).coerceIn(0f, 1f) }
@@ -1279,7 +1282,7 @@ object Attendance {
     const val ONE_MOMENT = "One moment…"
 
     /** b136: said once when the check starts with the phone's sound off; it blocks nothing. */
-    const val SOUND_OFF = "Sound is off. Turn up the volume to hear the steps."
+    const val SOUND_OFF = "Sound is off. Turn up the volume or switch off silent to hear the steps."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */

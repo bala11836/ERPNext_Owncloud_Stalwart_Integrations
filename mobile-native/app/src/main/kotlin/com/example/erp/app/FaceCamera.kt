@@ -212,7 +212,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
         judges.set(null)
         missed = false
         ready = false
-        ask.ask { held ->
+        ask.ask(false) { held ->
             if (!alive.get()) return@ask
             watch.got(held)
             if (held == null) return@ask onStepped(null, null)
@@ -392,7 +392,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
                         pair -> first?.let { onPair(it, photo) }
                         // b136 (O47, O48): only with the step answered before the photo and still usable; else a new
                         // step is asked by the next frame and a new photo follows.
-                        step != null -> watch.hands(shotAt, SystemClock.elapsedRealtime())?.let { onStepped(photo, it) } ?: run { line = Attendance.ONE_MOMENT }
+                        step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT
                         else -> onDone(photo)
                     }
                 }
@@ -448,26 +448,37 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 private const val LOOK_STRAIGHT = "Look straight at the camera."
 
 /**
- * b136: one line when the check starts with the phone's sound off (media volume 0, or the phone on silent or
- * vibrate), read once; it blocks nothing. [say] speaks it once (the face voice: Kokoro, else the phone's own voice,
- * else nothing); the words stay on the screen either way.
+ * b136: one line when the check starts where the voice will not play (media volume 0, or the phone on silent or
+ * vibrate: [soundOff], the voice's own rule), read once; it blocks nothing and is never spoken.
  */
 @Composable
-internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent, say: ((String) -> Unit)? = null) {
+internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
     val context = LocalContext.current
     val off = remember { soundOff(context) }
     if (!off) return
-    LaunchedEffect(Unit) { say?.invoke(Attendance.SOUND_OFF) }
     androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("i", color = color, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
         Text(Attendance.SOUND_OFF, color = color, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
-/** b136: the phone's sound is off for the steps: the media volume at 0, or the ringer on silent or vibrate. */
+/**
+ * b136: the phone is set quiet: the media volume at 0, or the ringer on silent or vibrate. The face voice then says
+ * nothing at all (`Voice.say`: no step, no worker's name, no phone voice instead).
+ */
 internal fun soundOff(context: Context): Boolean {
     val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return false
     return audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0 || audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+}
+
+/**
+ * b136 (O47, O48): a photo taken at [shotAt] goes to [onStepped] with the held step only when that step was answered
+ * before it and is still usable; false: nothing handed on (a new step is asked by the next frame).
+ */
+internal fun handOn(watch: StepWatch, shotAt: Long, nowMs: Long, photo: String, onStepped: (String?, HeldStep?) -> Unit): Boolean {
+    val held = watch.hands(shotAt, nowMs) ?: return false
+    onStepped(photo, held)
+    return true
 }
 
 /** b136: before the step once more, after a pass that did not hold. */

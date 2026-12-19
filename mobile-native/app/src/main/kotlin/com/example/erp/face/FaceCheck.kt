@@ -37,6 +37,7 @@ import com.example.erp.app.SoundOff
 import com.example.erp.app.StepAsk
 import com.example.erp.core.Attendance
 import com.example.erp.core.StepWatch
+import com.example.erp.core.HeldStep
 import android.os.SystemClock
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.erp.core.Capture
@@ -103,6 +104,9 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     // b136 (O45-O48): the online check-in's step, asked by the session once it holds a steady face ([step]).
     val watch = remember { StepWatch() }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    // Review 3: once the camera closed, a late ask or answer asks, counts and changes nothing.
+    val asker = remember { StepAsker(watch) }
+    DisposableEffect(Unit) { onDispose { asker.alive = false } }
     var stepCue by remember { mutableStateOf<Cue?>(null) }
     var slow by remember { mutableStateOf<Float?>(null) }
     lateinit var renew: () -> Unit
@@ -117,20 +121,22 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
     var session by remember { mutableStateOf(newSession()) }
     // b136 (O45, O47): the step asked (the session's steady face, or the held one ran out): a new session waits for it.
-    renew = {
-        val renewing = stepCue != null
-        if (renewing) {
+    renew = renew@{
+        if (!asker.alive || step == null) return@renew
+        if (stepCue != null) {
             session.cancel()
             session = newSession(renewing = true)
         }
-        step?.ask { held ->
-            watch.got(held)
-            if (held == null) onDone(null)
-            else {
-                stepCue = held.step.cue
-                session.giveStep(stepOf(held.step.cue))
-            }
-        }
+        asker.ask(step, { held ->
+            stepCue = held.step.cue
+            session.giveStep(stepOf(held.step.cue))
+        }) { onDone(null) }
+    }
+    /** "Again" (review 4): a step it has to ask for is the person's, not one of the automatic new steps. */
+    fun again(s: Session) {
+        s.cancel()
+        asker.personAgain = watch.held?.usable(SystemClock.elapsedRealtime()) != true
+        session = newSession()
     }
     // O47, O49: the held step's time, looked at four times a second while the camera is open.
     if (step != null) LaunchedEffect(Unit) {
@@ -148,21 +154,23 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         // b136 (O48): an accepted capture of the online check-in goes on at once (the fingerprint follows), with the step
         // answered before its first reading; a step run out meanwhile: a new step and a new capture by themselves.
         if (step != null) LaunchedEffect(check.good) {
+            // Review 4: a failed capture's reason, said if the camera closes without a photo.
+            if (check.good == false) step.faceFailed(if (check.live) check.decision?.words ?: NO_LIVE_FACE else NO_LIVE_FACE)
             if (check.good != true) return@LaunchedEffect
             val answer = shotOf(check, face, shownCue) ?: return@LaunchedEffect
-            val held = s.firstReadingAt?.let { watch.hands(it, SystemClock.elapsedRealtime()) }
-            if (held != null && held.step.cue == shownCue) onDone(FaceShot(answer.photo, answer.verdict, answer.cue, held))
+            val held = handOffStep(check, watch, s.firstReadingAt, shownCue, SystemClock.elapsedRealtime())
+            if (held != null) onDone(FaceShot(answer.photo, answer.verdict, answer.cue, held))
             else if (watch.frame(true, SystemClock.elapsedRealtime())) renew()
         }
         FaceCapture(
-            s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { s.cancel(); session = newSession() }, failed = {},
-            card = { _ -> FaceCard(check, people, face, run, onAgain = { s.cancel(); session = newSession() }, onDone = onDone, cue = shownCue, stepped = step != null) },
+            s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { again(s) }, failed = {},
+            card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null) },
             // b136: a capture to take again is no refusal: no red ring and no buzz.
             outcome = check.good.takeIf { check.live || it != false }, outcomeText = check.headline,
             below = if (step == null) null else { ink ->
                 // O49: little time left: a slim line, no number, no alarm colour.
                 slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
-                SoundOff(ink) { FaceKit.voice.say(it) }
+                SoundOff(ink)
             },
         )
     }
@@ -389,6 +397,39 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         }
     }
     return check
+}
+
+/** b136 (review 4): what the panel says of a capture with no good live face. */
+internal const val NO_LIVE_FACE = "No good live face was seen."
+
+/**
+ * b136 (review 3, 4): the camera's asks for the online step. None once the camera closed ([alive] false): nothing is
+ * asked and nothing counted, and an answer that comes after it changes nothing. [personAgain]: the next ask follows the
+ * person's "Again", so it is not one of the automatic new steps.
+ */
+internal class StepAsker(private val watch: StepWatch) {
+    @Volatile var alive = true
+    @Volatile var personAgain = false
+
+    fun ask(step: StepAsk, answer: (HeldStep) -> Unit, none: () -> Unit) {
+        if (!alive) return
+        val byPerson = personAgain
+        personAgain = false
+        step.ask(byPerson) { held ->
+            if (!alive) return@ask
+            watch.got(held)
+            if (held == null) none() else answer(held)
+        }
+    }
+}
+
+/**
+ * b136 (O48): the step an accepted capture of the online check-in goes on with: the held step answered before the
+ * capture's first reading, still usable and the step the session asked; null otherwise (then no hand-off).
+ */
+internal fun handOffStep(check: Check, watch: StepWatch, firstReadingAt: Long?, cue: Cue?, nowMs: Long): HeldStep? {
+    if (check.good != true) return null
+    return firstReadingAt?.let { watch.hands(it, nowMs) }?.takeIf { it.step.cue == cue }
 }
 
 /** The capture's answer: the photo, what the face check said and the step seen; null while there is none to hand on. */

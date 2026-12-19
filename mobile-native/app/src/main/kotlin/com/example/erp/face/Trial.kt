@@ -596,6 +596,19 @@ internal fun medianDistance(src: DoubleArray, dst: DoubleArray, m: DoubleArray):
 }
 
 
+/** b136 (O45): what a frame does before the online check-in's step: [WAIT] reads nothing, [TAKE] adds the given step. */
+internal enum class StepGate { GO, WAIT, TAKE }
+
+/**
+ * b136 (O45): with a step watch ([watching]) and no step yet ([cue] null) at the straight-on look, a frame waits (no
+ * reading, so no photo) until the step is [given]; then the step joins the plan. Otherwise nothing changes.
+ */
+internal fun stepGate(watching: Boolean, cue: Step?, given: Step?, step: Step): StepGate = when {
+    !watching || cue != null || step != Step.LOOK -> StepGate.GO
+    given == null -> StepGate.WAIT
+    else -> StepGate.TAKE
+}
+
 enum class Step(val say: String) {
     POSITION("Hold the phone in front of your face."),
     STRAIGHT("Look straight at the phone."),
@@ -891,13 +904,16 @@ class Session(
         if (f.calm && frames % 2 == 0) keep(f)
         if (eyesOpen && f.blink > 0.5f) { blinks++; eyesOpen = false } else if (f.blink < 0.2f) eyesOpen = true
         // b136 (O45): no step yet: wait for a steady face, ask the step, and read nothing until it is given.
-        if (stepWatch != null && cue == null && plan[index] == Step.LOOK) {
-            val step = given
-            if (step == null) { waitForStep(stepWatch, f, now); return }
-            cue = step
-            plan += listOf(step, Step.AGAIN)
-            stepStart = now
-            timeouts = 0
+        val step = given
+        when (stepGate(stepWatch != null, cue, step, plan[index])) {
+            StepGate.GO -> Unit
+            StepGate.WAIT -> { waitForStep(stepWatch!!, f, now); return }
+            StepGate.TAKE -> {
+                cue = step
+                plan += listOf(step!!, Step.AGAIN)
+                stepStart = now
+                timeouts = 0
+            }
         }
         when (plan[index]) {
             Step.POSITION -> position(f, now)

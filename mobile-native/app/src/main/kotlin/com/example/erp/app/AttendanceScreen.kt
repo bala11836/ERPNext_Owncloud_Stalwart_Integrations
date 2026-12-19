@@ -109,14 +109,21 @@ fun interface PhotoTaker {
      * after that step's answer. [ask] answering null (no step, or no new one allowed) ends the capture with null.
      * By default (a stand-in) the step is asked first and the photo follows, as before.
      */
-    fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) = ask.ask { held ->
+    fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) = ask.ask(false) { held ->
         if (held == null) done(null) else cued(held.step.cue, who) { shot -> done(shot?.let { FaceShot(it.photo, it.verdict, it.cue, held) }) }
     }
 }
 
 /** b136: asks the server's step for the camera; answers on the main thread with the step, or null (the screen says why). */
 fun interface StepAsk {
-    fun ask(done: (HeldStep?) -> Unit)
+    /**
+     * [byPerson]: asked because the person tapped "Again" after a failed face check; such a step is not one of the
+     * automatic new steps of [StepRenewals].
+     */
+    fun ask(byPerson: Boolean, done: (HeldStep?) -> Unit)
+
+    /** The face check's reason after a failed capture ([words]), said instead of the step's if the camera closes without a photo. */
+    fun faceFailed(words: String) {}
 }
 
 /** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
@@ -661,19 +668,30 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         // The newest step handed to the camera, and why none came (said when the camera closes without a photo).
         var latest: HeldStep? = null
         var stepRefusal: AttendanceRefusal? = null
-        val ask = StepAsk { done ->
-            if (!renewals.ask()) {
-                stepRefusal = Attendance.refusal("cue_expired", "")
-                return@StepAsk done(null)
+        // The face check's reason after a failed capture: said instead of the step's when the camera closes (review 4).
+        var faceWhy: String? = null
+        var ranOut = false
+        val ask = object : StepAsk {
+            override fun ask(byPerson: Boolean, done: (HeldStep?) -> Unit) {
+                // The person's "Again" after a failed face check is no automatic new step: not counted (review 4).
+                if (!byPerson && !renewals.ask()) {
+                    ranOut = true
+                    stepRefusal = Attendance.refusal("cue_expired", "")
+                    return done(null)
+                }
+                val askedAt = key.steady()
+                askingStep = true
+                key.cue { answer ->
+                    askingStep = false
+                    val step = answer.cue
+                    stepRefusal = answer.refusal
+                    latest = step?.let { HeldStep(it, askedAt, key.steady()) }
+                    done(latest)
+                }
             }
-            val askedAt = key.steady()
-            askingStep = true
-            key.cue { answer ->
-                askingStep = false
-                val step = answer.cue
-                stepRefusal = answer.refusal
-                latest = step?.let { HeldStep(it, askedAt, key.steady()) }
-                done(latest)
+
+            override fun faceFailed(words: String) {
+                faceWhy = words
             }
         }
 
@@ -682,7 +700,17 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             actions.photo.stepped(ask, me?.let { FaceWho(it, null) }) { shot ->
                 val held = shot?.step
                 when {
-                    shot == null -> stepRefusal?.let { refusal = it } ?: run { trouble = NO_SELFIE }
+                    shot == null -> {
+                        val face = faceWhy
+                        val step = stepRefusal
+                        when {
+                            // Closed after failed face checks with no new step left: the face's reason, not the step's.
+                            ranOut && face != null -> trouble = "$face Nothing was sent."
+                            step != null -> refusal = step
+                            face != null -> trouble = "$face Nothing was sent."
+                            else -> trouble = NO_SELFIE
+                        }
+                    }
                     shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
                     // O48: only the newest step, and only one the camera saw done.
                     held == null || held !== latest || shot.cue != held.step.cue -> trouble = Attendance.STEP_NOT_SEEN

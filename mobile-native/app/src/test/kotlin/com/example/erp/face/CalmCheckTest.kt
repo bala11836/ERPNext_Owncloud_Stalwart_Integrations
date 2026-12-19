@@ -54,14 +54,37 @@ class CalmCheckTest {
     }
 
     @Test
-    fun theSoundOffLineShowsAndIsSaidOnce() {
+    fun theSoundOffLineShowsWithTheMediaVolumeAtZero() {
         val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
-        val said = mutableListOf<String>()
-        compose.setContent { ErpTheme(Palettes.LIGHT) { SoundOff { said += it } } }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SoundOff() } }
         compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
-        compose.waitForIdle()
-        assertEquals(listOf(Attendance.SOUND_OFF), said)
+    }
+
+    /** Review 2: on vibrate the voice is quiet, so the line shows even with the media volume up. */
+    @Test
+    fun theSoundOffLineShowsOnVibrate() {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        compose.setContent { ErpTheme(Palettes.LIGHT) { SoundOff() } }
+        compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
+    }
+
+    /** Review 6a: an accepted online check-in goes on by itself (no "Use this"); team marking keeps its button. */
+    @Test
+    fun useThisOnlyWithoutTheStep() {
+        val accepted = { Check(own = false, byName = false, team = null).apply { live = true; finished = true; good = true; headline = "Live face"; photo = "data:image/jpeg;base64,AAAA" } }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                Column {
+                    FaceCard(accepted(), emptyList(), face = false, run = null, onAgain = {}, onDone = {}, cue = null, stepped = true)
+                    FaceCard(accepted(), emptyList(), face = false, run = null, onAgain = {}, onDone = {}, cue = null, stepped = false)
+                }
+            }
+        }
+        assertEquals("only the card without the step", 1, compose.onAllNodesWithText("Use this").fetchSemanticsNodes().size)
     }
 
     @Test

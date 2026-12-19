@@ -1331,4 +1331,17 @@ class AttendanceTest {
         assertNull(watch.held)
         assertNull(watch.hands(t, t))
     }
+
+    /** Review 5: a short server window is never counted as run out at once: the margin is a fifth of it under 10 s. */
+    @Test
+    fun o46_aShortWindowIsNotRunOutAtOnce() {
+        val three = HeldStep(ServerCue("cue-1", Cue.BLINK, 3), 0, 200)
+        assertEquals(600L, three.marginMs)
+        assertTrue("usable at its answer", three.usable(200))
+        assertTrue(three.usable(2_399))
+        assertFalse(three.usable(2_400))
+        val two = HeldStep(ServerCue("cue-1", Cue.BLINK, 2), 0, 200)
+        assertTrue("2 s: usable at its answer (a 2 s margin would never be)", two.usable(200))
+        assertEquals(2_000L, step(seconds = 30).marginMs)
+    }
 }

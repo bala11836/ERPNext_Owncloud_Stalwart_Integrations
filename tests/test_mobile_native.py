@@ -1921,10 +1921,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(callback.count('onDone('), 1)
         # b136 (O48): the online check-in's photo goes on only with a step answered before the photo and still usable.
         self.assertIn('val shotAt = SystemClock.elapsedRealtime()', before)
-        stepped = 'step != null -> watch.hands(shotAt, SystemClock.elapsedRealtime())?.let { onStepped(photo, it) }'
+        # The rule itself (`handOn`, `StepWatch.hands`) is unit-tested (HandOnTest, core o47_o48).
+        stepped = 'step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT'
         self.assertIn(stepped, callback)
         self.assertLess(callback.index(refuse), callback.index(stepped))
-        self.assertEqual(callback.count('onStepped('), 1)
+        self.assertEqual(callback.count('onStepped('), 0)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 

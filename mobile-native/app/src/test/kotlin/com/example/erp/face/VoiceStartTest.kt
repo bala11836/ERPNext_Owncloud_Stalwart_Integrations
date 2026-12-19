@@ -30,4 +30,31 @@ class VoiceStartTest {
             voice.close()
         }
     }
+
+    /** b136 (review 1): a phone set quiet hears nothing, the phone's own voice included; with the sound on it speaks. */
+    @Test
+    fun aQuietPhoneHearsNoVoice() {
+        val app = RuntimeEnvironment.getApplication()
+        val voice = Voice(app)
+        try {
+            val tts = org.robolectric.Shadows.shadowOf(org.robolectric.shadows.ShadowTextToSpeech.getLastTextToSpeechInstance())
+            tts.onInitListener.onInit(android.speech.tts.TextToSpeech.SUCCESS)
+            val until = System.currentTimeMillis() + 20_000
+            while (voice.kokoro.error == null && System.currentTimeMillis() < until) Thread.sleep(50)
+            val audio = app.getSystemService(android.media.AudioManager::class.java)
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+            audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
+            voice.say("Blink once.")
+            org.junit.Assert.assertNull("vibrate: nothing said", tts.lastSpokenText)
+            audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
+            voice.say("Blink once.")
+            org.junit.Assert.assertNull("media volume 0: nothing said", tts.lastSpokenText)
+            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+            voice.say("Blink once.")
+            org.junit.Assert.assertEquals("Blink once.", tts.lastSpokenText)
+        } finally {
+            voice.close()
+        }
+    }
 }

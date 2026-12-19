@@ -184,7 +184,7 @@ def expired(now, resolved_at, t=DEFAULT):
 
 # What follows is used by the service (service.py), still without Frappe.
 PHONE, INBOX, MAIL, OWN_MAIL = 'phone', 'inbox', 'mail', 'workflow mail'
-# P293 (S2 on #225): Google did not take the alert yet and the phone channel keeps trying (mobile_push/sender.py);
+# P299 (S2 on #225): Google did not take the alert yet and the phone channel keeps trying (mobile_push/sender.py);
 # the mail goes only when the tries end without it, about an hour later.
 NOT_REACHED = 'phone not reached yet'
 # ... and once the mail went instead: the person has a phone, so the hourly reminder still rings it (before, a record

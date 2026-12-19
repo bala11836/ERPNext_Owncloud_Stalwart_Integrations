@@ -34,13 +34,13 @@ details only after the app lock, from ERPNext, as the signed-in person.
 - `api.register_device(token, platform)`, `api.unregister_device(token)`: POST only, for the signed-in person only.
 - `events.py`: a disabled person's phones are removed. **What sends an alert, and to whom, is decided by the
   notification service** (`../notifications/`): it uses this module to reach phones, so an event has one trigger.
-- `Mobile Push Send` (DocType, System Manager read only; P293): an alert Google has not taken yet, per phone: kind,
+- `Mobile Push Send` (DocType, System Manager read only; P299): an alert Google has not taken yet, per phone: kind,
   tries, first and next try, Google's last answer (a status code or the kind of network trouble), the alert id and
   the data message **without the push address** (read from `Mobile Device` at each try). Deleted once Google takes
   the alert; a send given up stays a week (`events.clean_up`).
 - `sender.py`: queued after commit on the `push` queue once the site names it under `workers` and a live worker
   listens on it (this bench's `<bench id>:push`; RQ asked at most once a minute), `short` otherwise (`queue()`,
-  P293). `enqueue_once` queues a job once by its id and moves one still waiting on another queue to the current one. A try whose time comes after
+  P299). `enqueue_once` queues a job once by its id and moves one still waiting on another queue to the current one. A try whose time comes after
   the feature was switched off or the key removed is dropped quietly (a decision among them is mailed). Google token signed with the service-account key (RS256,
   PyJWT), cached until a minute before expiry. Only Google's `UNREGISTERED` answer (FCM v1: `NOT_FOUND` with the
   error code `UNREGISTERED`, sent for an address that is gone) **deletes that phone's record for good** (P158; before,
@@ -48,7 +48,7 @@ details only after the app lock, from ERPNext, as the signed-in person.
   or a `NOT_FOUND` without that code (also what a wrong project in the key file answers, for every phone) and a 400
   never do, so one mistake cannot remove every phone. Trouble with the key file or with Google (refused, timed out, no network) is logged without the address
   and never stops the caller: `deliver` then returns 0.
-- **Retries (P293, S1 on #225, 17 December 2026; Firebase's "sending at scale" rules):** only network trouble,
+- **Retries (P299, S1 on #225, 17 December 2026; Firebase's "sending at scale" rules):** only network trouble,
   timeouts and Google's 429, 500 and 503 are tried again; 400, 401, 403 and 404 never. The waits grow with a random
   spread (about 10 s, 30 s, 90 s, 4.5 min, 13.5 min, then 20 min, each up to a quarter longer), a 429 waits at least
   60 s, and Google's `Retry-After` is honoured; after 60 minutes the send is given up (Error Log "Mobile push given
@@ -57,11 +57,11 @@ details only after the app lock, from ERPNext, as the signed-in person.
   `pending(record)` tells the notification service a try is still running, so it waits before mailing (its
   `reached` / `not_reached` are called when the tries end). One worker-log line per try: `push <kind>
   sent|retry|failed attempt <n>`, never an address, a person or a message.
-- **`alert_id` (P293):** every message carries a fixed id in `data`, the same in every try of one alert (for a
+- **`alert_id` (P299):** every message carries a fixed id in `data`, the same in every try of one alert (for a
   waiting record a hash of the record's name, `rules.alert_id`; otherwise a random one per alert), so the phone
   shows a repeat only once (custom_hr API.md, "Phone alerts"). Data only: there is no notification block, so no
   `android.notification.tag`.
-- **`watchdog` (every 5 minutes, P293, S6):** one admin alert (or one Error Log entry without the admin inbox) while
+- **`watchdog` (every 5 minutes, P299, S6):** one admin alert (or one Error Log entry without the admin inbox) while
   sends are more than 10 minutes past their next try, or decisions and works wait unsent for more than 10 minutes
   (critical: no worker takes the jobs), while the number waiting grew over three runs, or when an alert for a
   decision or work was given up in the last hour; resolved when none holds. Without the inbox, one Error Log entry
@@ -80,7 +80,7 @@ details only after the app lock, from ERPNext, as the signed-in person.
   the phone at high priority only for messages that show something, and lowers an app that does it for messages
   that show nothing. `rules.QUIET_KINDS` lists the quiet kinds; `rules.message` and `rules.priority` are part of the
   app's contract fingerprint (`custom_hr/contract.py`).
-- **Alert life (`rules.TTL`):** a day for `approval`, `verify`, `returned` and `approve_on_phone` (P293, S3: a phone
+- **Alert life (`rules.TTL`):** a day for `approval`, `verify`, `returned` and `approve_on_phone` (P299, S3: a phone
   switched off or in a tunnel for more than an hour still gets it; Firebase: hours to a day for an actionable alert)
   and for `send_wake`; an hour for every other kind.
 - **`send_wake` (BG-S9, 10 December 2026):** a day instead of an
@@ -114,7 +114,7 @@ Maintainers, test site first:
    each get their own file; never put it in the repository, chat or a ticket.
 3. `bench --site <site> set-config mobile_push_fcm_key_file /home/frappe/secrets/fcm-key.json`
 4. `bench --site <site> migrate` (creates `Mobile Device` and `Mobile Push Send`), restart web and workers.
-5. The push queue (P293): `bench set-config -g workers '{"push": {"timeout": 120}}' --parse` and one more worker,
+5. The push queue (P299): `bench set-config -g workers '{"push": {"timeout": 120}}' --parse` and one more worker,
    `bench worker --queue push` (guide "Notifications and phone alerts", section 2). Until then pushes use `short`
    and the admin inbox shows "Phone alerts use the short queue".
 
@@ -130,7 +130,7 @@ records only, sending after commit, nothing secret in logs, the device list for 
 `python tests/test_mobile_push_behaviour.py`: the calls and the sender as they run, on a fake site with Google
 faked (my phone replaced, deleted for good, another person cannot remove it; Google's trouble returns 0; an
 `UNREGISTERED` answer deletes the phone's record; a bare 404 or a `NOT_FOUND` without that code
-keeps the phone; P293: what is tried again and what is not, the waits, `Retry-After`, the 60-minute cut-off, the
+keeps the phone; P299: what is tried again and what is not, the waits, `Retry-After`, the 60-minute cut-off, the
 next try kept in the database, the sweep's job id, the alert id in every try, the alert life, the watchdog). Who is
 alerted and when: `python tests/test_notification_service.py`.
 

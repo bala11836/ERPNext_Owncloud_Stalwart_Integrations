@@ -54,7 +54,7 @@ class Row(dict):
 
 
 class Site:
-    """Mobile Device rows (`rows`), kept sends (`sends`, P293), deletes, the error log, the cache, the worker log and
+    """Mobile Device rows (`rows`), kept sends (`sends`, P299), deletes, the error log, the cache, the worker log and
     the queued jobs."""
 
     def __init__(self):
@@ -225,7 +225,7 @@ class Sending(unittest.TestCase):
 
     def test_googles_trouble_never_stops_the_caller(self):
         self.assertEqual(self.deliver(error=sender.requests.ConnectionError('down')), 0)
-        self.assertEqual(site.logged, [], 'P293: network trouble is tried again, not logged as lost')
+        self.assertEqual(site.logged, [], 'P299: network trouble is tried again, not logged as lost')
         self.assertEqual([r['state'] for r in site.sends.values()], ['retry'])
         self.assertNotIn(TOKEN, str(site.logged) + str(site.sends) + str(site.lines), 'the address is never kept')
 
@@ -265,7 +265,7 @@ def later(**delta):
 
 
 class Retrying(unittest.TestCase):
-    """P293 (S1, S4, S6 on #225): a send Google did not take is kept in the database and tried again the way Firebase
+    """P299 (S1, S4, S6 on #225): a send Google did not take is kept in the database and tried again the way Firebase
     documents it; a minute sweep queues the tries; a watchdog reports what is stuck."""
 
     def setUp(self):

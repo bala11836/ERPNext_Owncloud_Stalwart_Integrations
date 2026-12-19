@@ -511,7 +511,7 @@ class OldInboxItems(More):
         self.assertEqual(made, [('FAE-1', 'hr2@x', 'hr_confirm', 'Waiting for HR'),
                                 ('FAE-1', 'hrh@x', 'hr_confirm', 'Waiting for HR'),
                                 ('FAE-2', 'hr2@x', 'hr_confirm', 'Waiting for HR')])
-        # P293: one job per record (its own job id), each after the commit
+        # P299: one job per record (its own job id), each after the commit
         self.assertEqual(len(jobs), 3, 'each sent like any new item (alert or mail), after the commit')
         self.assertTrue(all(job['enqueue_after_commit'] and len(job['records']) == 1 for job in jobs))
         before = dict(records)

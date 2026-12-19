@@ -52,7 +52,7 @@ def _access_token(key):
 
 
 def queue():
-    """P293 (S4 on #225): pushes go to their own queue `push` once the site lists it under `workers` in
+    """P299 (S4 on #225): pushes go to their own queue `push` once the site lists it under `workers` in
     common_site_config.json (with a worker started for it), so a long face sync or send drain on `short` never holds up
     an approval alert. Until then `short`, as before: Frappe refuses a queue it does not know, and that would stop every
     save that alerts. The watchdog keeps an alert open in the admin inbox while the push queue is not set up."""
@@ -72,7 +72,7 @@ def _qname(queue_type):
 
 def _push_worker():
     """Whether a live worker listens on this bench's push queue: a queue named in the configuration but without a
-    worker would hold every alert, so `short` is used then (P293 review). RQ is asked at most once a minute, and the
+    worker would hold every alert, so `short` is used then (P299 review). RQ is asked at most once a minute, and the
     choice changes only after two readings in a row disagree with it, so a worker list that flickers does not move
     jobs back and forth."""
     state = frappe.cache.get_value(WORKER_KEY)   # [choice, readings against it, when RQ was last asked]
@@ -96,7 +96,7 @@ def _push_worker():
 
 
 def enqueue_once(method, job_id, **kwargs):
-    """Queue a job once by its id on the current `queue()` (P293). A job with that id still waiting on another queue
+    """Queue a job once by its id on the current `queue()` (P299). A job with that id still waiting on another queue
     (the push worker died, or the queue changed) is deleted first and queued again here, so it waits a minute or two,
     not until a worker for the old queue comes back. One queued or running on the current queue is left alone."""
     target = queue()
@@ -128,7 +128,7 @@ TROUBLE = (OSError, ValueError, KeyError, TypeError, requests.RequestException, 
 
 
 def _transient(error):
-    """Network trouble, or Google busy while signing in (429, 500, 503): tried again later (P293)."""
+    """Network trouble, or Google busy while signing in (429, 500, 503): tried again later (P299)."""
     if isinstance(error, (requests.ConnectionError, requests.Timeout)):
         return True
     return isinstance(error, requests.HTTPError) and \
@@ -159,7 +159,7 @@ def _try(google, token, message):
 
 
 def _log(kind, result, attempt):
-    """P293: one line per try, for following a send in the worker log: the kind, sent / retry / failed, the try.
+    """P299: one line per try, for following a send in the worker log: the kind, sent / retry / failed, the try.
     Never the address, the person or the message."""
     frappe.logger('mobile_push').info(f'push {kind} {result} attempt {attempt}')
 
@@ -168,7 +168,7 @@ def deliver(users, kind, about=None, marks=None, extra=None, seqs=None, record=N
     """Background job: one data message per phone of these people. A dead address is deleted (P158). Returns how
     many phones Google took the message for, and never raises for Google's or the key's trouble.
 
-    P293 (S1 on #225): a phone Google did not take the message for because of network trouble or a busy answer (429,
+    P299 (S1 on #225): a phone Google did not take the message for because of network trouble or a busy answer (429,
     500, 503) gets a `Mobile Push Send` row and is tried again by `sweep` with growing waits for up to 60 minutes
     (`rules.next_try`); `pending(record)` then says so, and the caller can wait before mailing. `record` (a
     Notification Record's name) ties the tries to it: the record is marked reached when a later try is taken, and
@@ -243,12 +243,12 @@ def _service():
 
 
 def pending(record):
-    """Whether a send for this Notification Record still waits for a retry (P293)."""
+    """Whether a send for this Notification Record still waits for a retry (P299)."""
     return bool(frappe.db.exists(SEND, {'record': record, 'state': rules.RETRY}))
 
 
 def resend(name):
-    """Background job (P293): one more try of a kept send whose time has come. A send for a decision that was made
+    """Background job (P299): one more try of a kept send whose time has come. A send for a decision that was made
     meanwhile, or for a phone that is gone, is dropped without sending."""
     row = frappe.db.get_value(SEND, name, SEND_FIELDS, as_dict=True, for_update=True)
     now = frappe.utils.now_datetime()
@@ -274,7 +274,7 @@ def resend(name):
 
 
 def sweep():
-    """Every minute (P293, S4): each kept send whose time has come is queued once. Its job id stays the same, so a
+    """Every minute (P299, S4): each kept send whose time has come is queued once. Its job id stays the same, so a
     job that is still queued or running is not queued again; a job lost with a worker or a Redis restart is queued
     again at the next run, because the send's state and time are in the database."""
     names = frappe.get_all(SEND, filters={'state': rules.RETRY, 'next_try': ['<=', frappe.utils.now_datetime()]},
@@ -284,14 +284,14 @@ def sweep():
     return len(names)
 
 
-# P293 (S6 on #225): the watchdog. A send this many minutes past its next try means no worker takes the push queue.
+# P299 (S6 on #225): the watchdog. A send this many minutes past its next try means no worker takes the push queue.
 STUCK_MINUTES = 10
 WATCH_KEY = 'mobile_push_watch'
 ALERT_SOURCE = 'mobile_push'
 
 
 def watchdog():
-    """Every 5 minutes (P293, S6): one admin alert (or one Error Log entry without the admin inbox) while sends are
+    """Every 5 minutes (P299, S6): one admin alert (or one Error Log entry without the admin inbox) while sends are
     stuck past their next try by more than STUCK_MINUTES (critical), while decisions or works wait unsent for more than
     STUCK_MINUTES (critical: no worker takes their jobs), while the number waiting for Google grew over the last three
     runs, or when an alert for a decision or work was given up in the last hour; resolved when none of it holds. A

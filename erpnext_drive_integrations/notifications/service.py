@@ -83,7 +83,7 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
         except frappe.UniqueValidationError:
             continue  # the same event arrived twice at the same moment; the other one sends it
     if waits:
-        # P293: one job per record, with the job id the minute sweep uses too, so the two never both send it
+        # P299: one job per record, with the job id the minute sweep uses too, so the two never both send it
         for record in made:
             frappe.enqueue(JOB + 'deliver', queue=_queue(), enqueue_after_commit=True,
                            job_id=_job_id(record), deduplicate=True, records=[record])
@@ -95,7 +95,7 @@ def _job_id(record):
 
 
 def _queue():
-    """The phone channel's queue (P293, S4): `push` once the site has a worker for it, `short` until then."""
+    """The phone channel's queue (P299, S4): `push` once the site has a worker for it, `short` until then."""
     from erpnext_drive_integrations.mobile_push import sender
     return sender.queue()
 
@@ -109,7 +109,7 @@ def deliver(records, text=None):
             continue  # gone, sent already, claimed by another job, or dealt with before it went out
         channel = _send(record)   # Google and mail, with no lock held: a decision never waits on them
         if not channel and rules.waits(record.kind):
-            channel = rules.NO_MAIL  # P293: written down, so `sweep` does not queue it again every minute
+            channel = rules.NO_MAIL  # P299: written down, so `sweep` does not queue it again every minute
         if channel:
             frappe.db.set_value(RECORD, name, {'channel': channel, 'sent_at': frappe.utils.now_datetime()},
                                 update_modified=False)
@@ -118,7 +118,7 @@ def deliver(records, text=None):
 
 
 def _claim(name):
-    """P293 review: take the record for this job under a short lock and commit, so the minute sweep's job for it
+    """P299 review: take the record for this job under a short lock and commit, so the minute sweep's job for it
     stops here and the send itself holds no lock (`resolve` would otherwise wait for Google, and could close the
     record without seeing the alert go out). A claim older than SENDING_STALE_MINUTES is a job that died: taken
     over. Answers the record as it was, or None."""
@@ -167,7 +167,7 @@ def _send(record):
                 record=record.name):
             return rules.PHONE
         if sender.pending(record.name):
-            # P293 (S2 on #225): Google did not take it yet (no network, busy): the phone channel keeps trying for an
+            # P299 (S2 on #225): Google did not take it yet (no network, busy): the phone channel keeps trying for an
             # hour, and the mail goes only if that fails (`not_reached`). Before, the first failure mailed at once
             # and the reminders skipped the record.
             return rules.NOT_REACHED
@@ -182,12 +182,12 @@ def _fallback(record):
 
 
 def still_waits(name):
-    """Whether this record still waits for its person (P293: a retry for a closed one is dropped)."""
+    """Whether this record still waits for its person (P299: a retry for a closed one is dropped)."""
     return bool(frappe.db.get_value(RECORD, name, 'open_key'))
 
 
 def reached(name):
-    """P293: a later try took the alert to the phone. The record says so, so its removal goes when it is closed, and
+    """P299: a later try took the alert to the phone. The record says so, so its removal goes when it is closed, and
     one closed meanwhile gets its removal now."""
     record = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True)
     if not record or not rules.waits(record.kind):
@@ -198,7 +198,7 @@ def reached(name):
 
 
 def not_reached(name, late=False):
-    """P293 (S2): the tries for this record's alert ended without reaching the phone (about an hour, or an answer
+    """P299 (S2): the tries for this record's alert ended without reaching the phone (about an hour, or an answer
     that is never tried again): the mail goes now, as it went at once before. Only once, and only while it waits;
     not while another try for it still runs (another phone of the person), unless `late`: the hourly run, past the
     60 minutes every try ends in, so a try still waiting then is stuck."""
@@ -215,7 +215,7 @@ def not_reached(name, late=False):
 
 
 def sweep():
-    """Every minute (P293, S4): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
+    """Every minute (P299, S4): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
     worker or a Redis restart) is queued again, once (the same job id as the first job, so a job still queued or
     running is not doubled; the job itself skips a record already sent). One still not sent after 60 minutes (no
     worker takes the jobs, or the job keeps failing) gets the mail now, as for a phone not reached, and is
@@ -256,7 +256,7 @@ def _mail_unsent(name):
 
 def unsent(minutes):
     """How many decisions and works still wait without having been sent, made more than `minutes` ago (the
-    watchdog's count, P293)."""
+    watchdog's count, P299)."""
     return len(_unsent(['<', frappe.utils.now_datetime() - datetime.timedelta(minutes=minutes)], limit=None))
 
 
@@ -292,10 +292,10 @@ def _close(rows, doctype, name):
     now = frappe.utils.now_datetime()
     for row in rows:
         frappe.db.set_value(RECORD, row.name, {'resolved_at': now, 'open_key': None}, update_modified=False)
-        # P293 review: the channel as it is now (a locking read), not this request's earlier picture of it: a send
+        # P299 review: the channel as it is now (a locking read), not this request's earlier picture of it: a send
         # job that finished meanwhile wrote it, and one still sending finds the record closed and removes the alert
         row.channel = frappe.db.get_value(RECORD, row.name, 'channel', for_update=True)
-    # P293: also a record still being tried: its first try may have reached Google with the answer lost
+    # P299: also a record still being tried: its first try may have reached Google with the answer lost
     # and one claimed by a send job (`sending`): the job may have died after Google took the alert
     phones = [row.user for row in rows if row.channel in rules.ON_PHONE or row.channel == rules.SENDING]
     sender = phones and _sender()
@@ -351,10 +351,10 @@ def remind():
     07:00 and 21:00 by default (the site's time; Notification Service Settings). The phone gets a count and the oldest wait
     in hours, nothing else."""
     heal()
-    # P293 review: each step commits, so no record stays locked while Google answers the reminders below
+    # P299 review: each step commits, so no record stays locked while Google answers the reminders below
     frappe.db.commit()   # noqa: scheduled job
     now, reminded = frappe.utils.now_datetime(), 0
-    # P293: a record whose tries stopped without an answer (no worker took them) is mailed after about an hour too
+    # P299: a record whose tries stopped without an answer (no worker took them) is mailed after about an hour too
     for name in frappe.get_all(RECORD, filters=_open(channel=rules.NOT_REACHED, sent_at=[
             '<', now - datetime.timedelta(minutes=rules.TRYING_MINUTES)]), pluck='name'):
         not_reached(name, late=True)
@@ -362,7 +362,7 @@ def remind():
     sender = _sender()
     if not sender:
         return 0
-    # P293 (S2): also the records not reached yet, or mailed after that (before, only those that reached the phone)
+    # P299 (S2): also the records not reached yet, or mailed after that (before, only those that reached the phone)
     rows = [r for r in frappe.get_all(RECORD, filters=_open(kind=rules.DECIDE, channel=['in', list(rules.ON_PHONE)]),
                                       fields=FIELDS) if not rules.told_once(r)]  # P230: a move is never reminded
     for user, summary in rules.due_reminders(now, rows, timing()).items():

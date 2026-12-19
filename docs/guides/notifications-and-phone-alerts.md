@@ -25,7 +25,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    5. restart web and workers.
    Never put the key in the repository, a chat or a ticket.
 3. Without the key nothing is sent and nothing fails: decisions and work go by mail.
-3a. **The push queue** (P293; one small worker of its own, so a long face sync or send drain never holds up an
+3a. **The push queue** (P299; one small worker of its own, so a long face sync or send drain never holds up an
    approval alert):
    1. name the queue in the bench's `common_site_config.json`:
       `bench set-config -g workers '{"push": {"timeout": 120}}' --parse`
@@ -37,7 +37,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    queue". A queue that is named but has no live worker is not used either (the app asks RQ once a minute), and the
    same alert says so; if pushes still stall, the watchdog raises "Phone alerts are not going out" (critical) after
    10 minutes, and decisions not sent within 60 minutes are mailed.
-3b. **Upgrading to P293:** send jobs queued before the release carry several records each and no job id. They
+3b. **Upgrading to P299:** send jobs queued before the release carry several records each and no job id. They
    still run: each record is claimed before it is sent, so the minute sweep cannot send one twice, and a record
    they never reach is picked up by the sweep. Draining the `short` queue before the deploy is tidier but not
    needed. Run `bench migrate` (it creates **Mobile Push Send**).
@@ -73,7 +73,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 **Exceptions:**
 - **No phone:** one mail when the decision starts to wait, and no reminders.
 - **The workflow already mails its approvers:** no second mail; the record says `workflow mail`.
-- **Google is busy or the network drops** (no answer, 429, 500, 503; P293): the phone channel tries again with
+- **Google is busy or the network drops** (no answer, 429, 500, 503; P299): the phone channel tries again with
   growing waits (10 s at first, at least 60 s after a 429, Google's `Retry-After` honoured) for up to 60 minutes; the
   record says `phone not reached yet` and is reminded like any other. If the tries end without reaching the phone,
   the mail goes then (or the workflow's own mail), and the record says `mail, phone not reached`; the phone is still
@@ -115,7 +115,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **Failed sends are tried again for an hour, by Firebase's rules; mail only after that; alerts that ask for a
   decision live a day; pushes have their own queue, a minute sweep and a 5-minute watchdog; every alert has a fixed
   alert id** (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR"; decision
-  P293). ~~No retry; the first failure mails at once; every alert an hour; the `short` queue~~ (P123, 29 November
+  P299). ~~No retry; the first failure mails at once; every alert an hour; the `short` queue~~ (P123, 29 November
   2026).
 - **Every word an alert shows is written by the app;** a signal carrying ready-made text is never sent (decision
   "Alerts in the native app", P50).
@@ -131,7 +131,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | Rules and settings | `notifications/rules.py` (`Timing`, `LIMITS`, `about`, `mark`) |
 | "What waits for me" | `notifications/api.py` → `waiting` (GET) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
-| Retries, sweep, watchdog (P293) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
+| Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send`; `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
 | App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
@@ -140,7 +140,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 `returned`, `reminder`, `remove`), `needs` (`decide`, `work`, `inform`), `sound` (`ring`, `normal`, `silent`),
 `about` (`attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`, `task`), the mark, and for a reminder
 `count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026); and in every message
-`alert_id` (P293), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
+`alert_id` (P299), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
 document type and the ID, keyed with the site's own encryption key.
 
 **Settings** (Notification Service Settings; checked on save):
@@ -155,7 +155,7 @@ document type and the ID, keyed with the site's own encryption key.
 | Keep closed records (days) | 90 | 30 to 3650 |
 | `mobile_push_fcm_key_file` (site config) | none: nothing sent | a path outside the site folder |
 | `cloud_features.notifications`, `cloud_features.mobile_push` | on | on / off |
-| `workers.push` (common_site_config, P293) | not set: pushes on `short` | set together with a `bench worker --queue push` |
+| `workers.push` (common_site_config, P299) | not set: pushes on `short` | set together with a `bench worker --queue push` |
 | Retries | 429, 500, 503 and network trouble; waits from 10 s (60 s after a 429), `Retry-After` honoured; given up after 60 minutes | fixed in code (Firebase's rules) |
 | Alert life | a day for approval, verify, returned, approve on phone and send wake; an hour for the rest | fixed in code |
 | Watchdog | every 5 minutes; stuck = more than 10 minutes past the next try | fixed in code |
@@ -168,4 +168,4 @@ document type and the ID, keyed with the site's own encryption key.
   [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [mail.md](mail.md), [chat.md](chat.md) (chat
   alerts go through the chat stack's own gateway).
-- Work items: P50, P103, P108, P123, P293.
+- Work items: P50, P103, P108, P123, P299.

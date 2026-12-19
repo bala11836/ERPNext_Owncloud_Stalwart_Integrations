@@ -33,7 +33,7 @@ discussion that led to a decision is not repeated here.
   [Desk](guides/desk-portal.md) ("Mail for a person without a mailbox") and [chat](guides/chat.md); tests
   `tests/test_desk_no_mailbox.py`.
 
-### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P293, 17 December 2026)
+### Approval alerts survive a busy server: retries, a day's life, their own queue, a watchdog, an alert id (P299, 17 December 2026)
 
 - **Status: decided (owner, 17 December 2026, issue #225: "alert-fix plan S1-S4, S6 and the event id, as one PR").**
   S5 (proxy and worker settings) was the owner's own check on the test server: two web workers of four threads with

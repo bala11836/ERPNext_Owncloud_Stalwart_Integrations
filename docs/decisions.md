@@ -15,7 +15,9 @@ discussion that led to a decision is not repeated here.
   after an install, erase or update, a second stick; qcow2 disks through a FUSE export), and on the GRUB office
   desktop's TC_DATA and its initrd lines. A new case, `addon-off`, starts the same stick with the add-on taken off and
   must see the test-signed list refused and no test shell. Every run ends with `release-unchanged`: the release folder
-  is compared with the tested set.
+  is compared with the tested set. The thin client next to Windows through systemd-boot (TC_DATA as XBOOTLDR) gets
+  the add-on on TC_DATA, and a new case `desk-windows` installs next to Windows on an 8 GB PC with two outputs, starts
+  from it and records what the PC decides about desks.
 - **Why:** with build once (decision 2 of 19 December) the files a release signs are the files the round starts;
   the harness still built a separate TEST image, so the round tested something that was never released. The add-on is
   laid on again before each power-on because the thin client rewrites its own boot lines (its menu, an update, a new

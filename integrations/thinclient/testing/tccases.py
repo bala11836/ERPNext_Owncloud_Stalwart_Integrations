@@ -262,6 +262,10 @@ class Run:
                 raise tclib.NotRun('unknown case')
             if need == 'external':
                 fn(self)
+            elif need == 'big':   # a PC with 8 GB (the desks PC): its memory plus the margin, the holder grows it
+                with self.place(name, int(self.cfg.get('TC_DESKWIN_MEMORY_MB', 8192)) +
+                                int(self.cfg['TC_MEM_MARGIN_MB'])):
+                    fn(self, name)
             else:
                 with self.place(name, need):
                     fn(self, name) if fn.__code__.co_argcount > 1 else fn(self)
@@ -645,6 +649,62 @@ def installfull(run, case='install-full'):
                f"last screen: {last}; disk now: {' '.join(labels)}")
 
 
+DESKWIN_SHELL = ('cat /proc/cmdline; echo "addon=$(cat /run/thinclient-test-addon 2>/dev/null)"; '
+                 'echo "kvm=$([ -e /dev/kvm ] && echo yes || echo no)"; echo "mem_mb=$(free -m | awk \'/^Mem:/{print $2}\')"; '
+                 'echo "cpus=$(nproc)"; '   # the mode as thinclient-host-mode.service decided it at this start
+                 'echo "mode=$(cat /run/thinclient/host/mode.json 2>/dev/null | tr -d \'\\n\')"; '
+                 'thinclient-host is-host && echo host=yes || echo host=no; thinclient-host report 2>&1 | head -30')
+
+
+def desk_windows(run, case='desk-windows'):
+    """Desks on a PC with Windows and the thin client (UEFI, Secure Boot, TPM, 8 GB, 4 processors, graphics with two
+    outputs): install next to (stand-in) Windows, then start the installed thin client from the PC's own disk
+    (systemd-boot; its entries and slots on TC_DATA, the XBOOTLDR partition, where the add-on is laid on too). Checks
+    the start (the desktop route, systemd-boot, the add-on), then what the PC decides about desks (thinclient-host:
+    host or native, and why). The desks themselves start only on a host."""
+    mem = int(run.cfg.get('TC_DESKWIN_MEMORY_MB', 8192))
+    p = run.pc(case, case, 'uefi', 'stick', f'{case}-disk', memory_mb=mem)
+    p.pc.cpus, p.pc.heads, p.kind, p.extra_kind = 4, 2, 'win', '-'
+    p.make_disks()
+    open_menu(p)
+    try:
+        if not (p.wait(marker('menu_opens'), 180) and p.wait_screen(run.texts['INSTALL_LINE'], 120, 'menu')):
+            run.result(case, FAIL, f'no Install line (shots/{case}-menu.png)')
+            return
+        _pick(p, run.texts['INSTALL_LINE'], SCREEN['disk_number'][0], 'menu')
+        last = answer_prompts(p, 'step', 1500)
+    finally:
+        p.off()
+    labels = p.labels()
+    if last != 'done' or 'TC_DATA' not in labels:
+        run.result(case, FAIL, f"install next to Windows: last screen {last}; disk now: {' '.join(labels)}")
+        return
+    p.del_fw_vars()
+    p.pc.boot = 'disk'
+    p.start()
+    try:
+        if not p.wait(marker('shell'), 900, count=1):
+            run.result(case, FAIL, f"installed next to Windows ({' '.join(labels)}), but it did not start in 15 min "
+                                   f"(add-on: {p.addon_report or '?'})")
+            return
+        out = p.sh(DESKWIN_SHELL, 120)
+    finally:
+        p.off()
+    with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:
+        f.write(out + '\n')
+    started = ('tc_route=desktop' in out and 'tc_loader=sdboot' in out and 'addon=test add-on' in out)
+    run.result(case, PASS if started else FAIL,
+               f"next to Windows ({' '.join(labels)}): " + ('started from TC_DATA through systemd-boot with the add-on'
+                                                             if started else 'start not as expected')
+               + f'; {case}.txt')
+    host = re.search(r'^host=yes', out, re.M)
+    why = re.search(r'"reason":\s*"([^"]*)"', out)
+    facts = ' '.join(re.findall(r'^(kvm=\S+|mem_mb=\S+|cpus=\S+)', out, re.M))
+    run.result(f'{case} desks', PASS if host else FAIL,
+               f"{'host: desks run' if host else 'native, no desks'}"
+               f"{': ' + why.group(1) if why else ''} ({facts})")
+
+
 def biosinstall(run, case='bios-install-title'):
     p = _pc(run, case, 'bios', 'stick', 'blank')
     open_menu(p)
@@ -880,6 +940,7 @@ CASES = {
     'erase-bios': (erase_bios, NEED),
     **{c: (grub, NEED) for c in GRUBENVS},
     **{c: (owndev, NEED) for c in ('own-uefi-stick', 'own-uefi-disk', 'own-bios-stick')},
+    'desk-windows': (desk_windows, 'big'),
     'desk-cases': (desk, 'external'),
     'hpc': (hpc, 'external'),
     'windows': (windows, 'external'),
@@ -899,12 +960,13 @@ GROUPS = {
     'grub': list(GRUBENVS),
     'owndev': ['own-uefi-stick', 'own-uefi-disk', 'own-bios-stick'],
     'desk': ['desk-cases'],
+    'deskwin': ['desk-windows'],
     'hpc': ['hpc'],
     'windows': ['windows'],
     'addonoff': ['addon-off'],
 }
 FULL_ORDER = ['menu', 'early', 'journal', 'update', 'installfull', 'biosinstall', 'eraseheading', 'eraseabort',
-              'texts', 'grub', 'owndev', 'addonoff', 'desk', 'hpc', 'windows']
+              'texts', 'grub', 'owndev', 'addonoff', 'desk', 'deskwin', 'hpc', 'windows']
 
 
 def expand(names):
@@ -960,7 +1022,7 @@ def main(argv=None):
     global NEED
     NEED = _need(cfg)
     for k, (fn, need) in list(CASES.items()):
-        if need != 'external':
+        if need not in ('external', 'big'):
             CASES[k] = (fn, NEED)
     run = Run(cfg, a.version_dir)
     if a.cmd == 'quick':

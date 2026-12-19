@@ -2929,9 +2929,11 @@ built again from scratch, which nobody had started before it was signed. Now the
   out; the add-on and the test key's private part stay on the build VM.
 - **The office desktop through GRUB** (the harness's `desktop-grub` disks: TC_DATA and `\EFI\debian\grub.cfg`):
   the harness puts the add-on on TC_DATA (`tc-test-addon.img`, next to the slots) and adds it to the slot lines'
-  `initrd` command before every power-on (owner's go, 20 December 2026). **Not covered yet:** the office desktop
-  that starts through systemd-boot with TC_DATA as its extra boot partition (XBOOTLDR); no harness case starts one.
-  A change that must behave differently with the production key than with the test key is covered by the release
+  `initrd` command before every power-on (owner's go, 20 December 2026). **The thin client next to Windows through
+  systemd-boot** (TC_DATA as its extra boot partition, XBOOTLDR: our entries and the slots are there): the harness
+  lays the add-on on TC_DATA itself (`EFI/thinclient/test/tc-test-addon.img`, the entry's own partition) and adds it
+  to our entries there, with `test_addon.py`'s own entry edit; the case `desk-windows` installs next to Windows and
+  starts from it (`test_addon.py apply` itself still covers only a stick's layout, TC_EFI). A change that must behave differently with the production key than with the test key is covered by the release
   check, not by the round.
 - **Replaces:** the TEST image built with the test profile and the test shell laid into its squashfs (the round's
   "test addition", 15 to 19 December 2026), and the second, production build after the round

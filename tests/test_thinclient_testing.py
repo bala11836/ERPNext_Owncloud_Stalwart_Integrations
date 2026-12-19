@@ -115,7 +115,7 @@ class TiersTest(unittest.TestCase):
                              capture_output=True, text=True, check=True).stdout
         d = json.loads(out)
         self.assertEqual(set(d), {'tier', 'cases', 'rows', 'files'})
-        self.assertEqual(d['cases'][-2:], ['desk', 'hpc'])
+        self.assertEqual(d['cases'][-3:], ['desk', 'deskwin', 'hpc'])
 
     @unittest.skipUnless(HAVE_FCNTL, 'Linux only')
     def test_every_case_the_table_names_exists(self):
@@ -567,13 +567,13 @@ class AddonWiringTest(unittest.TestCase):
         self.assertEqual(self.tcpc.addon_disk('/w/disks/a.img', 'off', b'x', ta), 'off')
         self.assertEqual(calls, [('remove', '/w/disks/a.img')])
 
-    @unittest.skipUnless(shutil.which('mcopy') and shutil.which('mkfs.vfat') and shutil.which('sgdisk'), 'mtools')
-    def test_on_a_real_stick_layout(self):
+    def disk_with_entries(self, name, typ, entry):
+        """A 64 MB GPT disk with one FAT partition NAME holding loader/entries/a.conf."""
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d)
         img = os.path.join(d, 'disk.img')
         subprocess.run(['truncate', '-s', '64M', img], check=True)
-        subprocess.run(['sgdisk', '-o', '-n', '1:1M:+40M', '-t', '1:ef00', '-c', '1:TC_EFI', img], check=True,
+        subprocess.run(['sgdisk', '-o', '-n', '1:1M:+40M', '-t', f'1:{typ}', '-c', f'1:{name}', img], check=True,
                        capture_output=True)
         part = os.path.join(d, 'p1.img')
         subprocess.run(['truncate', '-s', '40M', part], check=True)
@@ -582,12 +582,35 @@ class AddonWiringTest(unittest.TestCase):
         for a in (['mmd', '-i', part, '::loader'], ['mmd', '-i', part, '::loader/entries']):
             subprocess.run(a, check=True, env=env)
         conf = os.path.join(d, 'a.conf')
-        Path(conf).write_text('# thinclient-sdboot\ntitle x\nlinux /vmlinuz\ninitrd /initrd.img\n')
+        Path(conf).write_text(entry)
         subprocess.run(['mcopy', '-i', part, conf, '::loader/entries/a.conf'], check=True, env=env)
         subprocess.run(['dd', f'if={part}', f'of={img}', 'bs=1M', 'seek=1', 'conv=notrunc', 'status=none'], check=True)
+        return img
+
+    @unittest.skipUnless(shutil.which('mcopy') and shutil.which('mkfs.vfat') and shutil.which('sgdisk'), 'mtools')
+    def test_on_a_real_stick_layout(self):
+        img = self.disk_with_entries('TC_EFI', 'ef00', '# thinclient-sdboot\ntitle x\nlinux /vmlinuz\ninitrd /initrd.img\n')
         self.assertEqual(self.tcpc.addon_disk(img, 'on', b'ADDON', self.ta), 'on (1 boot lines load it)')
         self.assertEqual(self.tcpc.addon_disk(img, 'on', b'ADDON', self.ta), 'on (1 boot lines load it)')
         self.assertEqual(self.tcpc.addon_disk(img, 'off', b'ADDON', self.ta), 'off')
+
+    @unittest.skipUnless(shutil.which('mcopy') and shutil.which('mkfs.vfat') and shutil.which('sgdisk'), 'mtools')
+    def test_next_to_windows_xbootldr(self):
+        """The thin client next to Windows: its systemd-boot entries and slots on TC_DATA (XBOOTLDR): the add-on goes
+        there, on the entry's own partition."""
+        entry = ('# thinclient-sdboot\ntitle Started from: this PC\nlinux /live/vmlinuz\ninitrd /live/initrd.img\n'
+                 'options tc_route=desktop tc_loader=sdboot\n')
+        img = self.disk_with_entries('TC_DATA', 'bc13c2ff-59e6-4262-a352-b275fd6f7172', entry)
+        self.assertEqual(self.tcpc.addon_disk(img, 'on', b'ADDON', self.ta),
+                         'on (next to another system: 1 systemd-boot lines on TC_DATA load it)')
+        data = self.tcpc._part(self.ta, img, 1048576)
+        self.assertEqual(data.read(self.ta.ESP_PATH), b'ADDON')
+        self.assertIn(f'initrd /live/initrd.img\ninitrd /{self.ta.ESP_PATH}\n',
+                      data.read('loader/entries/a.conf').decode())
+        self.assertEqual(self.tcpc.addon_disk(img, 'off', b'ADDON', self.ta),
+                         'off (next to another system: 0 systemd-boot lines on TC_DATA still load it)')
+        self.assertEqual(data.read('loader/entries/a.conf').decode(), entry)
+        self.assertIsNone(data.read(self.ta.ESP_PATH))
 
     def test_a_version_without_the_addon(self):
         out = io.StringIO()

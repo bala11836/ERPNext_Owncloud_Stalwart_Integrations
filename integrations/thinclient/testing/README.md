@@ -88,8 +88,12 @@ All cases: the menu on UEFI and BIOS (`menu`), no key (`nokey-*`), "Make a new s
 `TC_OLD_P296_VERSION_DIR`, installed and started once so the menu offers the Update line), installing next to Windows (`installfull`),
 the BIOS install title, erase and its heading, the second ERASE answered wrongly, the installer's texts, the office
 desktop through GRUB (`grub`), the own-device step (`owndev`), the release state (`addon-off`: the same test
-stick with the add-on taken off must refuse the test-signed list, start nothing and open no test shell), the desk cases, the multi-desk PC (8 GB) and the Windows
-11 PC with BitLocker. The last three run commands from the settings; without them they are "not run".
+stick with the add-on taken off must refuse the test-signed list, start nothing and open no test shell), desks next
+to Windows (`desk-windows`: a UEFI PC with 8 GB (`TC_DESKWIN_MEMORY_MB`), 4 processors and graphics with two outputs;
+install next to stand-in Windows, then start the installed thin client from its own disk through systemd-boot with
+TC_DATA as XBOOTLDR; result lines for the start and for what `thinclient-host` decided about desks, host or native and
+why), the desk cases, the multi-desk PC (8 GB) and the Windows 11 PC with BitLocker. The desk cases, the multi-desk PC
+and the Windows PC run commands from the settings; without them they are "not run".
 
 The nightly runner (`tc-nightly.sh`) builds `TC_NIGHTLY_REF` with a fresh base and runs the full round on it.
 
@@ -150,6 +154,9 @@ only test boot lines load. It brings the test key's public part, the test shell 
   ...` goes into the case's log.
 - **The office desktop through GRUB** (`desktop-grub` disks: TC_DATA and `\EFI\debian\grub.cfg`) gets the add-on
   as `TC_DATA/tc-test-addon.img`, added to the slot lines' `initrd` command; the same before every power-on.
+- **The thin client next to Windows through systemd-boot** (TC_DATA as XBOOTLDR: our entries and the slots are on
+  TC_DATA): the add-on goes on TC_DATA (`EFI/thinclient/test/tc-test-addon.img`, on the entry's own partition) and into
+  our entries there (`test_addon.sd_with_addon`).
 - **The release state:** a case sets `addon = 'off'` and the add-on is taken off every disk before the power-on
   (`test_addon.py remove`); `addon-off` uses it. By hand: `tc-round.sh addon status|remove|apply DISK`.
 - **What the harness relies on:** the console line "Started singletest-shell" and the second serial port, as before.

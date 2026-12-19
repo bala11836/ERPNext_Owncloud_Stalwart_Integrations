@@ -107,6 +107,7 @@ class PC:
         self.started = False
         self.factor = 1.0   # TC_DEADLINE_FACTOR: every deadline stretched on a loaded machine
         self.addon = 'on'   # 'on': the test add-on laid on before every power-on; 'off': taken off (release state)
+        self.heads = 1      # monitors the graphics can drive (2: virtio-vga with two outputs, as a desks PC needs)
         self.addon_report = ''
         self.note = log     # where the add-on's line goes (tccases: the case's own log)
 
@@ -121,7 +122,7 @@ class PC:
         stamp = time.strftime('%m%dT%H%M%S', time.gmtime())
         p = self.box.inner('start', json.dumps({'run': self.name, 'fw': self.fw, 'boot': self.boot, 'disk': self.disk,
                                                 'extra': self.extra, 'mem': self.memory_mb, 'cpus': self.cpus,
-                                                'stamp': stamp, 'addon': self.addon}), timeout=300)
+                                                'stamp': stamp, 'addon': self.addon, 'heads': self.heads}), timeout=300)
         self.addon_report = '; '.join(line for line in p.stdout.splitlines() if line.startswith('test add-on'))
         if self.addon_report:
             self.note(self.addon_report)
@@ -391,12 +392,18 @@ def addon_disk(path, mode, addon, ta=None):
             if mode == 'on':
                 return f'on ({lines} boot lines load it)'
             return 'off' if not on and not lines else f'STILL ON ({lines} lines)'
+        if 'TC_DATA' not in parts:
+            return 'no boot lines, left alone'
+        # the thin client next to another system (an office desktop): TC_DATA holds the slots
+        data = _part(ta, raw, parts['TC_DATA'][0])
+        said = []
+        n = xbootldr_addon(ta, data, mode, addon)
+        if n is not None:   # systemd-boot: our entries on TC_DATA (its XBOOTLDR partition)
+            said.append(f'{n} systemd-boot lines on TC_DATA')
         esp_name = next((n for n in parts if n.lower().startswith('efi system')), None)
-        if esp_name and 'TC_DATA' in parts:   # an office desktop that starts the thin client through GRUB
-            esp, data = _part(ta, raw, parts[esp_name][0]), _part(ta, raw, parts['TC_DATA'][0])
-            cfg = (esp.read('EFI/debian/grub.cfg') or b'').decode()
-            if 'tc_route=desktop' not in cfg:
-                return 'no boot lines, left alone'
+        esp = _part(ta, raw, parts[esp_name][0]) if esp_name else None
+        cfg = (esp.read('EFI/debian/grub.cfg') or b'').decode() if esp else ''
+        if 'tc_route=desktop' in cfg:   # GRUB (before P223, or kept): its menu on the EFI partition
             if mode == 'on':
                 data.write(DESKTOP_ADDON.lstrip('/'), addon)
                 new = desktop_with_addon(cfg)
@@ -405,8 +412,38 @@ def addon_disk(path, mode, addon, ta=None):
                 new = desktop_without_addon(cfg)
             if new != cfg:
                 esp.write('EFI/debian/grub.cfg', new.encode())
-            return f'{mode} (office desktop: {new.count("/initrd.img " + DESKTOP_ADDON)} GRUB lines load it)'
-        return 'no boot lines, left alone'
+            said.append(f'{new.count("/initrd.img " + DESKTOP_ADDON)} GRUB lines')
+        if not said:
+            return 'no boot lines, left alone'
+        return f'{mode} (next to another system: {", ".join(said)} load it)' if mode == 'on' else \
+            f'off (next to another system: {", ".join(said)} still load it)'
+
+
+def xbootldr_addon(ta, part, mode, addon):
+    """The add-on on one FAT partition that holds our systemd-boot entries (an office desktop's TC_DATA, systemd-boot's
+    XBOOTLDR partition: an entry's paths are on its own partition). Lines that load it afterwards, or None when the
+    partition holds none of our entries. The entry edit is test_addon's own (sd_with_addon, sd_without_addon)."""
+    names = [n for n in ta._entries(part)]
+    ours = {}
+    for n in names:
+        text = (part.read(f'{ta.SD_ENTRIES}/{n}') or b'').decode()
+        if text.startswith(ta.SD_MARK):
+            ours[n] = text
+    if not ours:
+        return None
+    if mode == 'on':
+        part.mkdirs(ta.ESP_DIR)
+        part.write(ta.ESP_PATH, addon)
+    lines = 0
+    for n, text in ours.items():
+        new = ta.sd_with_addon(text) if mode == 'on' else ta.sd_without_addon(text)
+        if new != text:
+            part.write(f'{ta.SD_ENTRIES}/{n}', new.encode())
+        lines += f'initrd /{ta.ESP_PATH}' in new
+    if mode != 'on':
+        part.delete(ta.ESP_PATH)
+        part.rmdir(ta.ESP_DIR)
+    return lines
 
 
 def inner_addon(spec, drives):
@@ -475,7 +512,9 @@ def inner_start(spec):
     for f in (f'/w/run/{run}.mon', f'/w/run/{run}.sh'):
         if os.path.exists(f):
             os.unlink(f)
-    args += ['-netdev', 'user,id=n0,restrict=on', '-device', 'e1000,netdev=n0', '-vga', 'std', '-display', 'none',
+    heads = int(spec.get('heads') or 1)
+    gfx = ['-vga', 'none', '-device', f'virtio-vga,max_outputs={heads}'] if heads > 1 else ['-vga', 'std']
+    args += ['-netdev', 'user,id=n0,restrict=on', '-device', 'e1000,netdev=n0'] + gfx + ['-display', 'none',
              '-serial', f'file:{logf}', '-serial', f'unix:/w/run/{run}.sh,server=on,wait=off',
              '-monitor', f'unix:/w/run/{run}.mon,server=on,wait=off', '-pidfile', f'/w/run/{run}.pid', '-daemonize',
              '-name', run]

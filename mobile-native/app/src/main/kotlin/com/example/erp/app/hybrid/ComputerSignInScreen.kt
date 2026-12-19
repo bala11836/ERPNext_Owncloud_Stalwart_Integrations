@@ -73,7 +73,7 @@ internal object ComputerWords {
     // b134: the sign-in page's "Email or Username" box wants the exact sign-in name, not a short account name.
     const val NAME_LEAD = "On the computer, open the sign-in page and type exactly this name:"
     const val NAME_NEXT = "Then press Log in. The computer will show a code to scan with this phone."
-    const val NAME_UNKNOWN = "Your sign-in name is not on this phone yet. Sign in once with signal, then it is shown here."
+    const val NAME_UNKNOWN = "This phone has not been told your sign-in name. Ask your admin for it."
     const val COPY = "Copy"
 }
 

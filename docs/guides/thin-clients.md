@@ -3132,15 +3132,35 @@ in section 18.9.
   `DONE_TWICE`, `NOT_DONE`); `rootfs/usr/local/sbin/thinclient-menu` (`update_for_reset`, `start_installed_next`).
   Tests `tests/test_thinclient_enrol.py`.
 
-### 18.8 The 5-second start screen next to another system: a question, not built
+### 18.8 The 5-second start screen next to another system
 
-- Owner's agreed texts (20 December 2026): "Thin client" (highlighted), "Windows" or "Linux", "Starting the thin client
-  in 5 seconds". systemd-boot, which starts the thin client next to Windows on UEFI PCs, draws its own countdown
-  wording (for example "Boot in 5 s.") and cannot show ours; its lines carry our titles ("Started from: this PC
-  (installed thin client)" for the thin client). So nothing is built: the choice of wording goes back to the owner
-  (systemd-boot's own countdown, or our own screen drawn after the start, which costs a start of the thin client
-  before Windows). Old BIOS PCs never have the thin client next to another system (the BIOS install takes the whole
-  disk), so the GRUB part does not arise.
+- **Workflow:** a PC with the thin client next to Windows or Linux shows systemd-boot's screen for 5 seconds at every
+  start: **"Thin client"** (first, highlighted, the default) and one line for each other system found, **"Windows"** or
+  **"Linux"** (named as on the stick's menu). Nobody touches it: the thin client starts. Down and Enter on "Windows":
+  Windows starts (its own line, `tc-ow-windows`, which starts Windows Boot Manager). Any key stops the countdown
+  (systemd-boot's own behaviour). A PC with the thin client only shows no screen (nothing to choose); Space still
+  shows the hidden screen and opens our start menu (P296). The admin's `boot_menu.seconds` wins where another system is
+  found (0 hides the screen again).
+- **Logic** (owner's agreed texts, 20 December 2026; the way to show them decided while the owner was away, for
+  review):
+  - systemd-boot cannot show our countdown text; **owner to review: the countdown wording is systemd-boot's** (for
+    example "Boot in 5 s."), not "Starting the thin client in 5 seconds". The alternative is our own screen drawn after
+    the start, which costs a start of the thin client before Windows.
+  - The thin client's line is titled "Thin client" only on the screen shown for a wait; the hidden screen keeps P296's
+    "Started from: this PC (installed thin client)".
+  - The line carries `tc_wait=5`: a screen that timed out does not open our menu (the start menu generator); Enter on
+    "Thin client" within the 5 seconds opens it, as for any admin-set wait (P296).
+  - The default of `boot_menu.seconds` is 5 again (replaces P249's 0), and the wait counts only where another system
+    is found (`menu_wait`). An admin's 0 is now written into the signed file: images from 20261214 on take 0 to 30; an
+    image from before P249 (1 to 30) would refuse the file.
+  - GRUB: a PC with the thin client next to Windows that still starts GRUB (UEFI, before its move to systemd-boot)
+    shows the same lines for the same wait (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
+    have the thin client next to another system (the BIOS install takes the whole disk).
+- **Code:** `tcsettings.py` and `thinclient.py` (`boot_menu.seconds` default 5); `rootfs/usr/local/sbin/thinclient-stick`
+  (`MENU_DEFAULTS`, `menu_wait`, `others_found`, `menu`, `sd_conf`, `sd_wanted`, `sd_write`: the other systems' lines
+  on the EFI partition when the wait is above 0); `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`TITLE_SHOWN`,
+  `desktop_entries`); `templates/desktop-grub.cfg`. README settings row `boot_menu.seconds`. Tests
+  `tests/test_thinclient_install.py` (`test_the_start_screen_waits_only_where_another_system_is_found`).
 
 ### 18.9 Placeholder texts in this update (not agreed)
 

@@ -111,7 +111,7 @@ INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system fil
 BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
-MENU_DEFAULTS = {'seconds': 0, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (P249: 0, hidden)
+MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (20 December 2026: 5)
 MENU_SECONDS = (0, 30)                                     # as tcsettings.LIMITS['menu_seconds']
 LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
 RELEASE_MARK = 'release-stick'   # P221 (owner, 12 December 2026): a slot without a signed list is refused on such a stick
@@ -973,6 +973,22 @@ def menu_settings():
     return {'seconds': seconds, 'default': default}
 
 
+def menu_wait(wanted, others):
+    """The wait the start screen shows for (20 December 2026): the admin's boot_menu.seconds (default 5) where
+    another system is found on the PC, so "Thin client" and "Windows" or "Linux" can be chosen; 0 (hidden until Space)
+    on a PC with the thin client only, where there is nothing to choose."""
+    return wanted['seconds'] if others else 0
+
+
+def others_found():
+    """True when the PC's EFI partition has another system's loader (Windows, Linux)."""
+    try:
+        with boot_esp() as (esp, _):
+            return bool(tcsdboot.other_entries(esp))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, StopIteration):
+        return False
+
+
 def menu_state(wanted):
     """grubenv's menu keys for the signed boot_menu. menu_wait (P249) is the wait the menu reads, 0 to 30 (0: hidden
     until Space, Shift or Esc is held). menu_seconds stays for a menu from before P249 (still the menu of a boot-file
@@ -986,7 +1002,8 @@ def menu():
     """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
     if not desktop() or not my_slot():
         return 0
-    wanted = menu_settings()
+    wanted = dict(menu_settings())
+    wanted['seconds'] = menu_wait(wanted, others_found())
     with mounted('TC_DATA') as data:
         path = state_path(data)
         state = read_state(path)
@@ -2249,7 +2266,7 @@ def grub_menu_files():
     return 0
 
 
-def sd_wanted(state, kind, data_uuid=''):
+def sd_wanted(state, kind, data_uuid='', wait=0):
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     slots = [good] + ([trial] if trial in ('A', 'B') and trial != good else [])
@@ -2270,7 +2287,7 @@ def sd_wanted(state, kind, data_uuid=''):
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
     # P296: the admin's wait goes on the line (tc_wait=), so a menu that only timed out does not open ours
-    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions, wait=menu_settings()['seconds'])
+    entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions, wait=wait)
     if fallback:
         good_id = f'tc-z1-good-{good}'
         entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
@@ -2278,10 +2295,11 @@ def sd_wanted(state, kind, data_uuid=''):
                             if fallback else {})
 
 
-def sd_conf(state, kind):
+def sd_conf(state, kind, others=None):
     if kind == 'stick':
         return tcsdboot.loader_conf(0)
-    wanted = menu_settings()
+    wanted = dict(menu_settings())
+    wanted['seconds'] = menu_wait(wanted, others)
     default = tcsdboot.DEFAULT
     if wanted['default'] == 'other' and not state.get('trial') and not state.get('boot_trial'):
         default = tcsdboot.OTHER_DEFAULT   # P249: our own lines (Windows first); systemd-boot's own lines are off
@@ -2408,13 +2426,17 @@ def sd_write(esp, kind):
                 shutil.rmtree(os.path.join(esp, SD_SLOTS, slot), ignore_errors=True)
     else:
         uuid = cmdline_value('tc_data')
-        slots, entries, on_esp = sd_wanted(state, kind, uuid)
+        others = tcsdboot.other_entries(esp)
+        wait = menu_wait(menu_settings(), others)
+        slots, entries, on_esp = sd_wanted(state, kind, uuid, wait)
         with sd_entries(esp, kind) as folder:
             apply_plan(folder, entries)
-        if menu_settings()['default'] == 'other':   # P249: the PC starts Windows by default, so its line is needed;
-            on_esp.update(tcsdboot.other_entries(esp))   # else (P296) the other systems are in our menu only
+        # P249: the PC starts Windows by default, so its line is needed; 20 December 2026: the start screen shown for
+        # a wait lists each other system beside "Thin client". Else (P296) the other systems are in our menu only.
+        if menu_settings()['default'] == 'other' or wait > 0:
+            on_esp.update(others)
         apply_plan(os.path.join(esp, tcsdboot.ENTRIES), on_esp)
-    conf = sd_conf(state, kind).encode()
+    conf = sd_conf(state, kind, others if kind != 'stick' else None).encode()
     path = os.path.join(esp, tcsdboot.LOADER_CONF)
     if read_or_empty(path) != conf:
         safe_write(path, conf)

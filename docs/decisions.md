@@ -12187,10 +12187,15 @@ check themselves in keep their existing workflows.
   `thinclient-reset`; tests `tests/test_thinclient_menu.py`, `tests/test_thinclient_enrol.py`. AI-assisted by Claude
   Code.
 
-### Thin clients: the 5-second start screen next to another system is a question, not built (20 December 2026)
+### Thin clients: the 5-second start screen next to another system, on systemd-boot's own screen (20 December 2026)
 
-- **Decided:** not built in this update. systemd-boot draws its own countdown wording and our line titles, not the
-  owner's agreed texts ("Thin client", "Windows", "Starting the thin client in 5 seconds"); the owner chooses between
-  systemd-boot's wording and our own screen after the start.
-- **Where:** guide `docs/guides/thin-clients.md` section 18.8. AI-assisted by Claude Code.
+- **Decided** (the owner's agreed texts; the way decided by the coordinating agent while the owner was away, "dont
+  wait for my decisions", for the owner's review): where the thin client is installed next to another system, systemd-boot's
+  screen shows "Thin client" (default) and "Windows" or "Linux" for 5 seconds; `boot_menu.seconds` defaults to 5 again
+  and counts only where another system is found; the admin's value wins there. Any key stops the countdown.
+- **Owner to review:** the countdown wording is systemd-boot's ("Boot in 5 s."), not "Starting the thin client in 5
+  seconds"; the alternative is our own screen after the start (a thin-client start before Windows).
+- **Replaces:** P249's default of 0 (14 December 2026), and the same day's "a question, not built".
+- **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
+  `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 

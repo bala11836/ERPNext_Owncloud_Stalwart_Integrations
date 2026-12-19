@@ -76,8 +76,11 @@ DEFAULTS = {
     # P249 (owner, 14 December 2026: yes; replaces P218's 5 seconds): 0, the menu stays hidden and holding Space (or
     # Shift or Esc) while the PC starts shows it. A value of 0 never reaches images from before P249 (their range is 1
     # to 30 and they would refuse the whole file): the signing tool leaves a key at its default out of the file.
+    # 20 December 2026 (the owner's 5-second start screen, decided while the owner was away, for review): 5, the
+    # screen shows "Thin client" and each other system for 5 seconds where another system is found; a PC with the
+    # thin client only shows none. 0 keeps it hidden until Space is held (replaces P249's default of 0).
     'boot_menu': {
-        'seconds': 0,                # 0 (hidden until Space is held) to 30
+        'seconds': 5,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
     },
     # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites

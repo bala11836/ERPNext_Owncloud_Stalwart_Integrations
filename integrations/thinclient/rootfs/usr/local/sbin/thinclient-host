@@ -121,7 +121,8 @@ def facts():
     cfg_path = os.path.join(tchost.DESKS_MOUNT, SETTINGS_KEPT)
     out = {'line': line, 'own_disk': disk, 'internal': disk_internal(disk),
            'desktop': tchost.cmdline_value(line, 'tc_route') == 'desktop',
-           'kvm': os.path.exists(tchost.KVM), 'qemu': os.access(tchost.QEMU, os.X_OK),
+           # not a bare look at /dev/kvm: its module may still be loading at a slow start (tchost.kvm_present)
+           'kvm': tchost.kvm_present(), 'qemu': os.access(tchost.QEMU, os.X_OK),
            'mem_mb': tchost.memory_mb(), 'desks_part': '', 'free_bytes': None, 'cfg_path': cfg_path}
     for _ in range(20):          # the graphics driver may still be loading
         if any(n.startswith('card') for n in os.listdir(tchost.SYS_DRM)) if os.path.isdir(tchost.SYS_DRM) else False:

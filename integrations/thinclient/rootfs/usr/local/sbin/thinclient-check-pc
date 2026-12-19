@@ -219,9 +219,13 @@ def virtualization(cpuinfo=None, kvm=None, kernel=None, load=True):
     flag = bool(re.search(r'\b(vmx|svm)\b', cpuinfo))
     has = os.path.exists(KVM) if kvm is None else kvm
     if not has and load and flag:
-        for module in ('kvm_intel', 'kvm_amd'):
-            run(['modprobe', '-q', module], 30)
-        has = os.path.exists(KVM)
+        if hasattr(tchost, 'kvm_present'):
+            # the same check as thinclient-host mode (the module loaded, a bounded wait): the two cannot disagree
+            has = tchost.kvm_present(cpuinfo, exists=lambda: os.path.exists(KVM))
+        else:   # an image without it
+            for module in ('kvm_intel', 'kvm_amd'):
+                run(['modprobe', '-q', module], 30)
+            has = os.path.exists(KVM)
     if has:
         return 'on'
     if kernel is None:

@@ -11581,3 +11581,32 @@ check themselves in keep their existing workflows.
   `mounted_dev`, `reread`, `release`, `write_stick`), `thinclient-erase-install` (`FAILED_NOTHING_CHANGED`,
   `FAILED_AFTER_ERASE`, `main`); tests `tests/test_thinclient_make_stick.py` (`TheNodesComeBack`),
   `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.
+
+### Host mode: virtualization is given its chance before "no"; the kept host settings are logged in both modes — P281, P295 (19 December 2026)
+
+- **Why:** two findings of the virtual-PC round on the combined test build. (1) One start of a PC that can run two
+  desks decided "no virtualization" and ran one desk; its next start ran two. `thinclient-host-mode.service` decides
+  early (after the udev trigger only), and looked at `/dev/kvm` before the processor's kvm module had loaded. (2) On
+  a PC that runs one desk, newly published host settings were kept on TC_DESKS correctly, but "new host settings
+  kept" never reached the journal: there the line is written by `thinclient-host keep-settings`, run by the settings
+  service, which dropped its commands' output.
+- **Decision:** (1) one check, `tchost.kvm_present`, used by `thinclient-host mode` and by `thinclient-check-pc`
+  (which loaded both modules without a wait before), so the two cannot disagree: yes at once when `/dev/kvm` is
+  there; no at once when the processor has neither `vmx` nor `svm`; otherwise the processor's own module is loaded
+  (at most 20 s), "no" at once when the kernel refuses it (switched off in the firmware: such a PC's start is not
+  slowed), and when it loaded or modprobe did not end, udev is given 10 s and `/dev/kvm` 5 s more. The bounds are
+  fixed in code (they are not operational choices) and stay far inside the unit's 120 s. The unit is also ordered
+  after `systemd-modules-load.service`. (2) The settings service passes on what `thinclient-host` prints (`SAYS`),
+  as it is; every other command's output is still dropped. The line is said once per change, by whichever step
+  wrote the copy, in the same words as before.
+- **Not changed:** every reason text and every screen text (the "no virtualization ..." reason, and check-pc's agreed
+  "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."); the build VM's own
+  look at `/dev/kvm` (P279: it is decided later in the start, and on a host after this check).
+- **Replaced:** `thinclient-host`'s bare look at `/dev/kvm` at the mode decision, and check-pc's own loading of both
+  modules (kept only for an image without `tchost.kvm_present`).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py` (`cpu_virtualization`,
+  `kvm_present`, `KVM_MODULES`, `KVM_MODPROBE_SECONDS`, `KVM_SETTLE_SECONDS`, `KVM_WAIT_SECONDS`, `KVM_WAIT_STEP`),
+  `usr/local/sbin/thinclient-host` (`facts`), `thinclient-check-pc` (`virtualization`), `thinclient-settings`
+  (`SAYS`, `run_command`), `etc/systemd/system/thinclient-host-mode.service`; guide `docs/guides/thin-clients.md`
+  (P281, Logic); tests `tests/test_thinclient_host.py` (`KvmHasItsChance`, `KeptSettingsAreLogged`),
+  `tests/test_thinclient_check_pc.py` (`VirtualizationIsTheHostsCheck`). AI-assisted by Claude Code.

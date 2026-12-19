@@ -2174,6 +2174,11 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   The PC fetches its settings every `settings_interval_minutes` (5 by default) and at each start; a start decides
   its mode before that start's fetch. So after publishing the setting back, the desks return at the first restart
   after the PC has fetched it (within the interval); a restart sooner than that needs one more restart.
+  Each time the kept copy changes, one line goes to the journal, in both modes: "new host settings kept (the number
+  of desks and their memory apply at the next start)". When the settings service's `host` action wrote it (always so
+  on a PC that runs one desk), the line is under `thinclient-settings-watch.service` (the service passes
+  `thinclient-host`'s own lines on, `SAYS` in `thinclient-settings`; before 19 December 2026 it dropped them, so an
+  admin saw nothing there); otherwise under `thinclient-host.service` or `thinclient-settings.service`.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -2212,6 +2217,15 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
   space on the same GPT disk, never another system's space). Otherwise one desk directly on the PC, as before P281,
   and the reason goes to the journal and the support report.
+- **Virtualization is given its chance before "no"** (found on the virtual PC, 19 December 2026; `tchost.kvm_present`,
+  the one check for `thinclient-host mode` and `thinclient-check-pc`, so the two cannot disagree). The mode is decided
+  early in the start, when the processor's kvm module may not have loaded yet: one start ran one desk ("no
+  virtualization") and the same PC's next start ran two. Now: `/dev/kvm` is there: yes at once. The processor has
+  neither `vmx` nor `svm` (`/proc/cpuinfo`): no at once. Otherwise the processor's module is loaded (`modprobe
+  kvm_intel` or `kvm_amd`, at most `KVM_MODPROBE_SECONDS`, 20); when the kernel refuses it (switched off in the
+  firmware) the answer is no at once; when it loaded, or modprobe did not end, udev is given `KVM_SETTLE_SECONDS`
+  (10) and `/dev/kvm` is then looked for during `KVM_WAIT_SECONDS` (5). Fixed in code, not settings; at most about
+  35 seconds, in practice none. The reason texts and the screens' texts are unchanged.
 - **The PC joins too** (owner, 17 December 2026): on a host the PC is a thin client of its own: its own enrolment,
   approval, private-network node (admin SSH and tc-diag, P287; the build VM's port, P279), settings, updates and
   support report. Until it has joined its private network (or its settings give it none), monitor 1 is the kiosk's

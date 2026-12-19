@@ -358,5 +358,24 @@ class TheHandOver(unittest.TestCase):
         self.assertIn('the install screens', shown, 'do_install\'s path ran (block_devices was asked)')
 
 
+class VirtualizationIsTheHostsCheck(Base):
+    """19 December 2026: thinclient-check-pc and thinclient-host mode ask the same check (tchost.kvm_present: the
+    module loaded, a bounded wait), so the two cannot disagree about one PC."""
+
+    def test_the_same_check_as_the_mode(self):
+        virt = self.mod.virtualization
+        self.assertIsNotNone(self.mod.tchost)
+        with mock.patch.object(self.mod.tchost, 'kvm_present', return_value=True) as present:
+            self.assertEqual(virt('flags : fpu vmx', kvm=False, kernel=''), 'on', '/dev/kvm came after the module loaded')
+            self.assertEqual(present.call_args[0], ('flags : fpu vmx',))
+        with mock.patch.object(self.mod.tchost, 'kvm_present', return_value=False) as present:
+            self.assertEqual(virt('flags : fpu svm', kvm=False, kernel=''), 'off', 'the processor has it: switched off')
+            self.assertEqual(present.call_count, 1)
+            self.assertEqual(virt('flags : fpu sse2', kvm=False, kernel=''), 'none')
+            self.assertEqual(virt('flags : fpu vmx', kvm=True, kernel=''), 'on')
+            self.assertEqual(virt('flags : fpu vmx', kvm=False, kernel='', load=False), 'off')
+            self.assertEqual(present.call_count, 1, 'asked only when the processor has the flag and /dev/kvm is missing')
+
+
 if __name__ == '__main__':
     unittest.main()

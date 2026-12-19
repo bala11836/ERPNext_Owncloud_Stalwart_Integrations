@@ -386,14 +386,19 @@ object SignIn {
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
         "e364eb40225b",
-        // 17 Dec 2026 (additive): 4bbf0eed2835, P290 on the owner's main (not merged): `face_registrations_list`
+        // 17 Dec 2026, P299 on the owner's main 462bbf62 (additive): 3048e22cb2b4 (70f315748538 after the P293-to-P299 renumber, 19 Dec) on the owner's main with P284 (4eb884e227ec, also kept), every phone alert carries `alert_id`; retries,
+        // a day's life for approval alerts, the push queue (server only). Carries everything of ca1b57b0b8a3.
+        "4eb884e227ec", "3048e22cb2b4", "70f315748538",
+        // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
+        "b00727192a23",
+        // 17 Dec 2026 (additive): d1407fa05658, P290 on the owner's main (not merged): `face_registrations_list`
         // (HR's list of new face registrations, core NewFaces) and `face_registration_decide` without "check in first" for
         // a first registration while the deciding project manager has no confirmed face; with everything of that main
         // (leave, S5's `seq`, S8's zones, the admin's jobs, #383's HR writes).
-        "4bbf0eed2835",
+        "d1407fa05658",
         // 18 Dec 2026 (additive): 4eb884e227ec, the owner's main after #407 (P284: bootstrap `signin_user`), with leave,
-        // S5's `seq`, S8's zones, the admin's jobs and #383's HR writes; not P290's face list. 4bbf0eed2835 above is P290
-        // merged with the owner's main 916d33b6; it replaced the unreleased cc8870aac3e3 and 59aeb792f3be.
+        // S5's `seq`, S8's zones, the admin's jobs and #383's HR writes; not P290's face list. d1407fa05658 above is P290
+        // merged with the owner's main 650d0171; it replaced the unreleased 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
         "4eb884e227ec",
     )
 

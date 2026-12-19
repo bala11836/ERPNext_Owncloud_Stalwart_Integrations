@@ -36,7 +36,12 @@ came: one mail per person with each notice's sentence and link, between 07:00 an
 run after a release). A notice read in the Inbox in time is never mailed.
 
 Mail is the fallback for a decision or work when the person has no phone. Each event is sent once per person. When
-something is decided, by anyone and anywhere, its alert is removed from the phones.
+something is decided, by anyone and anywhere, its alert is removed from the phones. Since P299 (S2 on #225, 17
+December 2026) a phone Google did not take the alert for yet (no network, Google busy) is tried again by the phone
+channel for up to an hour; the record says `phone not reached yet`, the hourly reminder includes it, and the mail goes
+only when the tries end without reaching the phone (`not_reached`; by the hourly run after 70 minutes at the latest).
+The record then says `mail, phone not reached` (or `workflow mail, phone not reached`) and the phone is still
+reminded. Before, the first failed send mailed at once and the record was never reminded.
 
 **What leaves the server** (owner, 28 November 2026): to the phone, a reason (`approval`, `verify`, `returned`),
 `needs` and `sound` (see the table above), a short code for the sort of thing (`about`: `attendance`, `payment`, `purchase`,
@@ -54,13 +59,19 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
 
 - `service.py`
   - `notify(users, kind, doctype, name, reason, state, site, deadline, text)`: the one function. It writes one
-    `Notification Record` per person and thing and sends after the save commits (`short` queue).
+    `Notification Record` per person and thing and sends after the save commits (the `push` queue once the site
+    has a worker for it, `short` until then; P299).
   - `resolve(doctype, name, current_state)`: closes the waiting records of a thing that left the state they were
     made for, and sends the content-free "remove this alert" message (`kind: remove`, with each phone's own
     mark) to the phones that got one, the deciding person's included.
   - `remind` (hourly): closes what the events missed, then sends one reminder per person (`kind: reminder`).
   - `mail_notices` (hourly): the mail of notices still unread after 4 hours (see above).
   - `purge` (daily): removes closed records after 90 days. What still waits is never removed.
+  - `sweep` (every minute, P299): a decision or work made 2 to 60 minutes ago whose send job never ran (lost with a
+    worker or a Redis restart) is queued again, under the same job id as its first job (`notify` queues one job per
+    record), so it is never sent twice; one still not sent after 60 minutes gets the mail and is then reminded.
+  - `unsent(minutes)`: the watchdog's count of decisions and works not sent yet.
+  - `reached`, `not_reached`, `still_waits` (P299): what the phone channel's later tries report back.
 - `events.py`: what makes the service speak. `Workflow Action` after insert (any ERPNext approval: every enabled
   person who holds one of its roles and may read the document, never the person who moved it there);
   `Notification Log` after insert (custom-hr's attendance notices: to approve, to verify, or returned). Any saved or
@@ -120,7 +131,10 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `setup.check_marks` refuses a mark on a deciding step when a workflow is saved, and change tracking is on for
   Workflow. See `docs/sop/workflow-approvals.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
-  since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice), reminders, when it was
+  since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice; P299: `phone not reached yet`,
+  `mail, phone not reached`, `workflow mail, phone not reached`, `sending` while a send job has claimed it (counted
+  as unsent again after 10 minutes), and `not sent, no mail address` when nothing could
+  be sent, so the minute sweep leaves it), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed
   (`mailed_at`). A decision or work holds no text.
 - `rules.py`: the decisions without Frappe (channels, one record per person and thing, reminder hours, 90 days,

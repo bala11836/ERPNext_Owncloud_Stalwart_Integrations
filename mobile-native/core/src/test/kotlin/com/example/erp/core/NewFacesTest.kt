@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** One test per row of the path table of NewFaces (FaceRegistration.kt, N rows). */
 class NewFacesTest {
-    private val p290 = "4bbf0eed2835"
+    private val p290 = "d1407fa05658"
     private val base = mapOf<String, Any?>(
         "employee" to "HR-EMP-1", "employee_name" to "Worker One", "site" to "qndsirq6it", "site_label" to "Site A", "registered_at" to "2026-12-17 11:43:00",
         "registered_by" to "hr@example.com", "registered_by_name" to "Meena", "registered_by_role_word" to "HR Exec",

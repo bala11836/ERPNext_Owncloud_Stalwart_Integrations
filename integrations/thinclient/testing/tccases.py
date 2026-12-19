@@ -45,6 +45,10 @@ MARKERS = {
                    'Description=Thin client: install on this PC, or remove from it'),
     'disk_menu_written': (r'start menu: written for the PC', 'rootfs/usr/local/sbin/thinclient-stick',
                           "print('start menu: written for ' + (\"the PC's own disk"),
+    'slot_good': (r'Finished thinclient-stick-good\.service', 'rootfs/etc/systemd/system/thinclient-stick-good.service',
+                  'Description=Mark this stick slot good'),
+    'journal_kept': (r'Finished thinclient-journal\.service', 'rootfs/etc/systemd/system/thinclient-journal.service',
+                     'Description=Thin client: keep the log across restarts'),
     'kiosk': (r'Started thinclient-kiosk\.service', 'rootfs/etc/systemd/system/thinclient-kiosk.service',
               'Description=Thin client kiosk'),
     'shell': (re.escape(tcpc.SHELL_MARK), None, None),   # the harness's own test shell (part B: the test add-on)
@@ -214,6 +218,20 @@ class Run:
                     finally:
                         p.off()
             kind = 'overlay:base-tc-new'
+        elif kind == 'tc-staged':
+            # an older install that already had a good start with the staged unit (staged_ok=1): only then does a newer
+            # stick's menu offer "Update the installed thin client from this stick" (P296, 19 December 2026)
+            self.box.disk(name, 'tc-p296')
+            p = tcpc.PC(self.box, f'{name}-prime', 'uefi', 'disk', name, '-', int(self.cfg['TC_PC_MEMORY_MB']))
+            p.factor = float(self.cfg['TC_DEADLINE_FACTOR'])
+            p.start()
+            try:
+                if not p.wait(marker('slot_good'), 420):
+                    raise RuntimeError('the older install did not mark its slot good in 420 s')
+            finally:
+                p.off()
+            subprocess.run(['rm', '-f', os.path.join(self.work, 'run', f'{name}-prime-vars.fd')])
+            return 'primed'
         return self.box.disk(name, kind, grubenv)
 
     # ---------------------------------------------------------------- running cases
@@ -481,14 +499,17 @@ def journal(run, case):
         if not p.wait(marker('shell'), 300):
             run.result(case, FAIL, 'the PC did not start in 300 s')
             return
+        if not p.wait(marker('journal_kept'), 180):
+            run.result(case, FAIL, 'the kept journal was not set up in 180 s')
+            return
         first = p.sh('findmnt -no SOURCE,SIZE /var/log/journal; journalctl -D /var/log/journal --list-boots '
                      '--no-pager | tail -3', 60)
         p.say('1st: ' + tclib.one_line(first))
         with contextlib.suppress(Exception):
             p.sh('logger -t tcharness "marker before restart"; journalctl --sync; systemctl reboot', 20)
         p.remark()
-        if not p.wait(marker('shell'), 420):
-            run.result(case, FAIL, 'no second start in 420 s')
+        if not (p.wait(marker('shell'), 420) and p.wait(marker('journal_kept'), 180)):
+            run.result(case, FAIL, 'no second start with the kept journal in 600 s')
             return
         out = p.sh('journalctl -D /var/log/journal --list-boots --no-pager | wc -l; journalctl -D /var/log/journal '
                    '-b -1 -t tcharness --no-pager | tail -1', 60)
@@ -513,8 +534,9 @@ def _pick(p, want, expect, label):
     return False
 
 
-def update(run, case, disk_kind='tc-old'):
-    """Update the installed thin client from the stick, then the same PC from its own disk runs the new version."""
+def update(run, case='update', disk_kind='tc-staged'):
+    """Update the installed thin client from the stick (an older install primed with a good start, so the line is
+    offered), then the same PC from its own disk runs the new version."""
     p = _pc(run, case, 'uefi', 'stick', disk_kind)
     open_menu(p)
     try:
@@ -542,10 +564,6 @@ def update(run, case, disk_kind='tc-old'):
         run.result(case, PASS if got == run.version else FAIL, f"installed version now '{got}'")
     finally:
         p.off()
-
-
-def update2(run, case='update-p296'):
-    update(run, case, 'tc-p296')
 
 
 def installfull(run, case='install-full'):
@@ -791,7 +809,6 @@ CASES = {
     'journal-disk': (journal, NEED),
     'journal-stick': (journal, NEED),
     'update': (update, NEED),
-    'update-p296': (update2, NEED),
     'install-full': (installfull, NEED),
     'bios-install-title': (biosinstall, NEED),
     'erase-uefi-heading': (eraseheading, NEED),
@@ -810,7 +827,7 @@ GROUPS = {
     'menu': [f'menu-{c}' for c in MENU_CASES] + ['nokey-stick', 'nokey-disk'],
     'early': ['early-stick-uefi', 'early-stick-bios', 'early-disk-uefi', 'early-disk-bios'],
     'journal': ['journal-disk', 'journal-stick'],
-    'update': ['update', 'update-p296'],
+    'update': ['update'],
     'installfull': ['install-full'],
     'biosinstall': ['bios-install-title'],
     'eraseheading': ['erase-uefi-heading'],

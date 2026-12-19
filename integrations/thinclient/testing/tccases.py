@@ -797,7 +797,12 @@ def desk_windows(run, case='desk-windows'):
             if not up:   # what each desk's own console said (a virtual PC's test image keeps it in a file)
                 with contextlib.suppress(RuntimeError):
                     out += '\n' + p.sh('for n in 1 2; do echo "--- desk $n console"; '
-                                       'tail -c 3000 /run/thinclient/host/desk$n-console.log 2>&1; done', 60)
+                                       'ls -l /run/thinclient/host/desk$n-console.log 2>&1; '
+                                       'tail -c 3000 /run/thinclient/host/desk$n-console.log 2>&1; done; '
+                                       'echo "--- desk processes"; ps -o pid,etime,time,pcpu,rss,args -C qemu-system-x86_64 '
+                                       '2>&1 | cut -c1-400; echo "--- kvm"; dmesg 2>/dev/null | grep -i -E "kvm|vmx|nested" '
+                                       '| tail -15; cat /sys/module/kvm_intel/parameters/nested 2>&1; '
+                                       'journalctl -b --no-pager -u "thinclient-desk@*" 2>&1 | tail -30', 90)
     finally:
         p.off()
     with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:

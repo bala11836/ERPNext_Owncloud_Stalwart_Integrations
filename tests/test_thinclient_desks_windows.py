@@ -127,11 +127,19 @@ class TheImage(unittest.TestCase):
 
 class TheUnit(unittest.TestCase):
     def test_the_copy_is_made_outside_the_desks_own_namespace(self):
+        # by the host service before it starts the unit (found on the virtual PC, 20 December 2026: made by the unit's
+        # ExecStartPre=+, each desk found it "not ready")
         text = (UNITS / 'thinclient-desk@.service').read_text(encoding='utf-8')
         parser = configparser.ConfigParser(strict=False, interpolation=None)
         parser.read_string(text)
-        self.assertEqual(parser['Service']['ExecStartPre'], '+/usr/local/sbin/thinclient-host desk-system')
+        self.assertNotIn('ExecStartPre', parser['Service'])
         self.assertIn('PrivateTmp=yes', text)
+        host = (UNITS.parents[2] / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8')
+        start = host[host.index('    def start(self, desk):'):]
+        self.assertLess(start.index('self.system_ready(desk)'), start.index("'systemctl', '--no-block', 'start'"))
+        ready = host[host.index('    def system_ready(self, desk):'):host.index('    def start(self, desk):')]
+        self.assertIn('desk_system()', ready)
+        self.assertIn("self.set_state(desk, 'failed')", ready)
         self.assertEqual(parser['Service']['TimeoutStartSec'], '300')
 
 

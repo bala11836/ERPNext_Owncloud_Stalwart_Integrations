@@ -53,7 +53,7 @@ sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient')
 import tcseal  # noqa: E402  P224: the seal to what started
 import tcown  # noqa: E402  P274: the partitions of the device this start came from
 import tcwaiting  # noqa: E402  P234: tell the ERP this PC is waiting
-import tcdesks  # noqa: E402  P295: a desk joins with a key from its host, never with an approval code
+import tcdesks  # noqa: E402  P295: with host.desk_keys, a desk joins with a key from its host, not with a code
 
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
@@ -806,8 +806,10 @@ def _remove(path):
 
 
 def desk_join(common, state, wait=DESK_KEY_WAIT):
-    """A desk VM (tc_desk=N) never asks for an approval code (owner, 18 December 2026: "approval per desk is not
-    necessary"). With its node state and the desk name it joined under kept, it starts as any thin client does. Else
+    """Only when the PC gets its desks' keys (host.desk_keys true; off by default, owner, 19 December 2026: then a desk
+    enrols with its own approval code and this is never called). Such a desk VM (tc_desk=N) never asks for an approval
+    code (owner, 18 December 2026: "approval per desk is not necessary"). With its node state and the desk name it
+    joined under kept, it starts as any thin client does. Else
     (a new desk, a node that needs a new login, or a desk that joined before P295 under a name of its own) it asks its
     host for a single-use key (tcdesks: the host gets it from the desks' keys service) and joins with it under the name
     the host gives (<PC>-d<N>); a node it had is logged in again with the key, so it keeps its number and address.
@@ -1129,7 +1131,10 @@ def cmd_up():
               '--accept-routes=false', '--timeout=90s']
     base = common[:4] + [f'--hostname={name}'] + common[4:]
     state = wait_backend()
-    if tcdesks.desk_number():
+    # P295: only a desk whose PC gets its desks' keys (host.desk_keys true: tc_desk_keys=1 on the desk's kernel line).
+    # By default (owner, 19 December 2026) a desk enrols as any thin client: its own approval code, then its saved
+    # state.
+    if tcdesks.desk_number() and tcdesks.keys_from_host():
         if desk_join(common, state):
             return 1
     elif state == 'NeedsLogin':

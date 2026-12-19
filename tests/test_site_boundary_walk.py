@@ -78,7 +78,8 @@ def fake_frappe():
         if doctype == 'Field Site Boundary Session':
             Walk.locked.append(('open sessions', for_update))
             rows = [s for s in Walk.sessions.values() if matches(s, filters)]
-            return Bag(name=rows[0].name, started_at=rows[0].started_at, way=rows[0].way) if rows else None
+            # Only the fields asked for: a field taken out of `start`'s list is then missing here too.
+            return Bag({f: rows[0].get(f) for f in fields}) if rows else None
         if doctype == 'Field Site Boundary Token':
             return next((t.get(fields) for t in Walk.tokens if t.name == filters), None)
         return None

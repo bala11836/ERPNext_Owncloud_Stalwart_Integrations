@@ -4,6 +4,102 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
+  user the sign-in service evaluates at the discovery address, as the `chat` mapping does since the same day; a
+  signed-in person without a mailbox is still refused.
+- **Why:** that hourly evaluation logged a mapping error each time (42 in two days on the live service), so real
+  refusals were hard to see.
+- **Where:** `deployment/scope-mappings.example.json`; guide [mail](guides/mail.md) (step 5); register AUTHENTIK-14.
+
+### Mail in the Desk says "You don't have a mailbox yet. Ask your administrator."; chat's discovery logs no error (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** (1) a person the ERP knows has no mailbox who opens Mail in the Desk
+  sees "You don't have a mailbox yet. Ask your administrator." (exact text agreed by the owner) and webmail is not
+  loaded; with a mailbox, or when the ERP cannot tell, Mail opens webmail as before. "Has a mailbox" is the ERP's
+  own answer (`custom_hr/mail_reach.reach`, the phone app's `has_mailbox`). (2) The sign-in service's `chat` scope
+  mapping returns no claim for the anonymous user it evaluates at the discovery address, and still refuses a
+  signed-in person without a chat name.
+- **Why:** (1) mailboxes are shared and assigned one by one, and the sign-in service refuses everyone else's mail
+  sign-in by design; people without a mailbox who opened Mail ended on the sign-in service's error page. The ERP
+  cannot read the sign-in service's own table (a hand-written dict in the `office_mail` mapping), so the two can
+  disagree; the guide says how. Reading the sign-in service's answer from the ERP would need a new permission for
+  the ERP's account there, a separate decision. (2) The sign-in service lists each provider's claims for its
+  discovery address by evaluating the scope mappings for guardian's anonymous user; the chat mapping raised for it
+  every hour, which logged a mapping error each time and hid real errors.
+- **Where:** `portal/no_mailbox.py`, `www/no_mailbox.html` / `.py`, `www/place_holder.py`,
+  `custom_hr/mail_reach.py`; `deployment/scope-mappings.example.json`; guides
+  [Desk](guides/desk-portal.md) ("Mail for a person without a mailbox") and [chat](guides/chat.md); tests
+  `tests/test_desk_no_mailbox.py`.
+
+### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
+
+- **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
+  handbook 4.2a and item 8). (1) A GET `/login` by a signed-out person whose `redirect-to` is the business system's
+  own OAuth authorize (`/api/method/frappe.integrations.oauth2.authorize`) for the phone app's client
+  (`cloud_native_app`, while `cloud_native_mobile_enabled` is on) goes straight on to the sign-in service with that
+  same address: relative or on the site's own https host, no user info or fragment, exactly one `client_id` equal to
+  the app's and `response_type=code`; the query passed on unchanged, so `state`, `code_challenge` and `redirect_uri`
+  come back to the authorize as the app sent them. Every other `/login` is unchanged (`logged_out=1`, the sign-out
+  landing, other clients and addresses, a person already signed in). The app keeps the standard authorize address.
+  (2) At every verified sign-in through the sign-in service the business system keeps the person's sign-in username
+  (`preferred_username`, plain text up to 150 characters, of the same subject) on their linked sign-in account (User
+  Social Login, provider `authentik`; Frappe itself stores only the subject for this provider), and `bootstrap`
+  answers it as `signin_user` (null until that person's next sign-in). Additive; the contract fingerprint is renewed,
+  no minimum app version raised.
+- **Why:** on 16 December 2026 the first phone key was made on the test Samsung and signed in, but the sign-in never
+  came back to the app: Frappe's authorize sends a signed-out caller to `/login`, which waits for a tap. The rule that
+  a signed-out browser never resumes a session by itself stays: the phone app's sign-in is the person's own choice in
+  the app, and the sign-in service still asks for the phone key. Without the username the app could not tell the ERP
+  user ID from its key's sign-in user and would wipe a real person's phone data as "a different person".
+- **Where:** `portal/sso.py` (`native_app_authorize_target`, `native_client_id`, `before_request`,
+  `remember_signin_username` in the callback), `portal/signin_name.py`, `custom_hr/api.py` (`bootstrap`),
+  `custom_hr/contract.py`, `custom_hr/API.md`; register FRAPPE-1 and FRAPPE-2; guide [sign-in](guides/sign-in.md);
+  tests `tests/test_app_signin_return.py`.
+### Stalwart 1.3.1 and Traefik 3.8.2: security upgrades in the 18 December batch (P292, 17 December 2026)
+
+- **Decision (owner, 17 December 2026: "ok"):** the mail server moves from Stalwart 1.2.4 to `v1.3.1` and Coolify's
+  proxy from Traefik 3.8.0 to `v3.8.2`, both pinned by digest, tested on the test site and released together in the
+  18 December batch.
+- **Why, Stalwart:** GHSA-m4r2-2mw2-rcfv (high: memory amplification while parsing message headers) and
+  GHSA-6v92-3hf7-wpfg (high: outbound SMTP skips certificate checks for MTA-STS domains whose TLSA records are
+  unusable) affect 1.2.4 and are fixed only in 1.3.1. 1.3.1 also closes every medium and low advisory open at 1.2.4:
+  GHSA-gxwx-4rmh-4h2r, -gc5x-8gpx-4ch5, -8ph4-gxp2-47mm, -wvr2-9rch-wjf5, -qwhw-69fg-jr4w, -whgm-9wf9-v2hh,
+  -j8q8-7gp2-3fvx, -38gc-j5wg-226f, -qx7r-2j72-4q9f, -ghcg-xp2h-7pw4 (medium) and -gm3m-m78r-xcg4, -m86w-pqvx-8hh4,
+  -9p88-m4rm-chmq, -595p-p23g-vmww (low). None is open at 1.3.1 (GitHub advisories and OSV, 17 December).
+- **Why, Traefik:** 3.8.0 is affected by four high advisories fixed in 3.8.1: GHSA-h422-c34x-hh7w (TLS options
+  shared across routers), GHSA-m3gr-xf9r-m4pm (an unreadable CA file silently turns client-certificate checks off),
+  GHSA-mr26-95m4-7g93 (WASM plugin mounts) and GHSA-wggr-xpvg-397w (Kubernetes providers). We use none of mTLS, CA
+  files, plugins or Kubernetes, so our exposure was low, but the proxy is in front of every public address.
+  - **3.8.2, not 3.8.3:** 3.8.3 was released on 17 December but has no official Docker image yet; 3.8.2 is the
+    newest image, carries the same fixes, and 3.8.3 adds no security fix. Re-checked before production.
+  - **The five "upgrade now" Traefik highs in the digest since about 6 December were false positives:**
+    GHSA-3rh5-223h-cpwr, -ccgh-9g52-6vwg, -cp28-5662-543f, -p956-6gvv-mxqp and -x5pf-cqh3-2gv8 affect only 3.8.0
+    release candidates (`>= v3.8.0-rc.1, <= v3.8.0-rc.3` and similar), and 3.8.0 itself is fixed. The watch dropped
+    the pre-release label and read the bound as 3.8.0. Fixed in `tools/upstream_watch.py` (`in_range`: a release is
+    after its own pre-releases), with tests. The four real ones were in the weekly digest only.
+- **Code change:** the mail set-up no longer sends `trustedProvider`, which 1.3.0 removed. Our directory has no
+  tenant, so it still reaches its sign-in issuer without `tenantTrustedDestinations` (1.3.1 source,
+  `TrustedDestinations::tenant_access`).
+- **Left as upstream ships it (no new setting):** the role step adds booking, poll and video permissions to the
+  built-in User and Group roles. Their public pages (`/book`, `/poll`, `/rsvp`, `/video`) are not routed to the mail
+  server (only `/jmap`, `/dav` and `/.well-known/` are, MAIL-3) and our clients do not offer them, so they stay
+  unreachable for people. Denying them in MAIL-6 is possible later if those features are ever routed.
+- **Checked:** release notes 1.3.0 and 1.3.1, Traefik 3.8.1 to 3.8.3 and the migration notes (WASM mounts, unreadable
+  CA files, post-quantum warnings, servers transport TLS options: none of them in our configuration;
+  `getUncheckedDomains`, which PROXY-6 relies on, is identical in 3.8.0 and 3.8.2); licences (Stalwart's
+  `LICENSES/` folder identical at 1.2.4 and 1.3.1, `AGPL-3.0-only OR LicenseRef-SEL`; Traefik's `LICENSE.md` MIT,
+  same blob at 3.8.0 and 3.8.2); provenance (`gh attestation verify`: Stalwart's `ci.yml` at `refs/tags/v1.3.1`);
+  same image variant as before (Debian 13 with `curl`).
+- **Gap found, not changed here:** our own copy (P124) holds the Stalwart image but not the Traefik image. The proxy
+  is a host component in the watch, so `tools/upstream_copies.py` never sees the digest in
+  `deployment/coolify-proxy.json`. The rollback image is saved on each host by hand until that is decided.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/coolify-proxy.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tools/upstream_watch.py`, `erpnext_drive_integrations/portal/components.json`;
+  register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
+  `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
@@ -10732,6 +10828,40 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/thinclient/thinclient.py`, `rootfs/etc/modules-load.d/thinclient-disks.conf`; tests
   `tests/test_thinclient_stick.py`; guide `docs/guides/thin-clients.md` §11. AI-assisted by Claude Code.
 
+### Editor: tabs for the files open at once — P277 (owner, 16 December 2026)
+
+- **Why:** in the Desk (PC and thin client) a second file opened in the editor covered the first one; the only way
+  back was to close it (owner, 16 December 2026, photo).
+- **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
+  bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
+  name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. ~~Same on PC and thin client~~
+  (*replaced* 18 December 2026: thin clients only, see "Editor: file tabs on thin clients only" below); no other
+  screen text.
+- **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
+  opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
+  (Drive's router `beforeEach`), which opens it in a page of its own or shows its tab if it is already open. A page
+  for browsing Drive is made again only when needed. The editor's start page now always reports its document state
+  (saving or saved), so a × waits for the save. The keys work on the Desk, in Drive and in the editor (message
+  `{source:'cloud-editor-keys', type:'file-tab', step}` to the Desk: in spreadsheets from P275's add-on, in the other
+  editors from the editor's start page). Drive's script gets a new file name
+  (`workspace-20261217-p277.js`), so browsers load the new one.
+- **Alternatives set aside:** one Drive page with the editors moved between pages (an iframe moved in the page
+  reloads); reopening the earlier file when its tab is chosen (loses the editor's place, undo and unsaved work);
+  opening each file in a new page from the start (slower first open: the browsing page would load Drive again).
+- **Limit (owner on #405, 16 December 2026: agreed, default 4):** at most `files_open_max` files open at once, an
+  admin setting (Desk File Tab Settings, default 4, range 2 to 12, checked on save, changes logged). One more is
+  refused: the file does not open and the tab row says "Close a file first: up to 4 files can be open at once." (the
+  number is the setting's). Why: every open file keeps its own Drive page and editor in memory, and 4 GB thin clients
+  are the tight case (measured: about 0.8 GB with one file, 35 to 80 MB for each further empty file).
+- **Screen-reader labels** (not shown on the screen): "Open files" and "Close <file name>", agreed by the owner on
+  #405 (16 December 2026).
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `portal/file_tabs.py`, doctype `desk_file_tab_settings`, `www/place_holder.py`,
+  `integrations/drive/config/web-with-picker.json`, `integrations/onlyoffice/editor-wopi.ejs`
+  (`onDocumentStateChange`); tests `tests/test_desk_file_tabs.py`; register DRIVE-1 and OFFICE-1; guide
+  `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.
+
 ### Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on every PC — P275 (owner, 16 December 2026)
 
 - **Why:** the owner's screenshot of the editor's Open dialog (Drive's ⋮ → Open) at about two thirds of the screen,
@@ -10850,3 +10980,337 @@ check themselves in keep their existing workflows.
   (`web_policy`, `desk_host`, `desk_origin`), `rootfs/usr/local/sbin/thinclient-support-report`; register
   THINCLIENT-10; tests `tests/test_thinclient_windows.py`; guide `docs/guides/thin-clients.md` (the Web app). No
   manual step: no SOP. AI-assisted by Claude Code.
+
+### Test site: the firewall lets the test ERP reach Google's push service, and nothing else of Google's — P289 (owner, 17 December 2026)
+
+- **Why:** the first alert test on the test phones rang nothing. The test ERP had no push key; once the owner's key was
+  in place, Google's sign-in for the key still timed out, because the test workspace's outgoing firewall
+  (`tools/test_egress.py`) lets the test apps reach only themselves, the sign-in service, the test mail account, the
+  camera recorder and this host's own proxy.
+- **Decision (owner, 17 December 2026: "Shall I open the test firewall for Google's two push addresses only? ok"):**
+  with the test profile's `test_push.enabled` (off by default), the firewall also accepts HTTPS (443) to the IPv4
+  addresses of `oauth2.googleapis.com` (the key's sign-in) and `fcm.googleapis.com` (the send call), looked up when the
+  tool runs, as the sign-in service's are. Nothing else of Google's, no other port. Because Google's addresses change,
+  the tool runs again on a timer; each run replaces the chain atomically and now removes its earlier staging chains.
+- **Alternatives set aside:** allowing all outgoing HTTPS for the ERP's workers (it would end the isolation); Google's
+  published address ranges (thousands of addresses, every Google service); a forward proxy limited to the two names
+  (a new component on the host, and the ERP containers would need a proxy setting).
+- **Limits:** the two names share Google front-end addresses with other Google services, so the rule admits what
+  else answers on those addresses; between a change of Google's addresses and the next run, a send can fail and the
+  sender retries.
+- **Where:** `tools/test_egress.py` (`PUSH_HOSTS`, `allowed_push_addresses`, `stale_staging_chains`),
+  `deployment/test-runtime.example.json` (`test_push`), `tests/test_cameras.py`; guide
+  [operating the test site](guides/operations-test-site.md), step 7.
+### Staff faces are registered like workers' faces — P285 (owner, 16 December 2026)
+
+- **Why:** face check-in is for everyone (K6/D3, 2 December 2026), but the phone's people list (`face_people`) showed
+  only the workers deployed on a site, from their Field Worker Assignment. A supervisor, an engineer, an HR Exec or a
+  project manager is a site member, never assigned as a worker, so nobody could ever register their face. Found on the
+  test site on 16 December 2026, when the test HR could not find the test supervisor to register him. Assigning staff
+  as workers was set aside: it makes them field-managed (their supervisor marks their attendance), which changes the
+  very check-in being tested.
+- **Decision (owner's "go", 16 December 2026):** the registrars see the project's staff members in the same list,
+  marked `staff`, never themselves; a staff member's face belongs to the site where they serve (the first by name
+  when several), so that site's HR Exec registers it and its project manager confirms it, as for a worker. Who may
+  register is unchanged (HR Exec of the site, HR Head, admin; an HR person's face by the HR Head or the admin; nobody
+  their own; no project manager). The list's `may_enrol` and `face_enrol` share one rule (`registrar_gap`).
+- **Not changed:** the phone contract (the change is in `face_service`, not in a call's signature); older apps show
+  staff members as workers.
+- **Where:** guide `docs/guides/field-attendance.md` (Faces: "Staff faces are registered the same way"); SOP
+  `docs/sop/` unchanged, because the registrar's manual steps are the same as for a worker.
+## Thin clients: the report always arrives, each PC has its own name, the admins look inside over SSH (P287, 17 December 2026)
+
+- **Why:** a second Lenovo did not install from Windows ("restarted abruptly saying some problem with boot disk", the
+  same symptom as an earlier PC with Intel RST). Started from a stick and approved, it joined as the bare name
+  `thinclient` and sent no support report. Owner: "ya, fix it. more imp. you should be able to probe and see inside
+  without waiting forever. add this in fix too"; no model numbers will come from the PC's user ("you should be able to
+  pull whatever you need on the private network. the best i can do is boot off usb.key and give you the code"); then
+  "dont have time buddy. need to do it earlier and faster ... dont limit yourself. those are company owned computers
+  and we can do whatever is needed. internal policy is what should be the limit". The same day the owner's HP laptop
+  (Intel RST) stopped `install.cmd` at once with `Exception setting "version": The property 'version' cannot be found
+  on this object`.
+- **Decision:**
+  1. **Name:** the wired card's address as before (no PC that has one is renamed); else the built-in Wi-Fi card's
+     permanent address; else six hex digits of a hash of the PC's first strong ID (product UUID, board serial, internal
+     disk serial, a stick PC's USB serial); else a random end kept on `TC_DATA`. Never the bare prefix. The source, by
+     label, goes to the log and the report.
+  2. **Report:** a run waits for the sign-in gate and the settings address as it waits for the join (a Universal
+     Client's first run came before its enrolment, gave up, and the next was an hour later); every join starts a run.
+  3. **SSH for the admins:** OpenSSH's server in every image, started only by `thinclient-ssh` while the signed
+     settings name an admin key (`admin.ssh_keys`, 0 to 10, default none: nothing listens); on the private-network
+     address only, with an nftables rule dropping port 22 elsewhere; public keys only, root by key only, only root;
+     `LogLevel VERBOSE` (every session's key, source and time in the journal and the support report); each PC's own
+     host keys (kept in its vault), none in the image; Debian's own `ssh.service` and `ssh.socket` masked. The policy
+     template adds `tag:admin -> tag:thinclient:22`.
+  4. **tc-diag:** one read-only command for everything a support person needs: dmidecode (no serials), a fresh report,
+     storage controllers and their mode (`lspci -nnk`), `lsblk`/`blkid`, `efibootmgr -v`, our services' and the SSH
+     sessions' logs, the Windows installer's notes and the EFI boot record from partitions mounted read-only in a mount
+     space of its own.
+  5. **Windows installer:** its own transcript (`install-log.txt`) and notes (`install-checks.txt`: the PC, its disk
+     controllers with PCI IDs, class and driver, the disks, Secure Boot, BitLocker, the outcome) in
+     `C:\ProgramData\ThinClient`; no new screen text. Every field of a read note is set through `Set-Field`, so a note
+     without `version` (an older installer's, or the P271 clean-up's) gives the existing "already on this PC" choices.
+- **Advisories (17 December 2026, Debian security tracker and OSV, Debian 13 at snapshot 20261216T000000Z):**
+  `openssh` 1:10.0p1-7+deb13u4 has 20 open entries without a Debian fix, none rated yet (not "high" in Debian's
+  tracker): GSSAPI (CVE-2026-106553, -106555, -55654, -59998, -60000), compression (CVE-2026-106582, -106585),
+  forwarding and tunnels (CVE-2026-59999, -73283, -106586), "none" read as a file name (CVE-2026-106587), the
+  authentication delay (CVE-2026-60001), internal-sftp's arguments (CVE-2026-59997), and client-side `ssh`, `scp`,
+  `sftp` and `ssh-agent` issues (CVE-2026-106552, -106583, -59995, -59996, -60002, -73281, -73282), which the thin
+  client does not run. The server's configuration turns GSSAPI, compression, forwarding and tunnels off. `pciutils`:
+  none; `dmidecode`: none open. Re-checked at every thin-client release.
+- **Replaced the same day:** a read-only, signed-request endpoint (port 8771, an admin key's SSH signature over a
+  single-use challenge, fixed sections only). Built and unit-tested first; replaced on the owner's word before any
+  image carried it, for speed and full access ("dont limit yourself").
+- **Alternatives set aside:** passwords for SSH (a key leaves no secret on the thin client and is easy to revoke in the
+  signed settings); SSH on every interface (the office network would reach it); a host key built into the image (every
+  PC would share it); naming a PC by a random end first (an existing PC with a wired card would be renamed); sending
+  the report only from the timer, more often (the first report after an enrolment would still depend on timing).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet` (`node_suffix`),
+  `thinclient-support-report` (`send`, `name_source`), `thinclient-ssh`, `tc-diag`,
+  `rootfs/etc/ssh/sshd_config.d/thinclient.conf`, `rootfs/etc/systemd/system/thinclient-ssh.service`,
+  `thinclient-tailnet.service`, `tcsettings.py` (`admin`), `thinclient.py` (`CORE_PACKAGES`), `thinclient-settings`,
+  `customize.sh`, `windows/install-thinclient.ps1`, `integrations/headscale/policy.hujson`; tests
+  `tests/test_thinclient_admin_ssh.py`, `test_thinclient_tailnet.py`, `test_thinclient_report.py`,
+  `test_thinclient_desktop.py`; guide `docs/guides/thin-clients.md` section 13; SOP
+  `docs/sop/thin-client-look-inside.md`. AI-assisted by Claude Code.
+
+## Thin clients: one image that adapts to the PC, each desk its own thin client in a VM (P281, 17 December 2026)
+
+- **What:** at every start the thin client decides whether it runs one desk directly on the PC (as before) or becomes a
+  host for up to 4 desk VMs. Host when: `host.enabled` (default on); installed on the PC's own disk (not a stick, not
+  the office desktop option next to Windows); virtualization; at least `host.min_memory_gb` (8) of memory; graphics
+  that drive at least two monitors; room for a small TC_DESKS partition in free space. Each desk is a full thin client
+  in a QEMU/KVM VM: the PC's own running slot read-only (an update reaches every desk), its own disk (enrolment, vault,
+  private-network identity, sign-in), its own monitor, keyboard and mouse. Priorities by systemd slices: desk 1, desk 2,
+  desks 3 and 4, the build VM (P279) last (18 December 2026: in P279's own top-level `tcbuildvm.slice`, CPUWeight=idle,
+  no longer `thinclient-host-build.slice` under `thinclient-host.slice`, so it is last against the kiosk too). Desk N starts when its monitor is connected (desk 1 always); a desk with
+  nothing connected takes no resources.
+- **The PC joins too (owner, 17 December 2026):** on a host the PC stays a thin client of its own: its own enrolment,
+  approval, private-network node (admin SSH and tc-diag on the host; the build VM's start-on-demand port on the host's
+  private-network interface, as P279 designed), settings, updates and support report. A new PC first shows its own
+  first-start and approval pages on monitor 1, labelled "This PC", and the admin approves it once; then the desks
+  start, each with its own first-start page and approval. An already-installed PC keeps its enrolment, node and vault
+  as the host, with no new approval; desk 1 and desk 2 are new thin clients. Nothing of the PC's identity is moved into
+  a VM. Replaces the first draft of the same day, in which the PC had no identity of its own and desk 1 handed it its
+  settings and update address.
+- **Why:** owner, 16 December 2026: two people sharing one PC with two sets of monitor, keyboard and mouse; "can we run
+  thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min.
+  so give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
+  resources"; "yes, capped by graphic ports" (default 2, range 1-4). 17 December 2026: "i need next thinclient build..
+  the one with multiple desks and build.vm". A single graphics chip cannot be split between seats on ordinary hardware
+  (findings in P281); the VM per desk gives two PCs' separation on one.
+- **Screens (owner's table, 17 December 2026, "agreed, go"; "This PC" added with "The PC joins too"):** the first-start
+  page on a stick that could host: "This PC can run more desks. Ask your administrator to install the thin client on
+  it."; a host's own first-start and approval pages labelled "This PC"; every desk's screens as today plus "Desk 1"
+  (… "Desk 4") in the top corner; "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep working.
+  Restart the PC, or tell IT."; a monitor plugged in later starts its desk, which shows its first-start page. No other
+  text.
+- **How:** the host screen is sway as an unprivileged user showing each desk's QEMU window (GTK display) full screen on
+  its monitor and taking no input; each keyboard and mouse is passed whole to one desk (QEMU input-linux, added over
+  QMP as devices come and go), USB Bluetooth and sound by `usb-host`; ~~seats by hub or receiver, then first come~~
+  (replaced 18 December 2026 by "keyboards by key press", below), with `host.seats` pins. A desk tells the host only its version and that its first page is up (virtio-serial). The host
+  updates its slot itself and marks a new version good only once desk 1 shows its first page.
+- **Defaults chosen by the agent (operational, settings):** desk memory = PC memory less 1 GB shared out, 1.5-4 GB each
+  (owner's sizing: about 3-4 GB a desk); processor and disk weights 1000/400/200/100/idle; MemoryLow desk 1 whole,
+  desk 2 half; desks' disks 192 MB each in a 1 GiB TC_DESKS; a desk not up after 10 minutes "could not start"; every
+  desk asleep for 1 minute with nothing being written: the PC powers off.
+- **Network dongles stay with the PC (owner's PCs, 18 December 2026):** the owner's PCs use one TP-Link USB dongle for
+  both Wi-Fi and Bluetooth (such as 0bda:c820). A USB device with any network interface (one the kernel bound to a
+  network device, a communications or CDC data one, a non-Bluetooth wireless-controller one, or a vendor one beside
+  Bluetooth) and the PC's built-in Bluetooth are never passed to a desk: passing the dongle whole would take the PC's
+  Wi-Fi and with it every desk's network. ~~Desks get Bluetooth (phone sign-in) only from their own Bluetooth-only USB
+  adapter on their seat.~~ (replaced the same day by "Bluetooth shared between the desks", below). Replaces "the PC's
+  own Bluetooth goes to desk 1" of the same entry's first version.
+- **Bluetooth shared between the desks (owner, 18 December 2026):** one network connection per PC (a Wi-Fi + Bluetooth
+  dongle or a cable); "password sign-in is NOT acceptable"; one Bluetooth adapter per PC; "we need to find a way to
+  switch BT to the desk that requires login"; agreed: the dongle stays with the PC, the host lends its Bluetooth to
+  one desk at a time, back after the sign-in or after 2 minutes. How: the host holds the PC's controller on the
+  kernel's HCI user channel and forwards its packets (H4) over a second virtio-serial channel to the desk whose sign-in
+  page asked; inside the desk a virtual HCI controller (`/dev/vhci`) carries them, so the desk's BlueZ and Chromium see
+  an ordinary adapter; HCI_Reset between desks. The page's passkey request is the trigger (consent extension); the
+  browser's prompt opens once the desk's controller is on. Texts agreed: "Phone sign-in is in use on another desk. It
+  will be free in a moment." (the page tries again by itself) and "Phone sign-in is not available on this PC right
+  now. Ask your administrator."; nothing new when it is free. Setting `host.bluetooth_hold_seconds` (120, 30-600).
+  Chosen over virtio-bt with QEMU's generic vhost-user device (a vhost-user back end of our own to write and keep:
+  more code for the same packets) and over `btattach` on an emulated serial port (needs a UART device in every desk
+  and a second process; virtio-serial is already there). Tried on the build VM with a virtual controller and two
+  Debian 13 desk VMs (grant, busy, switch with reset, hold time); the real dongle's Wi-Fi while its Bluetooth is held
+  and a real phone's sign-in are still to try on a PC. Fallbacks the owner accepted, not built: move the whole dongle
+  (with a network cable) or a Bluetooth-only dongle between desks over QMP.
+- **P281 keyboards by key press (owner, 18 December 2026, agreed with its table):** keyboards are bound to desks by a
+  key press, not by the order they are plugged in. A desk's monitor without a keyboard shows "Desk N: press any key on
+  the keyboard for this screen." (a free keyboard is plugged in) or "Desk N: plug in a keyboard and mouse for this
+  screen." (none is); only these texts. A key on a free keyboard binds it and its hub or receiver (the group rule) to
+  that desk; a keyboard bound to another desk is ignored and the screen keeps asking; unplugging frees it; `host.seats`
+  pins win; desk 1 binds by itself when exactly one keyboard group is present (a one-monitor host, a first start);
+  every other case asks. The shared Bluetooth follows the binding. Chosen by the agent (operational): one desk asks at a
+  time, the lowest-numbered running or asleep one, so a key binds to the screen that shows the question (two screens
+  asking at once could not tell which one the key was meant for); the binding is kept on TC_DESKS for the next start.
+  Replaces "seats by hub or receiver in port order, then first come" (17 December 2026).
+- **Limits on record:** the office desktop option runs one desk; no touchpads or touch screens in desks; the host does
+  not dim an idle desk's monitor; sound only with sound drivers in the image; the P258 restart notice is not shown in
+  desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).
+- **Update, 18 December 2026** (owner, the correction agreed with exception PP23 for QEMU's open issues: "switch off
+  the QEMU parts the desks don't use"): `-global kvm-apic.vapic=false` on every desk; QEMU's optional modules no desk or
+  build VM loads are taken out of the image (PipeWire, PulseAudio, JACK, SDL, OSS and D-Bus audio; USB redirection;
+  the smart-card reader; SDL, curses, D-Bus and EGL-headless screens; braille; s390x; UEFI variables; the setuid bridge
+  helper; vhost-user-gpu). 9p, the SD card controller and the guest agent were never in a desk (`-nodefaults`; no
+  qemu-guest-agent package). Kept, because the desks use them: the user network (slirp), virgl, USB host passthrough,
+  ALSA and GTK. Guide `docs/guides/thin-clients.md` section 14 ("Only what the desks use").
+- **Alternatives set aside:** two seats in one screen manager (lighter, weaker separation, no per-desk identity);
+  splitting the graphics chip (GVT-g, SR-IOV, vGPU: unmaintained, out-of-tree or paid); a bridged network for desks
+  (needs the host's network rebuilt, does not work over Wi-Fi); SPICE or VNC viewers on the host (another layer to
+  run); desk 1 taking over an installed PC's identity (moving a TPM-sealed vault and a node key into a VM; not needed
+  once the PC joins as itself).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`, `rootfs/usr/local/sbin/thinclient-host`,
+  `thinclient-desk`, the units listed in the guide, `tcsettings.py` (`host`), `thinclient.py`, `customize.sh`,
+  `thinclient-enrol`, `thinclient-support-report`, `sway/config`; tests `tests/test_thinclient_host.py`; guide
+  `docs/guides/thin-clients.md` section 14. AI-assisted by Claude Code.
+
+## Thin clients as build machines: the build VM, on demand, for the admin only (P279, 16 December 2026)
+
+- **Why:** owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make use
+  of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; "lets drop WOL"; "you add
+  this vm into image we're pushing to night"; then "set switchon as default. admin is the only person using this
+  anyway. setup strict mechanism only admin can access it. also setup that if not under use, the vm will not hold the
+  resources. all of it goes to thinclient".
+- **Decision:**
+  1. Every thin-client image carries QEMU for x86 (Debian 13's `qemu-system-x86`, no Recommends) and the build VM's
+     units. New signed settings `builds.*` with defaults and ranges in `tcsettings` (`enabled` true, `machines` and
+     `skip_machines` [] (0 to 500), `memory_percent` 50 (25 to 75), `cpu_percent` 50 (10 to 90), `disk_gb` 60 (30 to
+     200), `idle_stop_minutes` 10 (5 to 120), `admin_keys` [] (0 to 10 SSH public keys; **replaced 17 December 2026** by
+     P287's `admin.ssh_keys`, below)); left out of the signed file at their defaults, so older images still take it.
+  2. It is offered only on a PC installed on its own disk (never a stick or a USB disk; P274's own-device lookup), with
+     `/dev/kvm`, its disk `TC_BUILD` (a partition of our own on the same disk, at least `disk_gb`, made only in free
+     space), the VM's image on it, and at least one admin key. Otherwise the reason goes to the journal and the support
+     report, never the screen, and nothing listens.
+  3. On demand: nothing runs and nothing is held until the admin's build machine connects to port 2222 on the thin
+     client's private-network interface (bound to `tailscale0`, dropped on every other interface). The connection
+     starts the VM and is passed to its SSH; the VM stops itself after `idle_stop_minutes` without a connection or work,
+     and its memory and processor time go back to the thin client. While it runs, a balloon gives free memory back.
+  4. The person at the PC first: lowest processor weight (`CPUWeight=idle`, nice 19, idle I/O), `CPUQuota` and
+     `MemoryMax` from the settings, no swap, the first thing ended when memory runs out. The idle power-off (P251) waits
+     while it runs; the monitor still goes off.
+  5. Admin only: the private network's rule lets only `tag:admin-builder` reach `tag:thinclient:2222` (administrators
+     reach every node already); the VM takes only the admin's keys (no passwords, no root, by fw_cfg); the VM's SSH on
+     the thin client's loopback is open to the proxy's user only; its control socket and keys are root's; no folder is
+     shared with the kiosk; its own traffic reaches only the outside world. Every start, stop and connection's source is
+     logged (never what passes).
+  6. No screen text; admin screens come later, each agreed with the owner as a table first. Making `TC_BUILD`, the VM's
+     own image (signed, from our update server) and whether the VM joins the private network itself come later
+     (**replaced 17 December 2026**: all three built, below).
+- **Update, 17 December 2026** (owner, ~21:40 IST: "i need next thinclient build.. the one with multiple desks and
+  build.vm ... need it by tomorrow"; P279 ships with P281 in one update):
+  1. **One list of admin keys:** the build VM takes P287's `admin.ssh_keys` (the same keys as the admins' SSH into the
+     thin client); `builds.admin_keys` was never released and is removed. A change of `admin` decides the build VM again.
+     Why: one place to add and remove an admin; a leaver's key goes once.
+  2. **`TC_BUILD` made by the thin client:** when everything else but the VM's system holds (an admin key and enough
+     memory included, so a PC nobody could use gives up no disk space), one GPT entry of exactly
+     `builds.disk_gb` in the disk's largest free space (`sgdisk --new`, `partx --add` for that one partition,
+     `mkfs.ext4`); nothing else is moved, resized or written, a partition with any filesystem is never formatted.
+  3. **The VM's own system** (Debian 13, user `build` without sudo, SSH by key only, rootless Podman, Temurin JDK 17 and
+     21, Gradle 9.9.4; built by `integrations/thinclient/buildvm/`): published at `<update_url>/builder/`, its list signed
+     by the thin client's own update key, fetched once (and when a newer one is published) only by a PC that meets every
+     other condition, each file by its SHA-256, at the lowest priority and within the update bandwidth. Direct kernel
+     boot; the system disk is replaced at each update, a separate sparse data disk keeps the home, the SSH host key and
+     the node state. Google's Android SDK is not in it (its licence does not allow passing it on): `builder-android-sdk`
+     fetches it inside the VM once the admin accepts Google's licences there.
+  4. **Its own private-network machine:** `tag:builder` (`builder-<6 hex>`), from a single-use key the admin hands over
+     by P287's admin SSH on standard input (`thinclient-buildvm join`), kept root-only on `TC_BUILD` until the VM's next
+     start, passed once by fw_cfg, deleted from the thin client once QEMU runs. Policy: `tag:admin-builder` ->
+     `tag:builder:22`; a build VM reaches nothing. Not through the signed settings: that file is the same for every thin
+     client and may travel over plain HTTP, and the owner's rule keeps keys out of admin settings.
+  5. **Last of all:** the VM and its download run in `tcbuildvm.slice`, a top-level slice with the idle weight (shipped
+     by P279). CPU weights only count against siblings, so the idle weight sits at the top level, against
+     `system.slice` (the kiosk), `user.slice` and P281's `thinclient-host.slice` (the desks) alike; the name has no dash
+     because systemd nests `a-b.slice` under `a.slice`. Replaces, the same day, `thinclient-host-build.slice` under
+     P281's `thinclient-host.slice`: there the idle weight only counted against the desks, and on a one-desk PC the
+     build VM's parent competed at the default weight with the kiosk (owner's agreement through the coordinator,
+     18 December 2026: "go with your recommendation").
+  Set aside: the join key in the signed settings (above); a reusable `tag:builder` key (one leak would let any machine
+  join as a builder); Debian's own OpenJDK 17 (not in Debian 13); the Android SDK in our image (its licence).
+- **Alternatives set aside:** wake-on-LAN (owner: "lets drop WOL"); a VM running whenever the PC is on (holds memory
+  the person needs; owner: "if not under use, the vm will not hold the resources"); the VM joining the private network
+  with the thin client's identity (never: its own identity or none); a file on `TC_DATA` for the VM's disk (a stick's
+  partition size, and the kiosk's data partition is the wrong place); Firecracker or Cloud Hypervisor (not Debian 13
+  packages).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `rootfs/usr/local/sbin/thinclient-buildvm`,
+  `rootfs/etc/systemd/system/thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer,-idle.service}`,
+  `tcsettings.py` (`builds`), `tcpower.py` (`BUSY_UNITS`), `thinclient-settings` (`builds` group),
+  `thinclient-support-report` ("Build VM (P279)"), `thinclient.py` (package, profile), `customize.sh` (users, units),
+  `integrations/headscale/policy.hujson` (`tag:admin-builder`, `tag:builder`); since 17 December also
+  `thinclient-buildvm-fetch.{service,timer}` and `integrations/thinclient/buildvm/` (the VM's own system); tests
+  `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.py`; guide `docs/guides/thin-clients.md`
+  section 14; SOP `docs/sop/private-network-devices.md` (the admin's build machine; the build VM's join). The
+  private-network rule reaches production only with the owner's word. AI-assisted by Claude Code.
+
+## Thin clients: "Check PC compatibility to install Thin Client alongside your OS" from the stick, the install in the same session; "Make a new stick" finds a stick plugged in early (P293, 17 December 2026)
+
+- **Why:** on the old PC a stick plugged in before "Make a new stick" asked for one was never found ("Enter: Look
+  again" repeated); owner: "address this on your next delta". Installs next to Windows failed on PCs whose disks or
+  firmware could not take them (Intel RST, BitLocker, no room); owner: "lets build a 'verify compatibility of this pc to
+  run thinclient as an installed beside your windows' ... this could avoid failed runs"; "include virtualization
+  support and multiple desks in the report also. if all goes nice, you let me install in the same session".
+- **Decision:**
+  1. **"Make a new stick":** a thin-client stick in at the start is offered when the start knows which stick it came
+     from (P274's note, `result=own`, for the stick this runs from); only without that note is it still left out.
+     The agreed P264 texts are unchanged.
+  2. **"Check PC compatibility to install Thin Client alongside your OS"**, a line of the stick's start menu only (`tc_mode=check`, above "Install on this PC (keep
+     Windows)"): checks the disk controller and mode, the disks as the stick's install sees them (its own `classify`:
+     free space next to Windows, BitLocker, the layout), the start mode, Secure Boot, TPM, virtualization and the desks
+     P281's rules give, Wi-Fi, a wired link, Bluetooth and the graphics outputs; shows only the agreed texts (All fine /
+     Stick only / Can't run, with the reasons); on All fine "I: Install next to Windows" runs the install screens in
+     the same start. The full result (with tc-diag's sections) goes to `check-pc.txt` on the stick's TC_DATA and the
+     support report sends it once the PC is approved.
+  3. Two reasons the first table lacked (a BIOS start: "it starts the old way (BIOS): switch it to UEFI in the BIOS"; a
+     Windows disk without the UEFI layout: "Windows' disk is not set up the UEFI way"), proposed 17 December and agreed
+     by the owner on 18 December 2026. A third, "no disk was found
+     inside it" (Stick only), is **replaced** by the owner's own screen (18 December 2026): "No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator." (Enter: restart).
+  4. **Virtualization switched off** (owner, 18 December 2026: "somewhere in the dialogues, the user should be guided to
+     switch on virtualization in bios if its set to off"; the line agreed the same day): on every result screen when
+     the processor has
+     virtualization and the firmware switched it off, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk."; replaces the informational reason "virtualization is
+     switched off in the BIOS: it runs one desk only". Nothing extra when the processor has none.
+  5. **No other way of installing is suggested** (owner, 18 December 2026): no screen, guide or SOP of this change
+     suggests erasing Windows or running the thin client only.
+  6. **The desks line is removed** (owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"). *Replaces* the agreed All fine line "It can run N
+     desks." of 17 December 2026; the count stays in the full result for the administrator.
+- **Alternatives set aside:** checking from Windows (`install.cmd`): it cannot see what the thin client's kernel sees
+  (the RST remapping, the drivers, the graphics outputs); a separate list of what can be installed: it would drift from
+  the install's own rule; showing the full result on the screen: the owner's rule keeps device names off it.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-check-pc`, `thinclient-install`,
+  `thinclient-make-stick`, `thinclient-support-report`, `rootfs/usr/local/lib/thinclient/tcsdboot.py`,
+  `templates/stick-grub.cfg`, the units' `tc_mode=check` lines, `customize.sh`; tests
+  `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py`; guide `docs/guides/thin-clients.md`
+  section 14; SOP `docs/sop/thin-client-check-pc.md`. AI-assisted by Claude Code.
+- **The menu line's words (owner, 18 December 2026):** "Check PC compatibility to install Thin Client alongside your
+  OS". *Replaces* "Check this PC" (the agreed table of 17 December 2026) on both start menus; the screen texts are
+  unchanged.
+- **Also in this change (P235 follow-up, owner, 17 December 2026: "yes add it to next update"):** when the server
+  address is already known (the PC is waiting for that server's approval code), the first-start page shows only
+  "Asking <address> for this PC's approval code…" and "Type another address", without "Type your company's server
+  address, as your administrator gave it."; with no address known the page is as before.
+
+### Editor: file tabs on thin clients only; a PC opens each file in a new browser tab — P277 (owner, 18 December 2026)
+
+- **Why:** the owner's correction of P277 (18 December 2026): "tabbed editor i asked only in thinstation. looks like
+  miscommunication. on OS browser dont need it". P277 had been built and released for PCs and thin clients alike.
+- **Decision (owner, answer "A"):** the Desk's file tabs (tab row, ▦ tiles, Alt+PageUp / Alt+PageDown) appear only
+  on thin clients, known by P219's mark (`?thinclient=1`, kept in that browser), the one the Web button uses; no new
+  mark. On a PC each file Drive opens from its page in the Desk goes to a new browser tab at Drive's own address for
+  it, and Drive's page stays where it was; the browser's own tabs do the switching. On a PC Alt+PageUp / Alt+PageDown
+  do nothing in the Desk. Thin clients keep everything as it was. No new screen text. *Replaces* P277's "Same on PC
+  and thin client" (16 December 2026).
+- **How:** the Desk runs its P277 block only on a thin client; on a PC it tells Drive's page once, when that page is
+  ready, "new-tabs". Drive's router guard (`beforeEach`) then opens a file in a new browser tab itself, in the check
+  that runs on the person's click, so pop-up blockers let it through, and cuts the new tab's `opener`. If the browser
+  gives no tab back (blocked anyway), the file opens in Drive's page as before P277. Drive never waits for the Desk
+  on a PC (no two-second fallback). Drive's script gets a new file name (`workspace-20261218-p277b.js`).
+- **Alternatives set aside:** the Desk opening the new tab on Drive's "open-file" question (the click happened in
+  Drive's frame, so a tab opened by the Desk after a round of messages can be blocked as a pop-up); Drive asking the
+  Desk each time (a wait on every open, and the same blocker risk).
+- **Not changed:** the editor still takes Alt+PageUp / Alt+PageDown on a PC (P275: they no longer switch sheets) and
+  only tells the page around it, which on a PC does nothing with them.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
+  DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.

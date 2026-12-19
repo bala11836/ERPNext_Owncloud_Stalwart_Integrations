@@ -17,6 +17,7 @@ one in mail_rules) and import it here.
 CACHE_ACCOUNTS = 'custom_hr:mail_accounts'
 ACCOUNTS_SECONDS = 600
 FAILED_SECONDS = 60
+FAILED = 'failed'  # cached for FAILED_SECONDS when the mail server did not answer: "not known", not "none"
 
 
 def logins_by_address(users, mapped=None):
@@ -54,25 +55,36 @@ def addresses(accounts, login):
     return list(dict.fromkeys(a for a in found if a))
 
 
-def mailboxes_for(user):
-    """The addresses of the mailboxes this person reaches on the mail server; [] when the mail server cannot be read
-    (no account-listing login configured, or the mail server did not answer: logged, and tried again in a minute)."""
+def reach(user):
+    """The addresses of the mailboxes this person reaches on the mail server, or None when that is not known: no
+    account-listing login configured, or the mail server did not answer (logged, and tried again in a minute).
+
+    The Desk (P294) tells "no mailbox" ([]) apart from "not known" (None): only the first shows the person that they
+    have no mailbox; when it is not known the Desk opens webmail as before."""
     import frappe
     try:
         from erpnext_drive_integrations.notifications import mail as mail_alerts
     except ImportError:
-        return []
+        return None
     config = mail_alerts._config()
     if not config.get('account_reader_file') or not config.get('jmap_url'):
-        return []
+        return None
     accounts = frappe.cache.get_value(CACHE_ACCOUNTS)
+    if accounts == FAILED:
+        return None
     if accounts is None:
         try:
             accounts = mail_alerts._accounts()
             frappe.cache.set_value(CACHE_ACCOUNTS, accounts, expires_in_sec=ACCOUNTS_SECONDS)
-        except Exception:  # noqa: BLE001 - the start answer never fails because the mail server is away
+        except Exception:  # noqa: BLE001 - the start answer and the Desk never fail because the mail server is away
             frappe.log_error(title='The mail server did not list its accounts for the app start answer')
-            frappe.cache.set_value(CACHE_ACCOUNTS, [], expires_in_sec=FAILED_SECONDS)
-            accounts = []
+            frappe.cache.set_value(CACHE_ACCOUNTS, FAILED, expires_in_sec=FAILED_SECONDS)
+            return None
     login = logins_by_address([user], frappe.conf.get('cloud_mail_logins')).get(user)
     return addresses(accounts, login)
+
+
+def mailboxes_for(user):
+    """The addresses of the mailboxes this person reaches on the mail server; [] when the mail server cannot be read
+    (see `reach`)."""
+    return reach(user) or []

@@ -87,7 +87,7 @@ Editor (this module, `editor-wopi.ejs`):
   recently (Drive's `workspace.js`, register DRIVE-1).
 - **Sheet keys (P275):** Alt+Home / Alt+End previous and next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
   lists, pick from list, filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the
-  editor for its file tabs (P277); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
+  editor for its file tabs (P277; thin clients only since 18 December 2026, on a PC they do nothing); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
   not in ONLYOFFICE; guide `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):
@@ -107,6 +107,14 @@ Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open)
 
 Saving: auto-assembly writes changes to Drive every 2 to 3 minutes while open
 and within seconds of closing (`deployment/config/onlyoffice-local-production-linux.json`).
+
+## Saving state for the Desk's file tabs (P277)
+
+The start page always tells Drive when the document's changes are saving and when they are saved
+(`{source: 'cloud-editor-ui', type: 'saving', value}`), from ONLYOFFICE's `onDocumentStateChange`. The Desk closes
+a file from its tab row only once its changes are saved ("Saving… the file closes when it's saved."). Alt+PageUp / Alt+PageDown
+are sent to the Desk (`window.top`) as `{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`: in
+spreadsheets by the editor add-on (P275), in the other editors by the start page (`cloudFileTabKeys`). See `docs/guides/desk-portal.md`, "Files open at once".
 
 ## Contents
 

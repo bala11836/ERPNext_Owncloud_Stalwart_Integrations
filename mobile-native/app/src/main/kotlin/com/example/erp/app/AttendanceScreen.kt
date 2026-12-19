@@ -698,6 +698,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         fun photo() {
             val me = facts.employee?.takeIf { Attendance.ownFaceCheck(target, at is PlaceRead.Missing) }
             actions.photo.stepped(ask, me?.let { FaceWho(it, null) }) { shot ->
+                // b136b: a photo came: an earlier face check's reason is over (a later run-out says the step's).
+                if (shot != null) faceWhy = null
                 val held = shot?.step
                 when {
                     shot == null -> {

@@ -3104,6 +3104,30 @@ class AttendanceScreensTest {
         assertTrue(script.sent.isEmpty())
     }
 
+    /** b136b: a failed face check, then an accepted photo, then the steps run out: the step's sentence, not the old face reason. */
+    @Test
+    fun o47_aRunOutAfterAnAcceptedPhotoSaysTheStepsReason() {
+        val script = Script(checkedIn, signing = true)
+        onFingerprint = { script.steadyNow += 40_000 }
+        var first = true
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { held ->
+                if (held == null) done(null)
+                else if (first) {
+                    first = false
+                    ask.faceFailed("No good live face was seen.")
+                    ask.ask(true) { again -> done(FaceShot("data:image/jpeg;base64,AAAA", null, again!!.step.cue, again)) }
+                } else done(FaceShot("data:image/jpeg;base64,AAAA", null, held.step.cue, held))
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        absent("No good live face was seen. Nothing was sent.")
+        assertEquals(4, script.cuesAsked)
+        assertTrue(script.sent.isEmpty())
+    }
+
     /** b136 (O46, O47): the step ran out on the phone during the fingerprint: nothing is sent; a new step and photo, at most twice. */
     @Test
     fun o47_aStepRunOutOnThePhoneIsNeverSent() {

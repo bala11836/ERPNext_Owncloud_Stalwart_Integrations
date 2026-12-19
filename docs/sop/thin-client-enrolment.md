@@ -84,8 +84,9 @@ image still ask for them until they take the update, so the sheet with the code 
 
 ### D. Reset this thin client (back to the first start)
 
-9. Restart the PC and hold **Space** (on an old BIOS PC also Shift or Esc) while it starts. Choose **"Reset this thin
-   client"**, the last line.
+9. Restart the PC; hold **Space** while the PC starts, press Enter on the one line that shows ("Started from: USB stick" or "Started from: this PC (installed thin client)"; on an old BIOS PC Space opens the menu at once). Choose **"Reset this thin client"** in the start menu (P296). From a thin-client stick
+   the same reset of the thin client installed on that PC is **"Reset the installed thin client"**: the screens are
+   the same, titled so.
 10. The screen says what is removed (the company's settings and key, the PC's place in the private network, its logo)
     and what stays (the system, its updates, saved Wi-Fi networks). Type `RESET` and press Enter; anything else stops
     with nothing changed.

@@ -117,59 +117,33 @@ class TheStickMenu(unittest.TestCase):
     def setUp(self):
         self.cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
 
-    def test_hidden_with_the_thin_client_first_and_two_more_lines(self):
+    # P296 (owner, 18 December 2026: "agreed, add both to next update"): GRUB shows ONE line saying where the PC
+    # started from, and Space (or Enter on that line) opens our own start menu; the tools are that menu's lines
+    # (tests: test_thinclient_menu.py). This replaces the P218 to P293 lists tested here before.
+    def test_hidden_with_one_line(self):
         self.assertIn('set timeout_style=hidden', self.cfg)
         self.assertIn('set default=0', self.cfg)
-        names = re.findall(r'^ *menuentry "([^"]+)"', self.cfg, re.M)
-        # P265 (owner, 15 December 2026): the agreed order and words for a PC started from a stick. The P274 update
-        # (owner, 16 December 2026): the "Remove" lines are the systemd-boot menu's, on a PC with another system only.
-        # P293 (owner, 17 December 2026): "Check PC compatibility to install Thin Client alongside your OS", on the stick only, just above the install it leads to.
-        self.assertEqual(names, ['@NAME@', 'Check PC compatibility to install Thin Client alongside your OS', 'Install on this PC (keep Windows)',
-                                 'Erase this PC and install the thin client only',
-                                 'Make a new stick', 'Reset this thin client',
-                                 "This PC's own system"],
-                         'install is never the default')
+        code = '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
+        self.assertEqual(re.findall(r'^ *(?:menuentry|submenu) "([^"]+)"', code, re.M),
+                         ['$tctitle', '$tctitle', '$tctitle'], 'the line (a submenu holding it) and the way back')
 
-    def test_the_pcs_own_disk_gets_the_thin_client_only_menu(self):
-        # P265: tc_case=disk (noted by thinclient-stick on a disk written by "Erase this PC and install") leaves only
-        # Thin Client, Make a new stick and Reset this thin client.
-        tools = self.cfg.split('function tc_tools {')[1].split('\nsubmenu')[0]
-        guarded = tools.split('if [ "$tc_case" != disk ]; then')[1].split('\n  fi\n  # P226')[0]
-        for name in ('Install on this PC (keep Windows)', 'Erase this PC and install the thin client only'):
-            self.assertIn(f'menuentry "{name}"', guarded)
-        self.assertNotIn('Make a new stick', guarded)
-        self.assertIn('if [ "$tc_case" != disk -a "$grub_platform" = pc ]; then', self.cfg, 'no "own system" there')
-        self.assertIn('export slot pick tc_bootset tc_case', self.cfg, 'the submenu sees tc_case')
-
-    def test_no_remove_line_in_grub_since_the_p274_update(self):
-        # Owner, 16 December 2026 ("agreed. add it to this update"): the two "Remove" lines are the stick's systemd-boot
-        # lines on a PC with the thin client next to another system (tcsdboot.stick_entries); GRUB has none.
-        self.assertNotIn('Remove the thin client from this PC', self.cfg.split('\nset timeout_style')[1])
-        self.assertNotIn('tcinst', self.cfg)
-
-    def test_space_shift_and_esc_show_the_menu(self):
-        # P249 (owner, 14 December 2026): GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line
-        # whose hotkey a key is. The first (default) line is a submenu on Space holding the whole menu; started by the
-        # wait it starts its own first line, the thin client.
+    def test_space_shift_and_esc(self):
+        # P249: GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line whose hotkey a key is. The
+        # first (default) line is a submenu on Space; started by the wait (a wait of 0) it starts the thin client as
+        # before; opened by a key it starts it with tc_menu=1.
         top = [line for line in self.cfg.splitlines() if line and not line.startswith((' ', '#'))]
         lines = [line for line in top if line.startswith(('menuentry', 'submenu', 'tc_'))]
-        self.assertEqual(lines, ['submenu "@NAME@" --hotkey " " {', 'tc_tools'], 'the submenu is line 0, the default')
-        body = self.cfg[self.cfg.index('submenu "@NAME@"'):]
-        body = body[:body.index('\n}\n')]
-        self.assertEqual(re.findall(r'^  (\S+)', body, re.M), ['#', 'set', 'tc_thinclient', 'tc_tools'])
-        self.assertIn('set timeout_style=hidden', body, 'started by the wait: no "Booting" line')
-        self.assertIn('export slot pick tc_bootset', self.cfg, 'a submenu sees only exported variables')
-        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('function tc_tools {')]
+        self.assertEqual(lines, ['submenu "$tctitle" --hotkey " " {'], 'the submenu is line 0, the default')
+        self.assertIn('export slot pick tc_bootset tc_case tcown tcroot_pick tcroot_slot tcespid tctitle tcmenu',
+                      self.cfg, 'a submenu sees only exported variables')
+        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "$tctitle"'))
+        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('submenu "$tctitle"')]
         self.assertIn('search --no-floppy --label --set=root TC_$pick', thin, 'its own root inside the submenu too')
-        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "@NAME@"'))
 
-    def test_the_install_lines_start_the_good_slot_in_install_mode_without_a_slot_of_their_own(self):
-        for mode in ('install', 'makestick', 'erase', 'reset'):
-            body = self.cfg.split(f'tc_mode={mode}')[0].rsplit('menuentry', 1)[1] + self.cfg.split(f'tc_mode={mode}')[1].split('}')[0]
-            self.assertIn('TC_$slot', body, 'the good slot, never a trial')
-            self.assertNotIn('tc_slot=', body, 'the slot helpers stay off')
-            self.assertIn('systemd.unit=thinclient-install.target', body)
-            self.assertNotIn('reboot', body)
+    def test_no_tool_line_and_no_remove_line(self):
+        code = self.cfg.split('\nset timeout_style')[1]
+        for old in ('tc_mode=', 'Remove the thin client from this PC', 'tcinst', "This PC's own system"):
+            self.assertNotIn(old, code)
 
 
 class InstallMode(unittest.TestCase):
@@ -241,6 +215,49 @@ class InstallMode(unittest.TestCase):
         self.assertEqual(kind, 'no-room')
         self.assertIn('install.cmd', words, 'told to run the installer inside its own system')
         self.assertIn('nothing is shrunk', words)
+
+    # P296 (owner, 19 December 2026): the disk by its model and size, what it holds in a bracket, the agreed plan line;
+    # no device path or partition label on the screen (they go to the log).
+    def test_the_disk_line_says_model_size_and_what_it_holds(self):
+        nvme = self.disk(path='/dev/nvme0n1', size=43 * 10 ** 9, model='QEMU NVMe Ctrl',
+                         parts=[dict(self.ESP, path='/dev/nvme0n1p1'), dict(self.NTFS, path='/dev/nvme0n1p3')])
+        self.assertEqual(self.mod.describe(nvme), 'QEMU NVMe Ctrl, 43 GB')
+        win = {'kind': 'windows', 'disk': {'path': '/dev/nvme0n1'}}
+        lin = {'kind': 'linux', 'disk': {'path': '/dev/nvme0n1'}}
+        other_disk = {'kind': 'linux', 'disk': {'path': '/dev/sdb'}}
+        self.assertEqual(self.mod.holds(nvme, [win, other_disk], 'free'), ' (has Windows)')
+        self.assertEqual(self.mod.holds(nvme, [lin], 'free'), ' (has Linux)')
+        self.assertEqual(self.mod.holds(nvme, [win, lin], 'free'), ' (has Windows and Linux)')
+        self.assertEqual(self.mod.holds(self.disk(pttype=None), [], 'blank'), ' (blank)')
+        self.assertEqual(self.mod.holds(nvme, [other_disk], 'free'), '', 'data, neither recognised: not agreed yet')
+        kind, words = self.mod.classify(nvme, 5000, False)
+        self.assertEqual(words, "adds the thin client's data (4096 MB) in the free space and uses the PC's start-up "
+                                'partition; nothing else on the disk changes')
+        kind, words = self.mod.classify(self.disk(pttype=None), 0, False)
+        self.assertNotIn('TC_DATA', words)
+
+    def test_the_install_screen_shows_no_device_path_or_partition_label(self):
+        nvme = self.disk(path='/dev/nvme0n1', size=43 * 10 ** 9, model='QEMU NVMe Ctrl',
+                         parts=[dict(self.ESP, path='/dev/nvme0n1p1', label='SYSTEM'),
+                                dict(self.NTFS, path='/dev/nvme0n1p3', label='Windows')])
+        found = [{'kind': 'windows', 'disk': {'path': '/dev/nvme0n1'}}]
+        out, logged = io.StringIO(), []
+        with mock.patch.object(self.mod, 'find_setups', return_value=[]), \
+                mock.patch.object(self.mod, 'candidates', return_value=[nvme]), \
+                mock.patch.object(self.mod, 'free_mb', return_value=5000), \
+                mock.patch.object(self.mod, 'stick_version', return_value='v2'), \
+                mock.patch.object(self.mod, 'other_devices', return_value=[]), \
+                mock.patch.object(self.mod.tcothers, 'find', return_value=found), \
+                mock.patch.object(self.mod, 'log', logged.append), \
+                mock.patch('builtins.input', side_effect=['1', '']), contextlib.redirect_stdout(out):
+            self.assertEqual(self.mod.do_install([], '/dev/sdb', '/b'), 1)
+        screen = out.getvalue()
+        self.assertIn('  1. QEMU NVMe Ctrl, 43 GB (has Windows)', screen)
+        self.assertIn("adds the thin client's data (4096 MB) in the free space and uses the PC's start-up partition", screen)
+        self.assertIn('On QEMU NVMe Ctrl, 43 GB:', screen)
+        for never in ('/dev/', 'nvme0n1', 'SYSTEM', 'TC_DATA', 'ntfs', 'vfat'):
+            self.assertNotIn(never, screen)
+        self.assertTrue(any('/dev/nvme0n1p1' in line for line in logged), 'the paths go to the log')
 
     def test_bitlocker_anywhere_sends_the_person_to_windows(self):
         kind, words = self.mod.classify(self.disk(parts=[self.ESP]), 9000, True)
@@ -349,7 +366,7 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertEqual(image[:2048 * 512], b'\xaa' * 2048 * 512)
         self.assertEqual(image[2048 * 512:16384 * 512], bytes(14336 * 512))
         self.assertEqual(image[16384 * 512:], b'\xaa' * (20480 - 16384) * 512)
-        self.assertIn('Wiped 7 MB of TC_DATA (all of it)', out)
+        self.assertIn("Wiped 7 MB of the thin client's data (all of it)", out)
 
     def test_a_larger_partition_loses_its_files_and_its_first_and_last_part(self):
         # The limit 4 MB, the partition 7 MB: its first and last 1 MB zeroed, the middle left, its files overwritten
@@ -364,7 +381,7 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertEqual(image[:mb], b'\xaa' * mb)
         self.assertEqual(image[8 * mb:], b'\xaa' * (len(image) - 8 * mb))
         self.assertEqual([p for p in (folder / 'mounted').rglob('*') if p.is_file()], [])
-        self.assertIn('Wiped 3 files and 2 MB of TC_DATA\'s 7 MB', out)
+        self.assertIn("Wiped 3 files and 2 MB of the thin client's data (7 MB)", out)
 
     def test_the_uninstaller_wipes_before_it_deletes_and_at_the_partitions_own_place(self):
         body = self.linux[self.linux.index('# ---- the TC_DATA partition'):]
@@ -381,24 +398,24 @@ class RemoveWipesTcData(unittest.TestCase):
         w = self.windows
         for never in ('PhysicalDrive', 'Add-Type', 'CreateFile', 'DllImport', 'SafeFileHandle'):
             self.assertNotIn(never, w)
-        steps = [w.index('Add-PartitionAccessPath -DiskNumber $s.disk'),
+        steps = [w.index('Add-PartPath $s.disk $at'),
                  w.index('$files = Wipe-Files "$($letter):\\"'),
                  w.index('& cipher.exe "/w:$($letter):\\"'),
-                 w.index('Remove-PartitionAccessPath -DiskNumber $s.disk'),
-                 w.index('Remove-Partition -DiskNumber $s.disk'),
+                 w.index('Remove-PartPath $s.disk $at'),
+                 w.index('Remove-Part $s.disk'),
                  w.index("Say 'Growing C: back'")]
         self.assertEqual(steps, sorted(steps))
-        self.assertIn('if ($LASTEXITCODE -ne 0) { throw "cipher /w ended with code $LASTEXITCODE" }', w)
-        self.assertIn('Say "Wiped $files files and all of TC_DATA\'s free space ($mb MB in all)"', w)
-        # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
-        call = w.index('try { Wipe-TcData $part $label }')
-        failed = w.index('throw "The wipe of TC_DATA failed', call)
-        self.assertLess(failed, w.index('Remove-Partition -DiskNumber $s.disk'))
-        self.assertIn('TC_DATA is not deleted and C: is not grown back', w)
+        self.assertIn('throw "cipher /w ended with code $($code)', w)
+        self.assertIn('Say "Wiped $files files and all the free space of the thin client\'s data ($mb MB in all)"', w)
+        # P296 (19 December 2026): a wipe that cannot be done is logged and TC_DATA deleted as it is; only a partition
+        # that is not TC_DATA stops the removal before the delete.
+        call = w.index('try { Wipe-TcData $part }')
+        self.assertLess(w.index("if (\"$_\" -like 'LAYOUT:*') { throw \"$_ TC_DATA is not deleted", call), w.index('Remove-Part $s.disk'))
+        self.assertIn("the wipe of TC_DATA did not finish", w)
         # The letter is removed and the partition hidden again even when a step fails.
         finally_block = w[w.index('  } finally {', w.index('function Wipe-TcData')):]
-        self.assertLess(finally_block.index('Remove-PartitionAccessPath'), finally_block.index('\n}\n'))
-        self.assertIn('-IsHidden $true', finally_block[:finally_block.index('\n}\n')])
+        self.assertLess(finally_block.index('Remove-PartPath'), finally_block.index('\n}\n'))
+        self.assertIn('Set-Part $s.disk $at @{ IsHidden = $true }', finally_block[:finally_block.index('\n}\n')])
 
 
 class LinuxScriptFromTheStick(unittest.TestCase):
@@ -581,11 +598,35 @@ class AlreadyOnThePC(unittest.TestCase):
         self.assertEqual(ran.call_args[0][0][1:], [os.path.join('/b', 'linux', 'uninstall-thinclient.sh'), '--record',
                                                   os.path.join(run_dir, 'install.json')])
 
-    def test_cancel_same_version_or_part_way_upgrade_changes_nothing(self):
-        for answers, kwargs in ((['3'], {}), ([''], {}), (['1'], {'version': 'v2'}), (['1'], {'stage': 'efi'})):
+    def test_cancel_or_same_version_changes_nothing(self):
+        for answers, kwargs in ((['3'], {}), ([''], {}), (['1'], {'version': 'v2'}), (['2'], {'stage': 'efi'}),
+                                ([''], {'stage': 'partition'}), (['3'], {'stage': 'started'})):
             code_, ran, _ = self.choose(answers, **kwargs)
             self.assertEqual(code_, 1, answers)
             ran.assert_not_called()
+
+    def test_a_part_way_setup_offers_only_remove_or_cancel(self):
+        # P296 (owner, 18 December 2026): the agreed text, 1 Remove or 2 Cancel, never Upgrade; Remove runs the
+        # uninstaller at once with the record it found.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code_, ran, run_dir = self.choose(['1'], stage='partition')
+        self.assertEqual(code_, 0)
+        self.assertEqual(ran.call_args[0][0][1:], [os.path.join('/b', 'linux', 'uninstall-thinclient.sh'), '--record',
+                                                  os.path.join(run_dir, 'install.json')])
+        self.assertIn('"stage": "partition"', Path(run_dir, 'install.json').read_text(encoding='utf-8'))
+        lines = [line for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(lines, ["The thin client's setup on this PC stopped part-way. It has to be removed before it "
+                                 "can be set up again.",
+                                 '  1. Remove (the PC starts its own system as before)',
+                                 '  2. Cancel'])
+        self.assertNotIn('Upgrade', out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code_, ran, _ = self.choose(['2'], stage='efi')
+        self.assertEqual(code_, 1)
+        ran.assert_not_called()
+        self.assertTrue(out.getvalue().rstrip().endswith('Stopped. Nothing was changed.'))
 
     def test_both_menu_lines_offer_a_found_setup(self):
         found = {'disk': {'path': '/dev/sda'}, 'version': 'v1', 'origin': 'stick', 'bitlocker': False,
@@ -677,7 +718,7 @@ class AlreadyOnThePC(unittest.TestCase):
         stages = ['regrow-copied', 'regrow-deleted', 'regrow-made']
         for stage in stages:
             self.assertIn(f"Add-Member -Force stage '{stage}'; Save-Upgrade $r", grow)
-        self.assertLess(grow.index('Get-FileHash (Join-Path $copy $rel)'), grow.index('Remove-Partition'),
+        self.assertLess(grow.index('Get-FileHash (Join-Path $copy $rel)'), grow.index('Remove-Part '),
                         'TC_DATA is deleted only after its files are on C: and checked')
         self.assertIn('$cEnd -ne $part.Offset', grow, 'only a TC_DATA right after C:')
         self.assertIn('SizeMin', grow, 'only when C: can give the room')
@@ -924,10 +965,11 @@ class DesktopMenuVariables(unittest.TestCase):
     def test_the_search_never_sets_a_variable_the_thin_client_line_reads(self):
         text = (Path(__file__).resolve().parents[1] / 'integrations/thinclient/templates/desktop-grub.cfg').read_text(
             encoding='utf-8')
-        entry = text[text.index('menuentry "@NAME@"'):]
+        entry = text[text.index('menuentry "$tcstarted"'):]
         entry = entry[:entry.index('\n}\n')]
         reads = set(re.findall(r'\$\{?([A-Za-z_]+)', entry))
         search = text[text.index('for tcdev in (*)'):]
+        search = search[:search.index('\nsubmenu ')]   # P296: the line's own submenu, after the search, sets tcmenu
         sets = set(re.findall(r'\b(?:set|for)\s+([A-Za-z_]+)(?:=|\s+in\b)', search))
         sets |= set(re.findall(r'--set=(?:1:)?([A-Za-z_]+)', search))
         self.assertIn('tcdir', reads)
@@ -1107,13 +1149,17 @@ class DesktopMenuHidden(unittest.TestCase):
         self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
 
     def test_hidden_at_0_with_a_submenu_on_space(self):
+        # P296 (owner, 18 December 2026): the thin client's line is a submenu on Space at every wait: started by the
+        # wait (a wait of 0) the thin client starts as before; opened by a key it starts with tc_menu=1 (our menu).
         self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden; set timeout=1; fi', self.cfg)
-        tail = self.cfg[self.cfg.rindex('\nif [ -n "$tchidden" ]; then'):]
-        self.assertIn('submenu "@NAME@" --hotkey " " --id thinclient {', tail)
-        sub = tail[tail.index('submenu'):tail.index('\n  }\n')]
-        self.assertEqual(re.findall(r'^    (\S+)', sub, re.M), ['#', 'set', 'tc_thinclient', 'tc_others'])
-        self.assertIn('else\n  tc_thinclient\nfi\ntc_others\n', tail, 'shown: the thin client first, as before')
-        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default', self.cfg,
+        tail = self.cfg[self.cfg.rindex('\nsubmenu "$tcstarted"'):]
+        sub = tail[:tail.index('\n}\n')]
+        self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', sub)
+        self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', 'tc_thinclient'])
+        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
+                      sub)
+        self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
+        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
 
@@ -1239,3 +1285,234 @@ class StickMatchesItsSignedList(unittest.TestCase):
         self.assertLess(text.index('-cf "$src/install.tar"'), text.index(call))
         self.assertLess(text.index('-cf "$src/boot.tar"'), text.index(call))
         self.assertLess(text.index(call), text.index('mkslot 2 TC_A'), 'before anything is written to the stick')
+
+
+class LinuxPartWayAndFailures(unittest.TestCase):
+    """P296 (owner, 18 December 2026), the Linux side: a setup that stopped part-way gets only "it has to be removed",
+    1 Remove (the PC starts its own system as before) or 2 Cancel, never Upgrade; a failure shows one agreed text and
+    puts the details in install-errors.log beside the record."""
+
+    PART_WAY = ["[thin client] The thin client's setup on this PC stopped part-way. It has to be removed before it can "
+                "be set up again.",
+                '[thin client]   1. Remove (the PC starts its own system as before)',
+                '[thin client]   2. Cancel']
+
+    def setUp(self):
+        import shutil
+        self.bash = shutil.which('bash')
+        if not self.bash:
+            self.skipTest('no bash here')
+        self.install = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')
+        self.uninstall = (MODULE / 'linux/uninstall-thinclient.sh').read_text(encoding='utf-8')
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def function(self, text, name):
+        return re.search(r'(?ms)^' + re.escape(name) + r'\(\) \{.*?^\}$', text).group(0)
+
+    def bash_run(self, script, *args, env=None):
+        import subprocess
+        path = self.tmp / 'run.sh'
+        path.write_text(script, encoding='utf-8', newline='\n')
+        return subprocess.run([self.bash, path.as_posix(), *args], capture_output=True, text=True, env=env, timeout=60)
+
+    def record(self, **fields):
+        path = self.tmp / 'state' / 'install.json'
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{\n' + ',\n'.join(f'  "{k}": "{v}"' for k, v in fields.items()) + '\n}\n', encoding='utf-8')
+        return path
+
+    def existing(self, stage, action='', dry=0):
+        (self.tmp / 'uninstall-thinclient.sh').write_text('echo "UNINSTALL $*"\n', encoding='utf-8')
+        rec = self.record(stage=stage, version='v1', disk='/dev/sda')
+        script = ('set -euo pipefail\n'
+                  + "say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                  + re.search(r'(?m)^rget\(\) .*$', self.install).group(0) + '\n'
+                  + 'fail() { echo "FAIL: $*"; exit 1; }\ncleanup() { :; }\nupgrade_setup() { echo "UPGRADE $1"; }\n'
+                  + f'here={self.tmp.as_posix()}\nversion=v2\ndry={dry}\naction={action}\nphase=check\n'
+                  + self.function(self.install, 'existing_setup') + '\nexisting_setup "$1"\n')
+        return self.bash_run(script, rec.as_posix())
+
+    def test_a_part_way_setup_is_only_removed_never_upgraded(self):
+        done = self.existing('partition', dry=1)
+        self.assertEqual([line for line in done.stdout.splitlines() if line.strip()],
+                         self.PART_WAY + ['[thin client] Stopped. Nothing was changed.'])
+        done = self.existing('efi', action='remove')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('UNINSTALL --record', done.stdout)
+        self.assertNotIn('Installed:', done.stdout)
+        done = self.existing('entry', action='upgrade')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('FAIL: --upgrade', done.stdout)
+        self.assertNotIn('UPGRADE', done.stdout)
+        done = self.existing('done', action='upgrade')
+        self.assertIn('[thin client]   Installed: v1 · This bundle: v2', done.stdout)
+        self.assertIn('UPGRADE', done.stdout)
+        self.assertNotIn('Upgrade (keeps', self.function(self.install, 'existing_setup').split('echo\n  say \'The thin')[0])
+
+    def fail_with(self, phase, changing=0, undo_ok=True):
+        (self.tmp / 'uninstall-thinclient.sh').write_text('echo "undo line"\nexit ' + ('0' if undo_ok else '1') + '\n',
+                                                         encoding='utf-8')
+        block = self.install[self.install.index('phase=check\n'):self.install.index('tc_mnt=\'\' esp_tmp=\'\' menu=\'\'')]
+        script = ("say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                  + f'dry=0\nstate_dir={(self.tmp / "state").as_posix()}\nstate=$state_dir/install.json\n'
+                  + f'here={self.tmp.as_posix()}\nchanging={changing}\nstage=partition\n'
+                  + block.replace('phase=check\n', f'phase={phase}\n')
+                  + 'cleanup() { :; }\n' + self.function(self.install, 'fail') + '\n'
+                  + "fail 'The partition at the recorded place is not TC_DATA: not touched.'\n")
+        done = self.bash_run(script)
+        log_path = self.tmp / 'state' / 'install-errors.log'
+        return done, log_path.read_text(encoding='utf-8') if log_path.exists() else ''
+
+    def test_a_failure_shows_the_agreed_text_and_logs_the_details(self):
+        for phase, changing, undo_ok, text in (
+                ('check', 0, True, 'It did not work. Nothing was changed.'),
+                ('setup', 1, True, 'It did not work. Nothing was changed.'),
+                ('setup', 1, False, 'The removal did not finish. Run it again to complete it.'),
+                ('upgrade', 0, True, 'The update did not finish. The thin client still starts its previous version.')):
+            done, log = self.fail_with(phase, changing, undo_ok)
+            self.assertEqual(done.returncode, 1)
+            expected = ['[thin client] ' + text]
+            if not text.startswith('The removal'):
+                expected.append('[thin client] Run the installer again, or tell IT.')   # owner, 18 December 2026
+            self.assertEqual(done.stdout.splitlines(), expected, (phase, changing, undo_ok))
+            self.assertIn('not TC_DATA: not touched', log, 'the details go to the log')
+            if changing:
+                self.assertIn('undo line', log, "the undo's lines go to the log")
+            (self.tmp / 'state' / 'install-errors.log').unlink()
+
+    def fake_tools(self, efibootmgr_fails=False, first_sector=2048):
+        bin_ = self.tmp / 'bin'
+        bin_.mkdir(exist_ok=True)
+        tools = {
+            'id': 'echo 0',
+            'efibootmgr': ('case "$*" in\n'
+                           "  -v) printf 'BootOrder: 0003,0001\\nBoot0001* Windows\\tFile(\\\\EFI\\\\Microsoft\\\\Boot\\\\bootmgfw.efi)\\n"
+                           "Boot0003* Thin Client\\tFile(\\\\EFI\\\\thinclient\\\\shimx64.efi)\\n' ;;\n"
+                           "  '') printf 'BootOrder: 0003,0001\\nBoot0001* Windows\\nBoot0003* Thin Client\\n' ;;\n"
+                           f"  *-B*) exit {1 if efibootmgr_fails else 0} ;;\n"
+                           '  *) exit 0 ;;\nesac'),
+            'findmnt': 'exit 1',
+            'lsblk': 'exit 1',
+            'sgdisk': f"echo 'First sector: {first_sector} (at 1.0 MiB)'; echo 'Last sector: 8390655 (at 4.0 GiB)'",
+            'sync': 'exit 0',
+        }
+        for name, body in tools.items():
+            (bin_ / name).write_text('#!/bin/sh\n' + body + '\n', encoding='utf-8', newline='\n')
+            (bin_ / name).chmod(0o755)
+        env = dict(os.environ)
+        env['PATH'] = bin_.as_posix() + os.pathsep + env.get('PATH', '')
+        return env
+
+    def uninstall_run(self, env, **fields):
+        rec = self.record(**fields)
+        script = (MODULE / 'linux/uninstall-thinclient.sh').as_posix()
+        import subprocess
+        done = subprocess.run([self.bash, script, '--record', rec.as_posix()], capture_output=True, text=True, env=env,
+                              timeout=60)
+        log_path = rec.parent / 'install-errors.log'
+        return done, rec, log_path.read_text(encoding='utf-8') if log_path.exists() else ''
+
+    def test_the_linux_uninstaller_says_what_is_true(self):
+        if sys.platform == 'win32':
+            self.skipTest('the uninstaller is run on Linux (buildvm); Git Bash cannot stand in for its tools')
+        env = self.fake_tools(first_sector=4096)
+        # Stopped before any change: the partition is not at the recorded place.
+        done, rec, log = self.uninstall_run(env, stage='partition', disk='/dev/fakedisk', partition_number='4',
+                                            partition_start='2048', origin='linux')
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.splitlines()[-2:], ['[thin client] It did not work. Nothing was changed.',
+                                                         '[thin client] Run the installer again, or tell IT.'])
+        self.assertIn('starts at sector 4096', log)
+        self.assertNotIn('/dev/', done.stdout, 'no device on the screen')
+        self.assertTrue(rec.exists())
+        # The boot entry is removed, then the EFI partition cannot be found: the removal did not finish.
+        done, rec, log = self.uninstall_run(env, stage='efi', entry='0003', esp='/dev/nonexistent-esp', origin='linux')
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] The removal did not finish. Run it again to '
+                                                       'complete it.')
+        self.assertIn('EFI partition (/dev/nonexistent-esp) was not found', log)
+        # A tool that fails (set -e) after a change: the same text, its own output in the log.
+        env = self.fake_tools(efibootmgr_fails=True)
+        done, rec, log = self.uninstall_run(env, stage='entry', entry='0003', origin='linux')
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] The removal did not finish. Run it again to '
+                                                       'complete it.')
+        self.assertIn('a command failed', log)
+        # Nothing was made yet: undone at once.
+        env = self.fake_tools()
+        done, rec, log = self.uninstall_run(env, stage='started')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.splitlines()[-1], '[thin client] Done. The part-way setup is undone; the PC is as '
+                                                       'it was.')
+        self.assertFalse(rec.exists())
+
+    def test_the_tools_own_output_goes_to_the_log_not_the_screen(self):
+        # Owner, 19 December 2026: the stick's install screen showed the partition tool's own lines.
+        (self.tmp / 'state').mkdir()
+        chatter = ('Warning: The kernel is still using the old partition table.\\n'
+                   'The operation has completed successfully.\\n')
+        script = (f'dry=$1\nerrlog={(self.tmp / "state" / "install-errors.log").as_posix()}\n'
+                  f"sgdisk() {{ printf '{chatter}'; }}\n"
+                  + self.function(self.install, 'run') + '\n'
+                  'run sgdisk -n 4:2048:4095 /dev/fakedisk\n'
+                  'run sgdisk -t 4:ea00 /dev/fakedisk >/dev/null\n')
+        done = self.bash_run(script, '0')
+        self.assertEqual((done.returncode, done.stdout), (0, ''), done.stderr)
+        log = (self.tmp / 'state' / 'install-errors.log').read_text(encoding='utf-8')
+        self.assertEqual(log.count('The operation has completed successfully.'), 2)
+        self.assertIn('The kernel is still using the old partition table', log)
+        done = self.bash_run(script, '1')   # a dry run shows what it would run, and runs nothing
+        self.assertEqual(done.stdout.splitlines(), ['[dry-run] would run: sgdisk -n 4:2048:4095 /dev/fakedisk'])
+        # every change of the installer goes through run; none writes the partition table beside it
+        for line in self.install.splitlines():
+            if re.search(r'(?<!\()\bsgdisk -[ndt] ', line) and not line.lstrip().startswith('#'):
+                self.assertRegex(line, r'^\s*run sgdisk\b', line)
+        self.assertRegex(self.install, r'(?m)^run mkfs\.vfat ')
+
+    def test_the_fingerprint_line_is_not_on_the_sticks_own_install_screen(self):
+        # Owner, 19 December 2026: from the stick it goes to the log; the Linux installer in the PC's own system and
+        # a dry run keep it.
+        block = self.install[self.install.index('if [ -n "$sums_expected" ]; then\n  [ "$sums" ='):
+                             self.install.index("say 'Checking the bundle against SHA256SUMS'")]
+        log_fn = self.function(self.install, 'log')
+        line = ('[thin client] SHA-256 of SHA256SUMS: abc123. Compare it with the release record, or run again with '
+                '--sums-sha256 <fingerprint>.')
+        for from_stick, dry, shown in ((1, 0, False), (0, 0, True), (1, 1, True)):
+            state = self.tmp / f'state-{from_stick}{dry}'
+            script = ("say() { printf '[thin client] %s\\n' \"$*\"; }\n"
+                      f'dry={dry}\nfrom_stick={from_stick}\nsums=abc123\nsums_expected=\n'
+                      f'state_dir={state.as_posix()}\nerrlog=$state_dir/install-errors.log\n' + log_fn + '\n' + block)
+            done = self.bash_run(script)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout.splitlines(), [line] if shown else [], (from_stick, dry))
+            if not shown:
+                self.assertIn('SHA-256 of SHA256SUMS: abc123', (state / 'install-errors.log').read_text(encoding='utf-8'))
+        stick = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        self.assertIn("'--from-stick'", stick[stick.index('def install_command('):stick.index('def uninstall_command(')])
+        self.assertNotIn('SHA-256', stick)
+
+    def test_no_device_folder_tc_data_or_tc_install_on_the_screen(self):
+        # Owner, 18 December 2026: every on-screen TC_DATA is "the thin client's data", TC_INSTALL "the installer
+        # stick", the dry-run lines too; the logs keep the technical names (a dry run's log lines are translated).
+        stick = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
+        choose = stick[stick.index('def choose(found, bundle):'):stick.index('def remove_setup(found, bundle):')]
+        self.assertNotRegex(choose, r'say\([^)]*TC_(DATA|INSTALL)')
+        install = stick[stick.index('def do_install('):stick.index('def do_remove(')]
+        self.assertNotRegex(install, r"say\(f?'[^']*TC_DATA", 'the install summary says the thin client\'s data')
+        self.assertIn("and the thin client\\'s data ({size} MB)')", install)
+        # Owner, 19 December 2026: the plan's lines name no folder, loader or partition type.
+        self.assertIn("say(f'  - the thin client\\'s data ({size} MB) in the free space; the PC\\'s start-up partition is "
+                      "used as it is')", install)
+        self.assertIn("say('  - the start-up files on the PC\\'s start-up partition')", install)
+        for gone in ('unallocated space', 'systemd-boot', 'loader.conf', '\\\\EFI', 'signed boot files'):
+            self.assertNotIn(gone, '\n'.join(l for l in install.splitlines() if 'say(' in l), gone)
+        for name, text in (('install', self.install), ('uninstall', self.uninstall)):
+            self.assertIn("${*//TC_DATA/the thin client\\'s data}", text, name)
+            self.assertIn('${m//TC_INSTALL/the installer stick}', text, name)
+            for line in text.splitlines():
+                said = re.search(r"\bsay ([\"'])(.*)\1", line)
+                if not said or '${m//' in line:
+                    continue
+                self.assertNotRegex(said.group(2), 'TC_DATA|TC_INSTALL', (name, line))
+                if '[dry-run]' not in line:
+                    self.assertNotRegex(said.group(2), r'\$esp_mnt|\$disk\b|\$part\b|\(\$esp|/dev/', (name, line))

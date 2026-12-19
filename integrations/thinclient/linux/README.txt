@@ -62,7 +62,12 @@ Undo
 If something goes wrong
 - The PC goes straight to Linux: Secure Boot may refuse the boot files. In the PC's firmware setup allow
   "Microsoft 3rd-party UEFI CA" (sometimes "Allow Microsoft UEFI CA"), or use a stick. Never turn Secure Boot off.
-- The setup stopped part-way (power cut, crash): start Linux and run the uninstall above; it undoes only what was
-  made.
+- The setup stopped part-way (power cut, crash): run the install again. It says "The thin client's setup on this PC
+  stopped part-way. It has to be removed before it can be set up again." and offers 1 Remove or 2 Cancel (P296);
+  Remove undoes only what was made. The uninstall above does the same.
+- Failures show one line: "It did not work. Nothing was changed.", "The update did not finish. The thin client still
+  starts its previous version." (both followed by "Run the installer again, or tell IT."), or "The removal did not
+  finish. Run it again to complete it." The details, and the
+  tools' own error output, are in install-errors.log beside the record (/var/lib/thinclient). A dry run shows them.
 - After a system update the PC starts Linux again: a small service (thinclient-bootorder) puts the thin client first
   again when Linux starts; the restart after that is the thin client.

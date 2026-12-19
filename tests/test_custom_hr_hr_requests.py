@@ -320,12 +320,21 @@ class Site:
                     raise Locked('Document locked')
                 for hook in site.before_submit:
                     hook(self)
-                self.stored(docstatus=1)
+                self.moved(1)
 
             def cancel(self):
                 for hook in site.before_cancel:
                     hook(self)
-                self.stored(docstatus=2)
+                self.moved(2)
+
+            def moved(self, docstatus):
+                """What Frappe's submit and cancel do: save as the one acting (`modified_by`) and, the doctype
+                tracking changes, write a Version row with the docstatus change."""
+                before = self.docstatus or 0
+                self.stored(docstatus=docstatus, modified_by=site.frappe.session.user)
+                site.put(doctype='Version', name=f'VER-{len(site.rows("Version")) + 1}', ref_doctype=self.doctype,
+                         docname=self.name, owner=site.frappe.session.user,
+                         data=json.dumps({'changed': [['docstatus', before, docstatus]]}))
 
             def delete(self):
                 raise AssertionError('a request is never deleted: rejected and withdrawn ones are kept')
@@ -838,6 +847,34 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.r.cancel, COMP, name, modified, 'Not needed'), 'not_allowed')
         self.as_user('pm@x')
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_the_approvers_own_submit_does_not_count_as_changing_the_request(self):
+        # #419 review: Frappe's submit sets modified_by and writes a Version row (docstatus 0 -> 1); the one who
+        # approved is still the one who cancels.
+        self.on_record = {('EMP-1', 'leave_approver'): ['hr3@x']}
+        name = self.made(COMP)['name']
+        self.as_user('hr3@x')
+        modified = self.r.decide(COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['modified']
+        stored = self.site.docs[(COMP, name)]
+        self.assertEqual((stored['docstatus'], stored['modified_by']), (1, 'hr3@x'))
+        self.assertTrue(any(v['docname'] == name and v['owner'] == 'hr3@x' for v in self.site.rows('Version')))
+        self.assertIsNone(self.r.shaped_by(self.site.get_doc(COMP, name), 'hr3@x'))
+        self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_an_edit_made_while_the_request_was_a_draft_still_counts_after_its_submit(self):
+        name = self.made(ATT)['name']
+        self.version(ATT, name, 'hr2@x', 'to_date')  # hr2 changed the draft
+        self.site.docs[(ATT, name)]['modified_by'] = 'hr2@x'
+        self.as_user('hr3@x')
+        modified = self.r.decide(ATT, name, 'approve', '2026-12-14 09:00:00', 'Checked it')['modified']
+        self.version(ATT, name, 'hr2@x', 'description')  # a row after the submit is not a draft edit
+        self.assertEqual(self.r.editors(self.site.get_doc(ATT, name)), {'hr2@x'})
+        self.as_user('hr2@x')
+        self.assertIsNotNone(self.r.shaped_by(self.site.get_doc(ATT, name), 'hr2@x'))
+        self.assertIsNotNone(self.refused(self.r.cancel, ATT, name, modified, 'Not needed'))
+        self.assertEqual(self.site.docs[(ATT, name)]['docstatus'], 1)
+        self.as_user('hr-alt@x')
+        self.assertEqual(self.r.cancel(ATT, name, modified, 'Not needed')['outcome'], 'cancelled')
 
     def test_with_nobody_on_record_another_hr_person_cancels_never_the_maker(self):
         name = self.made(ATT)['name']

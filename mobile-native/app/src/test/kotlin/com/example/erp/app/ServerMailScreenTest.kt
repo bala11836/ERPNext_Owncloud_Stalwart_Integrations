@@ -100,6 +100,9 @@ class ServerMailScreenTest {
     private var twoParts = false
     private val inPart = java.util.concurrent.CountDownLatch(1)
 
+    /** b120: the first part's file is written and its fetch answered (a condition to wait on, never a fixed sleep). */
+    private val partDone = java.util.concurrent.CountDownLatch(1)
+
     @Volatile
     private var partGate: java.util.concurrent.CountDownLatch? = null
 
@@ -142,8 +145,12 @@ class ServerMailScreenTest {
             }
             if ("/b1/" in address) {
                 partGate?.let { inPart.countDown(); it.await(20, java.util.concurrent.TimeUnit.SECONDS) }
-                part.writeBytes(textBytes())
-                return if (part.length() == size) Fetched.Whole else Fetched.Damaged
+                try {
+                    part.writeBytes(textBytes())
+                    return if (part.length() == size) Fetched.Whole else Fetched.Damaged
+                } finally {
+                    partDone.countDown()
+                }
             }
             // A PNG's first bytes, then made-up ones (no real picture: the viewer says it cannot show it).
             part.writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(size.toInt() - 8) { 1 })
@@ -359,8 +366,11 @@ class ServerMailScreenTest {
         reach(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0]).performClick()
         compose.waitForIdle()
         partGate!!.countDown()
+        // b120 (slower build machine): waited on the first part's answer, then on its removal; before, the folder was
+        // still empty when the wait began, and a fixed 500 ms did not cover a slow machine's write. The parts are fetched
+        // one after the other and the files go only once the fetching ended, so a second part would be asked by now.
+        assertTrue("the first part answered", partDone.await(20, java.util.concurrent.TimeUnit.SECONDS))
         compose.waitUntil(WAIT_MS) { DriveOpen.root(app).walkTopDown().none { it.isFile } }
-        Thread.sleep(500) // a further part would be asked right after the first
         assertEquals("the second part is never asked for", 0, files.count { "/b5/" in it })
         assertTrue(DriveOpen.root(app).walkTopDown().none { it.isFile })
     }

@@ -359,6 +359,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   | "Erase this PC and install the thin client only": a disk in the list and the last line before erasing | the disk by its model and size ("WDC WD2500, 250.0 GB"), with "partition table:" and "systems:"; no partition lines | |
   | The same, after "EVERYTHING ON THIS DISK IS ERASED, FOR GOOD." and the first ERASE | Remove Windows' second warning (P266), word for word, with the disk's name: "Last check. <disk> and all its files will be erased now. This cannot be undone." "Make sure nothing on <disk> is still needed." "type ERASE again: go ahead · Enter: stop" | ERASE again goes ahead; anything else: "Stopped. Nothing was changed." |
 
+  | "Erase this PC and install the thin client only" fails before anything was written to the disk | "It did not work. Nothing was changed." | |
+  | The same fails after the disk was erased | not agreed yet: `FAILED_AFTER_ERASE` in `thinclient-erase-install` holds a marked placeholder until the owner's text | |
+
   On both stick screens no device path, serial or partition label is shown: they go to the journal
   (`thinclient-install:` and `thinclient-erase-install:` lines).
 

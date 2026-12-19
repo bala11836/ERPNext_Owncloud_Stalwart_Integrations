@@ -49,6 +49,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import stat
 import re
 import subprocess
 import sys
@@ -63,6 +64,8 @@ BUILD_INFO = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json
 MIB = 1048576
 EFI_MB, SLOT_MB, DATA_MB, VAULT_MB = 200, 2560, 64, 64   # as build_stick.sh
 BIOS_FIRST, BIOS_LAST = 34, 2047                         # TC_BIOS, the gap before partition 1 (P221)
+NODE_TRIES, NODE_PAUSE = 40, 0.25   # P296: up to 10 s for the partitions' device nodes to come (back) after a change
+MOUNT_TRIES = 5                     # P296: a mount that found no device node is tried again, after that wait
 START_CODE = 440                                         # the MBR's start code; the partition table stays
 GO_WORD = 'ERASE'
 LOG = 'make-stick.log'
@@ -165,11 +168,38 @@ def total_mb(install_mb):
 
 # ---------- the source: this thin client's good slot ----------
 
+def is_block(path):
+    try:
+        return stat.S_ISBLK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def wait_nodes(devices, tries=NODE_TRIES, pause=NODE_PAUSE):
+    """P296 (19 December 2026, a virtual PC's NVMe disk: "Can't lookup blockdev"): after any change to a disk (its
+    partition table, its first sector, a partition written through its device) udev re-reads it, and its partitions'
+    device nodes go away and come back for a moment. This waits until udev is done and every node is there again, a
+    block device; Refused after about 10 seconds."""
+    devices = [d for d in devices if d]
+    for attempt in range(tries):
+        subprocess.run(['udevadm', 'settle'], capture_output=True)
+        if all(is_block(d) for d in devices):
+            return True
+        time.sleep(pause)
+    missing = [d for d in devices if not is_block(d)]
+    raise Refused(f'the partitions did not come back after the disk changed: {", ".join(missing)}')
+
+
 @contextlib.contextmanager
 def mounted_dev(device, rw=False):
     with tempfile.TemporaryDirectory() as folder:
         opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
-        done = subprocess.run(['mount', '-o', opts, device, folder], capture_output=True, text=True)
+        for attempt in range(MOUNT_TRIES):
+            done = subprocess.run(['mount', '-o', opts, device, folder], capture_output=True, text=True)
+            gone = not is_block(device) or 'lookup blockdev' in done.stderr or 'does not exist' in done.stderr
+            if done.returncode == 0 or not gone or attempt == MOUNT_TRIES - 1:
+                break
+            wait_nodes([device])   # P296: its node was away for a moment (udev re-reading the disk)
         if done.returncode != 0:
             raise Refused(f'{device} could not be mounted: {done.stderr.strip()[:200]}')
         try:
@@ -475,10 +505,27 @@ def reread(disk, want=7):
             subprocess.run(['partx', '-u', disk], capture_output=True)
         subprocess.run(['udevadm', 'settle'], capture_output=True)
         parts = partitions(disk)
-        if len(parts) >= want and all(os.path.exists(p) for p in parts.values()):
+        if len(parts) >= want and all(is_block(p) for p in parts.values()):
             return parts
         time.sleep(0.5)
     raise Refused(f'the new partitions of {disk} did not appear')
+
+
+def release(disk):
+    """P296: nothing on the disk may stay in use while it is repartitioned (the kernel then keeps the old table): every
+    mount of its partitions is unmounted and a swap partition switched off. A disk held by a volume manager or an open
+    encryption is refused before this (thinclient-erase-install's refusal, this program's)."""
+    try:
+        children = block_devices(disk)[0].get('children') or []
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, Refused):
+        return
+    for child in children:
+        if (child.get('fstype') or '') == 'swap':
+            run(['swapoff', child['path']], check=False)
+        for point in mountpoints(child):
+            if point.startswith('/'):
+                run(['umount', point], check=False)
+    subprocess.run(['udevadm', 'settle'], capture_output=True)
 
 
 def write_blob(path, blob):
@@ -571,6 +618,7 @@ def write_stick(disk, info, src, code, case=None):
         raise Refused('the stick this PC started from was taken out')
     case = case or target_case(disk)
     step('Clearing the disk...')
+    release(disk)
     for child in block_devices(disk)[0].get('children') or []:
         run(['wipefs', '-a', child['path']], check=False)
     run(['wipefs', '-a', disk], check=False)
@@ -622,6 +670,8 @@ def write_stick(disk, info, src, code, case=None):
             os.fsync(fd)
         finally:
             os.close(fd)
+    # P296: closing the whole disk (and a partition) written makes udev re-read it: its nodes go and come back
+    wait_nodes(parts.values())
     step('Writing the system (a few minutes)...')
     with mounted_dev(parts[2], rw=True) as slot:
         for name in ('vmlinuz', 'initrd.img'):
@@ -652,6 +702,7 @@ def write_stick(disk, info, src, code, case=None):
             raise Refused(f'the install drive was not written: {problem}')
     run(['sgdisk', '-A', '6:set:60', disk])
     subprocess.run(['sync'])
+    wait_nodes(parts.values())   # P296: sgdisk rewrote the table
     step('Reading the new stick back...')
     for device in parts.values():
         subprocess.run(['blockdev', '--flushbufs', device], capture_output=True)

@@ -313,6 +313,32 @@ class Run(unittest.TestCase):
             self.assertEqual(self.mod.main(), 1)
         self.assertIn('failed: the BIOS loader does not fit', self.done[-1][1])
 
+    # P296 (19 December 2026): a failure shows no device path or tool error; before anything was written the agreed
+    # text, after the erase its own (a placeholder until the owner agrees it), the details in the journal.
+    def test_a_failure_after_the_erase_shows_its_own_text_and_no_device_path(self):
+        out, logged = [], []
+        def broken(d, i, s, c, case='stick'):
+            raise self.mod.Refused("/dev/nvme0n1p2 could not be mounted: mount: fsconfig() failed: Can't lookup blockdev.")
+        with mock.patch.object(self.mod.ms, 'write_stick', broken), self.answers('1', '', 'ERASE', 'ERASE'), \
+                mock.patch.object(self.mod, 'say', lambda text='': out.append(text)), \
+                mock.patch.object(self.mod, 'log', logged.append):
+            self.assertEqual(self.mod.main(), 1)
+        self.assertEqual(out[-1], self.mod.FAILED_AFTER_ERASE)
+        self.assertTrue(self.mod.FAILED_AFTER_ERASE.startswith('[text not agreed yet]'), 'a placeholder until agreed')
+        self.assertNotIn('/dev/', '\n'.join(out))
+        self.assertIn("Can't lookup blockdev", '\n'.join(logged))
+
+    def test_a_failure_before_anything_was_written_says_nothing_was_changed(self):
+        out = []
+        def broken(src):
+            raise self.mod.Refused('the slot partition /dev/sdb2 could not be read')
+        with mock.patch.object(self.mod.ms, 'check_source', broken), self.answers(), \
+                mock.patch.object(self.mod, 'say', lambda text='': out.append(text)), \
+                mock.patch.object(self.mod, 'log', lambda text: None):
+            self.assertEqual(self.mod.main(), 1)
+        self.assertEqual(out[-1], 'It did not work. Nothing was changed.')
+        self.assertEqual(self.done, [])
+
     def test_only_from_a_stick(self):
         @contextlib.contextmanager
         def desktop():

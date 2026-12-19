@@ -789,3 +789,97 @@ class TheKernelRestartNeedsNoCodec(unittest.TestCase):
         with mock.patch.object(mod.os, 'open', fake_open), mock.patch.object(mod.time, 'sleep'):
             mod.kernel_restart()
         self.assertEqual(len(tried), 3)
+
+
+class TheNodesComeBack(unittest.TestCase):
+    """P296 (19 December 2026): "Erase this PC and install the thin client only" on a virtual PC's NVMe disk stopped with
+    "/dev/nvme0n1p2 could not be mounted: ... Can't lookup blockdev": writing the start code into the disk's first
+    sector makes udev re-read it, and the partitions' nodes go away for a moment. The write waits for them after every
+    change, and a mount that finds no node waits and tries again."""
+
+    def setUp(self):
+        self.mod = load('boot=live tc_mode=makestick\n')
+        self.calls = []
+
+        def fake_run(command, *args, **kwargs):
+            self.calls.append(list(command))
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        patch = mock.patch.object(self.mod.subprocess, 'run', fake_run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.mod.time, 'sleep', lambda s: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_waits_for_every_node_and_settles_udev(self):
+        answers = iter([False, False, True, True, True])   # p2 away twice, then both there
+        with mock.patch.object(self.mod, 'is_block', lambda d: next(answers)):
+            self.assertTrue(self.mod.wait_nodes(['/dev/nvme0n1p1', '/dev/nvme0n1p2']))
+        self.assertGreaterEqual(self.calls.count(['udevadm', 'settle']), 2)
+
+    def test_it_gives_up_after_a_bounded_wait(self):
+        with mock.patch.object(self.mod, 'is_block', lambda d: d != '/dev/nvme0n1p2'):
+            with self.assertRaises(self.mod.Refused) as caught:
+                self.mod.wait_nodes(['/dev/nvme0n1p1', '/dev/nvme0n1p2'], tries=3)
+        self.assertIn('/dev/nvme0n1p2', str(caught.exception))
+        self.assertEqual(self.calls.count(['udevadm', 'settle']), 3)
+
+    def test_a_mount_that_found_no_node_is_tried_again(self):
+        results = iter([mock.Mock(returncode=32, stdout='', stderr="mount: fsconfig() failed: /dev/nvme0n1p2: Can't lookup blockdev."),
+                        mock.Mock(returncode=0, stdout='', stderr='')])
+        mounts = []
+
+        def fake_run(command, *args, **kwargs):
+            if command[0] == 'mount':
+                mounts.append(command)
+                return next(results)
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        waited = []
+        with mock.patch.object(self.mod.subprocess, 'run', fake_run), \
+                mock.patch.object(self.mod, 'is_block', lambda d: True), \
+                mock.patch.object(self.mod, 'wait_nodes', lambda devices: waited.append(list(devices))):
+            with self.mod.mounted_dev('/dev/nvme0n1p2', rw=True):
+                pass
+        self.assertEqual(len(mounts), 2)
+        self.assertEqual(waited, [['/dev/nvme0n1p2']])
+
+    def test_another_mount_error_is_not_retried(self):
+        mounts = []
+
+        def fake_run(command, *args, **kwargs):
+            if command[0] == 'mount':
+                mounts.append(command)
+                return mock.Mock(returncode=32, stdout='', stderr='mount: wrong fs type, bad option, bad superblock')
+            return mock.Mock(returncode=0, stdout='', stderr='')
+        with mock.patch.object(self.mod.subprocess, 'run', fake_run), mock.patch.object(self.mod, 'is_block', lambda d: True):
+            with self.assertRaises(self.mod.Refused):
+                with self.mod.mounted_dev('/dev/sdb2'):
+                    pass
+        self.assertEqual(len(mounts), 1)
+
+    def test_the_write_waits_after_each_change_and_releases_the_disk_first(self):
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        write = text[text.index('def write_stick('):text.index('# ---------- the note for the support report')]
+        self.assertLess(write.index('release(disk)'), write.index("run(['wipefs', '-a', child['path']]"))
+        self.assertLess(write.index('os.pwrite(fd, code, 0)'), write.index('wait_nodes(parts.values())'))
+        self.assertLess(write.index('wait_nodes(parts.values())'), write.index("step('Writing the system (a few minutes)...')"))
+        self.assertGreater(write.rindex('wait_nodes(parts.values())'), write.index("run(['sgdisk', '-A', '6:set:60', disk])"))
+        reread = text[text.index('def reread('):text.index('def release(')]
+        self.assertIn('is_block(p)', reread, 'the nodes are block devices, not only names')
+
+    def test_release_unmounts_and_switches_swap_off(self):
+        dev = {'path': '/dev/nvme0n1', 'children': [
+            {'path': '/dev/nvme0n1p1', 'fstype': 'vfat', 'mountpoints': ['/boot/efi']},
+            {'path': '/dev/nvme0n1p2', 'fstype': 'swap', 'mountpoints': ['[SWAP]']},
+            {'path': '/dev/nvme0n1p3', 'fstype': 'ntfs', 'mountpoints': [None]}]}
+        ran = []
+        with mock.patch.object(self.mod, 'block_devices', lambda disk: [dev]), \
+                mock.patch.object(self.mod, 'run', lambda command, check=True: ran.append(command)):
+            self.mod.release('/dev/nvme0n1')
+        self.assertIn(['umount', '/boot/efi'], ran)
+        self.assertIn(['swapoff', '/dev/nvme0n1p2'], ran)
+        self.assertNotIn(['umount', '[SWAP]'], ran)
+
+    def test_partitions_are_named_by_the_kernel_never_by_adding_a_number(self):
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        self.assertNotRegex(text, r"f'\{disk\}p?\{")   # nvme0n1p2, mmcblk0p2: sysfs names them (partitions())

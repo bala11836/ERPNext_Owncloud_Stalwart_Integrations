@@ -11561,3 +11561,23 @@ check themselves in keep their existing workflows.
   `log`), `thinclient-erase-install` (`describe`, `show`, `log`, `rs.second_warning` in `main`); guide
   `docs/guides/thin-clients.md` (texts table); tests `tests/test_thinclient_install.py`, `tests/test_thinclient_erase.py`.
   AI-assisted by Claude Code.
+
+### The stick's disk writer waits for the partitions after every change; erase-install's failure texts — P296 (19 December 2026)
+
+- **Why:** on the final image, "Erase this PC and install the thin client only" on a UEFI virtual PC with an NVMe disk
+  stopped at "Writing the system" with "/dev/nvme0n1p2 could not be mounted: ... Can't lookup blockdev", on the
+  person's screen. Writing the start code into the disk's first sector (and the BIOS loader, and sgdisk's last
+  attribute) makes udev re-read the disk; its partitions' device nodes go away and come back for a moment, and the
+  next mount fell in that moment (a SATA disk on a BIOS PC happened not to).
+- **Decision:** `thinclient-make-stick` (the writer shared with "Make a new stick" and the stick install) waits for
+  udev and for every partition node, as a block device, after each change (`wait_nodes`, at most about 10 seconds);
+  a mount that finds no device node waits and tries again (up to 5 times; any other mount error stops at once as
+  before); before the disk is cleared, its mounted partitions are unmounted and a swap partition switched off
+  (`release`). Partitions are named by the kernel (sysfs), so NVMe and MMC names (p2) were and stay right.
+  `thinclient-erase-install` shows no device path or tool error: the details go to the journal and the stick's note;
+  before anything was written to the disk it shows "It did not work. Nothing was changed."; after the erase,
+  `FAILED_AFTER_ERASE`, a marked placeholder until the owner agrees its text.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-make-stick` (`is_block`, `wait_nodes`,
+  `mounted_dev`, `reread`, `release`, `write_stick`), `thinclient-erase-install` (`FAILED_NOTHING_CHANGED`,
+  `FAILED_AFTER_ERASE`, `main`); tests `tests/test_thinclient_make_stick.py` (`TheNodesComeBack`),
+  `tests/test_thinclient_erase.py`. AI-assisted by Claude Code.

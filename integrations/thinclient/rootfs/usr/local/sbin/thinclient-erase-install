@@ -53,6 +53,12 @@ SBIN = os.environ.get('THINCLIENT_SBIN', '/usr/local/sbin')
 EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
 SYSFS = os.environ.get('THINCLIENT_SYSFS', '/sys/class/block')
 GO_WORD = 'ERASE'
+# P296 (19 December 2026): what a failure shows; the details (device paths, the tools' errors) go to the journal and
+# the stick's note. Before anything was written to the disk: the agreed general text.
+FAILED_NOTHING_CHANGED = 'It did not work. Nothing was changed.'
+# PLACEHOLDER, NOT AGREED: a failure after the disk was already erased. The owner is asked for the text (coordinator,
+# 19 December 2026); replace this value with the agreed text, and its test in tests/test_thinclient_erase.py.
+FAILED_AFTER_ERASE = '[text not agreed yet] The disk was erased, but the thin client could not be written on it.'
 # P296: the screen's title; an old BIOS PC's "Install the thin client on this PC" (the start menu) titles it so
 TITLES = ('Erase this PC and install the thin client only', 'Install the thin client on this PC')
 MIB = 1048576
@@ -531,6 +537,7 @@ def main():
     title = os.environ.get('THINCLIENT_SCREEN_TITLE', '')
     say('\033[2J\033[H' + (title if title in TITLES else TITLES[0]))
     say('=' * 60)
+    erased = False   # P296: from the first write to the disk on, a failure has its own text
     try:
         with ms.source() as src:
             if src['kind'] != 'stick':
@@ -575,6 +582,7 @@ def main():
             old_uuids = partition_uuids(again)
             target = target_text(dev)
             try:
+                erased = True
                 (full_erase if kind == FULL else quick_erase)(dev['path'], again)
                 line = ms.write_stick(dev['path'], info, src, code, case='disk')   # P296: the PC-disk boot screen
                 name = 'Thin Client'   # tcsdboot.BOOT_NAME: the boot entry's name, never the company's (15 December 2026)
@@ -594,11 +602,9 @@ def main():
             say('Restarting...')
             restart_now()
             return 0
-    except Refused as exc:
-        say(f'Stopped: {exc}')
-        return 1
-    except (OSError, subprocess.SubprocessError) as exc:
-        say(f'Stopped: {exc}')
+    except (Refused, OSError, subprocess.SubprocessError) as exc:
+        log(f'stopped ({"after the disk was erased" if erased else "nothing written"}): {exc}')
+        say(FAILED_AFTER_ERASE if erased else FAILED_NOTHING_CHANGED)
         return 1
 
 

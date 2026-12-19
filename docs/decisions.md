@@ -11963,8 +11963,8 @@ check themselves in keep their existing workflows.
   disk in the BIOS start order." (owner: "go, both"); replaces "Boot: started the BIOS way: no firmware boot entry is
   needed (the BIOS starts the disk from its first sector)." The UEFI line is unchanged.
 - **The support report's `system:` line** says where the start really came from, with the start menu's own check
-  (`boot_case`): "running: USB stick, slot A" or "running: installed on this PC's disk (SATA), slot B" (", next to
-  another system" on a desktop), followed as before by the boot state with each slot's version (owner: "go, add it to
+  (`boot_case`): "running: USB stick, slot A" or "running: installed on this PC's disk (SATA), slot B" (only these
+  two forms, also on a desktop next to another system), followed as before by the boot state with each slot's version (owner: "go, add it to
   this update"; it said "running stick slot B" on an old PC installed on its SATA disk). Report text only; no tool in
   the repository reads that line.
 - **Where:** guide `docs/guides/thin-clients.md` section 14 (workflow, screens table, code, checklist) and the erase

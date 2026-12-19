@@ -2451,7 +2451,8 @@ def running_line(slot):
     """The report's first "system:" line (owner, 19 December 2026: the report said "running stick slot B" on a PC
     whose thin client is installed on its own SATA disk): where this start really came from, by the same check the
     start menu's "Started from:" line uses (boot_case): "running: USB stick, slot B", or "running: installed on this
-    PC's disk (SATA), slot B" (", next to another system" on a desktop). Report text only, never on a screen."""
+    PC's disk (SATA), slot B" (a desktop next to another system says the same). Report text only, never on a
+    screen."""
     case = boot_case()
     if case == 'stick':
         return f'running: USB stick, slot {slot}'
@@ -2462,7 +2463,7 @@ def running_line(slot):
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         tran = ''
     where = "installed on this PC's disk" + (f' ({tran})' if tran else '')
-    return f"running: {where}{', next to another system' if case == 'desktop' else ''}, slot {slot}"
+    return f'running: {where}, slot {slot}'
 
 
 def status():

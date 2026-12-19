@@ -139,8 +139,8 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 The support report's `system:` line (`thinclient-stick status`) starts with where this start really came from, by the
 same check the start menu's "Started from:" line uses (owner, 19 December 2026; before, it said "running stick slot B"
 on a PC whose thin client is installed on its own disk): `running: USB stick, slot A`, or `running: installed on this
-PC's disk (SATA), slot B` (the disk's connection as `lsblk` reports it: SATA, NVMe, ...; `, next to another system` on
-a PC with the thin client next to Windows or Linux). The boot state that follows keeps each slot's version
+PC's disk (SATA), slot B` (the disk's connection as `lsblk` reports it: SATA, NVMe, ...; the same on a PC with the
+thin client next to Windows or Linux). The boot state that follows keeps each slot's version
 (`version_a`, `version_b`). Report text only, never shown on a screen.
 
 ## Contents

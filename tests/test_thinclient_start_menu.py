@@ -305,8 +305,8 @@ class RunningSystem(unittest.TestCase):
         mod = self.stick('boot=live tc_slot=B tc_route=desktop\n')
         with mock.patch.object(mod, 'data_device', return_value='/dev/sda4'), \
                 mock.patch.object(mod, 'run', side_effect=self.lsblk('sata')):
-            self.assertEqual(mod.running_line('B'),
-                             "running: installed on this PC's disk (SATA), next to another system, slot B")
+            self.assertEqual(mod.running_line('B'), "running: installed on this PC's disk (SATA), slot B",
+                             'a desktop next to another system: the same two forms only (owner, 19 December 2026)')
 
     def test_the_status_keeps_each_slots_version(self):
         mod = self.stick('boot=live tc_slot=B\n')

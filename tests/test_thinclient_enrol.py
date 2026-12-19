@@ -996,24 +996,25 @@ class Reset(unittest.TestCase):
         self.assertFalse(Path(self.data, 'settings').exists())
 
     def test_the_menu_line_on_every_start_menu(self):
+        # P296 (owner, 18 December 2026): a line of our own start menu (thinclient-menu), run in the same start with
+        # tc_mode=reset; from a stick it resets the thin client installed on the PC (its TC_DATA named by tc_data=)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        disk = menu.lines(menu_tests.found('disk'))
+        self.assertIn(('Reset this thin client', ('tool', 'reset')), disk)
+        here = menu.lines(menu_tests.found(installed=menu_tests.SETUP))
+        self.assertIn(('Reset the installed thin client', ('tool', 'reset-installed')), here)
+        self.assertNotIn('Reset', ' '.join(t for t, _ in menu.lines(menu_tests.found())), 'nothing installed')
+        with mock.patch.object(menu, 'cmdline', return_value='boot=live tc_slot=B tc_menu=1'):
+            self.assertEqual(menu.tool_cmdline('reset'),
+                             'boot=live tc_slot=B tc_mode=reset systemd.unit=thinclient-install.target')
         import tcsdboot
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
-        desk = tcsdboot.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, 'Universal Client', 'ABCD-1234')
-        for entries in (stick, desk):
-            tries, text = entries['tc-l0-reset']
-            self.assertEqual(tries, 0)
-            self.assertIn('title Reset this thin client', text)
-            self.assertIn('tc_mode=reset systemd.unit=thinclient-install.target', text)
-            self.assertNotIn('tc_slot=', text, 'no vault or private network in this mode')
-        self.assertIn('live-media=/dev/disk/by-label/TC_B tc_mode=reset', stick['tc-l0-reset'][1])
-        self.assertIn('tc_data=ABCD-1234 tc_mode=reset', desk['tc-l0-reset'][1])
-        import fnmatch
-        self.assertFalse(fnmatch.fnmatch('tc-l0-reset', tcsdboot.DEFAULT), 'never the default')
-        self.assertEqual(sorted(stick, reverse=True)[-1], 'tc-l0-reset', 'the last line')
-        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):
+        self.assertNotIn('tc_mode=reset', ''.join(t for _, t in stick.values()), 'no longer a systemd-boot line')
+        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
             cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
-            self.assertIn('menuentry "Reset this thin client"', cfg, name)
-            self.assertIn('tc_mode=reset systemd.unit=thinclient-install.target', cfg, name)
+            self.assertNotIn('tc_mode=reset', cfg, name)
 
     def test_the_install_mode_hands_it_to_its_own_program(self):
         install = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

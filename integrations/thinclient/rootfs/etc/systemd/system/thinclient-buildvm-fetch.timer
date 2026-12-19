@@ -9,6 +9,7 @@ ConditionKernelCommandLine=!tc_mode=erase
 ConditionKernelCommandLine=!tc_mode=reset
 # P293's check mode never starts them either.
 ConditionKernelCommandLine=!tc_mode=check
+ConditionPathExists=!/run/thinclient-menu
 
 [Timer]
 OnBootSec=45min

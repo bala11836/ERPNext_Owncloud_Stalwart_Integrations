@@ -38,12 +38,19 @@ SUPPORT = os.environ.get('THINCLIENT_SUPPORT_CONF', '/etc/thinclient/support.jso
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 NOTE = 'wifi-start.log'
 MAKE_STICK_NOTE = 'make-stick.log'   # P226: each "Make a new stick" (time, version, the disk, the result)
+CHECK_PC = 'check-pc.txt'              # P293: the last "Check PC compatibility to install Thin Client alongside your OS" full result
+CHECK_PC_LOG = 'check-pc.log'          # P293: one line per check
+CHECK_PC_MAX = 48 * 1024               # the part of the full result the report carries (the report's end is kept)
 MAX_BYTES = 200 * 1024        # the server takes at most 256 KB
 UNITS = ('thinclient-wifi-restore', 'thinclient-wifi', 'thinclient-vault', 'thinclient-tailnet', 'thinclient-settings',
          'thinclient-kiosk', 'thinclient-stick-update', 'thinclient-stick-good', 'thinclient-report',
          'thinclient-bluetooth-on@*', 'thinclient-enrol', 'thinclient-enrol-page',   # P235: the enrolment and migration
          'thinclient-power',   # P251
-         'thinclient-ssh')   # P287: every admin SSH session: the key, the source, the time
+         'thinclient-buildvm', 'thinclient-buildvm-check', 'thinclient-buildvm-proxy@*',   # P279: starts, stops,
+         'thinclient-buildvm-idle',   # connections' sources (never what passes)
+         'thinclient-ssh',   # P287: every admin SSH session: the key, the source, the time
+         'thinclient-host-mode', 'thinclient-host', 'thinclient-desk@*',   # P281: the mode, the host, each desk
+         'thinclient-desk')   # P281: a desk VM's channel to its host
 NODE = re.compile(r'^[a-z][a-z0-9-]{0,62}$')
 WAIT_SECONDS = 600            # how long one run waits for the node to join, or for a send that failed to go through
 RETRY_SECONDS = 30
@@ -277,10 +284,23 @@ def report(name):
             parts.append('\n'.join(handle.read().strip().splitlines()[-10:]) or '(empty)')
     except OSError:
         parts.append('(none)')
+    # P293 (owner, 17 December 2026): "Check PC compatibility to install Thin Client alongside your OS" from the stick's menu keeps its full result on TC_DATA; it goes
+    # to the administrator here, once this thin client is approved (the report is sent only then).
+    parts.append('\n== Check PC compatibility to install Thin Client alongside your OS (check-pc.log and the last full result, check-pc.txt, P293) ==')
+    try:
+        with open(os.path.join(DATA, CHECK_PC_LOG), encoding='utf-8', errors='replace') as handle:
+            parts.append('\n'.join(handle.read().strip().splitlines()[-10:]) or '(empty)')
+        with open(os.path.join(DATA, CHECK_PC), 'rb') as handle:
+            parts.append(handle.read(CHECK_PC_MAX).decode('utf-8', errors='replace').strip() or '(empty)')
+    except OSError:
+        parts.append('(none)')
     parts.append('\n== Bluetooth (for phone sign-in) ==')
     parts.append(bluetooth())
     parts.append('\n== Wi-Fi adapters (P248) ==')
     parts.append(wifi_adapters())
+    # P281: one desk on this PC or several desk VMs, and why; on a host each desk, its monitor and devices, the slices.
+    parts.append('\n== Desks (P281) ==')
+    parts.append(run(['/usr/local/sbin/thinclient-host', 'report']).strip() or '(not known)')
     # P276 (owner, 16 December 2026): which windows opened and where links went (who opened a window, the host only;
     # never a title, an address's path or a page's contents), to trace a window that ended up in the wrong place.
     parts.append('\n== The Web app\'s windows and links (P276) ==')
@@ -291,6 +311,9 @@ def report(name):
     parts.append('\n'.join(lines[-150:]) or '(none)')
     parts.append(run(['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-n', '50', '-t', 'thinclient-links']
                      ).strip() or '(none)')
+    # P279: the build VM (on demand): on or not, KVM, disk space, waiting for the admin, running, why not.
+    parts.append('\n== Build VM (P279) ==')
+    parts.append(run(['/usr/local/sbin/thinclient-buildvm', 'status']).strip() or '(no answer)')
     parts.append('\n== this start: the thin client\'s own services ==')
     command = ['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-n', '600']
     for unit in UNITS:

@@ -12,7 +12,8 @@ cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
   "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick" \
   "$root/usr/local/sbin/thinclient-install" "$root/usr/local/sbin/thinclient-make-stick" \
-  "$root/usr/local/sbin/thinclient-erase-install" "$root/usr/local/sbin/thinclient-reset"
+  "$root/usr/local/sbin/thinclient-erase-install" "$root/usr/local/sbin/thinclient-reset" \
+  "$root/usr/local/sbin/thinclient-check-pc"   # P293
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
@@ -92,6 +93,49 @@ echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
 
+echo "== the host for desk VMs (P281): the host screen's user and each desk's QEMU user"
+chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
+in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P281)" >&2; exit 1; }
+in_root test -e /usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so || { echo "customize.sh: QEMU's screen (qemu-system-gui) is missing (P281)" >&2; exit 1; }
+# QEMU's optional parts the desks and the build VM never load, taken out so their flaws cannot apply (owner, 18 December
+# 2026, PP23's correction): the other audio outputs (PipeWire, PulseAudio, JACK, SDL, OSS, D-Bus; the desks use ALSA),
+# USB redirection over the network and the smart-card reader (the desks take whole USB devices, hw-usb-host), the other
+# screens (SDL, curses, D-Bus, EGL headless; the desks use GTK), the braille display, s390x and UEFI variables (direct
+# kernel boot), the network bridge helper (setuid; the desks use QEMU's user network) and the external GPU process.
+# Kept: ALSA, GTK and OpenGL, the virtio graphics (virgl when the PC has a render node), USB host passthrough.
+QEMU_MODULES=/usr/lib/x86_64-linux-gnu/qemu
+for m in audio-pipewire audio-pa audio-jack audio-sdl audio-oss audio-dbus hw-usb-redirect hw-usb-smartcard \
+         ui-sdl ui-curses ui-dbus ui-egl-headless chardev-baum hw-s390x-virtio-gpu-ccw hw-uefi-vars; do
+  rm -f "$root$QEMU_MODULES/$m.so"
+done
+rm -f "$root/usr/lib/qemu/qemu-bridge-helper" "$root/usr/lib/qemu/vhost-user-gpu"
+for m in audio-alsa ui-gtk ui-opengl hw-usb-host hw-display-virtio-vga hw-display-virtio-vga-gl hw-display-virtio-gpu \
+         hw-display-virtio-gpu-gl hw-display-virtio-gpu-pci hw-display-virtio-gpu-pci-gl; do
+  in_root test -e "$QEMU_MODULES/$m.so" || { echo "customize.sh: QEMU's $m is missing (P281)" >&2; exit 1; }
+done
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+  --groups video,render tchost
+for n in 1 2 3 4; do
+  extra=kvm,render,video
+  if [ "$n" = 1 ]; then extra="$extra,audio"; fi   # desk 1 has the PC's own sound
+  in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
+    --groups "$extra" "tcdesk$n"
+done
+# The mode at every start; the host service runs only on a host, the two desk-side units only in a desk VM (their
+# conditions). The host screen and the desks (thinclient-desk@N) are started by the host service only.
+in_root systemctl enable thinclient-host-mode.service thinclient-host.service \
+  thinclient-desk-env.service thinclient-desk.service
+echo "== the build VM (P279): on demand, the admin only; its check, QEMU's user and the connection proxy's user"
+chmod 755 "$root/usr/local/sbin/thinclient-buildvm"
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuild
+in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuildproxy
+in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P279)" >&2; exit 1; }
+# Only the check runs at start; the socket is enabled for one start by the check when every condition holds, the VM
+# itself only by a connection.
+in_root systemctl enable thinclient-buildvm-check.service
+# The VM's own system: fetched once when the PC qualifies (the check starts it), and looked for again once a day.
+in_root systemctl enable thinclient-buildvm-fetch.timer
+
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"
@@ -109,6 +153,10 @@ else
   # P205: the radio switch step is only for images with Bluetooth on.
   rm -f "$root/etc/udev/rules.d/71-thinclient-bluetooth-on.rules" "$root/etc/systemd/system/thinclient-bluetooth-on@.service" \
         "$root/usr/local/sbin/thinclient-bluetooth-on"
+fi
+if [ "$TC_BLUETOOTH" = yes ]; then
+  # P281: in a desk VM, the PC's Bluetooth while the host lends it to the desk (its condition: a desk VM only)
+  in_root systemctl enable thinclient-desk-bt.service
 fi
 if [ "$TC_WIFI" = yes ]; then
   in_root systemctl enable iwd.service thinclient-wifi-restore.service thinclient-wifi.service

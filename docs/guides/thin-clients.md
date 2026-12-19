@@ -89,6 +89,12 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   PC restarts only once the new stick is out (Enter with it still in shows Done again). At
   its first start the new stick shows its own approval code; a Universal Client shows its enrolment page first (SOP
   "Make a new stick").
+- **A stick plugged in before "Make a new stick" asked for it** (P293, owner 17 December 2026, the old PC) is offered
+  like any other once the start knows which stick it came from (P274); before, a thin-client stick in at the start was
+  always left out and "Enter: look again" only repeated.
+- **Checking a PC before installing** (P293, owner 17 December 2026): an IT person starts the PC from a stick holding
+  Space, picks "Check PC compatibility to install Thin Client alongside your OS" and reads the result (section 14; SOP [Checking a PC before installing the thin
+  client](../sop/thin-client-check-pc.md)). On "All fine" the same session goes on to the install.
 - **An old PC turned into a thin client only** (P233, owner 13 December 2026): an operator backs up what the PC's last
   user still needs, starts the PC from a stick holding Space (on every PC since P249) and picks "Erase this PC and
   install the thin client only". The screen lists the PC's internal disks only (model, size, partition table, the
@@ -905,6 +911,7 @@ client](../sop/thin-client-approval.md).
 | File | What it does |
 |:--|:--|
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): the disk list (`listed`, `refusal`, `held`), what is on each disk read-only (`systems`, `look_inside`, `found_in`), the words (`choose_kind`, `confirmed`), the erase (`quick_erase`, `full_erase`, `overwrite`), the boot entry (`firmware_entry`), the stick taken out (`wait_for_stick_out`); writes with `thinclient-make-stick`'s `write_stick`; started by `thinclient-install` for `tc_mode=erase`; `thinclient-stick`'s `fixed_disk` keeps an installed disk's partition table as written; tests `tests/test_thinclient_erase.py` |
+| `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): the facts (`firmware`, `storage`, `disks`, `virtualization`, `memory_mb`, `graphics`, `network`), the result (`decide`, `desk_count`, `screen_lines`), `check-pc.txt` on TC_DATA (`keep`); started by `thinclient-install` for `tc_mode=check`, exit 10 hands over to the install screens; tests `tests/test_thinclient_check_pc.py` (section 14) |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): the source check (`check_source`), the refusals (`refusal`), the layout (`write_stick`, `efi_files`, `fresh_state`, `start_code`), the read-back and `make-stick.log` (`note`); started by `thinclient-install` for `tc_mode=makestick`; tests `tests/test_thinclient_make_stick.py` |
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py`, `thinclient-stick` (`sd_*`) | systemd-boot on UEFI PCs (P223): its lines from the boot state, boot counting, the move from GRUB with GRUB kept until systemd-boot has started the PC (`sd_move`, `sd_good`), `tc_loader=` on every kernel line (`sdboot`, `grub-efi`, `grub-pc`) |
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
@@ -1017,6 +1024,8 @@ browser's home page is the Desk). If a page ever fills the screen with no way ba
 - SOP: [Removing Windows or Linux from a thin-client PC](../sop/thin-client-remove-other-system.md) (P266).
 - SOP: [Looking inside a thin client](../sop/thin-client-look-inside.md) (P287: the admins' SSH on the private network,
   by key, and `tc-diag`).
+- SOP: [Checking a PC before installing the thin client](../sop/thin-client-check-pc.md) (P293: "Check PC compatibility to install Thin Client alongside your OS" from
+  the stick, the result and its reasons, the install in the same session).
 - Guides: [Sign-in](sign-in.md) (passkeys), [The Desk](desk-portal.md).
 - Work items: P166 (thin clients), P167 (the phone system's server), P48 (branch routers), P195 (office desktops),
   P218 (the stick as the one download and installer), P226 (a new stick from a thin client), P233 (erase an old PC and
@@ -1414,6 +1423,11 @@ QR code on the page ("A new PC" in the workflow above, and "The code proves the 
   administrator's approval"**, the address typed and **one approval code**. The company's administrator approves that
   code (page "Thin clients waiting", or `approve-thinclient.sh` on the control server; SOP "Approving a thin client").
   The PC joins, keeps its company, gets its settings and logo, and the Desk opens.
+- **The address already known** (P235 follow-up, owner, 17 December 2026: "yes add it to next update"): while the PC
+  waits for that server's approval code, the page shows only "Asking <address> for this PC's approval code…" and
+  "Type another address", without the sentence "Type your company's server address, as your administrator gave it."
+  (also when the page is opened afresh: `page_html` in `thinclient-enrol`). "Type another address" brings the sentence
+  and the field back. With no address known the page is as before.
 - **Wrong address typed:** "Type another address" on the page, or restart the PC: before the approval nothing is kept,
   so it asks again. After the approval the PC belongs to that company; to move it, reset it (below) or erase it.
 - **A PC enrolled before** (with a code, or taken from the system it updated from): nothing to do. It keeps its
@@ -1667,8 +1681,8 @@ a dangerous task. pl add multiple warnings.. atleast make the user type ERASE tw
 
   | How the PC started | Menu (Shift) |
   |---|---|
-  | From a USB stick, on a PC with the thin client next to Windows or Linux | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
-  | From a USB stick, on any other PC (no other system next to the thin client, or nothing installed) | Thin Client · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
+  | From a USB stick, on a PC with the thin client next to Windows or Linux | Thin Client · Check PC compatibility to install Thin Client alongside your OS (P293) · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · Remove the thin client from this PC · Remove Windows from this PC |
+  | From a USB stick, on any other PC (no other system next to the thin client, or nothing installed) | Thin Client · Check PC compatibility to install Thin Client alongside your OS (P293) · Install on this PC (keep Windows) · Erase this PC and install the thin client only · Make a new stick · Reset this thin client · This PC's own system (only if this PC has one) |
   | From this PC's disk, next to Windows or Linux | Thin Client · Windows · Make a new stick · Reset this thin client |
   | From this PC's disk, thin client only | Thin Client · Make a new stick · Reset this thin client |
 
@@ -1911,5 +1925,454 @@ Tests: `tests/test_thinclient_admin_ssh.py`, `tests/test_thinclient_tailnet.py` 
 3. On one thin client: `ssh root@<address> tc-diag hardware` answers; with another key, or from a machine that is not
    an admin's, it is refused; `journalctl -u thinclient-ssh` on the thin client shows both.
 4. A node registered before P287 under the bare prefix: rename it on the control server.
+
+## 14. The build VM: thin clients as build machines, for the admin only (P279)
+
+The owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make use of
+total fleet of thinclients for build purposes when needed"; then "set switchon as default. admin is the only person
+using this anyway. setup strict mechanism only admin can access it. also setup that if not under use, the vm will not
+hold the resources. all of it goes to thinclient". 17 December 2026: built with P281 (desk-1, desk-2 and on, then the
+build VM last) for one update.
+
+### Workflow
+
+- **The person at the PC:** nothing changes, nothing is shown. While a build runs the PC may be a little slower; the
+  person always comes first, and the PC does not power itself off while the VM runs (the monitor still goes dark).
+- **The thin client, by itself:** on a PC installed on its own disk with virtualization, once an admin key is in the
+  signed settings, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
+  and downloads the VM's own system once from the update server (signed like an update), at the lowest priority. Then
+  only a socket waits.
+- **The admin, once per fleet:** gives the admin's build machine a private-network key with `tag:admin-builder` and
+  puts its SSH public key in `admin.ssh_keys` (the same list as P287's SSH; SOP `docs/sop/private-network-devices.md`);
+  applies the private network's rules (`integrations/headscale/policy.hujson`) with the owner's word; publishes the VM's
+  system (`integrations/thinclient/buildvm/`, signed with the update key) at `<update_url>/builder/`.
+- **The admin, once per VM (optional):** to reach a VM directly as `builder-<6 hex>`, makes a single-use `tag:builder`
+  key on Headscale and hands it over by SSH: `ssh root@<thin client> thinclient-buildvm join < keyfile`. Once inside a
+  VM, runs `builder-android-sdk` once to fetch Google's Android SDK after accepting Google's licences there.
+- **The admin, for a build:** connects from the build machine to `THIN-CLIENT:2222` over the private network (for
+  example `ssh -p 2222 build@thinclient-1a2b3c`), or straight to `builder-<6 hex>` once that VM runs. The first
+  connection starts the VM (up to four minutes); the build runs over SSH. When nothing is connected through port 2222
+  and the VM does no work for `builds.idle_stop_minutes`, it shuts down by itself.
+- **Switching it off:** `builds.enabled: false` (every thin client), or a thin client in `builds.skip_machines`, or a list
+  in `builds.machines`; the next settings round stops a running VM. Without any `admin.ssh_keys` nothing is offered.
+- **When it does not start:** the support report's "Build VM (P279)" section says why (the first condition that fails).
+
+### Logic
+
+- The build VM may run any time, at the lowest priority with a capped share (owner: "anytime with low priority"). No
+  wake-on-LAN (owner: "lets drop WOL"). Below every desk (owner, 16 December 2026: "1st priority to desk-1, 2nd to
+  desk-2 and build.vm gets least priority on resources"): its service and its download sit in `tcbuildvm.slice`, a
+  top-level slice with the idle weight, last against the kiosk, the PC's services and P281's desks alike (18 December
+  2026; it replaced `thinclient-host-build.slice` under P281's `thinclient-host.slice`, where the idle weight counted
+  only against the desks).
+- On by default (owner: "set switchon as default"), and still only where every condition holds, checked in this order:
+  on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
+  the same disk and at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`); at least 1024 MB for the VM;
+  the VM's system on `TC_BUILD`.
+- `TC_BUILD` is made only when everything else but the VM's system holds (an admin key and enough memory included, so a PC nobody could use gives up no disk space; 18 December 2026), and only in free space: one GPT entry of exactly
+  `builds.disk_gb` in the disk's largest free space; nothing else is moved, resized or written, and a partition with
+  any filesystem is never formatted (17 December 2026; replaces "made later, by hand" of 16 December).
+- The VM's system is fetched only when every other condition holds, so a PC that cannot run it never downloads it:
+  the list signed by the thin client's own update key, every file by its SHA-256 (17 December 2026; replaces "the image
+  comes later").
+- One list of admin keys (17 December 2026, at the merge with P287): the build VM takes `admin.ssh_keys`; a leaver's key
+  is removed once. `builds.admin_keys` (draft of 16 December) was never released and is gone.
+- The VM's own private-network machine (17 December 2026): `tag:builder`, never the thin client's identity, from a
+  single-use key the admin hands over by SSH. Not in the signed settings: that file is the same for every thin client
+  and may travel over plain HTTP, and keys are never admin settings (the owner's rule). The key stays root-only on
+  `TC_BUILD` until the VM's next start, goes to the VM once and is then deleted from the thin client. Only
+  `tag:admin-builder` reaches `tag:builder:22`; a build VM reaches nothing.
+- Nothing held while not in use (owner: "if not under use, the vm will not hold the resources"): only a socket waits;
+  the VM starts with a connection and stops after `builds.idle_stop_minutes` without a connection through port 2222 or
+  work (under 30 % of one processor thread); its memory and processor time go back to the thin client. Direct
+  connections to `builder-<6 hex>` are not counted: they hold the VM only while it works.
+- The admin only (owner: "setup strict mechanism only admin can access it"): the port listens on the private-network
+  interface only (never the office network, never this machine's own addresses); the private network's rule lets only
+  `tag:admin-builder` reach it (administrators reach every node already); SSH by key only, only the admin's keys, user
+  `build` only, no root, no sudo; the kiosk's user and every other user cannot reach the VM's SSH forward, its control
+  socket, its keys, its join key or its disk.
+- The VM is a separate machine: no shared folder, outbound-only network, its traffic never reaches the thin client, the
+  office networks or the private network through the thin client.
+- Google's Android SDK is never in our image (its licence does not allow passing it on); the admin fetches it inside
+  the VM and accepts its licences there.
+- No screen text (owner's rule of 15 December 2026): reasons, starts, stops and connections' sources go to the journal
+  and the support report only. Admin screens come later, each agreed as a table first.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcbuildvm.py` | Settings in force (`settings`, `admin_keys`), `decide` (the order above), `qualifies`, `wants_partition`, `shares`, `largest_gap`/`largest_free` (GPT, read only), `plan_partition`, `partition_commands`, `partition_number`, `image_info`, `builder_list_ok`, `file_matches`, `stale_versions`, `data_bytes`, `qemu_command`, `join_record`, `firewall_rules`, `input_rules`, `idle_step`, `report` |
+| `rootfs/usr/local/sbin/thinclient-buildvm` (`check`, `fetch`, `run`, `started`, `proxy`, `idle`, `stop`, `status`, `join`) | The check at start (and `TC_BUILD` made, the fetch started); the signed download; the VM's start (ceilings, firewall, keys, name, join, data disk, QEMU); the join copy deleted once QEMU runs; one proxy per connection; the idle stop; the clean shutdown (QMP); the report section; the admin's join key |
+| `rootfs/etc/systemd/system/thinclient-buildvm-check.service` | Enabled: the check at every start (and on a settings change) |
+| `thinclient-buildvm-fetch.service`, `thinclient-buildvm-fetch.timer` | The download, at the lowest priority; daily (timer enabled) |
+| `thinclient-buildvm-proxy.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
+| `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority in `tcbuildvm.slice` (top level, idle weight); the idle check every minute while it runs |
+| `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`; P287's `admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json`, the keys file |
+| `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |
+| `thinclient-settings` (`RESTART['builds']`, `RESTART['admin']`) | A change of either group runs the check again |
+| `thinclient-support-report` | "Build VM (P279)": on or not, `/dev/kvm`, disk space, system, keys, join key waiting, shares, waiting, running, why not; the units' log |
+| `buildvm/build_builder.sh`, `build_builder_inside.sh`, `customize_builder.sh`, `fetch_pinned.py`, `builder-lock.json`, `builder_manifest.py`, `buildvm/rootfs/` | The VM's own system: built in the pinned container from the pinned Debian snapshot and downloads, its signed list, its own units (data disk, keys, join, SSH, Tailscale) and `builder-android-sdk` |
+| `integrations/headscale/policy.hujson` | `tag:admin-builder` reaches `tag:thinclient:2222` and `tag:builder:22` only; `tag:builder` reaches nothing |
+
+| Setting | Default | Range | Who changes it |
+|:--|:--|:--|:--|
+| `builds.enabled` | `true` | true/false | the administrator, in the signed settings (no admin screen yet) |
+| `builds.machines`, `builds.skip_machines` | `[]` | 0 to 500 names each | the same |
+| `builds.memory_percent` | 50 | 25 to 75 | the same |
+| `builds.cpu_percent` | 50 | 10 to 90 | the same |
+| `builds.disk_gb` | 60 | 30 to 200 (the size `TC_BUILD` is made at) | the same |
+| `builds.idle_stop_minutes` | 10 | 5 to 120 | the same |
+| `admin.ssh_keys` (P287) | `[]` (nothing offered) | 0 to 10 SSH public keys | the operator, in the deployment profile |
+
+Fixed in code (not settings): port 2222, the VM's SSH forward 22220, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
+VM to answer, 20 GB of `TC_BUILD` kept for two system versions (data disk at least 10 GB), the daily look for a newer
+system.
+
+Reasons (journal and report): `builds are switched off`, `not for this thin client`, `the device this thin client
+started from is not known`, `started from a stick or USB disk`, `no virtualization on this PC (/dev/kvm is missing ...)`,
+`QEMU is not in this image`, `no build VM disk (TC_BUILD) ... yet`, `... has no GPT to make one in`, `the build VM disk
+... less than`, `no admin SSH key in the settings (admin.ssh_keys)`, `too little memory`, `the build VM's system is not
+on TC_BUILD yet`. Fetch refusals: `the list is not signed by our update key`, `the list is not in the expected shape`,
+`<file> does not match the signed list`, `not enough room on TC_BUILD`.
+
+Tests: `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.py`.
+
+### Not in this version (planned, each with the owner)
+
+- Admin screens (each agreed as a table first).
+- Counting direct connections to `builder-<6 hex>` as use (today only connections through port 2222 count).
+
+### Setup checklist
+
+1. Nothing to set on the thin clients: the image brings it; a PC refuses cleanly until every condition holds.
+2. To switch it off everywhere: `"builds": {"enabled": false}` in the signed settings.
+3. Build and sign the VM's system on a build host (`integrations/thinclient/buildvm/build_builder.sh`, then
+   `builder_manifest.py --gpg-key <the update key>`) and publish `builder/latest.json`, `.sig` and `builder/<version>/`
+   next to the thin client's own `latest.json`.
+4. Before the first build: the SOP's admin build machine (`tag:admin-builder`, its key in `admin.ssh_keys`), the private
+   network's rules applied (owner's word).
+5. Optional, per VM: the `tag:builder` key handed over (SOP); inside the VM, `builder-android-sdk` once.
+
+Written with AI assistance (Claude Code).
+
+## 14. Several desks on one PC: each desk its own thin client in a VM (P281)
+
+Owner, 16 December 2026: two people share one PC, each with their own monitor, keyboard and mouse; "can we run
+thinclient over kvm?"; "i suggest you get everything into one build one default image"; "we'll always have 8gb min. so
+give 2 desks and a builvm by default ... 1st priority to desk-1, 2nd to desk-2 and build.vm gets least priority on
+resources"; "yes, capped by graphic ports" (up to 4 desks; the number an admin setting, default 2, range 1-4). 17
+December 2026: "i need next thinclient build.. the one with multiple desks and build.vm"; the screen texts agreed as a
+table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client of its own on a host.
+
+### Workflow
+
+- **A new PC to share:** the admin installs the thin client on the PC's own disk ("Erase this PC and install the thin
+  client only", from a stick). At its next start the PC checks itself (below). When every condition holds it becomes a
+  host. First, monitor 1 shows the PC's own first-start page and then its approval code, labelled "This PC"; the admin
+  approves it once in "Thin clients waiting". Then the host screen takes over: desk 1 appears on monitor 1 and desk 2 on
+  monitor 2 as soon as it is plugged in, each showing the first-start page of a new thin client. Each desk is set up
+  like any thin client: its company's server, its own approval code and approval, its own sign-in.
+- **A PC already installed on its disk** (enrolled and approved before P281): after the update it keeps its own
+  enrolment, private-network node and vault as the host ("This PC"), with no new approval; desk 1 and desk 2 are new
+  thin clients, each with its own first-start page and approval.
+- **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
+  ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
+  the thin client on it." Nothing else changes; it runs one desk directly, as before.
+- **Phone sign-in on a shared PC** (owner, 18 December 2026): the PC has one Bluetooth adapter (built in, or the
+  Wi-Fi + Bluetooth dongle). When a desk's sign-in page asks for the phone, the host lends that desk the PC's Bluetooth;
+  the person scans the QR code with the phone as on any thin client. If another desk is signing in at that moment, the
+  page says "Phone sign-in is in use on another desk. It will be free in a moment." and tries again by itself. The
+  Bluetooth comes back to the PC when the sign-in finishes, or after 2 minutes (`host.bluetooth_hold_seconds`). If the
+  PC has no Bluetooth that works, the page says "Phone sign-in is not available on this PC right now. Ask your
+  administrator." (the support report's "Desks" section says why).
+- **Daily use:** each person uses their own desk as a thin client. A desk that sits at its sign-in page long enough
+  powers itself off (P251 inside the desk); a key on its keyboard starts it again ("Desk 2 is starting…"). When every
+  desk is asleep and nothing is being written, the PC powers off.
+- **A monitor plugged in later:** that desk starts by itself and shows its first-start page (or its sign-in page when
+  it was set up before). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
+  the monitor comes back.
+- **A desk that cannot start:** its monitor shows "Desk 2 could not start. The other desks keep working. Restart the
+  PC, or tell IT."; the other desks are not affected. The reason is in the PC's own support report ("Desks (P281)").
+- **The admin:** sets `host.*` in the thin-client settings (the PC's own settings); reads the "Desks (P281)" section of
+  the PC's support report (mode and why, each desk's state, monitor and devices, the priorities as the kernel holds
+  them); reaches the host itself over SSH and tc-diag (P287) on the PC's own private-network address; pins a keyboard,
+  mouse or monitor to a desk with `host.seats` when the default order does not fit. If the PC's own approval runs out,
+  monitor 1 shows its approval page again ("This PC") until it is approved; the desks stop meanwhile (their windows
+  are on the host screen) and start again once it is approved.
+- **Updates:** the host fetches each update itself (its own update address) into its spare slot, as one thin client
+  does. The new version starts at the PC's next start, for every desk at once (they all run the host's slot). It is
+  marked good only when desk 1 shows its first page.
+
+### Logic
+
+- **Host or one desk** (`tchost.decide`, at every start, before the kiosk): host when `host.enabled`; not a desk VM
+  itself and not an install/erase/remove/reset/new-stick start; started from this PC's own disk (P274's own-device
+  lookup; not a stick or USB disk); not the office desktop option next to Windows (its system lives on TC_DATA, which
+  a desk VM cannot share safely in this version); virtualization (`/dev/kvm`) and QEMU; memory at least
+  `host.min_memory_gb` as sold (MemTotal at least 90 % of it); graphics that drive at least two monitors at once
+  (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
+  space on the same GPT disk, never another system's space). Otherwise one desk directly on the PC, as before P281,
+  and the reason goes to the journal and the support report.
+- **The PC joins too** (owner, 17 December 2026): on a host the PC is a thin client of its own: its own enrolment,
+  approval, private-network node (admin SSH and tc-diag, P287; the build VM's port, P279), settings, updates and
+  support report. Until it has joined its private network (or its settings give it none), monitor 1 is the kiosk's
+  (the PC's own first-start or approval page, labelled "This PC") and no desk starts (`tchost.host_ready`). Once it has
+  joined, it never waits for that again at a later start (TC_DESKS `host-joined`), unless it needs its enrolment or
+  approval again. Nothing of the PC's identity goes into a desk.
+- **Desks:** `host.desks_max` (default 2), capped by the monitors the graphics drive at once and by 4. Desk N's
+  monitor is the N-th port in port order (a built-in panel first), unless `host.seats` pins a port. Desk 1 always
+  starts; desk N starts when its monitor is connected ("a desk with nothing connected takes no resources").
+- **Each desk is its own thin client:** the same system as the PC (the slot it runs, read-only: an update reaches
+  every desk at once), its own disk (TC_DATA and TC_VAULT on TC_DESKS: its own enrolment, approval, private-network
+  node and vault), its own hardware IDs (product UUID, serials, network address) derived from a secret kept on TC_DESKS
+  (root only), so its vault (bound to its IDs: a VM has no TPM) and its private-network name are its own. Inside, the
+  stick's update, good mark, boot files and install drive never run (the desk's kernel line has no `tc_slot`). The
+  desk tells the host only its version, that its first page is up, and that it is shutting down by itself (then the
+  host lets it sleep until a key on its seat); a desk that ends without saying so is started again at once.
+- **Input:** each keyboard and mouse is passed whole to one desk's VM (QEMU input-linux: the VM grabs the device; the
+  host screen ignores all input).
+- **Keyboards are bound by a key press** (owner, 18 December 2026; replaces "a hub with a keyboard and a mouse takes a
+  desk first, in port order; loose ones fill the desks in port order" of 17 December 2026, which bound the wrong
+  keyboard to a screen whenever the ports' order did not match the desks'):
+  - One desk asks at a time: the lowest-numbered desk that runs (or sleeps) and has no keyboard. Its monitor shows
+    "Desk N: press any key on the keyboard for this screen." while a free keyboard is plugged in, else "Desk N: plug
+    in a keyboard and mouse for this screen." The other desks show no question until their turn, so a key press binds
+    to the screen that asked. An asleep desk that asks has its monitor switched on, and the key starts it.
+  - Each of the host's texts on a desk's monitor fits that monitor's width (owner, 18 December 2026: the prompt was
+    cut off on narrower screens): one line, centred, the bar's 28-point font on a wide monitor, smaller on a narrow one
+    (never under 10 points; `tchost.bar_points`). The words are the agreed ones, unchanged.
+  - A key on a free keyboard (one bound to no desk; the host reads only those, without taking them) binds it, and the
+    mouse and the rest on the same hub or receiver, to the asking desk. A keyboard bound to another desk is its VM's
+    alone and never read by the host: pressing it changes nothing, and the screen keeps asking.
+  - Desk 1 binds by itself when it has no keyboard and exactly one keyboard group (a hub, a receiver or a loose
+    keyboard) is plugged in, so a one-monitor host and a first start need no key press. Every other case asks.
+  - A binding is kept while the device stays plugged in, and on TC_DESKS (`seats.json`) for the next start.
+    Unplugging a keyboard frees it; plugged in again on a hub whose other devices are bound, it joins that hub's desk,
+    else it is free until a key binds it. `host.seats` pins always win.
+  - A loose mouse, Bluetooth-only adapter or sound device (not beside a keyboard) goes to the first desk that has a
+    keyboard and none of its kind (desk 1 counts as having the PC's own sound). A laptop's own keyboard (not USB) is
+    desk 1's; a desktop's PS/2 keyboard and mouse (often shown though nothing is plugged in) go to desk 1 but do not
+    count as a keyboard. Touchpads and touch screens are not passed in this version.
+  - The PC's shared Bluetooth follows the binding: the desk whose sign-in asks gets it (below).
+- **Bluetooth and sound** (phone sign-in): a Wi-Fi + Bluetooth dongle (one TP-Link dongle per PC, such as 0bda:c820),
+  any USB network adapter and the PC's own built-in Bluetooth stay with the PC and are never passed to a desk (passing
+  the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
+  A Bluetooth-only USB adapter on a desk's seat still goes to that desk whole. USB sound goes the same way. The PC's
+  own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
+- **The PC's Bluetooth, lent to one desk at a time** (owner, 18 December 2026: one network connection per PC;
+  "password sign-in is NOT acceptable"; only one Bluetooth adapter per PC; "we need to find a way to switch BT to the
+  desk that requires login"; back after the sign-in or after 2 minutes; `tcbt.py`). Replaces "desks need their own
+  Bluetooth-only USB adapter" of 18 December 2026.
+  - The host takes the PC's Bluetooth controller from the PC's own Bluetooth service the first time a desk asks (the
+    kernel's HCI user channel on hciN: nothing else on the PC uses it while the host holds it) and keeps it while it
+    runs. The Wi-Fi of a combo dongle is another USB interface with its own driver and network device: it keeps
+    working (only the Bluetooth interface's controller is taken; tried on a real dongle still to do, see below).
+  - Each desk VM has a second channel to the host (virtio-serial port `in.unformat.bt`). While a desk holds the
+    Bluetooth, the host forwards the controller's packets (HCI, in the H4 framing of a serial Bluetooth chip) between
+    the controller and that channel; inside the desk, `thinclient-desk bt` (`thinclient-desk-bt.service`) turns the
+    channel into a Bluetooth controller of the desk's own (`/dev/vhci`), which the desk's Bluetooth service and
+    Chromium use as they would a built-in one. When the host takes it back, the desk's controller goes away. Between
+    two desks the host resets the controller (HCI_Reset), so nothing of one desk's connections reaches the next.
+  - The trigger is the page itself: when a page asks for a passkey (`navigator.credentials.get` with `publicKey`; not
+    the address bar's passkey suggestions), the consent extension's `bluetooth-main.js` first asks the desk for the
+    Bluetooth (`bluetooth.js` -> the extension's helper -> `thinclient-desk run` on `/run/thinclient/desk-bt.sock` ->
+    `{"bluetooth": "want"}` over the desk's channel). The browser's own passkey prompt opens once the desk's
+    controller is on (usually within 2 seconds); when the prompt ends (signed in, cancelled or failed) the page says
+    `{"bluetooth": "done"}` and the host takes it back. The host takes it back anyway after
+    `host.bluetooth_hold_seconds` (120), and when the desk stops, sleeps or restarts.
+  - One desk at a time: a second desk asking meanwhile gets "busy" and its page asks again every 3 seconds. A desk
+    with its own Bluetooth-only USB adapter does not ask the host. On a PC with one desk (not a host) nothing changes:
+    there is no desk socket, the answer is "none" and the prompt opens at once.
+  - "Not available" when the PC has no controller it can share, the controller cannot be taken, or the desk's
+    controller does not come up within 15 seconds after the host lent it; the prompt still opens (a security key
+    still works).
+  - A page in the kiosk could ask for the Bluetooth without a sign-in; it holds it at most `host.bluetooth_hold_seconds`
+    and only allowed sites open in the kiosk.
+  - Fallbacks the owner accepted if this route fails on a real PC (not built in this version): with a network cable,
+    the whole dongle moves to the desk signing in (QMP `device_del`/`device_add usb-host`) and back; or separate
+    Wi-Fi-only and Bluetooth-only dongles, the Bluetooth one moving the same way.
+  - **Tried on the build VM (18 December 2026):** a virtual controller on the host (BlueZ `btvirt`), two Debian 13
+    desk VMs (kernel 6.12, BlueZ 5.82) under QEMU 10.2: desk 1's page asked and had a powered controller with the
+    host's controller address within 2 seconds (LE scan started); desk 2's page got "busy", then the controller 3 seconds
+    after desk 1's page said done (one reset between them); with no "done", the host took it back when the hold time
+    ran out and desk 2's controller went away. **Still to try on a real PC:** the TP-Link 0bda:c820 dongle (Realtek
+    RTL8821CU: its Wi-Fi while the host holds its Bluetooth, and its firmware after a reset), and Chromium's phone
+    sign-in with a real phone in a desk.
+- **Priorities** (systemd slices under `thinclient-host.slice`): processor and disk weights desk 1 1000, desk 2 400,
+  desk 3 200, desk 4 100; memory protection (MemoryLow) desk 1 whole, desk 2 half, desks 3 and 4 none. The build VM
+  (P279) is not under `thinclient-host.slice`: it runs in its own top-level `tcbuildvm.slice` (CPUWeight=idle,
+  shipped by P279), so it is last against the kiosk and every desk, and it has no memory protection; when memory runs out the build VM is ended first, then
+  desk 4 … desk 1 last. Each desk's memory: `host.desk_memory_mb`, or the PC's memory less 1 GB shared out (1.5 to
+  4 GB each); a desk gives unused memory back (balloon free page reporting).
+- **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
+  PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
+- **Only what the desks use** (owner, 18 December 2026, the correction of exception PP23): a desk's QEMU has only the
+  devices named in `tchost.qemu_command` (`-nodefaults`: no 9p file sharing, SD card, smart card or QXL; no guest
+  agent; VAPIC off), and the image carries none of QEMU's optional parts that no desk or build VM loads (the other
+  audio outputs such as PipeWire, USB redirection, the smart-card reader, the other screens, the bridge helper;
+  `customize.sh`). Kept because the desks use them: the user network (slirp: the desk's only network), virtio
+  graphics with virgl (3D when the PC has a render node; a desk that fails with it starts without), USB host
+  passthrough (each seat's keyboard, mouse, Bluetooth and sound), ALSA sound (desk 1) and the GTK screen.
+- **The screens (agreed with the owner, 17 December 2026; no other text is shown):**
+
+| Situation | Text | Choices |
+|---|---|---|
+| Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
+| A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
+| Every desk's screens in host mode (sign-in, approval code, Desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
+| A desk VM could not start | "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." (with its number) | none |
+| A monitor for another desk is plugged in later | that desk starts by itself and shows its first-start page | as on a new thin client |
+| A desk's monitor has no keyboard bound and a free keyboard is plugged in (owner, 18 December 2026) | "Desk 2: press any key on the keyboard for this screen." (with its number; one desk asks at a time) | press a key on the keyboard for that screen |
+| A desk's monitor has no keyboard bound and no free keyboard is plugged in | "Desk 2: plug in a keyboard and mouse for this screen." | plug in a keyboard and mouse |
+| A key on a keyboard already bound to another desk | nothing changes; the screen keeps asking | press a key on a free keyboard |
+| A desk's sign-in asks for the phone and the PC's Bluetooth is free (owner, 18 December 2026) | nothing new: the browser's passkey prompt as on any thin client | as today |
+| A desk's sign-in asks for the phone while another desk is signing in | "Phone sign-in is in use on another desk. It will be free in a moment." on the sign-in page; the page tries again by itself | wait |
+| A desk's sign-in asks for the phone and the PC's Bluetooth is not working | "Phone sign-in is not available on this PC right now. Ask your administrator." on the sign-in page | ask the administrator |
+
+- **Limits of this version (on record):** the office desktop option (next to Windows) runs one desk; touchpads and touch
+  screens are not passed to desks; the host does not turn a monitor off for a desk that is only idle (the desk's own
+  power setting powers the desk off after its wait); one desk's sound needs sound drivers in the image and a USB sound
+  device for the other desks; the PC's Bluetooth serves one desk's phone sign-in at a time (the others wait);
+  the restart notice after an update (P258) is not shown inside desks (the update starts at the PC's next start);
+  3D graphics in a desk (virgl) is used only where the PC has a render node, and a desk that fails with it at once
+  starts without it next time; when the host screen itself restarts (or gives way to the PC's own page), the desks
+  restart too and their sessions end.
+
+### Code
+
+- `integrations/thinclient/rootfs/usr/local/lib/thinclient/tchost.py`: every rule and limit (`decide`, `host_ready`,
+  `desk_count`, `desk_memory`, `desk_cpus`, `outputs`, `capacity`, `desk_outputs`, `input_devices`, `usb_devices`,
+  `assign_seats`, `keyboard_desks`, `free_keyboards`, `asking_desk`, `prompt_for`, `shown`, `qemu_command`, `desk_cmdline`, `desk_ids`, `sway_config`, `bar_line`, `slice_properties`,
+  `slices_text`, `firewall_rules`, `parse_agent_line`, `report`; the agreed texts `TEXT_STARTING`, `TEXT_FAILED`,
+  `TEXT_LABEL`, `TEXT_THIS_PC`, `TEXT_SUGGEST`, `TEXT_PRESS_KEY`, `TEXT_PLUG_KEYBOARD`). In `thinclient-host`:
+  `prompts`, `bind`, `wake_fds` (free keyboards while a desk asks), `keep_seats` (TC_DESKS `seats.json`).
+- `rootfs/usr/local/lib/thinclient/tcbt.py`: the shared Bluetooth (`H4Reader`, `controllers`, `shared_controller`,
+  `open_user_channel`, `Broker`: one desk at a time and the hold time, `Share`: the host's forwarding thread,
+  `DeskRelay`: the desk's `/dev/vhci` controller; the agreed texts `TEXT_BUSY`, `TEXT_UNAVAILABLE`). In
+  `thinclient-host`: `bt_ask`, `bt_round`, `bt_controller`, `bt_text` (the report's "Bluetooth" line).
+- Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
+  `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
+  top centre), `background.js` (type `bluetooth`); its helper `thinclient-consent-host` (`bluetooth_answer`).
+- `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
+  condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
+  screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`
+  (thinclient-desk@N.service: the desk's disk, then QEMU), `bar`, `wait-ready` (thinclient-stick-good's drop-in),
+  `report` (the support report's "Desks" section; the host rewrites it at once when the PC's Bluetooth is taken, lent
+  or taken back, a keyboard is bound or freed, or this PC is set up, else every 4 minutes).
+- `rootfs/usr/local/sbin/thinclient-desk`: `env` (thinclient-desk-env.service, in a desk), `run`
+  (thinclient-desk.service, in a desk; also the sign-in page's Bluetooth asks, class `Bluetooth`), `bt`
+  (thinclient-desk-bt.service, in a desk, images with Bluetooth on), `label` and `show-label` (the kiosk's sway bar `desk`: "Desk N" in a desk,
+  "This PC" on a host's own page).
+- Units: `thinclient-host-mode.service`, `thinclient-host-screen.service` (sway as `tchost`; no [Install], started by the
+  host service), `thinclient-host.service`, `thinclient-desk@.service`, `thinclient-host.slice`,
+  `thinclient-host-desk1..4.slice`, `thinclient-desk-env.service`,
+  `thinclient-desk.service`, `thinclient-stick-good.service.d/p281-host.conf`; the kiosk runs where
+  `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
+- First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
+- Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
+  `host.min_memory_gb` (8, 8-64), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
+  `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
+  Bluetooth for a phone sign-in). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
+  the number of desks and memory apply at the next start, pins within seconds.
+- Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`
+  and `tcdesk1..4` in `customize.sh`.
+- Tests: `tests/test_thinclient_host.py`; `tests/test_thinclient_sway.py` (the label bar); `tests/test_thinclient_bt_share.py`
+  (the shared Bluetooth: framing, rules, forwarding over socket pairs, the desk's answers, the page under node).
+
+### Setup checklist
+
+1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
+2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
+3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
+4. Desk 1 then shows its first-start page; plug in the second monitor, keyboard and mouse; desk 2 starts.
+5. Set up each desk as a thin client (server address, approval in "Thin clients waiting").
+6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
+   If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
+7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
+
+Written with AI assistance (Claude Code).
+
+## 14. "Check PC compatibility to install Thin Client alongside your OS" from the stick, with the install in the same session (P293)
+
+Owner, 17 December 2026: on the old PC a stick plugged in before "Make a new stick" asked for it was not found ("Enter:
+Look again" repeated): "address this on your next delta". And: "lets build a 'verify compatibility of this pc to run
+thinclient as an installed beside your windows' ... this could avoid failed runs"; "include virtualization support and
+multiple desks in the report also. if all goes nice, you let me install in the same session".
+
+### Workflow
+
+1. **IT, at the PC:** start it from any current thin-client stick holding Space (Shift or Esc on a PC that GRUB
+   starts), pick **Check PC compatibility to install Thin Client alongside your OS**. "Checking this PC… about one minute." The PC is not changed.
+2. **The result** is one of four, each ending "The full result goes to your administrator once this PC is approved.":
+   - **All fine:** "This PC is ready. The thin client can be installed next to Windows."
+     Press **I** for "Install next to Windows": the install screens of "Install on this PC (keep Windows)" follow at
+     once (choose the disk, type INSTALL). Or Enter to restart.
+   - **Stick only:** the PC runs the thin client from the stick but cannot have it installed next to Windows yet; the
+     reasons say what to change (for example "switch the storage mode to AHCI in the BIOS"). Enter restarts.
+   - **No disk** (owner, 18 December 2026): "No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator." Enter restarts.
+   - **Can't run:** no network the thin client can use; the reason says what to plug in. Enter restarts.
+   - **Virtualization switched off** (owner, 18 December 2026): on any of them, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk." above the last line.
+3. **The administrator** gets the full result in the PC's support report once it runs the thin client from that stick
+   and is approved (`== Check PC compatibility to install Thin Client alongside your OS` in the report); the stick keeps the last one in `check-pc.txt` on its `TC_DATA`.
+   Over SSH: `cat /run/thinclient-data/check-pc.txt` on the thin client started from that stick.
+4. **"Make a new stick"** finds a stick already plugged in when its screen opens (not the stick the PC started from).
+
+### Logic
+
+- **Only the agreed texts** (owner, 17 December 2026; table in the module README, "Check PC compatibility to install Thin Client alongside your OS": what the screen
+  says). The reasons for a BIOS start and for a Windows disk without the UEFI layout, and the virtualization line
+  (below), were proposed on 17 and 18 December and agreed by the owner on 18 December 2026. **No disk** has its own
+  agreed screen (owner, 18 December 2026), replacing the Stick only reason "no disk was found inside it" first proposed;
+  with no disk, any other reason goes to the full result.
+- **The check and the install use one rule.** What can be installed is `thinclient-install`'s own `classify` (a blank
+  disk, or at least 2056 MB unallocated next to an EFI partition, no BitLocker, GPT), so "All fine" never leads to an
+  install screen that refuses. The stick's install never shrinks Windows; "only N GB free next to Windows" means
+  unallocated space (Windows' own installer, `install.cmd`, takes the room from C: instead).
+- **Intel RST:** an Intel controller in RAID mode with NVMe disks "remapped" behind it (the kernel says so), Intel VMD
+  without its driver, or RAID mode with no usable disk. VMD with its driver (P270) and RAID mode with a usable SATA disk
+  are fine.
+- **Network:** a Wi-Fi interface (a card with a working driver), or a cable in a wired card. A wired card that is off is
+  switched on for up to 6 seconds to see the cable, then off again; no address is taken.
+- **Desks:** P281's rules: virtualization on, at least 8 GB as sold, the monitors the graphics drive at once,
+  `host.desks_max`'s default (2) and the cap of 4; else 1. Virtualization the processor has but the firmware switched
+  off adds, on every result screen, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one
+  desk." (owner, 18 December 2026: "the user should be guided to switch on virtualization in bios if its set to off";
+  the line agreed the same day; replaces the informational reason "virtualization is switched off in the BIOS: it runs
+  one desk only"). Nothing extra when the processor has none. The desk count is in the full result only: the line "It
+  can run N desks." agreed on 17 December was **removed** on 18 December 2026 (owner: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"). No screen, guide or SOP
+  suggests another way of installing (owner, 18 December 2026).
+- **The result is kept and sent, never shown in full.** Device paths, controllers, sizes, Secure Boot, TPM, Bluetooth,
+  the graphics outputs and tc-diag's sections go to `check-pc.txt`; the support report sends them only once the PC is
+  approved (the report goes only through the private network).
+- **"Make a new stick" and a stick in at the start** (P293 fix): the old rule left out every thin-client stick in at the
+  start, because two sticks with the same partition names could each have given the system. Since P274 the start-up
+  image takes the system from the disk the loader started from and notes it (`result=own`); with that note for the
+  stick this runs from, the other stick played no part and is offered. Without it (a menu from before P274) the old rule
+  stays.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/sbin/thinclient-check-pc` | the checks, `decide`, the screen, `keep` (TC_DATA) |
+| `rootfs/usr/local/sbin/thinclient-install` (`main`, `CHECK_PC`, `CHECK_INSTALL`) | runs the check for `tc_mode=check`; exit 10 goes on to the install screens |
+| `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`stick_entries`, `tc-m5-check`), `templates/stick-grub.cfg` | the menu line, on a stick only |
+| `rootfs/etc/systemd/system/*` | `tc_mode=check` starts only the install screen (as the other tools) |
+| `rootfs/usr/local/sbin/thinclient-support-report` (`CHECK_PC`, `CHECK_PC_LOG`) | `== Check PC compatibility to install Thin Client alongside your OS` in the report |
+| `rootfs/usr/local/sbin/thinclient-make-stick` (`own_device`, `start_known`) | the early-plugged stick |
+| `rootfs/usr/local/sbin/tc-diag` (`pci_devices`, `storage_mode`, sections) | reused for the controllers and the full result |
+
+No new setting: the desk rules read P281's defaults (`host.desks_max` 2, `host.min_memory_gb` 8; tchost's monitor count
+when the image carries it).
+
+Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py` (the early-plugged stick).
+
+### Setup checklist
+
+1. The stick carries an update with P293 (its start menu shows "Check PC compatibility to install Thin Client alongside your OS" above "Install on this PC").
+2. On a test PC: "Check PC compatibility to install Thin Client alongside your OS" ends on one of the four results; on
+   "All fine", I leads to the install screens.
 
 Written with AI assistance (Claude Code).

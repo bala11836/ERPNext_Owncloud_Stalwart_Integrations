@@ -91,6 +91,17 @@ def get_context(context):
     # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
     from erpnext_drive_integrations.portal import app_access
     context.portal_apps = app_access.visible(apps)
+    # P294: a person the ERP knows has no mailbox gets "You don't have a mailbox yet. Ask your administrator." in Mail
+    # instead of webmail (whose sign-in would end on the sign-in service's error page). Not known: webmail as before.
+    if any(app.get('id') == 'mail' for app in context.portal_apps):
+        from erpnext_drive_integrations.custom_hr import mail_reach
+        from erpnext_drive_integrations.portal import no_mailbox
+        try:
+            boxes = mail_reach.reach(frappe.session.user)
+        except Exception:  # noqa: BLE001 - a wrong mail setting never stops the Desk; Mail then opens webmail
+            frappe.log_error(title='The Desk could not tell whether this person has a mailbox')
+            boxes = None
+        context.portal_apps = no_mailbox.apply(context.portal_apps, boxes)
     # P219: the Web app on thin clients. The page shows its button only in a browser the thin client marked; who may
     # use it is set in Desk App Access (application Web), and its settings come with it.
     from erpnext_drive_integrations.portal import web_app

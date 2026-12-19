@@ -391,6 +391,10 @@ object SignIn {
         "4eb884e227ec", "3048e22cb2b4", "70f315748538",
         // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
         "b00727192a23",
+        // 19 Dec 2026 (additive): 0a9857c26983, P297 (#426) on the owner's main: new call `app_home`; `waiting` under the send-only token.
+        "0a9857c26983",
+        // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
+        "fd05fb30087d",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

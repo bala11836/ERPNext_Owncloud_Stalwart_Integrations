@@ -8,8 +8,15 @@ for review by default or not refused where the site says `refuse`, if review mod
 anyone but the admin changes a site's zone settings or sees the invitations or the people search, if a zone is
 decided by someone the site's setting does not name, if a decided zone can be decided again, if a notice carries a
 name or a number, or if the people search reads past ERPNext's permissions (frappe.get_list, not get_all).
+
+P298 (class Drawn): they also fail if anyone but the admin or an invited person draws a zone, if a drawn zone skips
+the walk's shape checks, is kept unsigned or signed for other corners, another request ID or a walk, if a resend with
+the same request ID makes a second zone or a refusal keeps the ID, if an unconfirmed drawn zone lets anyone in while
+the site requires confirmation, if a check-in by someone other than the drawer or a project manager, outside, or
+inaccurate confirms it, or if a corner walk's new shape counts without the approver.
 """
 import importlib
+import importlib.util
 import json
 import pathlib
 import sys
@@ -126,6 +133,9 @@ class Doc(Bag):
     def append(self, table, row):
         self[table].append(Bag(row))
 
+    def set(self, key, value):
+        self[key] = value
+
     def update(self, values=None, **kw):
         dict.update(self, values or {}, **kw)
 
@@ -207,6 +217,9 @@ def fake_frappe():
             return site.get(fields) if fields != 'name' else name
         if doctype == 'User':
             return enabled(name)
+        if doctype == ZONE and isinstance(name, str):  # P298: one zone's fields (site_zones.confirmable)
+            zone = World.zones.get(name)
+            return zone and Bag({k: zone.get(k) for k in fields})
         if doctype == TOKEN:
             World.locked.append((TOKEN, for_update))
             row = next((t for t in World.tokens if matches(t, name)), None)
@@ -402,7 +415,7 @@ class Faked(unittest.TestCase):
 class Service(Faked):
     def test_a_site_saved_before_zones_keeps_refusing(self):
         self.assertEqual(self.z.site_settings('OLD'), {'zone_approver': 'project_manager', 'outside_zones': 'refuse',
-                                                       'zone_max_distance_km': 30.0})
+                                                       'zone_max_distance_km': 30.0, 'drawn_needs_site_confirm': True})
         self.assertEqual(self.z.site_settings('S1')['outside_zones'], 'review', 'switched by the admin')
         self.assertEqual((domain.outside_setting(None), domain.outside_setting('')), ('refuse', 'refuse'))
 
@@ -766,6 +779,180 @@ class Walk(Faked):
         session = self.walked('Far', lat=17.90)
         self.refused(self.close(session), 'zone_too_far')
         self.assertEqual((World.sessions[session].status, World.zones), ('Refused', {}))
+
+
+# ---------- P298: a zone drawn on the map, and its confirmation on site ----------
+
+def _b64url(raw):
+    import base64
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def corners(lat=17.445, lon=78.40, side=0.002):
+    return [dict(latitude=a, longitude=b) for a, b in [(lat, lon), (lat, lon + side), (lat + side, lon + side),
+                                                        (lat + side, lon)]]
+
+
+class Drawn(Faked):
+    """site_zones.propose_drawn, the check-in and corner-walk confirmations, and `drawn_needs_site_confirm`, run for
+    real with the real request log (tests/request_log_site.py) and a real P-256 phone key."""
+    stub_boundary = False
+
+    def setUp(self):
+        super().setUp()
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        import base64
+        spec = importlib.util.spec_from_file_location('request_log_site', pathlib.Path(__file__).with_name(
+            'request_log_site.py'))
+        request_log_site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(request_log_site)
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        spki = base64.b64encode(self.key.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+        saved = self.walk.phone_key_spki
+        self.walk.phone_key_spki = lambda user: spki
+        self.addCleanup(lambda: setattr(self.walk, 'phone_key_spki', saved))
+        self.log = request_log_site.RealLog(self.frappe).start()
+        self.addCleanup(self.log.stop)
+        self.frappe.db.savepoint, self.frappe.db.rollback = self.log.savepoint, self.log.rollback
+        self.n = 0
+
+    def sign(self, payload, context=b'unformat-drawn-zone-v1'):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec
+        raw = json.dumps(payload).encode()
+        return _b64url(raw), _b64url(self.key.sign(context + b'\n' + raw, ec.ECDSA(hashes.SHA256())))
+
+    def draw(self, label='Plant', points=None, request_id=None, signed_points=None, payload=None, **more):
+        points = corners() if points is None else points
+        if request_id is None:
+            self.n += 1
+            request_id = f'draw-request-{self.n:08d}'
+        body = payload or {'user': self.frappe.session.user, 'site': 'S1', 'label': label, 'request_id': request_id,
+                           'points': [[i, p['latitude'], p['longitude']]
+                                      for i, p in enumerate(signed_points or points, start=1)]}
+        signed, signature = self.sign(body)
+        self.frappe.local.response = {}
+        self.log.response.clear()
+        return self.z.propose_drawn('S1', label, json.dumps(points), signed=signed, signature=signature,
+                                    request_id=request_id, **more)
+
+    def test_a_drawn_zone_starts_unconfirmed_and_lets_nobody_in_until_confirmed(self):
+        answer = self.draw(reason=WHY)
+        self.assertEqual((answer['ok'], answer['status'], answer['source'], answer['site_confirmed'],
+                          answer['needs_site_confirm'], answer['counts']),
+                         (True, 'Approved', 'drawn', False, True, False), answer)
+        zone = World.zones[answer['zone']]
+        self.assertEqual((zone.shape, len(zone.points), zone.points[0].accuracy_m), ('Polygon', 4, None))
+        self.assertEqual(self.z.zones_for('S1'), [], 'approved, but not yet confirmed on site')
+        row = self.z.zones('S1')['zones'][0]
+        self.assertEqual((row['source'], row['site_confirmed'], row['needs_site_confirm'], row['counts']),
+                         ('drawn', False, True, False))
+        self.assertTrue(self.z.zones('S1')['drawn_needs_site_confirm'])
+        self.assertTrue(self.z.zone_settings('S1', drawn_needs_site_confirm='0', reason=WHY)['ok'])
+        self.assertEqual(len(self.z.zones_for('S1')), 1, 'the admin may let drawn zones count unconfirmed')
+        self.assertTrue(self.z.zones('S1')['zones'][0]['counts'])
+        self.refused(self.z.zone_settings('S1', drawn_needs_site_confirm='maybe', reason=WHY), 'setting_invalid')
+
+    def test_walked_and_circle_zones_are_unchanged(self):
+        circle = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
+        row = self.z.zones('S1')['zones'][0]
+        self.assertEqual((row['source'], row['site_confirmed'], row['counts']), ('circle', None, True))
+        World.zones[circle['zone']].source = None  # a zone from before P298
+        self.assertEqual(self.z.state(World.zones[circle['zone']], self.z.site_settings('S1'))['source'], 'circle')
+        self.assertEqual(len(self.z.zones_for('S1')), 1)
+
+    def test_only_the_admin_or_an_invited_person_draws_and_the_invitation_is_used_up(self):
+        self.as_user(PM)
+        self.refused(self.draw(), 'not_allowed')
+        self.as_user(ADMIN)
+        raw = self.walk.issue_token('S1', ENG)['token']
+        self.as_user(ENG)
+        answer = self.draw()
+        self.assertEqual((answer['ok'], answer['status']), (True, 'Proposed'), answer)
+        self.assertEqual(World.tokens[0].status, 'Used')
+        self.assertEqual(World.notices[-1][1], 'decide', 'the site\'s zone approver is asked')
+        self.refused(self.draw('Gate', points=corners(17.441), token=raw), 'token_used')
+
+    def test_the_walk_s_shape_checks_apply_and_a_refusal_keeps_nothing(self):
+        bow = [dict(latitude=17.445, longitude=78.40), dict(latitude=17.447, longitude=78.402),
+               dict(latitude=17.445, longitude=78.402), dict(latitude=17.447, longitude=78.40)]
+        for points, code in ((corners()[:2], 'too_few_points'), (bow, 'boundary_crosses'),
+                             (corners(side=0.00005), 'area_too_small'), (corners(lat=17.90), 'zone_too_far'),
+                             ([dict(latitude='x', longitude=1)], 'point_invalid')):
+            with self.subTest(code=code):
+                self.refused(self.draw(points=points), code)
+        self.refused(self.z.propose_drawn('S1', 'P', 'not json', signed='s', signature='g',
+                                          request_id='draw-request-bad-json'), 'points_invalid')
+        self.assertEqual((World.zones, self.log.rows), ({}, {}), 'no zone, and no request ID kept')
+
+    def test_the_drawing_must_be_signed_by_the_phone_key_as_sent(self):
+        self.refused(self.z.propose_drawn('S1', 'Plant', corners(), request_id='draw-request-unsigned'),
+                     'signature_needed')
+        self.refused(self.draw(signed_points=corners(lat=17.4451)), 'signature_mismatch')
+        self.refused(self.draw(payload={'user': ADMIN, 'site': 'S1', 'label': 'Plant', 'request_id': 'another-one-1234',
+                                        'points': [[i, p['latitude'], p['longitude']]
+                                                   for i, p in enumerate(corners(), 1)]}), 'signature_mismatch')
+        walk_signed = self.sign({'user': ADMIN}, context=b'unformat-boundary-v1')
+        self.frappe.local.response = {}
+        self.refused(self.z.propose_drawn('S1', 'Plant', corners(), signed=walk_signed[0], signature=walk_signed[1],
+                                          request_id='draw-request-walksig'), 'signature_invalid')
+        self.assertEqual(World.zones, {})
+
+    def test_a_resend_with_the_same_request_id_makes_one_zone(self):
+        first = self.draw(request_id='draw-request-same-1')
+        again = self.draw(request_id='draw-request-same-1')
+        self.assertEqual((again['zone'], again.get('repeated')), (first['zone'], True))
+        self.assertEqual(len(World.zones), 1)
+        with self.assertRaises(Exception):
+            self.draw('Other', points=corners(17.441), request_id='draw-request-same-1')
+        self.assertEqual(self.log.response.get('code'), 'request_id_mismatch')
+        self.frappe.local.response = {}
+        self.refused(self.z.propose_drawn('S1', 'Plant', corners()), 'request_id_needed')
+
+    def test_a_check_in_inside_by_the_drawer_or_the_pm_confirms(self):
+        zone = self.draw(reason=WHY)['zone']
+        inside = (17.446, 78.401)
+        self.assertEqual(self.z.confirm_by_check_in('S1', ENG, *inside, 5), [], 'not the drawer, not a PM')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, 17.43, 78.40, 5), [], 'outside')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 40), [], 'not accurate enough')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, None, None, None), [], 'no location')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [zone])
+        doc = World.zones[zone]
+        self.assertEqual((doc.site_confirmed, doc.confirmed_by, doc.confirmed_how), (1, PM, 'check_in'))
+        self.assertEqual(len(self.z.zones_for('S1')), 1, 'now it counts')
+        self.assertEqual(self.z.confirm_by_check_in('S1', ADMIN, *inside, 5), [], 'confirmed once')
+
+    def test_a_corner_walk_confirms_with_the_walked_corners_and_goes_back_to_the_approver(self):
+        zone = self.draw(reason=WHY)['zone']
+        raw = self.walk.issue_token('S1', ENG)['token']
+        self.as_user(ENG)
+        self.refused(self.walk.start('S1', token=raw, zone='New', confirm=zone), 'zone_invalid')
+        self.refused(self.walk.start('S1', token=raw, confirm='Z99'), 'zone_unknown')
+        started = self.walk.start('S1', token=raw, confirm=zone)
+        self.assertTrue(started['ok'], started)
+        walked = square(17.4452, 78.4001)
+        self.walk.add_points(started['session'], walked)
+        sb = self.walk.site_boundary
+        saved = (sb.verify_recording, sb.matches_signed)
+        sb.verify_recording, sb.matches_signed = (lambda *a: {'points': []}), (lambda *a: None)
+        try:
+            answer = self.walk.close(started['session'], signed='s', signature='g')
+        finally:
+            sb.verify_recording, sb.matches_signed = saved
+        self.assertEqual((answer['ok'], answer['zone'], answer['zone_status'], answer['site_confirmed']),
+                         (True, zone, 'Proposed', True), answer)
+        doc = World.zones[zone]
+        self.assertEqual((doc.confirmed_how, doc.confirmed_by, doc.session), ('walk', ENG, started['session']))
+        self.assertEqual([p.latitude for p in doc.points], [p['latitude'] for p in walked], 'the walked corners')
+        self.assertEqual(World.tokens[0].status, 'Used')
+        self.assertEqual(self.z.zones_for('S1'), [], 'a changed shape waits for the approver')
+        self.as_user(PM)
+        self.assertEqual(self.z.decide_zone(zone, 'approve', WHY)['status'], 'Approved')
+        self.assertEqual(len(self.z.zones_for('S1')), 1)
+        self.as_user(ADMIN)
+        self.refused(self.walk.start('S1', confirm=zone), 'zone_not_open', 409)
 
 
 class Stopped(Exception):

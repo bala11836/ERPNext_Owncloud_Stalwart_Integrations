@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A site's zone may be drawn on the map, and counts once confirmed on site; each site gets its own free map file (P298, 19 December 2026)
+
+- **Decision (owner, yes on #225, 19 December 2026; one pull request):** (1) the people who may walk a site's edge
+  (the admin, or a person with a single-use invitation) may instead draw a zone's corners on the site's map
+  (`site_zones.propose_drawn`): the walk's shape checks, one signature by the phone key, kept once per request ID,
+  approved by the site's zone approver; (2) a drawn zone starts "not confirmed on site" and is confirmed by a corner
+  walk (`start` with `confirm`; its walked corners replace the drawn ones and go back to the approver unless the
+  walker may approve) or by an own check-in inside it by its drawer or a project manager; per site,
+  `drawn_needs_site_confirm` (default on) keeps an unconfirmed drawn zone out of the fence; (3) each site has one
+  private PMTiles map file (`site_map.py`) that only the admin and the site's people can read; (4) a standalone
+  map-maker (`tools/site_map/make_site_map.py`) builds it from the newest clear Sentinel-2 picture (Earth Search, no
+  account), the Copernicus DEM GLO-30 relief and Microsoft's building outlines, keeps the last clear map when none is
+  newer, and uploads with a token that opens nothing else. Walked zones and circles are unchanged.
+- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
+  it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
+  tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,
+  works offline and stays ours. No AI sharpening: it invents detail. Alternative on record: Overture buildings (ODbL,
+  needs DuckDB or PyArrow); later, the company's own drone photo as the map layer for tight fences.
+- **Where:** `custom_hr/site_zones.py`, `custom_hr/site_boundary.py`, `custom_hr/site_boundary_service.py`,
+  `custom_hr/service.py`, `custom_hr/site_map.py`, `tools/site_map/`; API.md "Site zones" and "Site map"; guide
+  [site boundaries](guides/site-boundary.md) (steps 9-11, setup step 4); tests `tests/test_site_zones.py`,
+  `tests/test_site_map.py`, `tests/test_site_map_maker.py`.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from

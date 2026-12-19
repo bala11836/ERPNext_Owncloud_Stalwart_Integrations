@@ -852,6 +852,7 @@ def self_capture(data):
     if photo:
         from frappe.utils.file_manager import save_file
         doc.photo=save_file(f'field-{doc.name}-1.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    if not missing:confirm_drawn_zones(site.name,user,lat,lon,accuracy)
     if hr_needed:
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
@@ -862,6 +863,22 @@ def self_capture(data):
         from erpnext_drive_integrations.custom_hr import attendance_exception
         attendance_exception.no_location_check(doc,user)
     return self_answer(doc)
+
+
+def confirm_drawn_zones(site,user,lat,lon,accuracy):
+    """P298: an own check-in inside a zone drawn on the map, by its drawer or the site's project manager, confirms it on
+    site (site_zones.confirm_by_check_in). Never stops the check-in: under a savepoint, any failure is undone and
+    logged."""
+    try:
+        frappe.db.savepoint('drawn_zone_confirm')
+    except Exception:  # noqa: BLE001  no savepoint (a job or a small test Frappe): nothing to confirm with
+        return
+    try:
+        from erpnext_drive_integrations.custom_hr import site_zones
+        site_zones.confirm_by_check_in(site,user,lat,lon,accuracy)
+    except Exception:  # noqa: BLE001
+        frappe.db.rollback(save_point='drawn_zone_confirm')
+        frappe.log_error(title='Drawn zone not confirmed by the check-in')
 
 
 def own_photo_proof(data,employee):

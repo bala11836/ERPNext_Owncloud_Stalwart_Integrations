@@ -63,6 +63,10 @@ import subprocess
 import sys
 import tempfile
 import time
+try:
+    import syslog   # the journal (a Linux system); absent where tests run on Windows
+except ImportError:
+    syslog = None
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcothers  # noqa: E402  P265: the other systems on the PC (a desktop's own removal needs one left)
@@ -108,6 +112,17 @@ def kernel_value(key):
     except OSError:
         return ''
     return match.group(1) if match else ''
+
+
+def log(text):
+    """P296 (owner, 19 December 2026): device paths and partition labels go to the log (the journal), never to the
+    screen."""
+    if syslog is None:
+        return
+    try:
+        syslog.syslog(syslog.LOG_INFO, f'thinclient-install: {text}')
+    except OSError:
+        pass
 
 
 def say(text=''):
@@ -167,8 +182,8 @@ def classify(dev, free, bitlocker_anywhere):
     if not parts and not dev.get('pttype') and not dev.get('fstype'):
         if size_mb < ESP_MB + FLOOR_MB + 16:
             return 'small', f'blank, but too small ({size_mb} MB)'
-        return 'blank', (f'blank: a new GPT, an EFI partition ({ESP_MB} MB) and TC_DATA ({data_mb(size_mb - ESP_MB - 16)} '
-                         'MB); the rest of the disk stays unallocated')
+        return 'blank', (f'blank: a new GPT, an EFI partition ({ESP_MB} MB) and the thin client\'s data '
+                         f'({data_mb(size_mb - ESP_MB - 16)} MB); the rest of the disk stays unallocated')
     if dev.get('pttype') != 'gpt':
         return 'not-gpt', 'not GPT-partitioned (an old BIOS layout): not supported'
     if any((c.get('label') or '') == 'TC_DATA' for c in parts):
@@ -180,8 +195,9 @@ def classify(dev, free, bitlocker_anywhere):
         return 'no-room', (f'only {free} MB unallocated ({NEED_MB} MB needed); nothing is shrunk here: run the installer '
                            'from the stick\'s TC_INSTALL drive inside this PC\'s own system (Windows: install.cmd, '
                            'which takes the room from C:; Linux: linux/install-thinclient.sh, after freeing space)')
-    return 'free', (f'adds TC_DATA ({data_mb(free)} MB) in the unallocated space and uses the EFI partition '
-                    f"{esp[0]['path']}; nothing else on the disk changes")
+    log(f"{dev.get('path')}: TC_DATA ({data_mb(free)} MB) would go in {free} MB unallocated; EFI partition {esp[0]['path']}")
+    return 'free', (f'adds the thin client\'s data ({data_mb(free)} MB) in the free space and uses the PC\'s start-up '
+                    'partition; nothing else on the disk changes')
 
 
 def data_mb(room_mb):
@@ -191,10 +207,30 @@ def data_mb(room_mb):
 
 
 def describe(dev):
+    """A disk by its model and size (P296, owner 19 December 2026: no device path or partition label on the screen;
+    they go to the log)."""
     size = int(dev.get('size') or 0) / 1e9
     model = (dev.get('model') or '').strip() or 'disk'
-    systems = sorted({c.get('fstype') for c in children(dev) if c.get('fstype')})
-    return f"{dev['path']}  {model}  {size:.0f} GB" + (f"  ({', '.join(systems)})" if systems else '')
+    parts = ', '.join(f"{c.get('path')} {c.get('label') or c.get('partlabel') or ''} {c.get('fstype') or ''}".strip()
+                      for c in children(dev))
+    log(f"{dev.get('path')} = {model} {size:.0f} GB; partitions: {parts or 'none'}")
+    return f"{model}, {size:.0f} GB"
+
+
+def holds(dev, others, kind):
+    """The install screen's bracket for a disk (owner, 19 December 2026): " (has Windows)", " (has Linux)",
+    " (has Windows and Linux)" from the systems the start menu finds (tcothers), " (blank)" for a blank disk. A disk
+    with data but neither system recognised gets no bracket: its text is not agreed yet."""
+    kinds = {s['kind'] for s in others if (s.get('disk') or {}).get('path') == dev.get('path')}
+    if {'windows', 'linux'} <= kinds:
+        return ' (has Windows and Linux)'
+    if 'windows' in kinds:
+        return ' (has Windows)'
+    if 'linux' in kinds:
+        return ' (has Linux)'
+    if kind == 'blank' or (not children(dev) and not dev.get('pttype') and not dev.get('fstype')):
+        return ' (blank)'
+    return ''
 
 
 def candidates(devices, medium):
@@ -517,6 +553,11 @@ def do_install(devices, medium, bundle):
     setups = find_setups(devices, medium)
     taken = {s['disk']['path'] for s in setups}
     mine = stick_version(bundle)
+    try:
+        others = tcothers.find(other_devices(), run)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        log(f'the other systems could not be looked for: {exc}')
+        others = []
     options, number = [], 0
     say('The disks of this PC:')
     for found in setups:
@@ -534,9 +575,9 @@ def do_install(devices, medium, bundle):
         if kind in ('blank', 'free'):
             number += 1
             options.append((number, d, kind, free))
-            say(f'  {number}. {describe(d)}')
+            say(f'  {number}. {describe(d)}{holds(d, others, kind)}')
         else:
-            say(f'  -  {describe(d)}')
+            say(f'  -  {describe(d)}{holds(d, others, kind)}')
         say(f'       {words}')
     say()
     if not options:

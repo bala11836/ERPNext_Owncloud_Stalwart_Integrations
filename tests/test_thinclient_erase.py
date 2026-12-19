@@ -111,12 +111,14 @@ class Listing(unittest.TestCase):
         self.assertIs(chosen, WINDOWS7)
         self.assertNotIn('/dev/sdb', screen, 'the stick is not in the list')
         self.assertNotIn('USB Disk', screen)
-        self.assertIn('1.  /dev/sda  WDC WD2500  250.0 GB', screen)
+        # P296 (owner, 19 December 2026): the disk by its model and size; no device path or partition label on the
+        # screen (they go to the log).
+        self.assertIn('1.  WDC WD2500, 250.0 GB', screen)
         self.assertIn('partition table: MBR (old BIOS layout)', screen)
         self.assertIn('systems: Windows', screen)
-        self.assertIn('sda1: "System Reserved" ntfs, 100 MB', screen)
-        self.assertIn('sda2: ntfs, 249.0 GB', screen)
-        self.assertIn('-  /dev/sdc  Tiny  4.0 GB  serial WD-1: too small', screen, 'a small disk is shown with its reason, not offered')
+        for never in ('/dev/', 'sda1', 'System Reserved', 'serial'):
+            self.assertNotIn(never, screen)
+        self.assertIn('-  Tiny, 4.0 GB: too small', screen, 'a small disk is shown with its reason, not offered')
         self.assertEqual(WINDOWS7['found'], ['Windows'])
 
     def test_a_refused_disk_cannot_be_chosen_by_its_number(self):
@@ -252,6 +254,29 @@ class Run(unittest.TestCase):
             with self.answers('1', '', word):
                 self.assertEqual(self.mod.main(), 1)
             self.assertEqual(self.done, [], word)
+            # P296 (owner, 19 December 2026): ERASE twice, as Remove Windows (P266); a wrong second word stops too.
+            self.done.clear()
+            with self.answers('1', '', 'ERASE', word):
+                self.assertEqual(self.mod.main(), 1)
+            self.assertEqual(self.done, [], word)
+
+    def test_the_second_erase_is_p266s_last_check_word_for_word(self):
+        out, prompts = [], []
+        def ask(prompt):
+            prompts.append(prompt)
+            return ['1', '', 'ERASE', ''][len(prompts) - 1]
+        with mock.patch.object(self.mod, 'ask', ask), mock.patch.object(self.mod, 'say', lambda text='': out.append(text)):
+            self.assertEqual(self.mod.main(), 1)
+        screen = '\n'.join(out)
+        rs = self.mod.rs
+        self.assertIn(f'{rs.BOLD}Last check.{rs.PLAIN} WDC WD2500, 250.0 GB and all its files will be erased now. '
+                      f'{rs.BOLD}This cannot be undone.{rs.PLAIN}', screen)
+        self.assertIn('Make sure nothing on WDC WD2500, 250.0 GB is still needed.', screen)
+        self.assertEqual(prompts[-1], 'type ERASE again: go ahead · Enter: stop  ')
+        self.assertIn('EVERYTHING ON THIS DISK IS ERASED, FOR GOOD.', screen)
+        self.assertLess(screen.index('EVERYTHING ON THIS DISK'), screen.index('Last check.'))
+        self.assertTrue(screen.rstrip().endswith('Stopped. Nothing was changed.'))
+        self.assertEqual(self.done, [])
 
     def test_stopping_at_the_disk_or_the_kind_changes_nothing(self):
         for answers in (('',), ('9',), ('1', '7')):
@@ -260,7 +285,7 @@ class Run(unittest.TestCase):
         self.assertEqual(self.done, [])
 
     def test_erase_writes_the_layout_and_the_boot_entry(self):
-        with self.answers('1', '', 'ERASE'):
+        with self.answers('1', '', 'ERASE', 'ERASE'):
             self.assertEqual(self.mod.main(), 0)
         kinds = [d[0] for d in self.done]
         self.assertEqual(kinds, ['quick', 'write', 'entry', 'note', 'out', 'restart'])
@@ -271,20 +296,20 @@ class Run(unittest.TestCase):
         self.assertEqual(self.done[4], ('out', '/dev/sdb'))
 
     def test_full_erase_when_chosen(self):
-        with self.answers('1', '2', 'ERASE'):
+        with self.answers('1', '2', 'ERASE', 'ERASE'):
             self.assertEqual(self.mod.main(), 0)
         self.assertEqual(self.done[0], ('full', '/dev/sda'))
 
     def test_a_disk_that_changed_after_it_was_chosen_is_not_touched(self):
         calls = iter([[STICK, dict(WINDOWS7)]] * 2 + [[STICK, dict(WINDOWS7, serial='OTHER')]])
-        with mock.patch.object(self.mod, 'block_devices', lambda: next(calls)), self.answers('1', '', 'ERASE'):
+        with mock.patch.object(self.mod, 'block_devices', lambda: next(calls)), self.answers('1', '', 'ERASE', 'ERASE'):
             self.assertEqual(self.mod.main(), 1)
         self.assertEqual(self.done, [])
 
     def test_a_failure_is_noted(self):
         def broken(d, i, s, c):
             raise self.mod.Refused('the BIOS loader does not fit its partition')
-        with mock.patch.object(self.mod.ms, 'write_stick', broken), self.answers('1', '', 'ERASE'):
+        with mock.patch.object(self.mod.ms, 'write_stick', broken), self.answers('1', '', 'ERASE', 'ERASE'):
             self.assertEqual(self.mod.main(), 1)
         self.assertIn('failed: the BIOS loader does not fit', self.done[-1][1])
 

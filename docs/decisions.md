@@ -11439,3 +11439,20 @@ check themselves in keep their existing workflows.
   tests `tests/test_thinclient_desktop.py` (a locked BitLocker TC_DATA with its letter; BitLocker unreadable; a letter
   that cannot be taken away; a failed wipe; a letter it already has), `tests/test_thinclient_install.py`. AI-assisted by
   Claude Code.
+
+### The stick's install and erase screens name a disk by its model and size; erase asks for ERASE twice — P296 (19 December 2026)
+
+- **Decision (owner's go, 19 December 2026):** the "Install on this PC" disk line is the disk's model and size with
+  what it holds in a bracket ("has Windows", "has Linux", "has Windows and Linux" from the start menu's own detection,
+  tcothers; "blank"), and the plan line says "adds the thin client's data (N MB) in the free space and uses the PC's
+  start-up partition; nothing else on the disk changes". Device paths, serials and partition labels go to the journal,
+  on this screen and on "Erase this PC and install the thin client only" (whose list keeps its "partition table:" and
+  "systems:" lines and drops the partition lines). The erase asks for ERASE twice: after "EVERYTHING ON THIS DISK IS
+  ERASED, FOR GOOD." and the first ERASE, Remove Windows' second warning (P266) is shown, its own function called with
+  the disk's name, so no new text.
+- **Open for the owner:** a disk with data on which neither Windows nor Linux is recognised gets no bracket until its
+  text is agreed ("has data" was suggested, not shipped).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-install` (`describe`, `holds`, `classify`,
+  `log`), `thinclient-erase-install` (`describe`, `show`, `log`, `rs.second_warning` in `main`); guide
+  `docs/guides/thin-clients.md` (texts table); tests `tests/test_thinclient_install.py`, `tests/test_thinclient_erase.py`.
+  AI-assisted by Claude Code.

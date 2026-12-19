@@ -44,6 +44,10 @@ import subprocess
 import sys
 import tempfile
 import time
+try:
+    import syslog   # the journal (a Linux system); absent where tests run on Windows
+except ImportError:
+    syslog = None
 
 SBIN = os.environ.get('THINCLIENT_SBIN', '/usr/local/sbin')
 EFIVARS = os.environ.get('THINCLIENT_EFIVARS', '/sys/firmware/efi/efivars')
@@ -69,9 +73,24 @@ def _load_make_stick():
 
 
 ms = _load_make_stick()
+
+
+def _load_remove_system():
+    """thinclient-remove-system's agreed screens (P266): its second warning is this screen's second ERASE."""
+    path = os.path.join(SBIN, 'thinclient-remove-system')
+    loader = importlib.machinery.SourceFileLoader('thinclient_remove_system', path)
+    spec = importlib.util.spec_from_loader('thinclient_remove_system', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+rs = _load_remove_system()
 ts = ms.ts
 Refused = ms.Refused
 say, ask, run = ms.say, ms.ask, ms.run
+rs.say = lambda text='': say(text)   # P266's screens through this screen's say and ask (its texts unchanged)
+rs.ask = lambda prompt: ask(prompt)
 
 
 # ---------- which disks ----------
@@ -133,6 +152,16 @@ LINUX_FS = {'ext2', 'ext3', 'ext4', 'btrfs', 'xfs', 'f2fs', 'jfs', 'reiserfs', '
 # A read-only look must not write either: no journal or log replay (the device is also set read-only first).
 NO_REPLAY = {'ext3': 'noload', 'ext4': 'noload', 'xfs': 'norecovery', 'btrfs': 'rescue=nologreplay'}
 FS_TYPE = {'ntfs': 'ntfs3'}
+
+
+def log(text):
+    """Device paths, serials and partition labels: to the journal, never the screen (P296)."""
+    if syslog is None:
+        return
+    try:
+        syslog.syslog(syslog.LOG_INFO, f'thinclient-erase-install: {text}')
+    except OSError:
+        pass
 
 
 def size_text(size):
@@ -241,17 +270,20 @@ def table(dev):
 
 
 def describe(dev):
+    """A disk by its model and size (P296, owner 19 December 2026: no device path or partition label on the screen;
+    the path, the serial and the partitions go to the log)."""
     model = (dev.get('model') or '').strip() or 'disk'
-    serial = (dev.get('serial') or '').strip()
-    return f"{dev['path']}  {model}  {size_text(dev.get('size'))}" + (f'  serial {serial}' if serial else '')
+    log(f"{dev.get('path')} = {model} {size_text(dev.get('size'))} serial {(dev.get('serial') or '').strip() or '-'}; "
+        f"partitions: {'; '.join(partition_lines(dev)) or 'none'}")
+    return f"{model}, {size_text(dev.get('size'))}"
 
 
 def show(dev, found):
     """The lines that describe a disk on the screen, under its number (found: its systems)."""
     lines = [f'partition table: {table(dev)}']
     lines.append('systems: ' + (', '.join(found) if found else 'none recognised'))
-    parts = partition_lines(dev)
-    lines += parts if parts else ['no partitions']
+    if not partition_lines(dev):   # the partitions themselves (names, labels) go to the log (describe)
+        lines.append('no partitions')
     return lines
 
 
@@ -525,7 +557,8 @@ def main():
             say(f'Erase:  {describe(dev)}  ({"full" if kind == FULL else "quick"} erase)')
             say('It holds: ' + (', '.join(dev.get('found') or []) or 'no system recognised') + '.')
             say('EVERYTHING ON THIS DISK IS ERASED, FOR GOOD.')
-            if not confirmed():
+            # P296 (owner, 19 December 2026): ERASE twice, with P266's second warning word for word (rs, above).
+            if not confirmed() or not rs.second_warning(describe(dev)):
                 say('Stopped. Nothing was changed.')
                 return 1
             again = next((d for d in block_devices() if d.get('path') == dev['path']), None)

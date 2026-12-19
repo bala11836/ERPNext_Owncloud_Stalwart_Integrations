@@ -242,6 +242,49 @@ class InstallMode(unittest.TestCase):
         self.assertIn('install.cmd', words, 'told to run the installer inside its own system')
         self.assertIn('nothing is shrunk', words)
 
+    # P296 (owner, 19 December 2026): the disk by its model and size, what it holds in a bracket, the agreed plan line;
+    # no device path or partition label on the screen (they go to the log).
+    def test_the_disk_line_says_model_size_and_what_it_holds(self):
+        nvme = self.disk(path='/dev/nvme0n1', size=43 * 10 ** 9, model='QEMU NVMe Ctrl',
+                         parts=[dict(self.ESP, path='/dev/nvme0n1p1'), dict(self.NTFS, path='/dev/nvme0n1p3')])
+        self.assertEqual(self.mod.describe(nvme), 'QEMU NVMe Ctrl, 43 GB')
+        win = {'kind': 'windows', 'disk': {'path': '/dev/nvme0n1'}}
+        lin = {'kind': 'linux', 'disk': {'path': '/dev/nvme0n1'}}
+        other_disk = {'kind': 'linux', 'disk': {'path': '/dev/sdb'}}
+        self.assertEqual(self.mod.holds(nvme, [win, other_disk], 'free'), ' (has Windows)')
+        self.assertEqual(self.mod.holds(nvme, [lin], 'free'), ' (has Linux)')
+        self.assertEqual(self.mod.holds(nvme, [win, lin], 'free'), ' (has Windows and Linux)')
+        self.assertEqual(self.mod.holds(self.disk(pttype=None), [], 'blank'), ' (blank)')
+        self.assertEqual(self.mod.holds(nvme, [other_disk], 'free'), '', 'data, neither recognised: not agreed yet')
+        kind, words = self.mod.classify(nvme, 5000, False)
+        self.assertEqual(words, "adds the thin client's data (4096 MB) in the free space and uses the PC's start-up "
+                                'partition; nothing else on the disk changes')
+        kind, words = self.mod.classify(self.disk(pttype=None), 0, False)
+        self.assertNotIn('TC_DATA', words)
+
+    def test_the_install_screen_shows_no_device_path_or_partition_label(self):
+        nvme = self.disk(path='/dev/nvme0n1', size=43 * 10 ** 9, model='QEMU NVMe Ctrl',
+                         parts=[dict(self.ESP, path='/dev/nvme0n1p1', label='SYSTEM'),
+                                dict(self.NTFS, path='/dev/nvme0n1p3', label='Windows')])
+        found = [{'kind': 'windows', 'disk': {'path': '/dev/nvme0n1'}}]
+        out, logged = io.StringIO(), []
+        with mock.patch.object(self.mod, 'find_setups', return_value=[]), \
+                mock.patch.object(self.mod, 'candidates', return_value=[nvme]), \
+                mock.patch.object(self.mod, 'free_mb', return_value=5000), \
+                mock.patch.object(self.mod, 'stick_version', return_value='v2'), \
+                mock.patch.object(self.mod, 'other_devices', return_value=[]), \
+                mock.patch.object(self.mod.tcothers, 'find', return_value=found), \
+                mock.patch.object(self.mod, 'log', logged.append), \
+                mock.patch('builtins.input', side_effect=['1', '']), contextlib.redirect_stdout(out):
+            self.assertEqual(self.mod.do_install([], '/dev/sdb', '/b'), 1)
+        screen = out.getvalue()
+        self.assertIn('  1. QEMU NVMe Ctrl, 43 GB (has Windows)', screen)
+        self.assertIn("adds the thin client's data (4096 MB) in the free space and uses the PC's start-up partition", screen)
+        self.assertIn('On QEMU NVMe Ctrl, 43 GB:', screen)
+        for never in ('/dev/', 'nvme0n1', 'SYSTEM', 'TC_DATA', 'ntfs', 'vfat'):
+            self.assertNotIn(never, screen)
+        self.assertTrue(any('/dev/nvme0n1p1' in line for line in logged), 'the paths go to the log')
+
     def test_bitlocker_anywhere_sends_the_person_to_windows(self):
         kind, words = self.mod.classify(self.disk(parts=[self.ESP]), 9000, True)
         self.assertEqual(kind, 'bitlocker')

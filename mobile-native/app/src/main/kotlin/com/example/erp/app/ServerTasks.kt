@@ -307,7 +307,12 @@ internal fun forgetServerTasks() {
  * @param onCount the number on the bar (B51), from the lists the server sent.
  */
 @Composable
-fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null, onCount: (Int) -> Unit) {
+fun ServerTasksScreen(
+    server: ServerTasks, user: String, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, keys: KeyQuestions? = null,
+    /** b120: no live number from this reading: true, from the kept copy (the bar's number stays, as last read); false, none (hidden, or no book). */
+    onCountLost: (asLastRead: Boolean) -> Unit = {},
+    onCount: (Int) -> Unit,
+) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     // The last book read stays on screen while it is read again; [online] says whether the last reading worked.
@@ -335,6 +340,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             asOf = kept.asOf
         }
         online = read != null && kept.asOf == null
+        // b120: the same path to the bar as Inbox's: a copy keeps the number as last read; nothing read, no number.
+        if (read == null) onCountLost(false) else if (kept.asOf != null) onCountLost(true)
         loaded = true
     }
     // The clock moves on while the place is open: "due today" turns into "late" at midnight without a new reading.
@@ -348,8 +355,9 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // are one day apart until the next reading. Read the server's time (`bootstrap.server_now`) if that ever matters.
     val now = remember(tick, days) { LocalDateTime.now().plusDays(days) }
     val shown = book
-    // The bar's number never from a kept copy (the frame's rule: never an older number).
-    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
+    // The bar's number never from a kept copy (the frame's rule: never an older number). [asOf] is a key too: a live
+    // read equal to the kept copy leaves [shown] equal, and the bar must still turn live (b120, Opus review).
+    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount, asOf) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
     // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
     var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }

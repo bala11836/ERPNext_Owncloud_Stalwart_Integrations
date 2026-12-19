@@ -107,7 +107,7 @@ object HrWrites {
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13), and `fedeecfdd66f` (#391 on that main). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "fedeecfdd66f", "4eb884e227ec", "ca564738c547")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "fedeecfdd66f", "4eb884e227ec", "ca564738c547", "84283ae39460")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

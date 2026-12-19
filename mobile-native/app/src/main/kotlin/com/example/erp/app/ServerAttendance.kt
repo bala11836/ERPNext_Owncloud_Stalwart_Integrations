@@ -281,7 +281,7 @@ internal fun forgetAttendanceDrafts() {
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
 @Composable
-private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null, more: ((String) -> Unit)? = null): AttendanceActions {
+private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null, keeps: Boolean = key != null, more: ((String) -> Unit)? = null, toPhone: (() -> Unit)? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
     // The outbox for one's own attendance (the signed check-in) and, b90, My team's online marks (a lost answer, a pause).
     val outbox = if (keeps) OutboxStore.of(LocalContext.current) else null
@@ -304,6 +304,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         status = server::requestStatus,
         outbox = outbox,
         more = more,
+        toPhone = toPhone,
     )
 }
 
@@ -334,7 +335,7 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 
 /** My attendance, from the server. */
 @Composable
-fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings, keys: KeyQuestions? = null) {
+fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings, keys: KeyQuestions? = null, onPhone: (() -> Unit)? = null) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
     // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
@@ -353,7 +354,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     // b42: no connection, or the sites or days not read: read again by itself, never beside a reading on its way.
     AutoRecover(!reading && facts?.let { !it.online || it.sites == null || it.days == null } == true) { version++ }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server, keys))
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server, keys), toPhone = onPhone)
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")

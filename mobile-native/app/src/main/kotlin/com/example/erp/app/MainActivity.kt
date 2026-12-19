@@ -854,6 +854,7 @@ class MainActivity : FragmentActivity() {
                         // locked or the app closed first, as with a real signal.
                         signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
                         registerAgain = ::registerAgain,
+                        reread = ::readAlerts,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },

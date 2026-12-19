@@ -450,6 +450,9 @@ class ServerHrTest {
         // (changed earlier, the first send could already be applied and no Try again would come: the CI timeout).
         shown("This is still being carried out.")
         assertEquals(1, calls.count { it == LeaveSend.APPLY })
+        // b120 (slower build machine): the send goes off the main thread; the reply changes only once the first answer
+        // is on screen, or the first send could already get the second reply.
+        waitFor("Try again")
         replies[LeaveSend.APPLY] = applied
         tap("Try again")
         shown(ServerHr.SENT)

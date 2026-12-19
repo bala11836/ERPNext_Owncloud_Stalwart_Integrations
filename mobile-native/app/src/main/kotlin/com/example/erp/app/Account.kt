@@ -284,12 +284,18 @@ class Account(
      * Before a key is made for [user] (P82 enrolment): the data of a different person on this phone is wiped first,
      * the lock's key too, as at a sign-in (S24). The user names are mail addresses: compared without case.
      * Assumed, and for the server's owner to confirm: the sign-in service's user name (the registration's
-     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here.
+     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here. b121: nothing on
+     * the phone maps one to the other (the registration carries only the sign-in service's user name, the start answer
+     * only the ERP's user ID), so this stays strict until the server gives the sign-in user name.
+     * b121: the earlier person is signed out here too (the door Out). The wipe took the tokens; a door still "In" kept the
+     * app's screens up for nobody (Cockpit "signed out", This phone the earlier person) and hid the key being made.
      */
     @Synchronized
     fun forgetEarlier(user: String) {
         val kept = this.user ?: return
-        if (!kept.equals(user, ignoreCase = true)) wipe()
+        if (samePerson(kept, user)) return
+        wipe()
+        show(Door.Out())
     }
 
     /** A link opened the app. Believed only as the one return of the attempt in progress (S1 to S10). */
@@ -1129,6 +1135,13 @@ class Account(
     }
 
     companion object {
+        /**
+         * b121: the same user name: ASCII only, compared in lower case with the root locale (never the phone's language).
+         * A name with any other letter is taken as a different person (never wrongly the same).
+         */
+        internal fun samePerson(a: String, b: String): Boolean =
+            a.all { it.code < 128 } && b.all { it.code < 128 } && a.lowercase(java.util.Locale.ROOT) == b.lowercase(java.util.Locale.ROOT)
+
         /** G4 for the team's marks (b38), registered once; it uses the newest account. */
         internal val teamLastSync = com.example.erp.face.PhoneFaces.LastSync { context, _, sameSignIn, progress ->
             val account = teamAccount ?: return@LastSync

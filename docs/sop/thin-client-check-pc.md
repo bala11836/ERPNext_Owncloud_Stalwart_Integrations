@@ -7,7 +7,8 @@ it is released · **Owner of this SOP:** admin · **Last reviewed:** 17 December
 
 An install of the thin client next to Windows fails when the PC cannot take it: its disk is behind Intel RST, Windows'
 disk is locked by BitLocker or has no room, the PC starts the old (BIOS) way, or it has no network the thin client can
-use. "Check PC compatibility to install Thin Client alongside your OS" on the stick's start menu finds this out first, in about a minute, without changing the PC, and
+use. "Check this PC" on the stick's start menu (called "Check PC compatibility to install Thin Client alongside your OS"
+before the P296 update) finds this out first, in about a minute, without changing the PC, and
 says in plain words what to change. When all is fine it goes straight on to the install in the same session. The full
 result goes to the administrator with the PC's support report once the PC is approved.
 
@@ -29,12 +30,12 @@ all goes nice, you let me install in the same session".
 
 ## Steps
 
-1. Plug a current thin-client stick into the PC and start the PC from it, holding **Space** (Shift or Esc also work on
-   an old PC). Pick **Check PC compatibility to install Thin Client alongside your OS**.
+1. Plug a current thin-client stick into the PC and start the PC from it; hold **Space** while the PC starts, press Enter on the one line that shows ("Started from: USB stick" or "Started from: this PC (installed thin client)"; on an old BIOS PC Space opens the menu at once).
+   Pick **Check this PC** in the start menu (P296).
 2. Wait for the result ("Checking this PC… about one minute.").
 3. Read the result:
    - **"This PC is ready."** Press **I** to install next to Windows: the install screens follow (choose the disk, type
-     INSTALL), as "Install on this PC (keep Windows)". The new PC shows its approval code at its first start. Or press
+     INSTALL), as "Install the thin client on this PC". The new PC shows its approval code at its first start. Or press
      Enter to restart and install later.
    - **"This PC can run the thin client from the stick, but it can't be installed next to Windows yet: ..."** Do what
      the reason says, then check again:
@@ -71,7 +72,7 @@ all goes nice, you let me install in the same session".
 
 | What happens | What it means | Next step |
 |:--|:--|:--|
-| No "Check PC compatibility to install Thin Client alongside your OS" line in the menu | The stick has an update from before P293, or the PC started from its own disk | Let the stick update (start it normally once), or use a newer stick |
+| No "Check this PC" line in the menu | The stick has an update from before P296 (then the line is the older "Check PC compatibility ..."), or the PC started from its own disk | Let the stick update (start it normally once), or use a newer stick |
 | The result says "no network found" but a cable is in | The card has no driver in this system, or the cable or port is dead | Try another port or a USB adapter; the admin reads the wired cards in the full result |
 | "Install next to Windows" leads to a screen that refuses the disk | The disks changed between the check and the install | Restart, check again; tell the admin |
 | The admin's report has no `== Check PC compatibility to install Thin Client alongside your OS` part | The PC was not started from the same stick afterwards, or not approved yet | Start the thin client from that stick; approve it |

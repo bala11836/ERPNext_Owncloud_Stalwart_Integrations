@@ -49,6 +49,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import stat
 import re
 import subprocess
 import sys
@@ -63,10 +64,12 @@ BUILD_INFO = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json
 MIB = 1048576
 EFI_MB, SLOT_MB, DATA_MB, VAULT_MB = 200, 2560, 64, 64   # as build_stick.sh
 BIOS_FIRST, BIOS_LAST = 34, 2047                         # TC_BIOS, the gap before partition 1 (P221)
+NODE_TRIES, NODE_PAUSE = 40, 0.25   # P296: up to 10 s for the partitions' device nodes to come (back) after a change
+MOUNT_TRIES = 5                     # P296: a mount that found no device node is tried again, after that wait
 START_CODE = 440                                         # the MBR's start code; the partition table stays
 GO_WORD = 'ERASE'
 LOG = 'make-stick.log'
-LOG_KEEP = 50
+LOG_KEEP = 200   # P296: each look's disks are logged too (one line per disk), so more lines are kept
 TRIES_TO_PLUG = 20
 LOADER_DEVICE = 'LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'   # systemd-boot: the partition it started from
 OWN_DEVICE = os.environ.get('THINCLIENT_OWN_DEVICE', '/run/thinclient-own-device')   # P274's note of the start device
@@ -165,11 +168,38 @@ def total_mb(install_mb):
 
 # ---------- the source: this thin client's good slot ----------
 
+def is_block(path):
+    try:
+        return stat.S_ISBLK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def wait_nodes(devices, tries=NODE_TRIES, pause=NODE_PAUSE):
+    """P296 (19 December 2026, a virtual PC's NVMe disk: "Can't lookup blockdev"): after any change to a disk (its
+    partition table, its first sector, a partition written through its device) udev re-reads it, and its partitions'
+    device nodes go away and come back for a moment. This waits until udev is done and every node is there again, a
+    block device; Refused after about 10 seconds."""
+    devices = [d for d in devices if d]
+    for attempt in range(tries):
+        subprocess.run(['udevadm', 'settle'], capture_output=True)
+        if all(is_block(d) for d in devices):
+            return True
+        time.sleep(pause)
+    missing = [d for d in devices if not is_block(d)]
+    raise Refused(f'the partitions did not come back after the disk changed: {", ".join(missing)}')
+
+
 @contextlib.contextmanager
 def mounted_dev(device, rw=False):
     with tempfile.TemporaryDirectory() as folder:
         opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
-        done = subprocess.run(['mount', '-o', opts, device, folder], capture_output=True, text=True)
+        for attempt in range(MOUNT_TRIES):
+            done = subprocess.run(['mount', '-o', opts, device, folder], capture_output=True, text=True)
+            gone = not is_block(device) or 'lookup blockdev' in done.stderr or 'does not exist' in done.stderr
+            if done.returncode == 0 or not gone or attempt == MOUNT_TRIES - 1:
+                break
+            wait_nodes([device])   # P296: its node was away for a moment (udev re-reading the disk)
         if done.returncode != 0:
             raise Refused(f'{device} could not be mounted: {done.stderr.strip()[:200]}')
         try:
@@ -253,6 +283,27 @@ def start_known(src, note=None):
     disk = note.get('disk', '')
     return (src.get('kind') == 'stick' and note.get('result') == 'own' and bool(disk)
             and bool(src.get('disk')) and os.path.realpath('/dev/' + disk) == os.path.realpath(src['disk']))
+
+
+def start_facts(src, sources, at_start, note=None, line=None, devices=None):
+    """P296: where this start came from, for make-stick.log: the loader, the start-up image's note (P274), the disk
+    the system runs from (with how it is connected: a USB stick the BIOS started instead of the PC's own disk shows
+    here) and the disks that were in when the screen started."""
+    note = own_device() if note is None else note
+    line = cmdline() if line is None else line
+    try:
+        devices = block_devices() if devices is None else devices
+    except Exception:   # noqa: BLE001 - only a log line
+        devices = []
+    by_path = {d.get('path'): d for d in devices}
+    loader = value(line, 'tc_loader') or ('systemd-boot' if started_from_disk() else 'unknown (GRUB menu before P223?)')
+    esp = 'tc_esp given' if value(line, 'tc_esp') else 'no tc_esp'
+    own = ' '.join(f'{k}={v}' for k, v in sorted(note.items())) or 'no note'
+    runs = by_path.get(src.get('disk'))
+    runs_on = disk_line(runs, 'the system runs from it').strip() if runs else (src.get('disk') or 'unknown')
+    return (f'start facts: kind={src.get("kind")} slot={src.get("slot")} loader={loader} {esp}; own-device: {own}; '
+            f'runs from: {runs_on}; start disks: {", ".join(sorted(sources)) or "none"}; '
+            f'in at the start: {", ".join(sorted(p for p in at_start if p)) or "none"}')
 
 
 def squashfs_of(src):
@@ -454,10 +505,27 @@ def reread(disk, want=7):
             subprocess.run(['partx', '-u', disk], capture_output=True)
         subprocess.run(['udevadm', 'settle'], capture_output=True)
         parts = partitions(disk)
-        if len(parts) >= want and all(os.path.exists(p) for p in parts.values()):
+        if len(parts) >= want and all(is_block(p) for p in parts.values()):
             return parts
         time.sleep(0.5)
     raise Refused(f'the new partitions of {disk} did not appear')
+
+
+def release(disk):
+    """P296: nothing on the disk may stay in use while it is repartitioned (the kernel then keeps the old table): every
+    mount of its partitions is unmounted and a swap partition switched off. A disk held by a volume manager or an open
+    encryption is refused before this (thinclient-erase-install's refusal, this program's)."""
+    try:
+        children = block_devices(disk)[0].get('children') or []
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, Refused):
+        return
+    for child in children:
+        if (child.get('fstype') or '') == 'swap':
+            run(['swapoff', child['path']], check=False)
+        for point in mountpoints(child):
+            if point.startswith('/'):
+                run(['umount', point], check=False)
+    subprocess.run(['udevadm', 'settle'], capture_output=True)
 
 
 def write_blob(path, blob):
@@ -487,8 +555,11 @@ def start_code(info, src):
     return None
 
 
-def efi_files(info):
-    """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick."""
+def efi_files(info, case='stick'):
+    """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick. case (P296): 'disk' for
+    a PC's own disk (thinclient-erase-install, or this program on a fixed disk), so its very first start's boot screen
+    already reads "Started from: this PC (installed thin client)" (the running system wrote it only at its first good
+    start before, found on the virtual PC, 19 December 2026)."""
     boot, version = info['boot'], info['version']
     out = {
         'EFI/BOOT/BOOTX64.EFI': boot['shimx64.efi'],
@@ -506,7 +577,8 @@ def efi_files(info):
         out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
     name = tcsdboot.BOOT_NAME   # always "Thin Client" (15 December 2026), whatever the version's boot set says
-    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}).items():
+    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version},
+                                                          case=case).items():
         file_name = f'{entry_id}+{tries}-0.conf' if tries else f'{entry_id}.conf'
         out[f'{tcsdboot.ENTRIES}/{file_name}'] = text.encode()
     for member, blob in boot.items():
@@ -515,22 +587,38 @@ def efi_files(info):
     return out
 
 
-def fresh_state(version):
-    """grubenv of a new stick, as build_stick.sh writes it."""
-    return {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
-            'boot_tries': '0', 'sdboot': 'on'}
+def fresh_state(version, case='stick'):
+    """grubenv of a new stick, as build_stick.sh writes it; on a PC's own disk (P296) also tc_case=disk, which GRUB's
+    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before)."""
+    state = {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
+             'boot_tries': '0', 'sdboot': 'on'}
+    if case == 'disk':
+        state[ts.CASE_KEY] = 'disk'
+    return state
+
+
+def target_case(disk):
+    """'stick' for a removable or USB disk, else 'disk' (a PC's own disk); 'stick' when it cannot be told."""
+    try:
+        dev = block_devices(disk)[0]
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, Refused):
+        return 'stick'
+    return 'stick' if flag(dev, 'rm') or (dev.get('tran') or '') == 'usb' else 'disk'
 
 
 def copy(src_path, dest_path):
     ts.write_file(dest_path, source=src_path)
 
 
-def write_stick(disk, info, src, code):
-    """The stick, from nothing. Returns the image check's line on the new stick."""
+def write_stick(disk, info, src, code, case=None):
+    """The stick, from nothing. Returns the image check's line on the new stick. case: 'stick' or 'disk' (P296: a PC's
+    own disk gets the PC-disk boot screen from its first start); found from the disk when not given."""
     install_mb = info['install_mb']
     if src['kind'] == 'stick' and src['disk'] and not os.path.exists(src['disk']):
         raise Refused('the stick this PC started from was taken out')
+    case = case or target_case(disk)
     step('Clearing the disk...')
+    release(disk)
     for child in block_devices(disk)[0].get('children') or []:
         run(['wipefs', '-a', child['path']], check=False)
     run(['wipefs', '-a', disk], check=False)
@@ -560,11 +648,11 @@ def write_stick(disk, info, src, code):
     run(['mkfs.vfat', '-F', '32', '-n', 'TC_INSTALL', parts[6]])
     step('Writing the boot files...')
     with mounted_dev(parts[1], rw=True) as efi:
-        for rel, blob in efi_files(info).items():
+        for rel, blob in efi_files(info, case).items():
             write_blob(os.path.join(efi, rel), blob)
         state = os.path.join(efi, 'EFI', 'debian', 'grubenv')
         os.makedirs(os.path.dirname(state), exist_ok=True)
-        ts.write_state(state, fresh_state(info['version']))
+        ts.write_state(state, fresh_state(info['version'], case))
         for name in ('vmlinuz', 'initrd.img'):
             copy(info['files'][name], os.path.join(efi, tcsdboot.SLOT_DIR, 'A', name))
     core = info['boot']['i386-pc/core.img']
@@ -582,6 +670,8 @@ def write_stick(disk, info, src, code):
             os.fsync(fd)
         finally:
             os.close(fd)
+    # P296: closing the whole disk (and a partition) written makes udev re-read it: its nodes go and come back
+    wait_nodes(parts.values())
     step('Writing the system (a few minutes)...')
     with mounted_dev(parts[2], rw=True) as slot:
         for name in ('vmlinuz', 'initrd.img'):
@@ -612,11 +702,12 @@ def write_stick(disk, info, src, code):
             raise Refused(f'the install drive was not written: {problem}')
     run(['sgdisk', '-A', '6:set:60', disk])
     subprocess.run(['sync'])
+    wait_nodes(parts.values())   # P296: sgdisk rewrote the table
     step('Reading the new stick back...')
     for device in parts.values():
         subprocess.run(['blockdev', '--flushbufs', device], capture_output=True)
     with mounted_dev(parts[1]) as efi:
-        for rel, blob in efi_files(info).items():
+        for rel, blob in efi_files(info, case).items():
             if ts.read_or_empty(os.path.join(efi, rel)) != blob:
                 raise Refused(f'{rel} did not read back as written')
     with open(parts[7], 'rb') as handle:
@@ -703,6 +794,23 @@ def look(sources, started, at_start, need, stick_start):
     return fit, small, hidden
 
 
+def disk_line(dev, why):
+    """One disk of a look for make-stick.log (P296): what it is, how it is connected, and why it was or was not
+    offered. Never on the screen."""
+    how = ', '.join(x for x in ((dev.get('tran') or '').strip() or 'no transport',
+                                'removable' if flag(dev, 'rm') else 'fixed',
+                                'thin-client stick' if is_stick(dev) else '') if x)
+    return f'  {describe(dev)}  [{how}]: {why or "offered"}'
+
+
+def looked(fit, small, hidden):
+    """The lines a look adds to make-stick.log (P296: on the old PC of 18 December 2026 a stick plugged in before
+    the menu choice was never offered and the log could not say why)."""
+    lines = [disk_line(dev, '') for dev in fit] + [disk_line(dev, 'too small') for dev in small]
+    lines += [disk_line(dev, why) for dev, why in hidden]
+    return f'look: {len(fit)} offered, {len(small)} too small, {len(hidden)} not shown\n' + '\n'.join(lines)
+
+
 def still_there(dev, sources, started, at_start, need, stick_start):
     """The chosen stick, as it is now: the same disk, still writable (it may have been swapped since it was shown)."""
     again = next((d for d in block_devices() if d.get('path') == dev.get('path')), None)
@@ -738,6 +846,7 @@ def make(src, sources, started, at_start, stick_start):
     """The screens, from Start to Done. 0: a new stick was made; 1: the person went back (Q) with nothing changed."""
     info = None
     state, chosen = 'start', None
+    last_look = None
     while True:
         if state == 'start':
             if show('start').lower() == 'q':
@@ -753,7 +862,11 @@ def make(src, sources, started, at_start, stick_start):
             continue
         need = total_mb(info['install_mb']) * MIB
         if state == 'look':
-            fit, small, _ = look(sources, started, at_start, need, stick_start)
+            fit, small, hidden = look(sources, started, at_start, need, stick_start)
+            seen = looked(fit, small, hidden)
+            if seen != last_look:   # Enter pressed again with nothing changed adds no lines
+                note(src, seen)
+                last_look = seen
             if len(fit) == 1:
                 chosen, state = fit[0], 'confirm'
                 continue
@@ -810,6 +923,7 @@ def main():
             note(src, 'start: ' + ('the stick this runs from is known (P274): sticks in at the start may be offered'
                                    if known else 'the start device is not known for certain: thin-client sticks in at '
                                    'the start are not offered') if src['kind'] == 'stick' else 'start: an office desktop')
+            note(src, start_facts(src, sources, at_start))
             return make(src, sources, started, at_start, src['kind'] == 'stick' and not known)
     except Exception as exc:   # noqa: BLE001 - the source could not be read: "Failed", never a traceback (P264)
         note({}, f'failed: {type(exc).__name__}: {exc}')

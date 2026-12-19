@@ -118,24 +118,18 @@ class TheAgreedTexts(Base):
                 self.assertNotIn(never, text)
 
     def test_the_menu_line_is_on_the_stick_only(self):
+        # P296 (owner, 18 December 2026): "Check this PC", a line of our own start menu on a stick, run in that start
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import test_thinclient_menu as menu_tests
+        menu = menu_tests.load_menu()
+        for facts in (menu_tests.found(), menu_tests.found(installed=menu_tests.SETUP), menu_tests.found(uefi=False)):
+            self.assertIn(('Check this PC', ('tool', 'check')), menu.lines(facts))
+        self.assertNotIn('Check this PC', [t for t, _ in menu.lines(menu_tests.found('disk'))])
+        texts = [t for t, _ in menu.lines(menu_tests.found())]
+        self.assertLess(texts.index('Check this PC'), texts.index('Install the thin client on this PC'))
         entries = tcsdboot.stick_entries({'slot': 'A'}, {'A': 'boot=live'}, 'Thin Client')
-        self.assertIn('tc-m5-check', entries)
-        text = entries['tc-m5-check'][1]
-        self.assertIn('title Check PC compatibility to install Thin Client alongside your OS', text)
-        self.assertIn(' tc_mode=check ', text)
-        self.assertIn('systemd.unit=thinclient-install.target', text)
-        self.assertNotIn('tc_slot=', text, 'the slot helpers, the vault and the private network stay off')
-        self.assertEqual(entries['tc-m5-check'][0], 0, 'never the default, no tries')
-        order = sorted(entries, reverse=True)
-        self.assertLess(order.index('tc-m5-check'), order.index('tc-m4-install'), 'above "Install on this PC"')
-        disk = tcsdboot.stick_entries({'slot': 'A'}, {'A': 'boot=live'}, 'Thin Client', case='disk')
-        self.assertNotIn('tc-m5-check', disk)
-        desktop = tcsdboot.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, 'Thin Client', '1234-ABCD')
-        self.assertNotIn('tc-m5-check', desktop)
-        grub = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
-        stick_only = grub[grub.index('if [ "$tc_case" != disk ]; then'):grub.index('menuentry "Install on this PC')]
-        self.assertIn('menuentry "Check PC compatibility to install Thin Client alongside your OS"', stick_only)
-        self.assertIn('tc_mode=check systemd.unit=thinclient-install.target', stick_only)
+        self.assertNotIn('tc_mode=check', ''.join(t for _, t in entries.values()))
+        self.assertNotIn('tc_mode=check', (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8'))
 
     def test_only_the_install_program_runs_in_check_mode(self):
         service = (UNITS / 'thinclient-install.service').read_text(encoding='utf-8')
@@ -362,6 +356,25 @@ class TheHandOver(unittest.TestCase):
         self.assertEqual(self.calls[0], [self.mod.CHECK_PC])
         self.assertIn('Install the thin client on this PC', shown, 'the agreed install screens follow')
         self.assertIn('the install screens', shown, 'do_install\'s path ran (block_devices was asked)')
+
+
+class VirtualizationIsTheHostsCheck(Base):
+    """19 December 2026: thinclient-check-pc and thinclient-host mode ask the same check (tchost.kvm_present: the
+    module loaded, a bounded wait), so the two cannot disagree about one PC."""
+
+    def test_the_same_check_as_the_mode(self):
+        virt = self.mod.virtualization
+        self.assertIsNotNone(self.mod.tchost)
+        with mock.patch.object(self.mod.tchost, 'kvm_present', return_value=True) as present:
+            self.assertEqual(virt('flags : fpu vmx', kvm=False, kernel=''), 'on', '/dev/kvm came after the module loaded')
+            self.assertEqual(present.call_args[0], ('flags : fpu vmx',))
+        with mock.patch.object(self.mod.tchost, 'kvm_present', return_value=False) as present:
+            self.assertEqual(virt('flags : fpu svm', kvm=False, kernel=''), 'off', 'the processor has it: switched off')
+            self.assertEqual(present.call_count, 1)
+            self.assertEqual(virt('flags : fpu sse2', kvm=False, kernel=''), 'none')
+            self.assertEqual(virt('flags : fpu vmx', kvm=True, kernel=''), 'on')
+            self.assertEqual(virt('flags : fpu vmx', kvm=False, kernel='', load=False), 'off')
+            self.assertEqual(present.call_count, 1, 'asked only when the processor has the flag and /dev/kvm is missing')
 
 
 if __name__ == '__main__':

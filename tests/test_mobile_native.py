@@ -136,8 +136,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
         # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
         # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
-        self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
-        self.assertEqual(manifest.count('<provider'), 2)
+        # b120: Firebase's automatic start (no settings file here) goes too; the alerts start their own FirebaseApp.
+        self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer', 'com.google.firebase.provider.FirebaseInitProvider'])
+        self.assertEqual(manifest.count('<provider'), 3)
         # MediaPipe's usage statistics to Google are blocked (MD, 30 Nov): the transport's only backend is removed.
         self.assertIn('android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove"', manifest)
         # And Google's logging addresses are refused outright, for MediaPipe's own uploader in its engine (MD, 30 Nov).
@@ -258,7 +259,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['CHAT'])
         # A real build has Inbox, Tasks and Cockpit only with the server's part: without it, never the stand-in.
         self.assertIn('val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }', frame)
-        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it }, keys = keys)', frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it; lastRead.remove(Place.TASKS) }, keys = keys,', frame)
+        # b120: Tasks' own reading takes the same path to the bar as Inbox's (a copy: as last read; nothing read: none).
+        self.assertIn('if (!asLastRead) { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) } else if (Place.TASKS in counts) lastRead[Place.TASKS] = true', frame)
+        self.assertIn('if (OfflineReads.hidden()) {\n                lastRead.keys.toList().forEach { counts.remove(it) }', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -460,29 +464,37 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild && state.tasks == null) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = OfflineReads.background { OfflineReads.within({ null to true }) { server.list() } }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
+        # b120: read as Inbox reads it; from the kept copy (no connection) the bar keeps its last number.
+        self.assertIn('OfflineReads.within({ KeptRead<Pair<List<WaitingItem>?, Boolean>>(null to true, null) }) {', frame)
+        self.assertIn('kotlinx.coroutines.runBlocking { OfflineReads.read({ (list, failed): Pair<List<WaitingItem>?, Boolean> -> list != null && !failed }) { server.list() } }', frame)
+        self.assertIn('inboxOrder.answer(ticket, items?.takeIf { !failed && read.asOf == null }, noConnection = read.asOf != null)', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number counts its rows the person can act on (b125), and Cockpit's
         # vault card counts the same rows of the same list.
-        self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list) } }', frame)
-        # b128: the number is the list's counted rows plus Faces to check; not read: no number.
-        self.assertIn('if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)\n        else if (inboxRead.done) counts.remove(Place.INBOX)', frame)
+        # b120: from the kept copy the number stays, drawn "as last read"; a live answer is the number again.
+        self.assertIn('ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->\n            inboxRead = Reading(true, list)\n            lastRead.remove(Place.INBOX)\n        }', frame)
+        # b128: the number is the list's counted rows plus Faces to check; not read: no number (unless kept as last read).
+        self.assertIn('if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)\n        else if (inboxRead.done && lastRead[Place.INBOX] != true) counts.remove(Place.INBOX)', frame)
+        self.assertIn('.semantics { contentDescription = "${item.label}: $count" + if (asLastRead) ", as last read" else "" }', frame)
         # What the frame keeps is one sign-in's: another server's Inbox or Tasks starts with nothing kept.
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
         self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
         # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
-        self.assertIn('tasksRead = Reading(true, OfflineReads.background { OfflineReads.within({ null }) { server.own() } })', frame)
-        self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)', frame)
+        self.assertIn('OfflineReads.within({ KeptRead<TaskBook?>(null, null) }) { kotlinx.coroutines.runBlocking { OfflineReads.read({ book: TaskBook? -> book != null }) { server.own() } } }', frame)
+        self.assertIn('tasksRead = Reading(true, read.value.takeIf { read.asOf == null })', frame)
+        self.assertIn('book != null -> { counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount); lastRead.remove(Place.TASKS) }', frame)
+        self.assertIn('tasksOffline && Place.TASKS in counts -> lastRead[Place.TASKS] = true', frame)
+        self.assertIn('state.tasks != null -> { counts.remove(Place.TASKS); lastRead.remove(Place.TASKS) }', frame)
         self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
         tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
         self.assertIn('fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))', tasks_server)
         # An older answer never overwrites a newer one (review of 460c9ba).
-        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
+        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        if (noConnection) offline() else use(n)', frame)
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
         # Any other number comes from a screen that only a test build shows, or (Tasks) from the server's own lists.
         for place, owners in (('TASKS', ['ServerTasksScreen(', 'TestParts.Tasks(']), ('INBOX', ['TestParts.Inbox(']), ('CHAT', ['TestParts.Chat(']), ('MORE', ['TestParts.Mail('])):
-            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line and 'ServerInboxScreen(' not in line]
+            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it' in line and 'ServerInboxScreen(' not in line]
             self.assertEqual(len(lines), len(owners), place)
             for owner, line in zip(owners, lines):
                 self.assertIn(owner, line)
@@ -1302,7 +1314,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('{ server.list() }'))
         # Never on a kept copy (b34): its alerts and the bar's number come from a reading now only.
         self.assertIn('if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(', inbox)
-        self.assertIn('count.answer(ticket, items?.takeIf { !failed && copied == null })', inbox)
+        self.assertIn('count.answer(ticket, items?.takeIf { !failed && copied == null }, noConnection = copied != null)', inbox)
 
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).

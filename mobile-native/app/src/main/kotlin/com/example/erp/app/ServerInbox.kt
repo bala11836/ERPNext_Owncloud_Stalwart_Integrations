@@ -319,7 +319,8 @@ fun ServerInboxScreen(
             if (copied == null && !failed) openFrom = null
         }
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
-        if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null })
+        // b120: from the kept copy (no connection) the bar keeps its last number, drawn "as last read".
+        if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null }, noConnection = copied != null)
         loaded = true
         reading = false
         // b34: what the computer sent and the other approvals' details are not read for a kept copy: not known now.
@@ -478,7 +479,8 @@ fun ServerInboxScreen(
             }
             // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
             if (loaded && listAsOf == null && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a whole sheet", { sheet = true })
-            if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
+            // b120: not without a connection (the kept copy, or the list as last read): the line on top says it already.
+            if (loaded && items != null && pending == null && listAsOf == null && !stale) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {
                 Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read. ${Recovery.BY_ITSELF}")
                 QuietRetry { loaded = false; version++ }

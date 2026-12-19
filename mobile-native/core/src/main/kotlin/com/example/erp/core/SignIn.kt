@@ -379,14 +379,16 @@ object SignIn {
         // Q13: leave days, mobile and mail, the owner's switch for marking, made offline). Replaces the unmerged
         // 56a8fce8a43e, 664b93eadcd8, 75e736c8345b, 5fc08c9617a6, 376d24e9eab2, a55aac3de641 and 6ca52315dac9 (the Opus reviews; Q5's second approver).
         "ca1b57b0b8a3",
-        // 17 Dec 2026 (additive): cc8870aac3e3, P290 on the owner's main 462bbf62 (not merged): `face_registrations_list`
+        // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
+        "04853b047267",
+        // 17 Dec 2026 (additive): 4bbf0eed2835, P290 on the owner's main (not merged): `face_registrations_list`
         // (HR's list of new face registrations, core NewFaces) and `face_registration_decide` without "check in first" for
         // a first registration while the deciding project manager has no confirmed face; with everything of that main
         // (leave, S5's `seq`, S8's zones, the admin's jobs, #383's HR writes).
-        "cc8870aac3e3",
+        "4bbf0eed2835",
         // 18 Dec 2026 (additive): 4eb884e227ec, the owner's main after #407 (P284: bootstrap `signin_user`), with leave,
-        // S5's `seq`, S8's zones, the admin's jobs and #383's HR writes; not P290's face list. cc8870aac3e3 above is P290
-        // merged with that main 28cdbc4b (P284, P285); it replaced the unreleased 59aeb792f3be.
+        // S5's `seq`, S8's zones, the admin's jobs and #383's HR writes; not P290's face list. 4bbf0eed2835 above is P290
+        // merged with the owner's main 916d33b6; it replaced the unreleased cc8870aac3e3 and 59aeb792f3be.
         "4eb884e227ec",
     )
 

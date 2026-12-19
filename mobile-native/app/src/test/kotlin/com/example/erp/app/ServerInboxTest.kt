@@ -1512,6 +1512,21 @@ class ServerInboxTest {
         assertEquals(listOf<Int?>(4, null, 6), used)
     }
 
+    /** b120: an answer without a connection (a kept copy) goes to `offline`, never to `use`: the bar keeps its number. */
+    @Test
+    fun b120_anAnswerWithoutAConnectionKeepsTheNumber() {
+        val used = mutableListOf<Int?>()
+        var offline = 0
+        val order = ReadOrder<Int>(offline = { offline++ }) { used += it }
+        order.answer(order.start(), 2)
+        order.answer(order.start(), null, noConnection = true)
+        assertEquals(listOf<Int?>(2), used)
+        assertEquals(1, offline)
+        // Back online, a reading that could not be read whole still says no number.
+        order.answer(order.start(), null)
+        assertEquals(listOf<Int?>(2, null), used)
+    }
+
     /** b13: the same alert tapped again after Back opens its item again (an equal jump and an equal list). */
     @Test
     fun theSameAlertTappedAgainAfterBackOpensItsItemAgain() {

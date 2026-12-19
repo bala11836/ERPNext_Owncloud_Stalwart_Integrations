@@ -1414,6 +1414,41 @@ class ScreensTest {
         checkLayout("alerts, Samsung, battery optimised")
     }
 
+    /**
+     * b120 (Samsung, 15 Dec): the battery setting changed while the app stayed open (adb, or another screen): the Alerts
+     * screen reads the phone again when it opens and at every resume, so the note follows the phone, never the start.
+     */
+    @Test
+    fun b120_theAlertsScreenReadsTheBatteryAgainOnOpeningAndAtEveryResume() {
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+            override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+        }
+        // What the phone says now; MainActivity's readAlerts copies it into the view, as `reread` does here.
+        var phoneFree = false
+        var reads = 0
+        var view by mutableStateOf(AlertsView(connected = true, maker = com.example.erp.core.Maker.SAMSUNG, batteryFree = false))
+        val actions = AlertActions({}, {}, {}, {}, {}, {}, reread = { reads++; view = view.copy(batteryFree = phoneFree) })
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
+                ErpTheme(Palettes.LIGHT) { AlertsScreen(view, testBuild = false, actions = actions) }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("read on opening", 1, reads)
+        shown("Battery: Android's battery optimisation is on for this app.")
+        // Set to run without battery limits while the app is in the background; it comes back to the front.
+        compose.runOnIdle {
+            phoneFree = true
+            owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+            owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        }
+        compose.waitForIdle()
+        assertEquals("read again at the resume", 2, reads)
+        shown("Battery: Android's battery optimisation is off for this app.")
+        absent("Battery: Android's battery optimisation is on for this app.")
+    }
+
     @Test
     fun theAlertsScreenGivesAXiaomiItsStepsAndSaysWhenNoSettingsPageOpened() {
         show(Palettes.LIGHT, alerts = AlertsView(connected = true, maker = com.example.erp.core.Maker.XIAOMI, batteryFree = true, noPage = Fix.BATTERY))

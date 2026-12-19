@@ -93,6 +93,36 @@ account (not the built-in Administrator), and the presence rule of an approval (
 9. **Try it** with a thin client waiting (or a stand-in, as in the pull request's live test): approve one on the
    page, refuse one, and approve one with the typed code.
 
+### C2. The desks' keys (operator, once per server; P295, owner, 18 December 2026)
+
+A PC with several desks (P281) is approved once, with its own code; its desks join with keys the PC gets from this
+service, never with codes of their own. Set it up next to the approval service (same host, same Headscale key file).
+
+1. **The service's file:** copy `integrations/headscale/thinclient_desks.py` next to `thinclient_approval.py` in
+   `/opt/headscale/` (it uses that file), and `integrations/headscale/systemd/headscale-thinclient-desks.service` to
+   `/etc/systemd/system/`.
+2. **The settings** (no secret): `/etc/headscale-thinclient-desks.env` with `DESKS_BIND` (an address of this host the
+   sign-in gate's container reaches: the internal network's gateway address, as the settings server's `SETTINGS_BIND`),
+   `DESKS_ALLOW_FROM` (the gate's internal address, `GATE_ADDRESS`), `HEADSCALE_URL`, and the others in the Headscale
+   README if they differ from their defaults.
+3. **The firewall drop-in:** `/etc/systemd/system/headscale-thinclient-desks.service.d/allow.conf` with `[Service]`
+   and `IPAddressAllow=` the gate's address, the host's address Headscale listens on, and the Headscale container's own
+   addresses (as C6).
+4. `systemctl daemon-reload; systemctl enable --now headscale-thinclient-desks.service`; the journal says "listening
+   on ... for 1 gate address(es)".
+5. **The gate:** the repository's `signin-gate-nginx.conf` (port 8088) and `signin-gate.compose.yml` with
+   `DESK_KEYS_ADDRESS=<DESKS_BIND>`; `docker compose -p signin-gate -f signin-gate.compose.yml up -d` (sign-in through
+   the gate pauses for a few seconds while the gate restarts).
+6. **The policy:** the line `tag:thinclient` to `tag:signin-gate:8088` from `policy.hujson` (render and load it as for
+   every policy change).
+7. **Try it** on a multi-desk PC: its desks join with no code; the node list shows `<PC>-d1`, `<PC>-d2`; the journal
+   shows one "desk key" line per desk (key numbers only, never a key).
+
+**When it goes wrong:** a desk that waits shows what a thin client shows before it has joined. The PC's journal says
+why (`thinclient-host`: "no key from the desks' keys service (code)"); the service's journal names the refusal. A desk
+of a PC that is not approved gets nothing: approve the PC first. A desk node left from an earlier PC is deleted by the
+service when that PC's node is deleted.
+
 ### D. Rotating the secret or the key (operator)
 
 1. Secret: make a new one (C4), write its SHA-256, change the ERP's site config through the profile, restart the

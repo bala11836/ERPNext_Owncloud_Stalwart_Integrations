@@ -188,18 +188,23 @@ deleted. A card that cannot be made is logged and never stops the migrate:
 `GET` or `POST /api/method/erpnext_drive_integrations.phone_app.api.app_home` with optional `versions` (a JSON object
 of part to version), signed in (never with the send-only token). Answers `{cockpit, inbox, alerts, ttl_s}`:
 
-- `cockpit`: `cockpit_cards`' answer; each `get_result` card without `money` also carries its count as `value`
-  (null: it could not be read). A money card has no `value`: the phone reads it with `call` as before.
+- `cockpit`: `cockpit_cards`' answer; each `get_result` card whose function is Count also carries its count as
+  `value` (null: it could not be read). Any other card (a sum, an amount) has no `value`: the phone reads it with
+  `call` as before. A refused count is not logged; another failure is logged once an hour per card.
 - `inbox`: `notifications.api.waiting`'s answer.
 - `alerts`: `{unread}`, the person's unread notices in the bell (Notification Log).
 
-Each part carries `version`; a part whose version the phone sent comes back as `{unchanged: true, version}`. The
-answer is kept per person in the cache for `ttl_s` (60) seconds. It is dropped by the notification service when it
-opens or closes a person's waiting records (`service.notify`, `_close`, `forget`; a decision also drops the
-requester's: the document's `owner` and its `employee`'s user, `home.requesters`), by a new bell notice for its
-person, and, for everyone, by any change to the document types of the default cards (`hooks.py`). A drop for named
-people queues the data message `home_changed` (nothing else in it, normal priority) to their phones, at most once per person every 10
-seconds (`home.tickle`). Refusals: `not_available`, `not_signed_in`. Tests: `tests/test_app_home.py`.
+Each part carries `version`; a part whose version the phone sent comes back as `{unchanged: true, version}`.
+`versions` longer than 2,048 characters, not an object, or with other parts or values that are no text count as
+none. The Inbox and the bell are kept per person for `ttl_s` (60) seconds; the cache keys carry a format version
+(`app_home:v1:`). They are dropped by the notification service when it opens or closes a person's waiting records
+(`service.notify`, `_close`, `forget`; a decision also drops the requester's: the document's `owner` and its
+`employee`'s user, `home.requesters`; a failure there is logged and never stops the service), by a new bell notice
+for its person and by notices marked read (`team_tasks.inbox.read`). An answer is kept only if the person's
+generation did not move while it was computed. Cockpit's counts are kept 10 seconds and not dropped. A drop queues
+the data message `home_changed` (nothing else in it, normal priority) to their phones, at most once per person every
+10 seconds (`home.tickle`); a change inside that window is marked pending and `home.sweep` (every minute) sends one
+more. Refusals: `not_available`, `not_signed_in`. Tests: `tests/test_app_home.py`.
 
 ## Phone sign-up (P82)
 

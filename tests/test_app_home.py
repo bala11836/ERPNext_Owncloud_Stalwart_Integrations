@@ -1,8 +1,8 @@
 """The app home (phone_app/home.py): one answer per person with Cockpit, the Inbox and the bell, from the calls the
 phone already uses. These checks fail if one person could see another's rows, from the data or from the cache; if
-an unchanged part came back in full or a changed one as unchanged; if a change left a kept answer in use; if the
-message to the phone carried anything but its kind or went out more than once in its window; or if the call is
-missing from the mobile contract. Frappe is faked; the module's own code is imported for real."""
+an unchanged part came back in full or a changed one as unchanged; if a change left a kept answer in use; if an
+amount were counted; if the message to the phone carried anything but its kind, went out more than once in its
+window or lost a later change; or if the call is missing from the mobile contract. Frappe is faked; the module's own code is imported for real."""
 import json
 import sys
 import types
@@ -44,18 +44,22 @@ from erpnext_drive_integrations.phone_app import hooks as phone_hooks  # noqa: E
 
 
 class Cache:
-    """The system's cache: values with their lifetime, and Redis's own set with nx."""
+    """The system's cache: pickled values with their lifetime, Redis's own strings (set with nx and ex) and hashes."""
     def __init__(self):
-        self.values, self.raw = {}, {}
+        self.values, self.raw, self.ttl, self.hashes = {}, {}, {}, {}
 
     def get_value(self, key):
         return json.loads(self.values[key]) if key in self.values else None
 
     def set_value(self, key, value, expires_in_sec=None):
-        self.values[key] = json.dumps(value)
+        self.values[key], self.ttl[key] = json.dumps(value), expires_in_sec
 
     def make_key(self, key):
         return 'site|' + key
+
+    def get(self, key):
+        value = self.raw.get(key)
+        return value.encode() if isinstance(value, str) else value
 
     def set(self, key, value, ex=None, nx=False):
         if nx and key in self.raw:
@@ -63,43 +67,58 @@ class Cache:
         self.raw[key] = value
         return True
 
+    def expire(self, prefix):
+        for key in [k for k in self.values if k.startswith(prefix)]:
+            del self.values[key]
+
+    def hset(self, name, key, value):
+        self.hashes.setdefault(name, {})[key] = value
+
+    def hgetall(self, name):
+        return dict(self.hashes.get(name, {}))
+
+    def hdel(self, name, key):
+        self.hashes.get(name, {}).pop(key, None)
+
 
 class Site:
     def __init__(self):
-        self.cache, self.counts, self.computed, self.after, self.jobs = Cache(), [], [], [], []
+        self.cache, self.counts, self.after, self.jobs, self.logged = Cache(), [], [], [], []
         self.bell = {'a@x': 2, 'b@x': 0}
+        self.failing = None
 
     def install(self):
         fake.cache = self.cache
         fake.db = types.SimpleNamespace(count=lambda doctype, filters: self.bell[filters['for_user']],
                                         after_commit=types.SimpleNamespace(add=self.after.append),
-                                        set_value=lambda *a, **k: None)
+                                        set_value=lambda *a, **k: None, exists=lambda doctype, name=None: True)
         fake.get_attr = lambda path: self.get_result
         fake.enqueue = lambda method, **kwargs: self.jobs.append((method, kwargs))
+        fake.log_error = lambda title=None, *a, **k: self.logged.append(title)
         fake.conf = {}
 
     def get_result(self, doc, filters):
+        if self.failing:
+            raise self.failing
         self.counts.append((fake.session.user, json.loads(doc)['name']))
         return {'a@x': 3, 'b@x': 7}[fake.session.user]
 
 
-def card(name, money=False):
-    return {'name': name, 'label': name, 'type': 'Document Type', 'money': money,
+def card(name, function='Count', money=False):
+    return {'name': name, 'label': name, 'type': 'Document Type', 'function': function, 'money': money,
             'call': cockpit_rules.GET_RESULT, 'args': {'doc': {'name': name}, 'filters': []}}
 
 
 def cards(user):
-    return {'cards': [card('Waiting'), card('Paid', money=True)], 'skipped': []}
+    return {'cards': [card('Waiting'), card('Paid', 'Sum', money=True), card('Hours', 'Sum')], 'skipped': []}
 
 
 class Home(unittest.TestCase):
     def setUp(self):
         self.site = Site()
         self.site.install()
-        patcher = mock.patch.object(home.cockpit, 'cards', side_effect=cards)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for patch in (mock.patch.object(api.crash, 'require_feature', lambda: None),
+        for patch in (mock.patch.object(home.cockpit, 'cards', side_effect=cards),
+                      mock.patch.object(api.crash, 'require_feature', lambda: None),
                       mock.patch.object(api.crash, 'require_user', lambda: fake.session.user)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -113,12 +132,15 @@ class Home(unittest.TestCase):
         self.assertEqual(set(answer), {'cockpit', 'inbox', 'alerts', 'ttl_s'})
         self.assertEqual(answer['inbox']['items'], [{'docname': 'A-1'}])
         self.assertEqual(answer['alerts']['unread'], 2)
-        waiting, paid = answer['cockpit']['cards']
-        self.assertEqual(waiting['value'], 3)
-        self.assertNotIn('value', paid, 'an amount is never counted here nor kept in the cache')
-        self.assertEqual(self.site.counts, [('a@x', 'Waiting')])
         for part in home.PARTS:
             self.assertRegex(answer[part]['version'], r'^[0-9a-f]{16}$')
+
+    def test_only_a_count_carries_a_figure(self):
+        waiting, paid, hours = self.as_user('a@x')['cockpit']['cards']
+        self.assertEqual(waiting['value'], 3)
+        self.assertNotIn('value', paid, 'an amount is never counted here nor kept in the cache')
+        self.assertNotIn('value', hours, 'a sum without a currency neither: only Count')
+        self.assertEqual(self.site.counts, [('a@x', 'Waiting')])
 
     def test_a_person_never_sees_another_s_rows_nor_their_kept_answer(self):
         a = self.as_user('a@x')
@@ -128,13 +150,18 @@ class Home(unittest.TestCase):
         self.assertEqual(b['alerts']['unread'], 0)
         self.assertNotIn('A-1', json.dumps(b))
         self.assertNotEqual(a['inbox']['version'], b['inbox']['version'])
-        keys = list(self.site.cache.values)
-        self.assertTrue(any(k.startswith('app_home:a@x:') for k in keys))
-        self.assertTrue(any(k.startswith('app_home:b@x:') for k in keys))
-        # From the cache, each still gets only their own.
+        for user in ('a@x', 'b@x'):
+            self.assertTrue(any(k.startswith(f'app_home:v1:own:{user}:') for k in self.site.cache.values))
+            self.assertIn(f'app_home:v1:cockpit:{user}', self.site.cache.values)
         self.assertEqual(self.as_user('a@x')['inbox']['items'], [{'docname': 'A-1'}])
         self.assertEqual(self.as_user('b@x')['inbox']['items'], [{'docname': 'B-1'}])
-        self.assertEqual(len(self.site.counts), 2, 'each answered once from the data, then from the cache')
+        self.assertEqual(len(self.site.counts), 2, 'each counted once, then from the cache')
+
+    def test_every_key_carries_the_format(self):
+        self.as_user('a@x')
+        home.changed(['a@x'])
+        self.assertTrue(all(k.startswith('app_home:v1:') for k in self.site.cache.values))
+        self.assertTrue(all(k.startswith('site|app_home:v1:') for k in self.site.cache.raw))
 
     def test_parts_the_phone_holds_come_back_unchanged_and_changed_ones_in_full(self):
         first = self.as_user('a@x')
@@ -147,46 +174,74 @@ class Home(unittest.TestCase):
         home.changed(['a@x'])
         later = self.as_user('a@x', versions)
         self.assertEqual([i['docname'] for i in later['inbox']['items']], ['A-1', 'A-2'])
-        self.assertNotEqual(later['inbox']['version'], versions['inbox'])
         self.assertEqual(later['alerts'], {'unchanged': True, 'version': versions['alerts']})
         self.assertEqual(later['cockpit'], {'unchanged': True, 'version': versions['cockpit']})
-        # Versions that are no object, or old: the whole answer.
-        for wrong in ('not json', '[1]', {'inbox': 'old'}):
-            self.assertNotIn('unchanged', json.dumps(self.as_user('a@x', wrong)['inbox']))
 
-    def test_a_change_drops_the_kept_answer_of_those_it_concerns(self):
+    def test_versions_are_read_carefully(self):
+        first = self.as_user('a@x')
+        inbox = first['inbox']['version']
+        for wrong in ('not json', '[1]', '"text"', {'inbox': 'old'}, {'inbox': [inbox]}, {'inbox': None},
+                      '[' * 5000, json.dumps({'inbox': inbox, 'pad': 'x' * 3000})):
+            self.assertNotIn('unchanged', json.dumps(self.as_user('a@x', wrong)['inbox']), str(wrong)[:20])
+        self.assertEqual(home._seen(json.dumps({'inbox': inbox, 'other': 'x', 'alerts': 3})), {'inbox': inbox})
+        self.assertEqual(home._seen('[' * 1000), {}, 'too deep to read: none')
+
+    def test_a_change_drops_the_own_parts_of_those_it_concerns(self):
         self.as_user('a@x'), self.as_user('b@x')
+        WAITING['a@x'].append({'docname': 'A-2'})
+        self.addCleanup(WAITING['a@x'].pop)
         home.changed(['a@x'])
-        self.as_user('a@x'), self.as_user('b@x')
-        self.assertEqual([u for u, _ in self.site.counts], ['a@x', 'b@x', 'a@x'], 'a again; b from its kept answer')
+        self.assertEqual(len(self.as_user('a@x')['inbox']['items']), 2)
         self.assertEqual(len(self.site.after), 1, 'dropped again after the commit')
 
-    def test_a_counted_document_drops_every_home(self):
-        self.as_user('a@x'), self.as_user('b@x')
-        home.on_counted(types.SimpleNamespace(doctype='Field Attendance Entry'))
-        self.as_user('a@x'), self.as_user('b@x')
-        self.assertEqual([u for u, _ in self.site.counts], ['a@x', 'b@x', 'a@x', 'b@x'])
-        self.assertEqual(self.site.jobs, [], 'a change for everyone wakes no phone')
-
-    def test_an_answer_computed_before_the_commit_is_never_used_after_it(self):
-        fake.session.user = 'a@x'
-        key = home._key('a@x')        # a request read the generation, then the data before the change committed
+    def test_counts_live_ten_seconds_and_no_change_drops_everyone_s(self):
+        self.as_user('a@x')
+        self.assertEqual(self.site.cache.ttl['app_home:v1:cockpit:a@x'], home.COCKPIT_TTL)
+        self.assertEqual(home.COCKPIT_TTL, 10)
         home.changed(['a@x'])
-        self.site.after[0]()          # the commit
-        self.site.cache.set_value(key, {'stale': True})
-        self.assertNotIn('stale', self.as_user('a@x'))
+        self.as_user('a@x')
+        self.assertEqual(len(self.site.counts), 1, 'the counts are not dropped by a change')
+        self.site.cache.expire('app_home:v1:cockpit:')   # ten seconds later
+        self.as_user('a@x')
+        self.assertEqual(len(self.site.counts), 2)
+        self.assertNotIn('Field Attendance Entry', phone_hooks.doc_events, 'no check-in drops every home')
+
+    def test_an_answer_computed_across_a_change_is_not_kept(self):
+        fake.session.user = 'a@x'
+        real = home._own
+
+        def own_while_a_change_commits(user):
+            out = real(user)
+            home.changed(['a@x'])
+            return out
+        with mock.patch.object(home, '_own', side_effect=own_while_a_change_commits):
+            self.as_user('a@x')
+        self.assertFalse(any(k.startswith('app_home:v1:own:') for k in self.site.cache.values))
+        self.as_user('a@x')
+        self.assertTrue(any(k.startswith('app_home:v1:own:') for k in self.site.cache.values))
+
+    def test_card_failures_are_logged_once_an_hour_and_refusals_never(self):
+        self.site.failing = fake.PermissionError('no')
+        self.assertIsNone(self.as_user('a@x')['cockpit']['cards'][0]['value'])
+        self.assertEqual(self.site.logged, [])
+        self.site.failing = KeyError('broken')
+        for _ in range(3):
+            self.site.cache.expire('app_home:v1:cockpit:')
+            self.assertIsNone(self.as_user('a@x')['cockpit']['cards'][0]['value'])
+        self.assertEqual(self.site.logged, ['App home: card not counted: Waiting'])
 
     def test_the_feeding_changes_are_hooked(self):
-        for doctype in {c['document_type'] for c in cockpit_rules.DEFAULT_CARDS}:
-            self.assertEqual(set(phone_hooks.doc_events[doctype].values()), {home.__name__ + '.on_counted'})
-            self.assertIn('on_update_after_submit', phone_hooks.doc_events[doctype])
-        self.assertEqual(phone_hooks.doc_events['Notification Log'], {'after_insert': home.__name__ + '.on_bell'})
+        self.assertEqual(phone_hooks.doc_events, {'Notification Log': {'after_insert': home.__name__ + '.on_bell'}})
+        self.assertEqual(phone_hooks.scheduler_events['cron']['* * * * *'], [home.__name__ + '.sweep'])
         with mock.patch.object(home, 'changed') as changed:
             home.on_bell({'for_user': 'b@x'})
         changed.assert_called_once_with(['b@x'])
 
+    def test_notices_marked_read_drop_the_home(self):
+        source = (ROOT / 'erpnext_drive_integrations/team_tasks/inbox.py').read_text(encoding='utf-8')
+        self.assertIn("home.changed([me['user']])", source.split('def _read')[1])
+
     def test_the_notification_service_drops_the_homes_of_the_people_it_writes_for(self):
-        # A decision closes the approvers' records; the requester (the document's maker) is told too.
         fake.db.get_value = lambda doctype, name, field: {('ToDo', 'T-1', 'owner'): 'req@x'}.get((doctype, name, field))
         fake.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda field: False)
         with mock.patch.object(home, 'changed') as changed, mock.patch.object(service, '_sender', return_value=None):
@@ -206,18 +261,31 @@ class Home(unittest.TestCase):
             service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None, waiting_since=None)],
                            'Leave Application', 'L-1')
         self.assertEqual(self.site.jobs[-1][1]['users'], ['a@x', 'hr@x', 'worker@x'])
-        self.assertEqual(home.requesters('Purchase Order', 'gone'), [], 'a gone document: nobody')
         values[('Employee', 'EMP-1', 'user_id')] = 'hr@x'
-        self.assertEqual(home.requesters('Leave Application', 'L-1'), ['hr@x', 'hr@x'])
         with mock.patch.object(service, '_sender', return_value=object()):
             home.changed(home.requesters('Leave Application', 'L-1'))
         self.assertEqual(self.site.jobs[-1][1]['users'], ['hr@x'], 'the maker who is the employee: once')
+
+    def test_a_gone_document_type_gives_nobody_and_never_stops_the_service(self):
+        fake.db.exists = lambda doctype, name=None: name != 'Old Type'
+        fake.get_meta = lambda doctype: (_ for _ in ()).throw(AssertionError('never asked'))
+        self.assertEqual(home.requesters('Old Type', 'X-1'), [])
+        with mock.patch.object(home, 'changed', side_effect=RuntimeError('cache down')), \
+                mock.patch.object(service, '_sender', return_value=None):
+            self.assertEqual(service._close([types.SimpleNamespace(name='R1', user='a@x', channel=None,
+                                                                   waiting_since=None)], 'Old Type', 'X-1'), 1)
+        self.assertEqual(self.site.logged, ['App home not refreshed'])
 
 
 class Tickle(unittest.TestCase):
     def setUp(self):
         self.site = Site()
         self.site.install()
+        self.sent = []
+        patch = mock.patch('erpnext_drive_integrations.mobile_push.sender.deliver',
+                           side_effect=lambda users, kind: self.sent.append((users, kind)))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_a_change_queues_the_message_after_the_commit(self):
         with mock.patch.object(service, '_sender', return_value=object()):
@@ -230,19 +298,26 @@ class Tickle(unittest.TestCase):
         self.assertEqual(len(self.site.jobs), 1, 'no phone channel: nothing queued')
 
     def test_the_message_carries_only_its_kind_and_goes_once_in_its_window(self):
-        sent = []
-        with mock.patch('erpnext_drive_integrations.mobile_push.sender.deliver',
-                        side_effect=lambda users, kind: sent.append((users, kind))):
-            home.tickle(['a@x', 'Administrator'])
-            home.tickle(['a@x', 'b@x'])
-        self.assertEqual(sent, [(['a@x'], 'home_changed'), (['b@x'], 'home_changed')])
-        self.assertEqual(self.site.cache.raw, {'site|app_home_tickle:a@x': 1, 'site|app_home_tickle:b@x': 1})
+        home.tickle(['a@x', 'Administrator'])
+        home.tickle(['a@x', 'b@x'])
+        self.assertEqual(self.sent, [(['a@x'], 'home_changed'), (['b@x'], 'home_changed')])
         message = push_rules.message('token', home.KIND)['message']
         self.assertEqual(message['data'], {'v': '2', 'kind': 'home_changed'})
         # It shows nothing, so normal priority (Android lowers apps that wake phones for nothing); collapsed.
         self.assertEqual(message['android']['priority'], 'NORMAL')
         self.assertEqual(message['android']['collapse_key'], 'home_changed:')
         self.assertEqual(push_rules.priority('approval'), 'HIGH')
+
+    def test_a_change_inside_the_window_still_reaches_the_phone(self):
+        home.tickle(['a@x'])
+        home.tickle(['a@x'])
+        home.tickle(['a@x'])
+        self.assertEqual(self.sent, [(['a@x'], 'home_changed')])
+        self.assertEqual(self.site.cache.hashes[home.PENDING], {'a@x': 1}, 'remembered once')
+        home.sweep()
+        self.assertEqual(self.sent, [(['a@x'], 'home_changed')] * 2, 'one more after the window')
+        home.sweep()
+        self.assertEqual(len(self.sent), 2, 'nothing pending: nothing sent')
 
 
 class Contract(unittest.TestCase):
@@ -252,7 +327,8 @@ class Contract(unittest.TestCase):
 
     def test_the_locked_phone_may_not_read_the_home(self):
         text = (ROOT / 'erpnext_drive_integrations/custom_hr/send_token.py').read_text(encoding='utf-8')
-        self.assertNotIn("'phone_app.api.app_home'", text.split('CALLS = {')[1].split('}')[0], 'the app home needs the open app')
+        self.assertNotIn("'phone_app.api.app_home'", text.split('CALLS = {')[1].split('}')[0],
+                         'the app home needs the open app')
         self.assertIn("_P + 'notifications.api.waiting': None,", text)
 
 

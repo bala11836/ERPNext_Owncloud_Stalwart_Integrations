@@ -37,11 +37,12 @@ def cockpit_cards():
 @frappe.whitelist(methods=['GET', 'POST'])
 def app_home(versions=None):
     """The phone's home in one answer, for the signed-in person (home.py): {cockpit, inbox, alerts, ttl_s}. `cockpit`
-    is `cockpit_cards`' answer, each card without `money` read by `get_result` also carrying its count as `value`
-    (null: unreadable); `inbox` is `notifications.api.waiting`'s answer; `alerts` is {unread}, the person's unread
-    notices in the bell. Each part carries its `version`. `versions` (a JSON object of part to version, optional):
-    a part whose version is the same comes back as {unchanged: true, version}. Kept up to `ttl_s` seconds and
-    dropped when something it shows changes. Refusals: not_available, not_signed_in."""
+    is `cockpit_cards`' answer, each Count card read by `get_result` also carrying its count as `value` (null:
+    unreadable); `inbox` is `notifications.api.waiting`'s answer; `alerts` is {unread}, the person's unread notices
+    in the bell. Each part carries its `version`. `versions` (a JSON object of part to version, at most 2,048
+    characters, optional): a part whose version is the same comes back as {unchanged: true, version}. The Inbox and
+    the bell are kept up to `ttl_s` seconds and dropped when they change; the counts are kept 10 seconds. Refusals:
+    not_available, not_signed_in."""
     from erpnext_drive_integrations.phone_app import home
     crash.require_feature()
     return home.answer(crash.require_user(), versions)

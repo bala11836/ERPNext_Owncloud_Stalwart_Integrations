@@ -534,6 +534,21 @@ class Decided(unittest.TestCase):
         still = sorted(r.reference_name for r in site.records.values() if r.resolved_at is None)
         self.assertEqual(still, ['PO-2', 'T-1'])
 
+    def test_the_hourly_run_finishes_when_the_app_home_fails_p297(self):
+        # A document type that is gone (or any fault of the phone app's home) never stops closing and reminding.
+        site = Site(phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
+                    documents={'Purchase Order': {}})
+        decide(site, ['pm@x'], 'PO-3')   # its document, and its type, are gone
+        site.commit()
+        home = sys.modules['erpnext_drive_integrations.phone_app.home']
+        logged = []
+        fake.log_error = lambda *a: logged.append(a[0])
+        with mock.patch.object(home, 'requesters', side_effect=LookupError('DocType Purchase Order not found')):
+            self.assertEqual(service.heal(), 1)
+            service.remind()
+        self.assertEqual(logged, ['App home not refreshed'])
+        self.assertIsNotNone(site.record('pm@x')[0].resolved_at)
+
 
 class Reminders(unittest.TestCase):
     def waiting(self):

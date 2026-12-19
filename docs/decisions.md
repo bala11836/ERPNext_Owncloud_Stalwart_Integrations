@@ -8,14 +8,15 @@ discussion that led to a decision is not repeated here.
 
 - **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
   Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
-  with a version; the phone sends the versions it holds and gets only the changed parts. The answer is kept per
-  person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed it (the
-  notification service's records for their people, and on a decision also the requester's: the document's maker and
-  its employee's user (leave entered by HR); a
-  bell notice for its person; the default cards' document types for everyone). A drop for named people sends their phones a data message `home_changed` with no other field, at normal priority
-  (it shows nothing), at
-  most once per person every 10 seconds; a drop for everyone sends none. A card with an amount carries no figure
-  here, so no amount is kept in the cache. The send-only token may not call it; it may call the Inbox's `waiting`
+  with a version; the phone sends the versions it holds and gets only the changed parts. The Inbox and the bell are
+  kept per person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed
+  them (the notification service's records for their people, and on a decision also the requester's: the
+  document's maker and its employee's user, for leave entered by HR; a bell notice for its person; notices marked
+  read in the app). Cockpit's counts are kept 10 seconds and never dropped for everyone (review, 19 December 2026:
+  the morning's check-ins would otherwise recompute every home). A drop sends the person's phone a data message
+  `home_changed` with no other field, at normal priority (it shows nothing), at most once every 10 seconds; a
+  change inside that window gets one more message at the next minute's run. Only a count carries a figure here, so
+  no amount is kept in the cache. The send-only token may not call it; it may call the Inbox's `waiting`
   (MD, 18 December 2026: the locked phone's background check reads the waiting count and ids only), which under
   that token answers only `{count, items: [{mark}]}`. Additive: the contract adds a call, older apps keep working, no minimum raised.
 - **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a

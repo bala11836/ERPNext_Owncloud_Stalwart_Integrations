@@ -117,14 +117,16 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **The home in one answer** (P297, 19 December 2026): on opening, and when the server says its home changed, the
   app asks `app_home` once instead of Cockpit's cards, each count, the Inbox and the bell separately. Every part
   comes from the call the app used before, run as the person, so the business system's permissions decide as
-  before; a card with an amount carries no figure there (the app reads it itself). The answer is kept per person in
-  the system's own cache for at most 60 seconds and dropped at once when something it shows changes: a decision
-  waiting or closed (the notification service), a bell notice, or any change to a document type Cockpit's default
-  cards count (then for everyone). The app sends the versions it holds and gets back only the parts that changed.
-  A decision also drops the requester's home: the document's maker and, when it has an employee (leave entered by
-  HR), that employee's user. When a person's home is dropped, their phone gets a data message `home_changed` that
-  carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change that drops
-  everyone's home sends none. Cards the admin adds for other document types are at most 60 seconds old.
+  before; only a count carries a figure there (any other card, an amount, the app reads itself). The Inbox and the
+  bell are kept per person in the system's own cache for at most 60 seconds and dropped at once when they change:
+  a decision waiting or closed (the notification service), a bell notice, notices marked read in the app. A decision
+  also drops the requester's: the document's maker and, when it has an employee (leave entered by HR), that
+  employee's user. Cockpit's counts are kept 10 seconds and not dropped by changes, so a morning of check-ins does
+  not recompute everyone's home; they are at most 10 seconds old. The app sends the versions it holds and gets back
+  only the parts that changed. When a person's home is dropped, their phone gets a data message `home_changed` that
+  carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
+  window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
+  marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
 - **The locked phone** (MD, 18 December 2026): with its send-only token the background check may read only how many
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.

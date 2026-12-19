@@ -89,10 +89,14 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
     return made
 
 
-def _home_changed(users):
-    """The phone app's home shows what waits (phone_app/home.py): these people's kept answers are dropped."""
-    from erpnext_drive_integrations.phone_app import home
-    home.changed(users)
+def _home_changed(users, doctype=None, name=None):
+    """The phone app's home shows what waits (phone_app/home.py): these people's kept answers are dropped, and with
+    a decided document (`doctype`, `name`) its requester's too. It never stops the service: a failure is logged."""
+    try:
+        from erpnext_drive_integrations.phone_app import home
+        home.changed(list(users) + (home.requesters(doctype, name) if doctype else []))
+    except Exception as error:
+        frappe.log_error('App home not refreshed', f'{type(error).__name__} ({doctype or "records"})')
 
 
 def deliver(records, text=None):
@@ -181,8 +185,7 @@ def _close(rows, doctype, name):
         frappe.db.set_value(RECORD, row.name, {'resolved_at': now, 'open_key': None}, update_modified=False)
     if rows:
         # The requester's home too: the decision moves their counts and lists.
-        from erpnext_drive_integrations.phone_app import home
-        home.changed([row.user for row in rows] + home.requesters(doctype, name))
+        _home_changed([row.user for row in rows], doctype, name)
     phones = [row.user for row in rows if row.channel == rules.PHONE]
     sender = phones and _sender()
     if sender:

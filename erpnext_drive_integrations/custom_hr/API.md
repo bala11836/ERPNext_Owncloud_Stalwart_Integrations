@@ -2106,10 +2106,11 @@ contract fingerprint:
   copy carry no amounts.
 - `erpnext_drive_integrations.phone_app.api.app_home` (GET or POST; P297; never with the send-only token): the
   phone's home in one answer, `{cockpit, inbox, alerts, ttl_s}`. `cockpit` is `cockpit_cards`' answer, each
-  `get_result` card without `money` with its count as `value` (null: unreadable); `inbox` is `waiting`'s answer;
+  `get_result` card whose function is Count with its count as `value` (null: unreadable); `inbox` is `waiting`'s answer;
   `alerts` is `{unread}` (the bell's unread notices). Each part has a `version`; with `versions` (a JSON object of
-  part to version) an unchanged part answers `{unchanged: true, version}`. Kept up to `ttl_s` seconds, dropped when
-  something it shows changes; the phone then gets the data message `home_changed` (no other field). Codes:
+  part to version, at most 2,048 characters) an unchanged part answers `{unchanged: true, version}`. The Inbox and
+  the bell are kept up to `ttl_s` seconds and dropped when they change (the phone then gets the data message
+  `home_changed`, no other field); the counts are kept 10 seconds. Codes:
   `not_available`, `not_signed_in`.
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)

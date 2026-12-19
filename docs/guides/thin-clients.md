@@ -2816,14 +2816,30 @@ tested files is the second part (its own pull request).
   once into a local tools image named by its inputs (`tctools.sh`), not downloaded at every run; the same for the
   build container's tools. `--bundle-only` writes only `install.tar` and `boot.tar` (what a release needs before its
   list is signed). Partitions are copied in sparsely, so the empty slot B is a hole, not 2.5 GB of zeros; the image's
-  bytes and checksum are unchanged.
+  bytes and checksum are unchanged. A test stick is used raw (`--no-xz`); a release stick keeps its `.xz`.
 - **Tests sized to the change** (owner's decision 4): the tier table (`testing/tiers.json`) maps the files a change
   touches to the cases it needs; a file that matches no row takes the full round, as does a change of more than 10
   files or more than 3 rows. A unit test fails when a file under `integrations/thinclient/` matches no row.
 
 ### Measured (build VM, 19 December 2026, same commit, profile and Debian snapshot)
 
-MEASUREMENTS
+| Build | Time | What it did |
+|:--|:--|:--|
+| Before P303 (main, from scratch) | 999 s (16.7 min) | mmdebstrap and the one customize step 757 s, squashfs the rest |
+| P303, base made from scratch | 1110 s (18.5 min) | base 15 min (downloads from the snapshot vary, 8 to 19 minutes on 19 December), assemble and pack; plus about 100 s once to make the local tools image |
+| P303, base cached | **270 s (4.5 min)** | base check 11 s (24,344 paths), copy, stage 2 with the start-up image, squashfs |
+| The test tool's build of this branch (cached base, through `testing/tc-round.sh build`) | 244 s (4 min) | including its wait for the build lock |
+| Install bundle and boot set (`--bundle-only`) | about 2 min | including making the stick tools image the first time; before: a whole unsigned stick, 10 minutes |
+| Quick check (Q1 to Q3, two virtual PCs at a time) | 279 s to 491 s (4.7 to 8.2 min) | on a TEST build of 19 December; the longer run on a busy build VM |
+
+**The image from the cache is the image from scratch** (same commit, profile, version and `SOURCE_DATE_EPOCH`):
+the squashfs files are byte for byte the same, and so are the kernel, the start-up image (`initrd.img`) and the
+package list. Against the build before P303 (same profile and snapshot), the kernel, the start-up image, the package
+list and every path, mode, owner and size are the same; the contents differ in two places only, both explained:
+`/etc/shadow` (and `shadow-`): the "last changed" day of the 24 users Debian's packages make is the snapshot's day
+in the base, the build's day before (no password or other field differs); and `ssl-cert`'s self-made certificate and
+key, which are made new at every package install (they differed between any two builds before too). Checked with
+`tcbase.py compare` over the unpacked squashfs and start-up images.
 
 ### Code
 
@@ -2834,7 +2850,7 @@ MEASUREMENTS
 | `tcbase.py` | `key`, `mmopts` (mmdebstrap's options, one place), `record`, `verify` (exit 3: not its record, marked bad; 4: older than 7 days), `same-packages` (exit 5: stage 2 changed packages), `prune` (`KEEP_BASES` 2, `BUDGET_GB` 6), `manifest`, `compare` |
 | `tctools.sh` | the local tools images for the build and stick containers |
 | `build_in_container.sh` | `--cache DIR` (mounted at `/cache`), `--rebuild-base`, the builder tools image |
-| `stick_in_container.sh`, `build_stick.sh` | the stick tools image, `--bundle-only`, sparse partitions |
+| `stick_in_container.sh`, `build_stick.sh` | the stick tools image, `--bundle-only`, `--no-xz` (test sticks), sparse partitions |
 | `testing/` | the test tool, the tier table, the quick check and the nightly runner (its README) |
 
 These are build-time constants, not settings: they follow the owner's decisions above. Tests:

@@ -128,6 +128,8 @@ def facts():
     found = tchost.outputs()
     out['outputs'] = found
     out['monitors'] = tchost.capacity(found)
+    out['connected'] = tchost.connected_monitors(found)
+    out['cores'] = tchost.cpu_cores()
     if disk and out['internal']:
         out['desks_part'] = tcown.partitions(os.path.basename(disk)).get(tchost.DESKS_LABEL, '')
         sector = tcown.sector_size(disk)
@@ -222,7 +224,8 @@ def cmd_mode():
     f['floor_mb'] = tchost.memory_floor_mb(cfg, f['line'], test_image())
     mode, reason, suggest = tchost.decide(cfg, f)
     info = {'mode': mode, 'reason': reason, 'mem_mb': f['mem_mb'], 'floor_mb': f['floor_mb'],
-            'monitors': f['monitors'], 'own_disk': f['own_disk'], 'internal': f['internal'], 'kvm': f['kvm']}
+            'monitors': f['monitors'], 'connected': f['connected'], 'cores': f['cores'], 'own_disk': f['own_disk'],
+            'internal': f['internal'], 'kvm': f['kvm']}
     if mode == tchost.HOST:
         try:
             part = f['desks_part'] or make_desks_partition(f)
@@ -355,7 +358,7 @@ def cmd_desk(desk):
     cmd = tchost.qemu_command(
         desk, mem_mb=info['desk_memory_mb'], cpus=tchost.desk_cpus(info.get('threads', 2), desk), slot_device=slot,
         kernel=os.path.join(tchost.MEDIUM, 'vmlinuz'), initrd=os.path.join(tchost.MEDIUM, 'initrd.img'),
-        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl), disk=paths['disk'],
+        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2)), disk=paths['disk'],
         ids=tchost.desk_ids(secret, desk),
         gl=gl, agent=paths['agent'], qmp=paths['qmp'], bt=paths['bt'],
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)

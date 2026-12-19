@@ -178,6 +178,12 @@ DEFAULTS = {
         'enabled': True,             # false: one desk directly on the PC, as before P281, wherever this runs
         'min_memory_gb': 8,          # the PC's memory must be at least this (as sold: 8 GB shows as about 7.6 GiB)
         'desks_max': 2,              # desks on one PC, capped by how many monitors its graphics can drive at once
+        # Desks run only on a PC with at least this many processor cores and this many monitors connected at the start
+        # (owner, 19 December 2026, "go, iii and iv as proposed": an old 2-core PC with one monitor ran one desk as a
+        # virtual PC, about 75 s more at every start and a core kept busy). Otherwise the thin client runs directly on
+        # the PC, with no virtual PC and no build VM.
+        'min_cpu_cores': 4,
+        'min_monitors': 2,
         'desk_memory_mb': 0,         # each desk VM's memory; 0: shared out by the PC's memory (tchost.desk_memory)
         # Devices and monitors pinned to a desk: {"desk": 1-4, "usb": "1-2.3"} (a USB port path, as the support report
         # lists it: every device on that port or a hub behind it) or {"desk": 1-4, "output": "HDMI-A-2"} (a monitor
@@ -211,6 +217,7 @@ LIMITS = {
     'admin.ssh_keys': (0, 10),
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
+    'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
           'builds', 'admin', 'host')
@@ -543,6 +550,8 @@ def host_errors(h):
         errors.append('host.enabled must be true or false')
     _int(errors, 'host.min_memory_gb', h.get('min_memory_gb'))
     _int(errors, 'host.desks_max', h.get('desks_max'))
+    _int(errors, 'host.min_cpu_cores', h.get('min_cpu_cores'))
+    _int(errors, 'host.min_monitors', h.get('min_monitors'))
     _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))
     memory = h.get('desk_memory_mb')
     if memory != 0:

@@ -50,7 +50,7 @@ desk_cli = load('thinclient_desk_cli', RFS / 'usr/local/sbin/thinclient-desk')
 
 GOOD = dict(line='boot=live quiet tc_slot=A tc_esp=abc', own_disk='/dev/sda', internal=True, desktop=False, kvm=True,
             qemu=True, mem_mb=7800, floor_mb=8 * 1024 * 90 // 100, monitors=3, desks_part='/dev/sda7',
-            free_bytes=None)
+            free_bytes=None, cores=4, connected=2)
 
 
 def write(path, text):
@@ -522,7 +522,7 @@ class Screen(unittest.TestCase):
         self.assertEqual(tchost.TEXT_STARTING.format(n=2), 'Desk 2 is starting…')
         self.assertEqual(tchost.TEXT_FAILED.format(n=2),
                          'Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT.')
-        self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'Desk 1')
+        self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'D1')
         self.assertEqual(tchost.TEXT_SUGGEST,
                          'This PC can run more desks. Ask your administrator to install the thin client on it.')
         self.assertEqual(tchost.TEXT_THIS_PC, 'This PC')
@@ -600,7 +600,7 @@ class Channel(unittest.TestCase):
                 tchost.MODE_FILE = os.path.join(tmp, 'mode.json')
                 tchost.CMDLINE = os.path.join(tmp, 'cmdline')
                 write(tchost.CMDLINE, 'boot=live tc_desk=3')
-                self.assertEqual(desk_cli.label_text(), 'Desk 3')
+                self.assertEqual(desk_cli.label_text(), 'D3')
                 write(tchost.CMDLINE, 'boot=live tc_slot=A')
                 self.assertEqual(desk_cli.label_text(), '', 'one desk on the PC: no label')
                 write(tchost.MODE_FILE, json.dumps({'mode': 'host'}))

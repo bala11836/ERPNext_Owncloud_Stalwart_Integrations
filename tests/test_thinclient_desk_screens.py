@@ -499,5 +499,110 @@ class Host(unittest.TestCase):
         self.assertIn("cmd in ('bar', 'hint')", (SBIN / 'thinclient-host').read_text(encoding='utf-8'))
 
 
+class DeskLabel(unittest.TestCase):
+    """Owner, 19 December 2026 ("go, iii and iv as proposed"): "D1", "D2", ... left of the page's user icon, only on a
+    PC running two or more desks."""
+
+    def test_the_label_text_and_where_it_shows(self):
+        self.assertEqual(tchost.TEXT_LABEL.format(n=2), 'D2')
+        desk = load('thinclient_desk_label', SBIN / 'thinclient-desk')
+        with tempfile.TemporaryDirectory() as tmp:
+            line = Path(tmp) / 'cmdline'
+            with mock.patch.object(tchost, 'CMDLINE', str(line)), \
+                    mock.patch.object(tchost, 'MODE_FILE', str(Path(tmp) / 'mode.json')):
+                line.write_text('boot=live tc_desk=2 tc_desks=2', encoding='utf-8')
+                self.assertEqual(desk.label_text(), 'D2')
+                line.write_text('boot=live tc_desk=1 tc_desks=1', encoding='utf-8')
+                self.assertEqual(desk.label_text(), '', 'one desk: nothing')
+                line.write_text('boot=live tc_desk=3', encoding='utf-8')
+                self.assertEqual(desk.label_text(), 'D3', 'a host that did not say: it runs two or more')
+
+    def test_the_host_tells_each_desk_how_many_desks_run(self):
+        words = tchost.desk_cmdline('boot=live console=tty1 tc_desks=9', 2, False, 3).split()
+        self.assertIn('tc_desks=3', words)
+        self.assertNotIn('tc_desks=9', words, "the host's own line never decides it")
+        self.assertIn("tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2))",
+                      (SBIN / 'thinclient-host').read_text(encoding='utf-8'))
+
+    def test_the_label_keeps_the_corner_free_for_the_user_icon(self):
+        text = (SBIN / 'thinclient-desk').read_text(encoding='utf-8')
+        self.assertIn("'min_width': tchost.LABEL_RIGHT_GAP_PX", text)
+        self.assertGreater(tchost.LABEL_RIGHT_GAP_PX, 0)
+        self.assertNotIn('"Desk 1"', (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8'))
+
+
+class DeskMinimums(unittest.TestCase):
+    """Owner, 19 December 2026: desks (and the build VM) only with at least 4 processor cores and 2 monitors connected;
+    otherwise the thin client runs directly on the PC."""
+    good = dict(line='boot=live quiet tc_slot=A', own_disk='/dev/sda', internal=True, desktop=False, kvm=True, qemu=True,
+                mem_mb=15800, floor_mb=8 * 1024 * 90 // 100, monitors=3, desks_part='/dev/sda7', free_bytes=None,
+                cores=4, connected=2)
+
+    def test_settings_with_defaults_and_limits(self):
+        host = tcsettings.DEFAULTS['host']
+        self.assertEqual((host['min_cpu_cores'], host['min_monitors']), (4, 2))
+        self.assertEqual(tcsettings.LIMITS['host.min_cpu_cores'], (2, 64))
+        self.assertEqual(tcsettings.LIMITS['host.min_monitors'], (2, 4))
+        self.assertEqual(tcsettings.host_errors(dict(host)), [])
+        for name, bad in (('min_cpu_cores', 1), ('min_cpu_cores', 65), ('min_monitors', 1), ('min_monitors', 5),
+                          ('min_monitors', True), ('min_cpu_cores', '4')):
+            self.assertTrue(tcsettings.host_errors(dict(host, **{name: bad})), (name, bad))
+
+    def test_the_old_pc_runs_the_thin_client_directly(self):
+        cfg = dict(tcsettings.DEFAULTS['host'])
+        self.assertEqual(tchost.decide(cfg, self.good)[0], tchost.HOST)
+        mode, reason, suggest = tchost.decide(cfg, dict(self.good, cores=2, connected=1))
+        self.assertEqual(mode, tchost.NATIVE)
+        self.assertIn('host.min_cpu_cores', reason)
+        self.assertFalse(suggest)
+        mode, reason, _ = tchost.decide(cfg, dict(self.good, connected=1))
+        self.assertEqual(mode, tchost.NATIVE)
+        self.assertIn('host.min_monitors', reason)
+        self.assertEqual(tchost.decide(dict(cfg, min_cpu_cores=2), dict(self.good, cores=2))[0], tchost.HOST)
+        self.assertFalse(tchost.decide(cfg, dict(self.good, internal=False, cores=2))[2],
+                         'a stick on a PC under the minimums: no suggestion to install for desks')
+
+    def test_a_host_that_no_longer_qualifies_keeps_its_desks_disks(self):
+        # TC_DESKS is still there (desks_part): the decision is plain mode, and nothing in plain mode removes it
+        self.assertEqual(tchost.decide(dict(tcsettings.DEFAULTS['host']), dict(self.good, cores=2))[0], tchost.NATIVE)
+        host = (SBIN / 'thinclient-host').read_text(encoding='utf-8')
+        mode = host[host.index('def cmd_mode'):host.index('def cmd_is')]
+        self.assertNotIn('rmtree', mode)
+        self.assertNotIn('unlink(os.path.join(tchost.DESKS_MOUNT', mode)
+
+    def test_cores_not_threads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for cpu, core in enumerate((0, 1, 0, 1)):      # 2 cores, 2 threads each
+                topo = Path(tmp) / f'cpu{cpu}' / 'topology'
+                topo.mkdir(parents=True)
+                (topo / 'core_id').write_text(f'{core}\n', encoding='utf-8')
+                (topo / 'physical_package_id').write_text('0\n', encoding='utf-8')
+            (Path(tmp) / 'cpufreq').mkdir()
+            self.assertEqual(tchost.cpu_cores(tmp), 2)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(tchost, 'threads', return_value=3):
+            self.assertEqual(tchost.cpu_cores(tmp), 3, 'no topology: the thread count')
+
+    def test_connected_monitors(self):
+        self.assertEqual(tchost.connected_monitors([{'connected': True}, {'connected': False}, {'connected': True}]), 2)
+
+    def test_the_build_vm_only_where_desks_could_run(self):
+        tcbuildvm = __import__('tcbuildvm')
+        cfg = dict(tcbuildvm.settings(os.devnull), enabled=True)
+        facts = {'selected': True, 'disk': '/dev/sda', 'internal': True, 'kvm': True, 'qemu': True,
+                 'too_small': '2 processor core(s), under the 4 desks need (host.min_cpu_cores)'}
+        self.assertEqual(tcbuildvm.decide(cfg, facts), (tcbuildvm.REFUSED, facts['too_small']))
+        buildvm = load('thinclient_buildvm_minimums', SBIN / 'thinclient-buildvm')
+        with mock.patch.object(tchost, 'settings', return_value=dict(tcsettings.DEFAULTS['host'])), \
+                mock.patch.object(tchost, 'cpu_cores', return_value=2), \
+                mock.patch.object(tchost, 'outputs', return_value=[{'connected': True}]):
+            self.assertIn('host.min_cpu_cores', buildvm.too_small())
+        with mock.patch.object(tchost, 'settings', return_value=dict(tcsettings.DEFAULTS['host'])), \
+                mock.patch.object(tchost, 'cpu_cores', return_value=4), \
+                mock.patch.object(tchost, 'outputs', return_value=[{'connected': True}, {'connected': True}]):
+            self.assertEqual(buildvm.too_small(), '')
+        unit = (RFS / 'etc/systemd/system/thinclient-buildvm-check.service').read_text(encoding='utf-8')
+        self.assertIn('thinclient-host-mode.service', unit)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -11270,7 +11270,8 @@ check themselves in keep their existing workflows.
 - **Screens (owner's table, 17 December 2026, "agreed, go"; "This PC" added with "The PC joins too"):** the first-start
   page on a stick that could host: "This PC can run more desks. Ask your administrator to install the thin client on
   it."; a host's own first-start and approval pages labelled "This PC"; every desk's screens as today plus "Desk 1"
-  (… "Desk 4") in the top corner; "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep working.
+  (… "Desk 4") in the top corner (replaced 19 December 2026: "D1" … "D4" left of the page's user icon, only with two
+  or more desks; see "the desk label "D1", "D2" left of the user icon"); "Desk 2 is starting…"; "Desk 2 could not start. The other desks keep working.
   Restart the PC, or tell IT."; a monitor plugged in later starts its desk, which shows its first-start page. No other
   text.
 - **How:** the host screen is sway as an unprivileged user showing each desk's QEMU window (GTK display) full screen on
@@ -11964,8 +11965,8 @@ check themselves in keep their existing workflows.
   needed (the BIOS starts the disk from its first sector)." The UEFI line is unchanged.
 - **The support report's `system:` line** says where the start really came from, with the start menu's own check
   (`boot_case`): "running: USB stick, slot A" or "running: installed on this PC's disk (SATA), slot B" (only these
-  two forms, also on a desktop next to another system), followed as before by the boot state with each slot's version (owner: "go, add it to
-  this update"; it said "running stick slot B" on an old PC installed on its SATA disk). Report text only; no tool in
+  two forms, also on a desktop next to another system), followed as before by the boot state with each slot's
+  version (owner: "go, add it to this update"; it said "running stick slot B" on an old PC installed on its SATA disk). Report text only; no tool in
   the repository reads that line.
 - **Where:** guide `docs/guides/thin-clients.md` section 14 (workflow, screens table, code, checklist) and the erase
   screens table; SOP `docs/sop/thin-client-approval.md` section C2 (including removing the service from a server
@@ -11977,4 +11978,33 @@ check themselves in keep their existing workflows.
   `pending_code`, `wait_for_approval`, `cmd_up`, `keep_node_name`), `thinclient-erase-install` (`BIOS_START`),
   `thinclient-stick` (`running_line`, `disk_transport`, `status`); tests `tests/test_thinclient_desk_screens.py`,
   `tests/test_thinclient_host.py`, `tests/test_thinclient_erase.py`, `tests/test_thinclient_start_menu.py`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the desk label "D1", "D2" left of the user icon; desks and the build VM only with 4 cores and 2 monitors — P281, P279 (owner, 19 December 2026)
+
+- **Decision (owner: "go, iii and iv as proposed"):**
+  - **The desk label** is "D1", "D2" (… "D4"), at the top right to the left of the web page's user icon, and only on
+    a PC running two or more desks; with one desk, nothing. Replaces the "Desk N" label of 17 December 2026, which sat
+    in the corner and covered the user icon. The host tells each desk how many desks run (`tc_desks` on its kernel
+    line); the label keeps `tchost.LABEL_RIGHT_GAP_PX` (64 px) free at the right edge for the icon. "This PC" on the
+    host's own pages is unchanged.
+  - **Desks (virtual PCs) run only on a PC with at least 4 processor cores and 2 monitors connected at the start;**
+    otherwise the thin client runs directly on the PC, as before host mode: no virtual PC and no build VM. Why: an old
+    2-core PC with 7.4 GB and one VGA monitor ran one desk as a virtual PC, about 75 s more at every start and a core
+    kept busy. The minimums are settings, `host.min_cpu_cores` (4, 2-64; cores, not threads) and `host.min_monitors`
+    (2, 2-4), checked when saved and again when read.
+  - **A host that no longer qualifies** switches to plain mode at its next start and loses nothing: the PC's own
+    enrolment and node stay (its state is on TC_DATA), TC_DESKS and the desks' disks stay, and nothing is deleted on
+    the server; the desks' nodes simply stop coming online.
+- **Not shown on a screen:** no new text; the reasons go to the journal and the support report.
+- **Not tried on a PC yet:** the 64 px gap is a measure of the user icon's place, to be checked on a real desk in the
+  next test round.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 "Several desks on one PC" (logic, screens table, code)
+  and section 14 "Check PC compatibility" (desks); `integrations/thinclient/README.md` (settings); thin client
+  `tcsettings.py` (`host.min_cpu_cores`, `host.min_monitors`), `tchost.py` (`TEXT_LABEL`, `LABEL_RIGHT_GAP_PX`,
+  `desk_cmdline`, `cpu_cores`, `connected_monitors`, `minimums_met`, `decide`), `thinclient-host` (`facts`,
+  `cmd_mode`, `cmd_desk`), `thinclient-desk` (`desk_total`, `label_text`, `cmd_label`), sway `config`,
+  `tcbuildvm.py` (`decide`), `thinclient-buildvm` (`too_small`), `thinclient-buildvm-check.service`,
+  `thinclient-check-pc` (`MIN_CPU_CORES`, `cpu_cores`, `desk_count`); tests `tests/test_thinclient_desk_screens.py`
+  (`DeskLabel`, `DeskMinimums`), `tests/test_thinclient_host.py`, `tests/test_thinclient_check_pc.py`.
   AI-assisted by Claude Code.

@@ -2162,7 +2162,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   1. The PC is approved once, as before ("This PC" on monitor 1).
   2. Each desk is a thin client of its own. At its first start it takes the PC's enrolment (the company's server)
      from the PC over its channel, so it shows no first-start page (this part of P295 needs no service and stays).
-  3. The desk then shows its own approval page on its own monitor, with its "Desk N" label, until the admin approves it
+  3. The desk then shows its own approval page on its own monitor, with its "D<N>" label (two or more desks), until
+     the admin approves it
      in "Thin clients waiting" (SOP `docs/sop/thin-client-approval.md`, A or B). The page says "This desk needs an
      administrator's approval. Send this code to your administrator." with the code (owner, 19 December 2026: "texts
      fine"; before, a desk showed the stick's wording). While the desk still asks for its keyboard, the line "Then this
@@ -2224,10 +2225,21 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   itself and not an install/erase/remove/reset/new-stick start; started from this PC's own disk (P274's own-device
   lookup; not a stick or USB disk); not the office desktop option next to Windows (its system lives on TC_DATA, which
   a desk VM cannot share safely in this version); virtualization (`/dev/kvm`) and QEMU; memory at least
-  `host.min_memory_gb` as sold (MemTotal at least 90 % of it); graphics that drive at least two monitors at once
+  `host.min_memory_gb` as sold (MemTotal at least 90 % of it); at least `host.min_cpu_cores` processor cores (4;
+  cores, not threads) and at least `host.min_monitors` monitors connected at the start (2) (owner, 19 December 2026,
+  "go, iii and iv as proposed", after an old 2-core PC with 7.4 GB and one VGA monitor ran one desk as a virtual PC:
+  about 75 s more at every start and a core kept busy); graphics that drive at least two monitors at once
   (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
   space on the same GPT disk, never another system's space). Otherwise one desk directly on the PC, as before P281,
   and the reason goes to the journal and the support report.
+- **A host that no longer qualifies** (for example a monitor taken away, or the minimums raised) runs the thin client
+  directly on the PC at its next start: no desk VMs and no build VM. Nothing is deleted: the PC keeps its own
+  enrolment and node (its state is on TC_DATA, not TC_DESKS), TC_DESKS with the desks' disks and marks stays on the
+  disk, and the desks' nodes on the server stay as they are (they simply stop coming online). When the PC qualifies
+  again, the desks start from their kept disks.
+- **The build VM only where desks could run** (owner, 19 December 2026): `thinclient-buildvm check` refuses, with the
+  reason in the journal and the support report, on a PC under `host.min_cpu_cores` or `host.min_monitors`
+  (`tcbuildvm.decide`'s `too_small`, from `tchost.minimums_met`); it runs after `thinclient-host-mode.service`.
 - **Virtualization is given its chance before "no"** (found on the virtual PC, 19 December 2026; `tchost.kvm_present`,
   the one check for `thinclient-host mode` and `thinclient-check-pc`, so the two cannot disagree). The mode is decided
   early in the start, when the processor's kvm module may not have loaded yet: one start ran one desk ("no
@@ -2344,8 +2356,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 | Situation | Text | Choices |
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
-| A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner (the place of the "Desk N" label) | as today |
-| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner | as today |
+| A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner | as today |
+| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus ~~a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner~~ (replaced 19 December 2026, owner: "go, iii and iv as proposed": it covered the page's user icon) a small label "D1" / "D2" (… "D4") at the top right, to the left of the page's user icon, only when the PC runs two or more desks; with one desk, nothing | as today |
 | ~~A desk waits for its key from the PC (P295, 18 December 2026; only with `host.desk_keys: true`)~~ (removed 19 December 2026 with the desks' keys service) | ~~nothing new~~ | |
 | A desk that has not joined shows its approval page (owner, 19 December 2026, "texts fine"; replaces the stick's wording on a desk) | "This desk needs an administrator's approval." "Send this code to your administrator." and the code | the admin approves it once |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
@@ -2403,7 +2415,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
 - First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
 - Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
-  `host.min_memory_gb` (8, 8-64), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
+  `host.min_memory_gb` (8, 8-64), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (2, 2-4; connected at the
+  start), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
   `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
   Bluetooth for a phone sign-in); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
   carries it passes and the value is left out (`tcsettings.RETIRED`). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
@@ -2489,7 +2502,8 @@ multiple desks in the report also. if all goes nice, you let me install in the s
   are fine.
 - **Network:** a Wi-Fi interface (a card with a working driver), or a cable in a wired card. A wired card that is off is
   switched on for up to 6 seconds to see the cable, then off again; no address is taken.
-- **Desks:** P281's rules: virtualization on, at least 8 GB as sold, the monitors the graphics drive at once,
+- **Desks:** P281's rules: virtualization on, at least 8 GB as sold, at least 4 processor cores (19 December 2026;
+  the 2 monitors connected are checked at each start, not here), the monitors the graphics drive at once,
   `host.desks_max`'s default (2) and the cap of 4; else 1. Virtualization the processor has but the firmware switched
   off adds, on every result screen, "Virtualization is switched off in this PC's BIOS. Switch it on to run more than one
   desk." (owner, 18 December 2026: "the user should be guided to switch on virtualization in bios if its set to off";

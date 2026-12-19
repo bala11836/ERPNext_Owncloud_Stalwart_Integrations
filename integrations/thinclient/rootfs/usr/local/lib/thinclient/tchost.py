@@ -135,7 +135,10 @@ TABLE = 'thinclient_host'
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
 TEXT_STARTING = 'Desk {n} is starting…'
 TEXT_FAILED = 'Desk {n} could not start. The other desks keep working. Restart the PC, or tell IT.'
-TEXT_LABEL = 'Desk {n}'
+# Owner, 19 December 2026 ("go, iii and iv as proposed"): "D1", "D2", ... to the left of the web page's user icon in the
+# top-right corner (the "Desk N" label of 17 December covered it), only on a PC running two or more desks.
+TEXT_LABEL = 'D{n}'
+LABEL_RIGHT_GAP_PX = 64   # room kept free at the right edge for the page's user icon (the label sits left of it)
 TEXT_SUGGEST = 'This PC can run more desks. Ask your administrator to install the thin client on it.'
 TEXT_THIS_PC = 'This PC'   # owner, 17 December 2026: the host's own first-start and approval pages carry this label
 # Binding a keyboard to a desk by a key press (owner, 18 December 2026; decision log "P281 keyboards by key press").
@@ -163,7 +166,7 @@ INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
 # Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
 HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
                   'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
-                  'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
+                  'tc_desks', 'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
 
 
 # ---------- the settings ----------
@@ -242,6 +245,45 @@ def memory_mb(meminfo=MEMINFO):
     except (OSError, ValueError, IndexError):
         pass
     return 0
+
+
+SYS_CPU = os.environ.get('THINCLIENT_SYS_CPU', '/sys/devices/system/cpu')
+
+
+def cpu_cores(sys_cpu=None):
+    """The processor's cores (not threads: a 2-core processor with Hyper-Threading has 2), as the kernel's topology
+    lists them for the online processors; the thread count when the topology cannot be read."""
+    base = sys_cpu or SYS_CPU
+    cores = set()
+    try:
+        names = os.listdir(base)
+    except OSError:
+        names = []
+    for name in names:
+        if not re.fullmatch(r'cpu\d+', name):
+            continue
+        topo = os.path.join(base, name, 'topology')
+        package, core = _read(os.path.join(topo, 'physical_package_id')), _read(os.path.join(topo, 'core_id'))
+        if core.lstrip('-').isdigit():
+            cores.add((package, core))
+    return len(cores) or threads()
+
+
+def connected_monitors(found):
+    """How many monitors are connected now (outputs())."""
+    return sum(1 for o in found if o.get('connected'))
+
+
+def minimums_met(cfg, cores, monitors):
+    """(True, '') when the PC has host.min_cpu_cores cores and host.min_monitors monitors connected (owner,
+    19 December 2026); else (False, why). Desk VMs and the build VM run only then."""
+    if cores < cfg['min_cpu_cores']:
+        return False, (f"{cores} processor core(s), under the {cfg['min_cpu_cores']} desks need "
+                       '(host.min_cpu_cores)')
+    if monitors < cfg['min_monitors']:
+        return False, (f"{monitors} monitor(s) connected at the start, under the {cfg['min_monitors']} desks need "
+                       '(host.min_monitors)')
+    return True, ''
 
 
 def threads():
@@ -452,15 +494,19 @@ def decide(cfg, facts):
     """(mode, reason, suggest_install). mode: NATIVE (one desk directly on the PC, as before P281), HOST (desk VMs) or
     DESK (this is a desk VM). facts: 'line' (the kernel command line), 'own_disk', 'internal', 'desktop' (the office
     desktop option), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'monitors' (capacity), 'desks_part' (TC_DESKS or ''),
-    'free_bytes' (largest free space on the disk, None: no GPT)."""
+    'free_bytes' (largest free space on the disk, None: no GPT), 'cores' (cpu_cores), 'connected' (monitors connected,
+    connected_monitors). Owner, 19 December 2026: desks only with host.min_cpu_cores cores and host.min_monitors
+    monitors connected; otherwise the thin client runs directly on the PC (a host that no longer qualifies does so at
+    its next start, keeping its own enrolment and node)."""
     line = facts.get('line', '')
     if cmdline_value(line, 'tc_desk') is not None:
         return DESK, 'this is a desk VM (tc_desk on the kernel line)', False
     mode = cmdline_value(line, 'tc_mode')
     if mode:
         return NATIVE, f'a {mode} start: no desks', False
+    enough, why_not = minimums_met(cfg, facts.get('cores', 0), facts.get('connected', 0))
     could = (facts.get('kvm') and facts.get('qemu') and facts.get('mem_mb', 0) >= facts.get('floor_mb', 1 << 62)
-             and facts.get('monitors', 0) >= 2)
+             and facts.get('monitors', 0) >= 2 and enough)
     if not cfg['enabled']:
         return NATIVE, 'switched off (host.enabled is false)', False
     if not facts.get('own_disk'):
@@ -475,6 +521,8 @@ def decide(cfg, facts):
         return NATIVE, 'no virtualization on this PC (/dev/kvm is missing: VT-x/AMD-V off in the firmware, or none)', False
     if not facts.get('qemu'):
         return NATIVE, 'QEMU is not in this image', False
+    if not enough:
+        return NATIVE, why_not, False
     if facts.get('mem_mb', 0) < facts.get('floor_mb', 1 << 62):
         return NATIVE, (f"{facts.get('mem_mb', 0)} MiB of memory, under the {cfg['min_memory_gb']} GB a host needs "
                         '(host.min_memory_gb)'), False
@@ -563,13 +611,14 @@ def desk_ids(secret, desk):
 
 # ---------- the desk VM ----------
 
-def desk_cmdline(host_line, desk, gl):
+def desk_cmdline(host_line, desk, gl, desks=2):
     """The desk's kernel line: the host's own options (console, locale and the like) without what names how the host
-    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N. The
-    desk enrols by itself, with its own approval code."""
+    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N and
+    tc_desks how many desks the PC runs (its label shows only with two or more). The desk enrols by itself, with its
+    own approval code."""
     keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
     return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
-                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'])
+                            f'tc_desk={desk}', f'tc_desks={desks}', f'tc_desk_gl={1 if gl else 0}'])
 
 
 def gl_available(dev_dri=DEV_DRI, test=False):

@@ -306,12 +306,19 @@ def serve_ask(listener, bt):
         conn.close()
 
 
+def desk_total():
+    """How many desks the PC runs (tc_desks on the kernel line; 2 when an older host did not say)."""
+    value = tchost.cmdline_value(tchost.cmdline(), 'tc_desks')
+    return int(value) if value and value.isdigit() else 2
+
+
 def label_text():
-    """The agreed label (owner, 17 December 2026): "Desk N" in desk VM N; "This PC" on a PC that is a host (its kiosk
-    runs only while it shows its own first-start or approval page); none on a PC with one desk."""
+    """The agreed label: "D1", "D2", ... in desk VM N when the PC runs two or more desks (owner, 19 December 2026; it was
+    "Desk N", 17 December); "This PC" on a PC that is a host (its kiosk runs only while it shows its own first-start or
+    approval page); none on a PC with one desk."""
     desk = desk_number()
     if desk:
-        return tchost.TEXT_LABEL.format(n=desk)
+        return tchost.TEXT_LABEL.format(n=desk) if desk_total() >= 2 else ''
     if (tchost.read_json(tchost.MODE_FILE, {}) or {}).get('mode') == tchost.HOST:
         return tchost.TEXT_THIS_PC
     return ''
@@ -323,6 +330,10 @@ def cmd_label():
     print('[', flush=True)
     block = [] if not text else [{'full_text': ' ' + text + ' ', 'color': '#ffffff', 'background': '#1f2937cc',
                                   'separator': False, 'separator_block_width': 0}]
+    if text and desk_number():
+        # owner, 19 December 2026: the desk label sits to the left of the page's user icon, which keeps the corner
+        block.append({'full_text': ' ', 'min_width': tchost.LABEL_RIGHT_GAP_PX, 'separator': False,
+                      'separator_block_width': 0})
     print(json.dumps(block) + ',', flush=True)
     while True:
         time.sleep(3600)

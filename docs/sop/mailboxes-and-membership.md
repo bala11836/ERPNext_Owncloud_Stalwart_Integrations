@@ -37,7 +37,10 @@ mail meant for others, so the steps are written here.
 1. On the owner's word only; note who asked, which mailbox, which right (member, send-as).
 2. On the mail server, add the person to the mailbox's group, and give send-as only if the owner said so.
 3. For a person who signs in to Mail for the first time, set their signed mailbox claim in the sign-in service, so
-   the webmail and the phone app open the right account.
+   the webmail and the phone app open the right account. When their mail login is not their own address, add the
+   same pair to the ERP's private site config `cloud_mail_logins`: the Desk and the phone app decide "has a mailbox"
+   from it (P294), and a person the ERP does not know there is shown "You don't have a mailbox yet. Ask your
+   administrator." in Mail.
 4. **Never give a person a password, an app password or an API key on a mailbox**: people sign in only through the
    sign-in service, in our own clients (owner, 29 November 2026, P18).
 5. Check: the person sees the mailbox in the webmail, and the phone app lists every mailbox they reach.
@@ -56,6 +59,12 @@ The mailbox, its members and send-as rights, who asked and when: in the private 
 - **Someone reads a mailbox they should not:** remove them at once and tell the owner; the archive reader's log and
   the mail server's sign-in log show what was opened.
 - **A person asks for a mail app on another device:** refused; only our webmail and our phone app can sign in.
+- **A person with a mailbox sees "You don't have a mailbox yet. Ask your administrator." in the Desk's Mail:** the ERP
+  does not know their mail login: check step 3 (`cloud_mail_logins` and the sign-in service's claim give the same
+  login), then wait up to ten minutes (the ERP keeps the mail server's account list that long).
+- **A person without a mailbox reaches the sign-in service's error page from Mail:** the ERP thinks they have one
+  (their own address is a mail account, or `cloud_mail_logins` lists them), or the site has no account-listing login
+  (`cloud_mail_alerts`); bring the two lists together as in step 3.
 
 ## Decisions behind this SOP
 

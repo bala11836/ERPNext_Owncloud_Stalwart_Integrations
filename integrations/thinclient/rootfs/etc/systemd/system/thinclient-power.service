@@ -7,6 +7,9 @@ Description=Thin client monitor off and power-off when idle
 After=thinclient-settings.service thinclient-profile-ctl.service
 
 [Service]
+# P281: on a host, each desk VM runs its own (an idle desk powers itself off; the host powers the PC off when every
+# desk is asleep).
+ExecCondition=/usr/local/sbin/thinclient-host is-native
 ExecStart=/usr/local/sbin/thinclient-power serve
 Restart=always
 RestartSec=5

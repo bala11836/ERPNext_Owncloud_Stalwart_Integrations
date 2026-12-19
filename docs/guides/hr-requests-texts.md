@@ -149,7 +149,7 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | Withdrawn by someone who did not ask | Only the HR person who asked for this can withdraw it. If you decide it, reject it instead. | `not_allowed` |
 | An HR user with no Employee record asks for or decides a day off or an attendance request (phone, Desk) | Your user has no employee record. Ask HR. | `no_employee` |
 | ... whose Employee record's link was set by someone neither the HR Head nor the admin, or by themselves (a Shift Assignment's decider too) | Your employee record's link must be set by the HR Head or the admin. | `link_untrusted` |
-| A change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users or departments is switched off. Ask the admin to switch it on again. (phone: "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again.") | `history_off` |
+| A change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users, departments or requests is switched off. Ask the admin to switch it on again. (phone: "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again.") | `history_off` |
 | "Made on the phone by" set or changed other than by the phone's make (w) | Who made this request on the phone is set by the phone only and never changed. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |
 | Changed meanwhile | This changed meanwhile. Read it again. | `changed` |
@@ -206,7 +206,7 @@ agreement of their wording.
 | ... by one who changed who approves for the person (a) (w) | You changed who approves for this person, so another person decides this request. | Frappe's OK |
 | ... by someone with no Employee record linked to their user | Your user has no employee record. Ask HR. | Frappe's OK |
 | ... by someone whose record's link does not count (a Shift Assignment too) | Your employee record's link must be set by the HR Head or the admin. | Frappe's OK |
-| ... while a change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users or departments is switched off. Ask the admin to switch it on again. | Frappe's OK |
+| ... while a change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users, departments or requests is switched off. Ask the admin to switch it on again. | Frappe's OK |
 | Someone deletes a day off for holiday work or an attendance request (w) | A request is kept. Withdraw it instead. | Frappe's OK |
 | Someone sets or changes "Made on the phone by" (w) | Who made this request on the phone is set by the phone only and never changed. | Frappe's OK |
 | Someone else changes what a waiting request asks for | Only the person who made this request changes what it asks for. Approve or reject it as it is. | Frappe's OK |

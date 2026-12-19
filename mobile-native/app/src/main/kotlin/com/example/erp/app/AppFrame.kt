@@ -649,7 +649,10 @@ fun AppFrame(
         val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
-        facesRead = Reading(true, (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) })
+        val work = (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) }
+        // b120 with b128: without a connection the faces last read stay, so the Inbox number kept as last read keeps them.
+        val noConnection = (read as? Part.Missing)?.why == com.example.erp.core.Why.NO_CONNECTION
+        if (work != null || !noConnection || facesRead.value == null) facesRead = Reading(true, work)
     }
     // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
     LaunchedEffect(inboxRead, facesRead) {

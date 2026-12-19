@@ -1,5 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -73,6 +76,12 @@ class FacesInInboxTest {
     }
     private val none = Transport { _, _, _ -> Reply.NoConnection("test") }
 
+    /** b120 with b128: the connection, and the arrivals the frame is told of. */
+    @Volatile
+    private var connected = true
+    private var changed by mutableStateOf(0)
+    private val online = Transport { method, args, id -> if (connected) reader.call(method, args, id) else Reply.NoConnection("test") }
+
     private fun frame(goTo: Place? = null, goItem: InboxJump? = null) {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
@@ -115,6 +124,44 @@ class FacesInInboxTest {
         assertTrue("48 dp", row.fetchSemanticsNode().size.height >= with(row.fetchSemanticsNode().layoutInfo.density) { 48.dp.toPx() } - 1)
         row.performClick()
         waitFor("Registrations to confirm")
+    }
+
+    /**
+     * The owner's b120 joined with b128 (merge of main into P290): the bar's Inbox number counts the faces to check, and
+     * without a connection that same number stays, said "as last read"; with the connection back it is live again.
+     */
+    @Test
+    fun offlineWithFacesWaitingTheBarKeepsTheNumberWithTheFacesAsLastRead() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        Safe.wipe(app)
+        Session.open(ByteArray(32) { 7 })
+        try {
+            // As the app: Inbox reads through the kept copies, Faces to check reads live (MainActivity).
+            val kept = KeptCopies(app, { "pm@example.com" }, { 1 }, { true }, { false }, { System.currentTimeMillis() }).around(online)
+            compose.setContent {
+                ErpTheme(Palettes.LIGHT) {
+                    AppFrame(
+                        FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                            attendance = ServerAttendance(kept, none, Tracer()), inbox = ServerInbox(kept, none, Tracer()) { null }, faceChecks = ServerFaceChecks(online, none, Tracer())),
+                        { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
+                    )
+                }
+            }
+            fun inbox(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            // Live: 1 attendance approval + 1 face to confirm + 2 team photos.
+            inbox("Inbox: 4")
+            connected = false
+            compose.runOnUiThread { changed += 1 }
+            inbox("Inbox: 4, as last read")
+            connected = true
+            compose.runOnUiThread { changed += 1 }
+            inbox("Inbox: 4")
+        } finally {
+            connected = true
+            Session.lock()
+            Safe.wipe(app)
+            APP_LANES.clear()
+        }
     }
 
     @Test

@@ -4,6 +4,8 @@ and both are refused with `not_available` when the feature switch `phone_app` is
 - `report_crash(report)`: one crash report, with no personal data (see `crash_rules.py` for the fields).
 - `cockpit_cards()`: which of ERPNext's Number Cards this person sees on Cockpit, with what the phone sends to
   ERPNext's own call to read each figure as the person. It computes no figure.
+- `app_home(versions)`: the phone's home in one answer (Cockpit's cards with their counts, the Inbox, the unread
+  notices), only the parts that changed since the versions the phone holds (`home.py`).
 - The mobile number check by reverse SMS (P184; `number_check.py`): `number_check_start`, `number_check_status`
   for the person; `number_checks_pending`, `number_check_in_person` for the project manager's in-person fallback;
   `number_check_receive`, `number_check_receiver_beat` for a receiver's phone (designated by the admin);
@@ -30,6 +32,19 @@ def cockpit_cards():
     crash.require_feature()
     return cockpit.cards(crash.require_user())
 
+
+
+@frappe.whitelist(methods=['GET', 'POST'])
+def app_home(versions=None):
+    """The phone's home in one answer, for the signed-in person (home.py): {cockpit, inbox, alerts, ttl_s}. `cockpit`
+    is `cockpit_cards`' answer, each card without `money` read by `get_result` also carrying its count as `value`
+    (null: unreadable); `inbox` is `notifications.api.waiting`'s answer; `alerts` is {unread}, the person's unread
+    notices in the bell. Each part carries its `version`. `versions` (a JSON object of part to version, optional):
+    a part whose version is the same comes back as {unchanged: true, version}. Kept up to `ttl_s` seconds and
+    dropped when something it shows changes. Refusals: not_available, not_signed_in."""
+    from erpnext_drive_integrations.phone_app import home
+    crash.require_feature()
+    return home.answer(crash.require_user(), versions)
 
 # The mobile number check by reverse SMS (P184; owner, 4 December 2026): see number_check.py.
 @frappe.whitelist(methods=['POST'])

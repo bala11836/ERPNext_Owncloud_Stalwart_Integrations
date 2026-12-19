@@ -114,12 +114,24 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   (late save); an approved leave is cancelled by the leave approver or HR. Own check-ins are read by month and the
   team sheet in pages of 500, so nothing needs the web because of a size limit.
 
+- **The home in one answer** (P297, 19 December 2026): on opening, and when the server says its home changed, the
+  app asks `app_home` once instead of Cockpit's cards, each count, the Inbox and the bell separately. Every part
+  comes from the call the app used before, run as the person, so the business system's permissions decide as
+  before; a card with an amount carries no figure there (the app reads it itself). The answer is kept per person in
+  the system's own cache for at most 60 seconds and dropped at once when something it shows changes: a decision
+  waiting or closed (the notification service), a bell notice, or any change to a document type Cockpit's default
+  cards count (then for everyone). The app sends the versions it holds and gets back only the parts that changed.
+  When a person's home is dropped, their phone gets a data message `home_changed` that carries nothing else, at
+  most one every 10 seconds; a change that drops everyone's home sends none. Cards the admin adds for other
+  document types are at most 60 seconds old. The locked phone may ask `app_home` with its send-only token.
+
 ## 5. In the code
 
 - **Server:** `custom_hr/api.py` (`bootstrap`), `custom_hr/contract.py` (the fingerprint, tested by
   `tests/test_mobile_contract.py`), `custom_hr/handshake.py` (version and clock), `custom_hr/request_log.py`
   (`once`, `request_status`), `custom_hr/face_phone.py` (attestation, the face part), `portal/native_app.py` and
-  `portal/mobile.py` (the OAuth client, the app link, the token gate), `mobile_push/` (alerts).
+  `portal/mobile.py` (the OAuth client, the app link, the token gate), `mobile_push/` (alerts), `phone_app/home.py`
+  (`app_home`, tested by `tests/test_app_home.py`).
 - **Calls the app makes:** `bootstrap`, `request_status`, the field attendance calls, `face_phone_challenge`,
   `face_phone_register`, `face_phone_status`, `face_download`, `face_sync`, `face_reregistration_request`,
   `face_standing`, `face_addon_manifest`, `face_addon_file`, `leave_apply`, `leave_cancel`, `my_leave`, the team tasks

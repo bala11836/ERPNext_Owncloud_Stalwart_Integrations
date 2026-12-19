@@ -4,6 +4,25 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
+
+- **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers
+  Cockpit's cards with their counts, the Inbox (`waiting`) and the bell's unread count in one answer, each part
+  with a version; the phone sends the versions it holds and gets only the changed parts. The answer is kept per
+  person in the system's own cache for at most 60 seconds and dropped at once by the changes that feed it (the
+  notification service's records for their people, a bell notice for its person, the default cards' document types
+  for everyone). A drop for named people sends their phones a data message `home_changed` with no other field, at
+  most once per person every 10 seconds; a drop for everyone sends none. A card with an amount carries no figure
+  here, so no amount is kept in the cache. The send-only token may call it, so the locked phone refreshes in the
+  background. Additive: the contract adds a call, older apps keep working, no minimum raised.
+- **Why:** the app asked 4 to 6 calls on opening, each through the sign-in chain, and could take many seconds on a
+  busy server or a weak signal; one cached answer and a message when it changes make the app current when opened.
+  Every part is the call the app already used, run as the person, so no new permission logic exists and no business
+  data leaves the business system.
+- **Where:** `phone_app/home.py`, `phone_app/api.py`, `phone_app/hooks.py`, `notifications/service.py`,
+  `custom_hr/send_token.py`, `custom_hr/contract.py`; guide [phone app](guides/phone-app.md) ("The home in one
+  answer"); tests `tests/test_app_home.py`.
+
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
 - **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous

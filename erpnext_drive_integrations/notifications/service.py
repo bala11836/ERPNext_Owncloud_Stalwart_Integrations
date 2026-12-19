@@ -66,7 +66,7 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
     when the thing leaves it, and two notices about the same thing are told apart by it. text: for `inform` only,
     the sentence the person reads in the Inbox, kept on the record as `subject`; a decision or work never carries
     a text. The person whose action caused the message gets none. Returns the names of the records made."""
-    now, made, waits = frappe.utils.now_datetime(), [], rules.waits(kind)
+    now, made, waits, homes = frappe.utils.now_datetime(), [], rules.waits(kind), []
     for user in sorted({u for u in users if u and u not in ('Guest', 'Administrator', frappe.session.user)}):
         key = rules.record_key(kind, doctype, name, user)
         again = {'open_key': key} if waits else {'record_key': key, 'state': state or ''}
@@ -80,11 +80,19 @@ def notify(users, kind, doctype, name, reason=None, state=None, site=None, deadl
                 state=state or '', site=site, waiting_since=now, deadline=deadline, record_key=key,
                 open_key=key if waits else None, resolved_at=None if waits else now, **told)).insert(
                     ignore_permissions=True).name)
+            homes.append(user)
         except frappe.UniqueValidationError:
             continue  # the same event arrived twice at the same moment; the other one sends it
     if made and waits:
         frappe.enqueue(JOB + 'deliver', queue='short', enqueue_after_commit=True, records=made)
+        _home_changed(homes)
     return made
+
+
+def _home_changed(users):
+    """The phone app's home shows what waits (phone_app/home.py): these people's kept answers are dropped."""
+    from erpnext_drive_integrations.phone_app import home
+    home.changed(users)
 
 
 def deliver(records, text=None):
@@ -171,6 +179,8 @@ def _close(rows, doctype, name):
     now = frappe.utils.now_datetime()
     for row in rows:
         frappe.db.set_value(RECORD, row.name, {'resolved_at': now, 'open_key': None}, update_modified=False)
+    if rows:
+        _home_changed([row.user for row in rows])
     phones = [row.user for row in rows if row.channel == rules.PHONE]
     sender = phones and _sender()
     if sender:
@@ -192,6 +202,7 @@ def forget(user):
     now = frappe.utils.now_datetime()
     for name in frappe.get_all(RECORD, filters=_open(user=user), pluck='name'):
         frappe.db.set_value(RECORD, name, {'resolved_at': now, 'open_key': None}, update_modified=False)
+    _home_changed([user])
 
 
 def state_now(doctype, name):

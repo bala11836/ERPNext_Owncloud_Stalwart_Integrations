@@ -17,3 +17,13 @@ after_migrate = ["erpnext_drive_integrations.phone_app.cockpit.ensure_default_ca
 website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'},
                        # P184: the vendor's number check page (open; calls phone_app/vendor_check.py).
                        {'from_route': '/verify-my-number', 'to_route': 'verify_my_number'}]
+# P297: the app home (phone_app/home.py): a change that feeds a person's home drops the kept answer. The notification
+# service's own records call `home.changed` where it writes them (it writes some without saving a document).
+# Cockpit's default cards' document types (home.COUNTED) drop every home; a bell notice its person's.
+from erpnext_drive_integrations.phone_app.cockpit_rules import DEFAULT_CARDS as _CARDS  # noqa: E402
+
+_home = "erpnext_drive_integrations.phone_app.home."
+doc_events = {doctype: {event: _home + "on_counted" for event in (
+    "on_update", "on_update_after_submit", "on_cancel", "on_trash")} for doctype in sorted(
+        {card["document_type"] for card in _CARDS})}
+doc_events["Notification Log"] = {"after_insert": _home + "on_bell"}

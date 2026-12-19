@@ -2101,6 +2101,13 @@ contract fingerprint:
   `frappe.client`, and the phone calls it with GET. Other skip reasons: `report_card`, `dynamic_filters`,
   `filters_invalid`, `no_method`, `no_card`, `no_doctype`. `money` marks a figure with a currency; alerts, the locked screen and the stored
   copy carry no amounts.
+- `erpnext_drive_integrations.phone_app.api.app_home` (GET or POST; P297; also with the send-only token): the
+  phone's home in one answer, `{cockpit, inbox, alerts, ttl_s}`. `cockpit` is `cockpit_cards`' answer, each
+  `get_result` card without `money` with its count as `value` (null: unreadable); `inbox` is `waiting`'s answer;
+  `alerts` is `{unread}` (the bell's unread notices). Each part has a `version`; with `versions` (a JSON object of
+  part to version) an unchanged part answers `{unchanged: true, version}`. Kept up to `ttl_s` seconds, dropped when
+  something it shows changes; the phone then gets the data message `home_changed` (no other field). Codes:
+  `not_available`, `not_signed_in`.
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 

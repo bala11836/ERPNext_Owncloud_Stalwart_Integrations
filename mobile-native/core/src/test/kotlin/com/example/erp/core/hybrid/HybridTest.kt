@@ -420,28 +420,26 @@ class HybridTest {
     }
 
     /**
-     * b135 (K16c, live test 18 Dec): the answer always carries the user member (4: {id}) with the enrolment's user.id,
-     * also when the allowList has exactly one entry (CTAP2 lets an authenticator leave it out then; we never do), and
-     * never a name or displayName. The other members stay 1 credential, 2 authData, 3 signature.
+     * b135 (K16c, live test 18 Dec): `signInAnswer` always writes the user member (4: {id}) with the signed key's
+     * userHandle, and never a name or displayName; the other members stay 1 credential, 2 authData, 3 signature.
+     * Which key is signed for an allowList (one entry or several) is decided earlier, in `Ctap.sign` / `AppKey`, so this
+     * proves only that no answer leaves the phone without the handle, whatever the allowList was.
      */
     @Test
     fun theSignInAnswerAlwaysCarriesTheUserId() {
+        val id = ByteArray(16) { 4 }
         val handle = ByteArray(16) { 7 }
-        for (allowed in listOf(1, 3)) {
-            val ids = List(allowed) { n -> ByteArray(16) { n.toByte() } }
-            val id = ids.first()
-            val answer = Hybrid.signInAnswer(Asserted(id, null, ByteArray(37) { 1 }, byteArrayOf(9, 9), handle))
-            assertEquals(Hybrid.STATUS_OK, answer[0].toInt())
-            val map = CborIn.decode(answer.copyOfRange(1, answer.size)) as Map<*, *>
-            assertEquals(listOf(1L, 2L, 3L, 4L), map.keys.toList())
-            assertEquals(mapOf("id" to id, "type" to "public-key").keys, (map[1L] as Map<*, *>).keys)
-            assertArrayEquals(id, (map[1L] as Map<*, *>)["id"] as ByteArray)
-            assertEquals(37, (map[2L] as ByteArray).size)
-            assertArrayEquals(byteArrayOf(9, 9), map[3L] as ByteArray)
-            val user = map[4L] as Map<*, *>
-            assertEquals(setOf("id"), user.keys)
-            assertArrayEquals(handle, user["id"] as ByteArray)
-        }
+        val answer = Hybrid.signInAnswer(Asserted(id, null, ByteArray(37) { 1 }, byteArrayOf(9, 9), handle))
+        assertEquals(Hybrid.STATUS_OK, answer[0].toInt())
+        val map = CborIn.decode(answer.copyOfRange(1, answer.size)) as Map<*, *>
+        assertEquals(listOf(1L, 2L, 3L, 4L), map.keys.toList())
+        assertEquals(setOf("id", "type"), (map[1L] as Map<*, *>).keys)
+        assertArrayEquals(id, (map[1L] as Map<*, *>)["id"] as ByteArray)
+        assertEquals(37, (map[2L] as ByteArray).size)
+        assertArrayEquals(byteArrayOf(9, 9), map[3L] as ByteArray)
+        val user = map[4L] as Map<*, *>
+        assertEquals(setOf("id"), user.keys)
+        assertArrayEquals(handle, user["id"] as ByteArray)
     }
 
     @Test(timeout = 30_000)

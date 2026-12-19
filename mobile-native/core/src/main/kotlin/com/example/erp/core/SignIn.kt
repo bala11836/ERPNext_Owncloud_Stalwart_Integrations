@@ -386,6 +386,11 @@ object SignIn {
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
         "e364eb40225b",
+        // 17 Dec 2026, P299 on the owner's main 462bbf62 (additive): 3048e22cb2b4 (70f315748538 after the P293-to-P299 renumber, 19 Dec) on the owner's main with P284 (4eb884e227ec, also kept), every phone alert carries `alert_id`; retries,
+        // a day's life for approval alerts, the push queue (server only). Carries everything of ca1b57b0b8a3.
+        "4eb884e227ec", "3048e22cb2b4", "70f315748538",
+        // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
+        "b00727192a23",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

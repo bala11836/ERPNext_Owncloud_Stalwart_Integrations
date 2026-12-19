@@ -437,6 +437,22 @@ class CasesTest(unittest.TestCase):
             run.run_case('addon-off')
         self.assertIn('\taddon-off\tnot run\tno test add-on', Path(run.results).read_text())
 
+    def test_a_cases_disks_go_when_it_ends(self):
+        run = self.run_with()
+        disks = os.path.join(run.work, 'disks')
+        os.makedirs(disks)
+        names = ['base-tc-new.qcow2', 'early-stick-uefi-disk.img', 'early-stick-uefi-extra.img',
+                 'stick-early-stick-uefi.qcow2', 'early-stick-bios-extra.img', 'q3-nokey-disk-disk.qcow2']
+        for n in names:
+            Path(disks, n).write_bytes(b'x')
+        self.assertEqual(run.drop_disks('early-stick-uefi'), ['early-stick-uefi-disk.img', 'early-stick-uefi-extra.img',
+                                                              'stick-early-stick-uefi.qcow2'])
+        self.assertEqual(run.drop_disks('nokey-disk'), [])
+        self.assertEqual(sorted(os.listdir(disks)), ['base-tc-new.qcow2', 'early-stick-bios-extra.img',
+                                                     'q3-nokey-disk-disk.qcow2'])
+        run.cfg['TC_KEEP_DISKS'] = '1'
+        self.assertEqual(run.drop_disks('early-stick-bios'), [])
+
     def test_release_unchanged(self):
         sys.path.insert(0, str(MODULE))
         import release_scan

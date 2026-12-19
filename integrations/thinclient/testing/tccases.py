@@ -278,9 +278,25 @@ class Run:
             with open(os.path.join(self.work, f'{name}.trace'), 'w') as f:
                 f.write(traceback.format_exc())
             status = 'error'
+        self.drop_disks(name)
         secs = round(time.monotonic() - t0)
         self.timings.append((name, secs, status))
         self.say(name, f'took {secs} s')
+
+    def drop_disks(self, name):
+        """A case's own throwaway disks go as soon as it ends (not at the end of the round): a written stick or an
+        install takes gigabytes, and the round must stay under the machine's disk limit. The primed disk the other
+        cases are made over (base-tc-new) stays. TC_KEEP_DISKS=1 keeps them all."""
+        if self.cfg.get('TC_KEEP_DISKS') == '1':
+            return []
+        disks = os.path.join(self.work, 'disks')
+        gone = []
+        for f in sorted(os.listdir(disks)) if os.path.isdir(disks) else []:
+            if f.startswith(f'{name}-') or f == f'stick-{name}.qcow2' or f.startswith(f'stick-{name}-'):
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(disks, f))
+                    gone.append(f)
+        return gone
 
     def run_cases(self, names, parallel=None):
         parallel = parallel or int(self.cfg['TC_PLACES'])

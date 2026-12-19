@@ -31,7 +31,10 @@ through sender-only service accounts. Every message is kept in an archive.
    locale texts and the source patches, and ships the modified source as the AGPL asks. The webmail's sign-in
    settings are rendered into the stack.
 5. **Mailboxes.** For each person, set the signed mailbox claim and the native group membership deliberately. Being
-   in the application group in the sign-in service does not by itself give a mailbox or send-as rights.
+   in the application group in the sign-in service does not by itself give a mailbox or send-as rights. The
+   `office_mail` scope mapping (`deployment/scope-mappings.example.json`) refuses a signed-in person without a
+   mailbox and returns nothing for the anonymous evaluation the sign-in service makes at the discovery address, so
+   only real refusals are logged (owner, 18 December 2026).
 6. **Senders.** Run `integrations/mail/smtp_senders.py --profile <private> --output <private>`. It makes one
    service account each for the ERP and for the sign-in service: authenticate and send only, a member of the shared
    `noreply` mailbox, its app password limited to the listed source networks. In the ERP's Email Account use the

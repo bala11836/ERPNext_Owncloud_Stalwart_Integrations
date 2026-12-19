@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
+  user the sign-in service evaluates at the discovery address, as the `chat` mapping does since the same day; a
+  signed-in person without a mailbox is still refused.
+- **Why:** that hourly evaluation logged a mapping error each time (42 in two days on the live service), so real
+  refusals were hard to see.
+- **Where:** `deployment/scope-mappings.example.json`; guide [mail](guides/mail.md) (step 5); register AUTHENTIK-14.
+
+### Mail in the Desk says "You don't have a mailbox yet. Ask your administrator."; chat's discovery logs no error (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** (1) a person the ERP knows has no mailbox who opens Mail in the Desk
+  sees "You don't have a mailbox yet. Ask your administrator." (exact text agreed by the owner) and webmail is not
+  loaded; with a mailbox, or when the ERP cannot tell, Mail opens webmail as before. "Has a mailbox" is the ERP's
+  own answer (`custom_hr/mail_reach.reach`, the phone app's `has_mailbox`). (2) The sign-in service's `chat` scope
+  mapping returns no claim for the anonymous user it evaluates at the discovery address, and still refuses a
+  signed-in person without a chat name.
+- **Why:** (1) mailboxes are shared and assigned one by one, and the sign-in service refuses everyone else's mail
+  sign-in by design; people without a mailbox who opened Mail ended on the sign-in service's error page. The ERP
+  cannot read the sign-in service's own table (a hand-written dict in the `office_mail` mapping), so the two can
+  disagree; the guide says how. Reading the sign-in service's answer from the ERP would need a new permission for
+  the ERP's account there, a separate decision. (2) The sign-in service lists each provider's claims for its
+  discovery address by evaluating the scope mappings for guardian's anonymous user; the chat mapping raised for it
+  every hour, which logged a mapping error each time and hid real errors.
+- **Where:** `portal/no_mailbox.py`, `www/no_mailbox.html` / `.py`, `www/place_holder.py`,
+  `custom_hr/mail_reach.py`; `deployment/scope-mappings.example.json`; guides
+  [Desk](guides/desk-portal.md) ("Mail for a person without a mailbox") and [chat](guides/chat.md); tests
+  `tests/test_desk_no_mailbox.py`.
+
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
 - **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /

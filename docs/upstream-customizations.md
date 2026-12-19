@@ -2045,7 +2045,15 @@ every authentik upgrade.**
   the key (`tools/restore_identity.py`, `tests/test_restore_identity.py`).
 - Since 2026.8.7 a policy that errors makes its stage fail closed (`docs/decisions.md`
   P83); our gates rely on that.
-- Production logs `property_mapping_exception` once or twice a day; not investigated.
+- The discovery address (`/application/o/<slug>/.well-known/openid-configuration`) lists claims by evaluating
+  every scope mapping of the provider for guardian's anonymous user (`AnonymousUser`, a real user row: its
+  `is_authenticated` is true), skips a mapping that raises but logs a `property_mapping_exception` for it, and
+  keeps the list for an hour (`views/provider.py`, `get_claims_cached`, authentik 2026.8.7). Investigated
+  18 December 2026 (P294): the errors seen on production came from that hourly evaluation and from people the
+  mail mapping refuses. Our `chat` and `office_mail` mappings (`deployment/scope-mappings.example.json`) return `{}` for
+  that user, so they log nothing (chat 18 December 2026, mail the same day); a signed-in person without a chat name
+  or a mailbox is still refused, and that refusal is still logged.
+  **Upgrade: re-check** that the anonymous user's name is still `AnonymousUser` and discovery still skips errors.
 - **Upgrade:** **re-check.**
 
 ### AUTHENTIK-15 Sign-in clients: authorization code only; one mail client for the webmail and the phone app (P148)

@@ -247,9 +247,10 @@ theirs; the rest was the agent's proposal, accepted with it.
   second account of their own. Release condition: `hr_requests.release_report` lists untrusted and unstamped links,
   admin, HR and trusted accounts with no record, refused approvers on record and the count of ordinary staff
   affected; the HR Head re-links them before release. Guards after the Opus review of 6a95faf2: only existing,
-  enabled accounts join the list; a listed account is renamed only by the Administrator; the cut-off is the owner-only
-  setting `hr_link_stamp_since`, set once at install; System Managers are treated as fully trusted, the owner's
-  decision asked on #391. **Changed after the owner's agent's review of b615fc88 (19 December 2026):** a listed account
+  enabled accounts join the list; nobody may rename or delete a listed account until the owner takes it off the list
+  (first built as "renamed only by the Administrator", changed below); the cut-off is the owner-only setting
+  `hr_link_stamp_since`, set once at install; whether System Managers are fully trusted is not decided by the owner
+  (asked on #391). **Changed after the owner's agent's review of b615fc88 (19 December 2026):** a listed account
   is neither renamed nor deleted by anyone, the Administrator too, until the owner takes it off the list (a name left
   for a gone account would trust a new account under it); the cut-off refuses an impossible date and stays the
   owner's after install; whether System Managers are fully trusted is not decided (no answer from the owner yet); the

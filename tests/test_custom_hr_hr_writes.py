@@ -1743,7 +1743,10 @@ class Calls(unittest.TestCase):
                                      ('Compensatory Leave Request', 'before_submit', 'comp_off_starts'),
                                      ('Compensatory Leave Request', 'on_submit', 'comp_off_done'),
                                      ('Leave Ledger Entry', 'before_insert', 'ledger_rule'),
-                                     ('Leave Ledger Entry', 'after_insert', 'refresh_pending')):
+                                     ('Leave Ledger Entry', 'after_insert', 'refresh_pending'),
+                                     # #391: a listed trusted account is neither renamed nor deleted (review S3)
+                                     ('User', 'before_rename', 'trusted_rename'),
+                                     ('User', 'on_trash', 'trusted_rename')):
             handlers = found['doc_events'][doctype][event]
             self.assertIn(f'erpnext_drive_integrations.custom_hr.hr_writes.{name}', [handlers] if isinstance(handlers, str) else handlers)
         self.assertNotIn('manual_addition', (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8'))

@@ -6,8 +6,9 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             minute after the kiosk is up)
   thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
                             make it the next start's trial (grub falls back to the good slot after two failed tries)
-  thinclient-stick status   print the slot we are running and grub's state (P250: a boot state that cannot be read
-                            is reported as such, the rest is still printed)
+  thinclient-stick status   print where this start came from (USB stick, or installed on this PC's disk with its
+                            connection), the slot we are running and grub's state with each slot's version (P250: a
+                            boot state that cannot be read is reported as such, the rest is still printed)
   thinclient-stick install  (a stick) bring the TC_INSTALL drive up to the good slot's version (P218): its install
                             bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
                             stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
@@ -2436,10 +2437,43 @@ def fetched_line(slot):
         return 'no note (written by hand, or by a system from before P240)'
 
 
+TRANSPORTS = {'sata': 'SATA', 'nvme': 'NVMe', 'ata': 'ATA', 'scsi': 'SCSI', 'sas': 'SAS', 'mmc': 'eMMC',
+              'usb': 'USB', 'virtio': 'virtio', 'spi': 'SPI'}
+
+
+def disk_transport(disk):
+    """How the disk is connected, as lsblk's TRAN says it (SATA, NVMe, ...), or '' when it does not say."""
+    tran = run(['lsblk', '-ndo', 'TRAN', disk], check=False).stdout.strip().lower() if disk else ''
+    return TRANSPORTS.get(tran, tran.upper())
+
+
+def running_line(slot):
+    """The report's first "system:" line (owner, 19 December 2026: the report said "running stick slot B" on a PC
+    whose thin client is installed on its own SATA disk): where this start really came from, by the same check the
+    start menu's "Started from:" line uses (boot_case): "running: USB stick, slot B", or "running: installed on this
+    PC's disk (SATA), slot B" (", next to another system" on a desktop). Report text only, never on a screen."""
+    case = boot_case()
+    if case == 'stick':
+        return f'running: USB stick, slot {slot}'
+    try:
+        tran = disk_transport(running_disk() if case == 'disk' else
+                              '/dev/' + run(['lsblk', '-ndo', 'PKNAME', os.path.realpath(data_device())],
+                                            check=False).stdout.strip())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        tran = ''
+    where = "installed on this PC's disk" + (f' ({tran})' if tran else '')
+    return f"running: {where}{', next to another system' if case == 'desktop' else ''}, slot {slot}"
+
+
 def status():
     slot = my_slot()
-    print('not started from a stick or a desktop slot' if not slot else
-          f"running {'desktop' if desktop() else 'stick'} slot {slot}")
+    if not slot:
+        print('not started from a stick or a desktop slot')
+    else:
+        try:
+            print(running_line(slot))
+        except Exception as error:  # noqa: BLE001 - P250: the status never stops; the rest is still printed
+            print(f'running: slot {slot} (where it started from: not read: {why(error)})')
     if slot:
         try:
             with mounted(state_label(), rw=False) as efi:

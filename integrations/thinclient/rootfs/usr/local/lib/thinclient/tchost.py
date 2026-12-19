@@ -120,15 +120,16 @@ DESK_USER = 'tcdesk{}'
 AGENT_PORT = 'in.unformat.desk'   # the desk's virtio-serial port (/dev/virtio-ports/in.unformat.desk inside the desk)
 BT_PORT = 'in.unformat.bt'        # the desk's Bluetooth channel (tcbt.PORT): the PC's controller, while lent to it
 BLUETOOTH_ASKS = ('want', 'done')   # what a desk may say about the shared Bluetooth
-# P295 (owner, 18 December 2026: "approval per desk is not necessary"): a desk asks its host for its private-network
-# key ({"join": "want"}) and, on a Universal Client, for the PC's enrolment ({"enrol": "want"}); the host answers on the
-# same channel. The host gets the key from the desks' keys service (thinclient_desks.py) through the sign-in gate.
-DESK_ASKS = ('join', 'enrol')
-DESK_KEYS_PORT = 8088             # the sign-in gate's port for the desks' keys (integrations/headscale, policy.hujson)
-DESK_KEYS_TIMEOUT = 20            # seconds for one ask to the service
-DESK_SYNC_SECONDS = 3600          # the host tells the service which desks it has at every join and this often
-DESK_SYNC_RETRY_SECONDS = 15      # not reached (the private network just came up): tried again after this
-DESK_SYNC_TRIES = 12              # at most this many tries after a join (about 3 minutes)
+# Each desk of a multi-desk PC enrols by itself, with its own one-time approval code on its own monitor (owner,
+# 19 December 2026: the desks' keys service of P295 was removed completely, "remove it completely"). Over its channel a
+# desk asks its host, on a Universal Client, for the PC's enrolment ({"enrol": "want"}), so it shows no first-start
+# page, and for the PC's private-network node name ({"pcname": "want"}): a desk is named <PC's node name>-d<N> (owner,
+# 19 December 2026, "go A"). The host answers {"pcname": "<name>"}, or {"pcname": "none"} when it knows none.
+DESK_ASKS = ('enrol', 'pcname')
+# A desk also tells its host whether it has joined its private network ({"joined": true}) or shows its approval code
+# ({"joined": false}), so the keyboard prompt says what comes next only on a desk that has not joined yet.
+DESK_JOINED_MARK = 'desk{n}-joined'   # on TC_DESKS: desk N has joined its private network (removed with its disk)
+PC_NAME_FILE = os.environ.get('THINCLIENT_NODE_NAME', '/run/thinclient/node-name')   # thinclient-tailnet, after a join
 TABLE = 'thinclient_host'
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
@@ -141,6 +142,11 @@ TEXT_THIS_PC = 'This PC'   # owner, 17 December 2026: the host's own first-start
 TEXT_PRESS_KEY = 'Desk {n}: press any key on the keyboard for this screen.'
 TEXT_PLUG_KEYBOARD = 'Desk {n}: plug in a keyboard and mouse for this screen.'
 PRESS_KEY, PLUG_KEYBOARD = 'press-key', 'plug-keyboard'   # a desk's prompt (thinclient-host writes desk{N}.prompt)
+# Under TEXT_PRESS_KEY, only while that desk has not joined its private network yet (owner, 19 December 2026, "go A,
+# texts fine"). Its own bar (desk{N}hint), one line lower.
+TEXT_PRESS_KEY_HINT = 'Then this desk shows its approval code.'
+HINT_LINE_GAP = 1.5           # the hint's line sits this many line heights below the prompt's
+HINT_AFTER_SECONDS = 1.0      # the hint's bar is shown this long after the prompt's, so it is drawn over it
 
 # The host is a thin client of its own too (owner, 17 December 2026: "The PC joins too"): its own enrolment, approval,
 # private-network node and settings. Until it has joined, its monitor 1 shows its own first-start or approval page (the
@@ -157,7 +163,7 @@ INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
 # Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
 HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
                   'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
-                  'tc_desk_gl', 'tc_desk_keys', 'tc_host_test_mb', 'quiet', 'splash')
+                  'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
 
 
 # ---------- the settings ----------
@@ -177,6 +183,8 @@ def settings(path):
 
 def checked_settings(raw):
     """raw (host.json) as complete host settings, or None when it is not a valid one."""
+    if isinstance(raw, dict):
+        raw = {k: v for k, v in raw.items() if k not in tcsettings.RETIRED['host']}
     if not isinstance(raw, dict) or set(raw) - set(tcsettings.DEFAULTS['host']):
         return None
     merged = dict(copy.deepcopy(tcsettings.DEFAULTS['host']), **raw)
@@ -555,14 +563,13 @@ def desk_ids(secret, desk):
 
 # ---------- the desk VM ----------
 
-def desk_cmdline(host_line, desk, gl, keys=False):
+def desk_cmdline(host_line, desk, gl):
     """The desk's kernel line: the host's own options (console, locale and the like) without what names how the host
-    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N.
-    keys (host.desk_keys, P295; off by default): tc_desk_keys=1 tells the desk that its private-network key comes from
-    its PC; without it the desk enrols by itself, with its own approval code."""
+    started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N. The
+    desk enrols by itself, with its own approval code."""
     keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
     return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
-                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'] + (['tc_desk_keys=1'] if keys else []))
+                            f'tc_desk={desk}', f'tc_desk_gl={1 if gl else 0}'])
 
 
 def gl_available(dev_dri=DEV_DRI, test=False):
@@ -669,6 +676,17 @@ def sway_config(desk_output, modes, test=False):
                   f'  status_command /usr/local/sbin/thinclient-host bar {desk} {width}',
                   '  colors {', '    background #000000', '    statusline #ffffff', '    separator #000000', '  }',
                   '}']
+    # The hint under the keyboard prompt (TEXT_PRESS_KEY_HINT): a bar's text is one line, so the hint has its own bar,
+    # see-through, anchored at the bottom and as high as puts its centred line just under the prompt's.
+    for desk, name in sorted(desk_output.items()):
+        width, height = modes.get(name) or (1920, 1080)
+        lines += ['bar {', f'  id desk{desk}hint', f'  output {name}', '  mode invisible', '  hidden_state hide',
+                  '  modifier none', '  position bottom', f'  height {hint_bar_height(desk, width, height)}',
+                  '  workspace_buttons no', '  binding_mode_indicator no', '  tray_output none',
+                  '  separator_symbol ""', '  font pango:DejaVu Sans 28',
+                  f'  status_command /usr/local/sbin/thinclient-host hint {desk} {width}',
+                  '  colors {', '    background #00000000', '    statusline #ffffff', '    separator #00000000',
+                  '  }', '}']
     lines.append('exec /usr/local/sbin/thinclient-host screen-ready')
     return '\n'.join(lines) + '\n'
 
@@ -710,6 +728,29 @@ def bar_line(desk, state, width):
     markup = f'<span size="{bar_points(text, width) * 1024}">{_pango_escape(text)}</span>'
     return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
                         'separator': False, 'separator_block_width': 0}]) + ','
+
+
+def hint_bar_height(desk, width, height):
+    """The hint bar's height: anchored at the bottom of a monitor `height` pixels high, its line (centred in it) sits
+    HINT_LINE_GAP line heights below the prompt's line (centred on the whole monitor), at the prompt's size."""
+    line_px = bar_points(TEXT_PRESS_KEY.format(n=desk), width) * 96 / 72
+    return max(1, int(height) - 2 * int(round(HINT_LINE_GAP * line_px)))
+
+
+def hint_line(desk, hint, width):
+    """One status line of desk N's hint bar: TEXT_PRESS_KEY_HINT at the prompt's size while `hint`, else nothing."""
+    if not hint:
+        return json.dumps([]) + ','
+    points = bar_points(TEXT_PRESS_KEY.format(n=desk), width)
+    markup = f'<span size="{points * 1024}">{_pango_escape(TEXT_PRESS_KEY_HINT)}</span>'
+    return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
+                        'separator': False, 'separator_block_width': 0}]) + ','
+
+
+def hint_wanted(prompt, state, joined):
+    """Whether desk N's hint shows: under "press any key" (not over "could not start"), only on a desk that has not
+    joined its private network yet (it shows its approval code once it has its keyboard)."""
+    return shown(state, prompt) == PRESS_KEY and not joined
 
 
 def bar_text(line):
@@ -957,8 +998,9 @@ def prompt_for(seats, devices):
 def parse_agent_line(line, desk):
     """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
     its first page is up (ready), that it is shutting down by itself (stopping), that its sign-in page wants the PC's
-    Bluetooth or is done with it (bluetooth: want, done), that it needs its private-network key or the PC's enrolment
-    (join, enrol: want; P295). Nothing else: the host has its own settings and update address."""
+    Bluetooth or is done with it (bluetooth: want, done), that it needs the PC's enrolment (enrol: want; P295) or the
+    PC's node name (pcname: want), whether it has joined (joined: true) or shows its approval code (joined: false).
+    Nothing else: the host has its own settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -974,8 +1016,10 @@ def parse_agent_line(line, desk):
         return 'stopping', True
     if kind == 'bluetooth' and value in BLUETOOTH_ASKS:
         return 'bluetooth', value
-    if kind in DESK_ASKS and value == 'want':     # P295: the desk's key, or the PC's enrolment
+    if kind in DESK_ASKS and value == 'want':     # the PC's enrolment (P295), or the PC's node name for the desk's
         return kind, 'want'
+    if kind == 'joined' and isinstance(value, bool):   # the desk has joined its private network, or waits for a code
+        return 'joined', value
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''

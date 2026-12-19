@@ -11888,6 +11888,9 @@ check themselves in keep their existing workflows.
 
 ### Thin clients: each desk enrols with its own approval code by default; the desks' keys service is optional and off — P295 (owner, 19 December 2026)
 
+- **Replaced (19 December 2026, later the same day):** the setting `host.desk_keys` and the desks' keys service were
+  removed completely; see "Desk screens and the desks' keys removed" below.
+
 - **Why:** the desks' keys service (P295, 18 December 2026) makes each desk's key with a Headscale API key. That key
   has full control of the private network and would have to be kept on the server. The owner refused to keep it on
   the production server (19 December 2026): one-time approval per desk instead.
@@ -11925,3 +11928,53 @@ check themselves in keep their existing workflows.
   (`keys_from_host`), `thinclient-tailnet` (`cmd_up`), `thinclient-host` (`desk_keys_on`, `cmd_desk`, `message`,
   `keys_round`, `cmd_desks_sync`, `keep_host_settings`, `cmd_run`); tests `tests/test_thinclient_desk_keys.py`
   (`OwnCodeSetting`, `OwnCodeHost`, `DeskJoins`), `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### Thin clients: desk screens and the desks' keys removed; the BIOS end line; where the report says the PC started from — P295, P281 (owner, 19 December 2026)
+
+- **The desks' keys service removed completely** (owner: "i wanted that undone completely at the server level and
+  at the client level", then "go, remove it completely"). Why: it made the desks' keys with a Headscale API key that
+  has full control of the private network and would have to be kept on the server; one-time approval per desk
+  instead. Gone: `integrations/headscale/thinclient_desks.py` and its unit, the sign-in gate's port 8088, the policy
+  line; on the thin client the setting `host.desk_keys`, `thinclient-desks-sync.service` and the command
+  `desks-sync`, the desk's join with a key from its PC, the PC's asks to the service. A signed file or a PC's kept host
+  settings that still carry `host.desk_keys` pass, and the value is left out (`tcsettings.RETIRED`), so no file has to
+  be republished and an image from before keeps reading the kept copy. Kept: a desk takes its PC's enrolment over its
+  channel (no first-start page), then enrols with its own approval code.
+- **A desk's approval page** says "This desk needs an administrator's approval. Send this code to your
+  administrator." with the code (owner: "texts fine"; found in the test round of the same day: a desk showed the
+  stick's wording). Desks only; the PC's and the stick's pages are unchanged.
+- **Under "Desk N: press any key on the keyboard for this screen."** the line "Then this desk shows its approval
+  code.", only while that desk has not joined its private network (owner: "texts fine"; the code was hidden behind
+  the prompt until a key was pressed). A desk tells its PC over its channel whether it has joined (`joined`); the PC
+  keeps a mark per desk on TC_DESKS, removed when the desk's disk is made anew. A sway bar shows one line, so the line
+  has its own see-through bar, shown a second after the prompt's so it is drawn on top.
+- **Desk names after their PC:** `<PC's node name>-d<N>` (owner, "go A"). The PC writes its node name after each
+  join; a desk asks for it over its channel and waits at most 30 seconds, else it takes a name of its own. No screen
+  text. Chosen over a name from a server (the removed service) because it needs nothing on the server.
+- **One code per desk:** found in the test round, a desk showed two codes at its first start. Cause, from the code
+  paths: the settings service's first fetch on a new desk changes the private-network settings and restarts
+  `thinclient-tailnet` (`RESTART['tailnet']`); the restart ends the waiting `tailscale up` and the new start asked for
+  a new registration, so a second code (a new name from the settings' prefix made it certain). Fix: the join notes the
+  server and name it waits under; a restarted join to the same server under the same name, while tailscaled still
+  waits for that approval, waits on it (the same code stays; the browser is not restarted); the page leaves the code
+  only after 3 polls in a row find no program, so the restart's gap does not take it away. The desk's name after its
+  PC no longer follows the settings' prefix either. Not tried on a desk yet: the next test round checks it.
+- **Old BIOS PC, end of "Erase this PC and install":** "Done. If the PC doesn't start the thin client, choose its
+  disk in the BIOS start order." (owner: "go, both"); replaces "Boot: started the BIOS way: no firmware boot entry is
+  needed (the BIOS starts the disk from its first sector)." The UEFI line is unchanged.
+- **The support report's `system:` line** says where the start really came from, with the start menu's own check
+  (`boot_case`): "running: USB stick, slot A" or "running: installed on this PC's disk (SATA), slot B" (", next to
+  another system" on a desktop), followed as before by the boot state with each slot's version (owner: "go, add it to
+  this update"; it said "running stick slot B" on an old PC installed on its SATA disk). Report text only; no tool in
+  the repository reads that line.
+- **Where:** guide `docs/guides/thin-clients.md` section 14 (workflow, screens table, code, checklist) and the erase
+  screens table; SOP `docs/sop/thin-client-approval.md` section C2 (including removing the service from a server
+  where it was set up); `integrations/thinclient/README.md` (settings, the report's `system:` line);
+  `integrations/headscale/README.md` "The desks' keys (P295): removed"; thin client `tcsettings.py` (`RETIRED`),
+  `tchost.py` (`DESK_ASKS`, `DESK_JOINED_MARK`, `PC_NAME_FILE`, `TEXT_PRESS_KEY_HINT`, `hint_*`, `sway_config`,
+  `parse_agent_line`), `tcdesks.py`, `thinclient-desk` (`news`, `joined_state`), `thinclient-host` (`message`,
+  `joined`, `prompts`, `show_bar`, `hints_round`, `cmd_hint`, `cmd_desk`), `thinclient-tailnet` (`approval_page`,
+  `pending_code`, `wait_for_approval`, `cmd_up`, `keep_node_name`), `thinclient-erase-install` (`BIOS_START`),
+  `thinclient-stick` (`running_line`, `disk_transport`, `status`); tests `tests/test_thinclient_desk_screens.py`,
+  `tests/test_thinclient_host.py`, `tests/test_thinclient_erase.py`, `tests/test_thinclient_start_menu.py`.
+  AI-assisted by Claude Code.

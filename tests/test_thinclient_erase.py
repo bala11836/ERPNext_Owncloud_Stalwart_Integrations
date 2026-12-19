@@ -482,7 +482,8 @@ class FirmwareEntry(unittest.TestCase):
     def test_bios_start_needs_no_entry(self):
         with mock.patch.object(self.mod, 'EFIVARS', str(self.efivars / 'none')):
             self.assertEqual(self.mod.firmware_entry('/dev/sda', 'Unformat', set()), self.mod.BIOS_START)
-        self.assertIn('BIOS way', self.mod.BIOS_START)
+        self.assertEqual(self.mod.BIOS_START, "Done. If the PC doesn't start the thin client, choose its disk in the "
+                                              'BIOS start order.')   # owner, 19 December 2026
         self.assertEqual(self.calls, [])
 
     def test_the_new_entry_is_first_and_the_erased_systems_entries_go(self):

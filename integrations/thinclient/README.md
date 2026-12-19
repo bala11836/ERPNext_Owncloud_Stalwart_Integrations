@@ -136,6 +136,13 @@ way falls back to the full download from the checked start already written. The 
 2026 update fetches 134 MB of the 646 MB image (`python3 tcchunks.py measure OLD NEW`); with the start-up image and
 the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the index.
 
+The support report's `system:` line (`thinclient-stick status`) starts with where this start really came from, by the
+same check the start menu's "Started from:" line uses (owner, 19 December 2026; before, it said "running stick slot B"
+on a PC whose thin client is installed on its own disk): `running: USB stick, slot A`, or `running: installed on this
+PC's disk (SATA), slot B` (the disk's connection as `lsblk` reports it: SATA, NVMe, ...; `, next to another system` on
+a PC with the thin client next to Windows or Linux). The boot state that follows keeps each slot's version
+(`version_a`, `version_b`). Report text only, never shown on a screen.
+
 ## Contents
 ## Contents
 
@@ -274,7 +281,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `host.desk_memory_mb` | `0` | 0, or 1024 to 16384: each desk VM's memory. 0: the PC's memory less 1 GB shared out between the desks, 1536 to 4096 MB each. A desk gives memory it does not use back to the PC. |
 | `host.seats` | `[]` | 0 to 32 pins: `{"desk": 1-4, "usb": "1-2.3"}` (a USB port path, as the support report's "Desks" section lists it; every device on that port or behind a hub there) or `{"desk": 1-4, "output": "HDMI-A-2"}` (a monitor port). Empty: monitors in port order; keyboards bound by a key press on the screen that asks ("Desk N: press any key on the keyboard for this screen."; desk 1 binds by itself when only one keyboard group is plugged in), the mouse and the rest following their keyboard's hub or receiver. A pin wins over a key press. Applies within seconds for devices, at the next start for monitors. |
 | `host.bluetooth_hold_seconds` | `120` | 30 to 600 (owner, 18 December 2026: "after 2 minutes"): on a host, the longest one desk holds the PC's Bluetooth for a phone sign-in before the host takes it back; sooner when the sign-in finishes. Another desk asking meanwhile shows "Phone sign-in is in use on another desk. It will be free in a moment." Applies within seconds. |
-| `host.desk_keys` | `false` | `true` or `false` (P295; owner, 19 December 2026). `false`: each desk of a multi-desk PC enrols by itself, with its own one-time approval code on its own monitor (it takes the company from its PC, so no first-start page), and nothing on the PC contacts the desks' keys service; the node of a removed desk is deleted by the administrator. `true`: only on a server that runs the desks' keys service (`integrations/headscale`, "The desks' keys"; it needs a Headscale API key kept on the server): the desks join with keys their PC gets for them, with no code. Read when a desk starts: restart the PC after a change. Left out of the signed file while `false`, so older images never meet it (they would leave an unknown name out and take the rest). |
+| `host.desk_keys` | removed | Removed (owner, 19 December 2026: "remove it completely"), with the desks' keys service it switched on. Each desk of a multi-desk PC enrols by itself, with its own one-time approval code on its own monitor (it takes the company from its PC, so no first-start page), and is named after its PC, `<PC's node name>-d<N>`. A signed file or a PC's kept host settings that still carry the name pass; the value is left out (`tcsettings.RETIRED`). |
 | `builds.enabled` | `true` | P279 (in the signed file; owner, 16 December 2026: "set switchon as default"): the build VM may be offered on this thin client. `false` = never, on any thin client. Even when true, nothing listens and nothing runs unless every condition holds (installed on its own disk, `/dev/kvm`, `TC_BUILD`, an admin key in `admin.ssh_keys`, the VM's system), and the VM itself runs only while the admin uses it. |
 | `builds.machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is on for, by private-network name (`thinclient-1a2b3c`) or the last six hex digits of the wired card's address (`1a2b3c`); `[]` = every thin client that qualifies. |
 | `builds.skip_machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is off for (the same names), whatever `builds.machines` says. |

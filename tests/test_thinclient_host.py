@@ -70,7 +70,7 @@ class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
         self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'desk_memory_mb': 0, 'seats': [],
-                             'bluetooth_hold_seconds': 120, 'desk_keys': False})
+                             'bluetooth_hold_seconds': 120})
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
         self.assertIn('host', tcsettings.GROUPS)
@@ -794,7 +794,7 @@ class KeyPress(unittest.TestCase):
         host.desks, host.laptop, host.cfg = 2, False, {'seats': []}
         host.want = {1: 'run', 2: 'run'}
         host.outputs = {1: 'DP-1', 2: 'HDMI-A-1'}
-        host.seats, host.asking, host.wake = {}, None, {}
+        host.seats, host.asking, host.wake, host.hint_due = {}, None, {}, {}
         host.pass_devices = lambda: None
         host.wake_fds = lambda: None
         host.start = lambda desk: host.want.__setitem__(desk, 'run')

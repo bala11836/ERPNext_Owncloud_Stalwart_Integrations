@@ -188,13 +188,12 @@ DEFAULTS = {
         # desk that requires login"; "after 2 minutes"): the longest one desk holds the PC's controller for a phone
         # sign-in before the host takes it back (tcbt.py). Sooner when the sign-in finishes.
         'bluetooth_hold_seconds': 120,
-        # P295 (owner, 19 December 2026): false, the default: each desk of a multi-desk PC enrols by itself, with its
-        # own one-time approval code on its own monitor, and nothing on the PC uses the desks' keys service
-        # (integrations/headscale/thinclient_desks.py: it would need a Headscale API key kept on the server). true: the
-        # desks get their keys from that service through their PC and show no code (P295 as first built).
-        'desk_keys': False,
     },
 }
+# Settings that were removed: a file (or a PC's kept copy) that still carries one passes, and the value is left out
+# without a word. host.desk_keys (P295): the desks' keys service was removed completely (owner, 19 December 2026:
+# "remove it completely"); each desk of a multi-desk PC enrols with its own one-time approval code.
+RETIRED = {'host': ('desk_keys',)}
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
@@ -379,6 +378,7 @@ def merged(raw, ignored=None):
         if key in GROUPS:
             if not isinstance(value, dict):
                 raise SettingsError(key + ' must be an object')
+            value = {k: v for k, v in value.items() if k not in RETIRED.get(key, ())}
             extra = set(value) - set(DEFAULTS[key])
             if extra and ignored is None:
                 raise SettingsError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
@@ -541,8 +541,6 @@ def host_errors(h):
     errors = []
     if not isinstance(h.get('enabled'), bool):
         errors.append('host.enabled must be true or false')
-    if not isinstance(h.get('desk_keys'), bool):
-        errors.append('host.desk_keys must be true or false')
     _int(errors, 'host.min_memory_gb', h.get('min_memory_gb'))
     _int(errors, 'host.desks_max', h.get('desks_max'))
     _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))

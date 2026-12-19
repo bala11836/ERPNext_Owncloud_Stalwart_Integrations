@@ -239,10 +239,10 @@ fun FaceRegister(
             }
             if (sayAsFor == p.employee) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(value = sayAs, onValueChange = { sayAs = it.take(30) }, singleLine = true, label = { Text("Say it as (optional), e.g. Baalaa") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HearTheName { FaceKit.keepSayAs(p.employee, sayAs); voice.say("Recognised: ${p.employee}") }
-                    TextButton(onClick = { FaceKit.keepSayAs(p.employee, sayAs); sayAsFor = null }) { Text("Keep", fontSize = 15.sp) }
-                }
+                HearTheName(
+                    hear = { FaceKit.keepSayAs(p.employee, sayAs); voice.say("Recognised: ${p.employee}") },
+                    keep = { FaceKit.keepSayAs(p.employee, sayAs); sayAsFor = null },
+                )
             }
             HorizontalDivider()
         }
@@ -251,14 +251,18 @@ fun FaceRegister(
 }
 
 /**
- * b136b: "Hear the name"; on a quiet phone (silent, vibrate or media volume 0) the voice says nothing (`Voice.say`),
- * so the tap shows the sound-off line instead of seeming to do nothing. Each tap reads the phone's sound again.
+ * b136b: "Hear the name" and "Keep" side by side; on a quiet phone (silent, vibrate or media volume 0) the voice says
+ * nothing (`Voice.say`), so the tap shows the sound-off line below them instead of seeming to do nothing. Each tap
+ * reads the phone's sound again.
  */
 @Composable
-internal fun HearTheName(hear: () -> Unit) {
+internal fun HearTheName(hear: () -> Unit, keep: () -> Unit) {
     var taps by remember { mutableStateOf(0) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { taps++; hear() }) { Text("Hear the name", fontSize = 15.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { taps++; hear() }) { Text("Hear the name", fontSize = 15.sp) }
+            TextButton(onClick = keep) { Text("Keep", fontSize = 15.sp) }
+        }
         if (taps > 0) key(taps) { com.example.erp.app.SoundOff(Color.Black) }
     }
 }

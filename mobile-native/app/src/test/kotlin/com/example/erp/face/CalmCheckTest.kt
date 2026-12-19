@@ -2,6 +2,7 @@ package com.example.erp.face
 
 import android.media.AudioManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -104,10 +105,28 @@ class CalmCheckTest {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
         audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
         var heard = 0
-        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName { heard++ } } }
+        var kept = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName(hear = { heard++ }, keep = { kept++ }) } }
         assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
         compose.onNodeWithText("Hear the name").performClick()
         compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
         assertEquals(1, heard)
+        // The line sits below the buttons: "Keep" is still there and works.
+        compose.onNodeWithText("Keep").assertIsDisplayed().performClick()
+        assertEquals(1, kept)
+    }
+
+    /** b136b: the phone's sound is read again on each tap: sound back on, the next tap takes the line away. */
+    @Test
+    fun hearTheNameReadsTheSoundAgainOnEachTap() {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
+        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName(hear = {}, keep = {}) } }
+        compose.onNodeWithText("Hear the name").performClick()
+        compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
+        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        compose.onNodeWithText("Hear the name").performClick()
+        assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
     }
 }

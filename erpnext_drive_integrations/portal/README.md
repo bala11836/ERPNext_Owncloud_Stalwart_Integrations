@@ -186,7 +186,9 @@ About, font size, mode and Sign out. There is no search box and no bell.
 
 ### Files open at once: the file tabs (P277)
 
-With two or more files open in the editor, a row of file tabs under the Desk bar: ▦ (every open file as a tile),
+On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser dont need it"; P219's thin-client mark decides). On a PC each file Drive
+opens goes to a new browser tab and Drive's page in the Desk stays where it was; no tab row, no ▦, and
+Alt+PageUp / Alt+PageDown do nothing in the Desk. On a thin client: with two or more files open in the editor, a row of file tabs under the Desk bar: ▦ (every open file as a tile),
 then one tab per file; a click switches, × closes that file (after its changes are saved:
 "Saving… the file closes when it's saved."); Alt+PageUp / Alt+PageDown move between the tabs. Each open file keeps
 its own Drive page and editor alive. At most `files_open_max` files are open at once (default 4); one more is refused

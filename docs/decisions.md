@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** the `office_mail` scope mapping returns no claim for the anonymous
+  user the sign-in service evaluates at the discovery address, as the `chat` mapping does since the same day; a
+  signed-in person without a mailbox is still refused.
+- **Why:** that hourly evaluation logged a mapping error each time (42 in two days on the live service), so real
+  refusals were hard to see.
+- **Where:** `deployment/scope-mappings.example.json`; guide [mail](guides/mail.md) (step 5); register AUTHENTIK-14.
+
+### Mail in the Desk says "You don't have a mailbox yet. Ask your administrator."; chat's discovery logs no error (P294, 18 December 2026)
+
+- **Decision (owner, 18 December 2026, go):** (1) a person the ERP knows has no mailbox who opens Mail in the Desk
+  sees "You don't have a mailbox yet. Ask your administrator." (exact text agreed by the owner) and webmail is not
+  loaded; with a mailbox, or when the ERP cannot tell, Mail opens webmail as before. "Has a mailbox" is the ERP's
+  own answer (`custom_hr/mail_reach.reach`, the phone app's `has_mailbox`). (2) The sign-in service's `chat` scope
+  mapping returns no claim for the anonymous user it evaluates at the discovery address, and still refuses a
+  signed-in person without a chat name.
+- **Why:** (1) mailboxes are shared and assigned one by one, and the sign-in service refuses everyone else's mail
+  sign-in by design; people without a mailbox who opened Mail ended on the sign-in service's error page. The ERP
+  cannot read the sign-in service's own table (a hand-written dict in the `office_mail` mapping), so the two can
+  disagree; the guide says how. Reading the sign-in service's answer from the ERP would need a new permission for
+  the ERP's account there, a separate decision. (2) The sign-in service lists each provider's claims for its
+  discovery address by evaluating the scope mappings for guardian's anonymous user; the chat mapping raised for it
+  every hour, which logged a mapping error each time and hid real errors.
+- **Where:** `portal/no_mailbox.py`, `www/no_mailbox.html` / `.py`, `www/place_holder.py`,
+  `custom_hr/mail_reach.py`; `deployment/scope-mappings.example.json`; guides
+  [Desk](guides/desk-portal.md) ("Mail for a person without a mailbox") and [chat](guides/chat.md); tests
+  `tests/test_desk_no_mailbox.py`.
+
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
 - **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
@@ -10845,7 +10874,8 @@ check themselves in keep their existing workflows.
 - **Decision (agreed table, owner: "agreed, go"):** one file open: no tab row. Two or more: a tab row under the Desk
   bar, ▦ · file name · file name…; a click switches, × closes that file; ▦ shows every open file as a tile with its
   name; closing a file whose changes are still saving shows "Saving… the file closes when it's saved." and closes it
-  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. Same on PC and thin client; no other
+  once they are saved; Alt+PageUp / Alt+PageDown move between the file tabs. ~~Same on PC and thin client~~
+  (*replaced* 18 December 2026: thin clients only, see "Editor: file tabs on thin clients only" below); no other
   screen text.
 - **How:** every open file keeps its own Drive page (and editor) alive while another is shown. Drive's page that
   opened the first file becomes that file's page; a file opened from inside an open file is offered to the Desk first
@@ -11299,3 +11329,27 @@ check themselves in keep their existing workflows.
   address is already known (the PC is waiting for that server's approval code), the first-start page shows only
   "Asking <address> for this PC's approval code…" and "Type another address", without "Type your company's server
   address, as your administrator gave it."; with no address known the page is as before.
+
+### Editor: file tabs on thin clients only; a PC opens each file in a new browser tab — P277 (owner, 18 December 2026)
+
+- **Why:** the owner's correction of P277 (18 December 2026): "tabbed editor i asked only in thinstation. looks like
+  miscommunication. on OS browser dont need it". P277 had been built and released for PCs and thin clients alike.
+- **Decision (owner, answer "A"):** the Desk's file tabs (tab row, ▦ tiles, Alt+PageUp / Alt+PageDown) appear only
+  on thin clients, known by P219's mark (`?thinclient=1`, kept in that browser), the one the Web button uses; no new
+  mark. On a PC each file Drive opens from its page in the Desk goes to a new browser tab at Drive's own address for
+  it, and Drive's page stays where it was; the browser's own tabs do the switching. On a PC Alt+PageUp / Alt+PageDown
+  do nothing in the Desk. Thin clients keep everything as it was. No new screen text. *Replaces* P277's "Same on PC
+  and thin client" (16 December 2026).
+- **How:** the Desk runs its P277 block only on a thin client; on a PC it tells Drive's page once, when that page is
+  ready, "new-tabs". Drive's router guard (`beforeEach`) then opens a file in a new browser tab itself, in the check
+  that runs on the person's click, so pop-up blockers let it through, and cuts the new tab's `opener`. If the browser
+  gives no tab back (blocked anyway), the file opens in Drive's page as before P277. Drive never waits for the Desk
+  on a PC (no two-second fallback). Drive's script gets a new file name (`workspace-20261218-p277b.js`).
+- **Alternatives set aside:** the Desk opening the new tab on Drive's "open-file" question (the click happened in
+  Drive's frame, so a tab opened by the Desk after a round of messages can be blocked as a pop-up); Drive asking the
+  Desk each time (a wait on every open, and the same blocker risk).
+- **Not changed:** the editor still takes Alt+PageUp / Alt+PageDown on a PC (P275: they no longer switch sheets) and
+  only tells the page around it, which on a PC does nothing with them.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P277"), `integrations/drive/workspace.js`
+  (block "P277"), `integrations/drive/config/web-with-picker.json`; tests `tests/test_desk_file_tabs.py`; register
+  DRIVE-1; guide `docs/guides/desk-portal.md` ("Files open at once"). AI-assisted by Claude Code.

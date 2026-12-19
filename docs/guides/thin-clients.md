@@ -37,7 +37,8 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
      private network's `tailnet.login_server`, and `update_url` (the stick's update address); the guide for the
      private network and the SOP say where each comes from.
 2. **Build** on a Linux host with Docker: `sudo integrations/thinclient/build_in_container.sh --profile <profile>
-   --out <folder>` (about 7 minutes, 4 GB of disk).
+   --out <folder> --cache <cache folder>` (P303: about 5 to 7 minutes when the Debian base is cached; the first build
+   of a Debian snapshot makes the base, 10 to 20 minutes; see section 16).
 3. **Try** the same commit with the test profile in a virtual PC with Secure Boot on (`qemu_stick_test.sh`), as in
    the SOP.
 4. **Make the stick:** `stick_in_container.sh` writes the stick image (with a single-use private-network key per
@@ -982,7 +983,7 @@ client](../sop/thin-client-approval.md).
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
 | `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
 | `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4, no list or key on a release stick 5, a system layer the list does not name 6); unsafe start options stop the start; written to `/run/thinclient-verify` (with `release=1` on a release stick) and the console. Release marks: `build_stick.sh --signed-list`, `thinclient-stick` (update, install drive), both installers |
-| `build.sh`, `customize.sh`, `build_in_container.sh` | The build: mmdebstrap from a pinned Debian snapshot, our files, kiosk user, masks, initramfs, squashfs |
+| `build.sh`, `customize-base.sh`, `customize.sh`, `tcbase.py`, `build_in_container.sh`, `tctools.sh` | The build (P303, section 16): the cached Debian base (mmdebstrap from a pinned Debian snapshot and stage 1, the package-only work), then stage 2 on a copy (our files, kiosk user, masks, initramfs), then the squashfs |
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | sway (P219, in place of cage) and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
@@ -2757,5 +2758,94 @@ the generator, the GRUB menu); `tests/test_thinclient_sdboot.py`, `tests/test_th
    [Checking a PC](../sop/thin-client-check-pc.md), [Enrolment](../sop/thin-client-enrolment.md) (Reset),
    [Removing another system](../sop/thin-client-remove-other-system.md),
    [Turning an old PC into a thin client](../sop/thin-client-erase-and-install.md) (changed: see its note).
+
+Written with AI assistance (Claude Code).
+
+## 16. Fast builds and tests sized to the change (P303)
+
+Owner, 19 December 2026 ("go, all six as recommended", then "go" to build it): a small thin-client change should go
+from code to "ready to publish" in about 30 minutes instead of half a day. This section covers the first part of the
+work (harness fixes, the cached Debian base, tests sized to the change); building once and releasing exactly the
+tested files is the second part (its own pull request).
+
+### Workflow
+
+- **The builder** (whoever builds the image, on the build VM) runs
+  `build_in_container.sh --profile P --out O --cache /srv/erp/tc-cache` as before, with the cache folder. The first
+  build of a Debian snapshot and package list makes the base and keeps it; every later build with the same key copies
+  it, lays our files over the copy and packs it. Nothing else changes for the builder.
+- **The tester** picks the test tier from the files the change touches (`testing/tiers.py --base main --head
+  BRANCH`), then runs the quick check (about 10 minutes) or the full round; the testing README has the commands.
+- **Every night** (once the owner agrees the schedule; ready but not switched on): a full round on a base made again
+  from scratch, so the cached base and the small-change tests are checked against the whole set at least daily.
+- **Releasing** a small change on a quick check alone is allowed only when a full round passed on the same base within
+  the last 7 days (owner's decision 5); otherwise the full round runs first.
+
+### Logic
+
+- **Two stages** (owner's decision, 19 December 2026; replaces the single customize step of P166):
+  - *Stage 1, the base* (`customize-base.sh`, run in mmdebstrap's customize hook): only work whose result depends on
+    the packages alone: QEMU's optional parts removed, the dropped kernel module folders (with the dependency check)
+    and `depmod`, the Wi-Fi firmware, the xwayland and QEMU checks, Chromium's languages, apt's lists and caches,
+    Debian's SSH host keys, the pinned Tailscale download. It reads only `base.env` (the keyed values); our files are
+    hidden behind an empty folder while it runs, and its environment holds nothing else.
+  - *Stage 2, ours* (`customize.sh`, at every build on a copy of the base): our files, modes, users, services, the
+    keyrings, time zone and hosts, the start-up image (initrd), the package list, the clean-up. It may not change what
+    is installed: afterwards `/var/lib/dpkg/status` and the kernel modules must be the base's, or the build stops
+    ("stage 2 changed packages; move that step to the base").
+- **The start-up image is made again at every build** (it carries our image check, live-boot steps and the update
+  keyring). The test tool's old "overlay" mode, which laid changed files into an earlier build and kept its old
+  initrd, is removed: a cached build takes minutes, so there is no reason to patch an image.
+- **The base's key** is the SHA-256 of one document holding: suite and sources (the snapshot is in the URLs), the
+  package list in its order, mmdebstrap's options, the builder image's digest and its tools mirror, the content of
+  `customize-base.sh`, the dropped module folders, the Wi-Fi firmware switch, the language, the Tailscale URL and
+  SHA-256, and a format number. Anything else cannot reach stage 1. The base's own time (`SOURCE_DATE_EPOCH`) is the
+  snapshot's, so the same snapshot gives the same base whatever the commit.
+- **Trust:** each base has a record (`base.json`: the key document, a manifest hash over every path with its type,
+  mode, owner, size, link target, content SHA-256 and extended attributes, no times). Before every use the base is
+  checked against it; a mismatch marks it bad and stops the build (it is never repaired in place). The cache is
+  root-only (700). A base is made again from scratch when it is older than 7 days, for every full round
+  (`--rebuild-base`), and when its key changes; a rebuild with the same key reports whether the manifest came out the
+  same.
+- **Disk** (owner's decision 3): at most 6 GB under `/srv/erp/tc-cache`, two bases kept (the one in use and the
+  newest other one); the build removes older, unfinished and bad ones itself (`tcbase.py prune`).
+- **What a build records:** `build-info.json` names the base's key, its manifest hash and whether it was cached or
+  made; `base-key.json` holds the key document. Anyone can make the base again from the repository and the snapshot
+  and compare the manifest hash.
+- **The stick step:** its tools (gdisk, mtools, the signed shim and systemd-boot, GRUB's BIOS files, xz) are installed
+  once into a local tools image named by its inputs (`tctools.sh`), not downloaded at every run; the same for the
+  build container's tools. `--bundle-only` writes only `install.tar` and `boot.tar` (what a release needs before its
+  list is signed). Partitions are copied in sparsely, so the empty slot B is a hole, not 2.5 GB of zeros; the image's
+  bytes and checksum are unchanged.
+- **Tests sized to the change** (owner's decision 4): the tier table (`testing/tiers.json`) maps the files a change
+  touches to the cases it needs; a file that matches no row takes the full round, as does a change of more than 10
+  files or more than 3 rows. A unit test fails when a file under `integrations/thinclient/` matches no row.
+
+### Measured (build VM, 19 December 2026, same commit, profile and Debian snapshot)
+
+MEASUREMENTS
+
+### Code
+
+| Where | What |
+|:--|:--|
+| `build.sh` | base (key, check or make, prune), assemble (copy, stage 2 with `/proc`, `/sys`, `/dev`, the package check), pack; `--cache`, `--rebuild-base` |
+| `customize-base.sh`, `customize.sh` | stage 1 and stage 2 |
+| `tcbase.py` | `key`, `mmopts` (mmdebstrap's options, one place), `record`, `verify` (exit 3: not its record, marked bad; 4: older than 7 days), `same-packages` (exit 5: stage 2 changed packages), `prune` (`KEEP_BASES` 2, `BUDGET_GB` 6), `manifest`, `compare` |
+| `tctools.sh` | the local tools images for the build and stick containers |
+| `build_in_container.sh` | `--cache DIR` (mounted at `/cache`), `--rebuild-base`, the builder tools image |
+| `stick_in_container.sh`, `build_stick.sh` | the stick tools image, `--bundle-only`, sparse partitions |
+| `testing/` | the test tool, the tier table, the quick check and the nightly runner (its README) |
+
+These are build-time constants, not settings: they follow the owner's decisions above. Tests:
+`tests/test_thinclient_base.py`, and the testing tests listed in the testing README.
+
+### Setup checklist
+
+1. On the build VM: `sudo mkdir -p /srv/erp/tc-cache && sudo chmod 700 /srv/erp/tc-cache` (the build makes it too).
+2. Build with `--cache /srv/erp/tc-cache`; the first build prints "base: made", later ones "base: cached, checked".
+3. Set up the test tool's configuration as in `integrations/thinclient/testing/README.md`.
+4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
+   schedule.
 
 Written with AI assistance (Claude Code).

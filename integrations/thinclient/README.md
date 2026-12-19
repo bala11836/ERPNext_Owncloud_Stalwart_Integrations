@@ -1063,10 +1063,18 @@ The steps, roles and what to do when a PC does not start are in the SOP,
 [`docs/sop/thin-client-image.md`](../../docs/sop/thin-client-image.md). In short:
 
 ```
-sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out OUT
+sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out OUT [--cache CACHE [--rebuild-base]]
 sudo integrations/thinclient/stick_in_container.sh --out OUT --version VERSION       # the stick image: the one download
 sudo integrations/thinclient/qemu_stick_test.sh ...                                   # the stick in a virtual PC, Secure Boot on
 ```
+
+With `--cache` (P303) the installed Debian system is made once per key (snapshot, packages, the package-only script
+`customize-base.sh` and the pins it uses) and reused: each build copies it, runs `customize.sh` (our files, users,
+services, keyrings, the start-up image) and packs it. The base is checked against its file manifest before every use
+(`tcbase.py`), made again after 7 days or with `--rebuild-base`, and the build stops when `customize.sh` changes a
+package. `stick_in_container.sh --bundle-only` writes only `install.tar` and `boot.tar`. The test tool, the tier
+table and the quick check are in [`testing/`](testing/README.md); the guide's section 16 has the rules and the
+measurements.
 
 The stick image carries the install bundle for office desktops on its TC_INSTALL drive (P218); there is no separate
 desktop download any more. A new version reaches the sticks and the office desktops through their update address

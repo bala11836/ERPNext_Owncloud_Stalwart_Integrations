@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: the image is built on a cached Debian base, and tests are sized to the change — P303 (owner, 19 December 2026)
+
+- **Decision (owner, 19 December 2026: "go, all six as recommended", then "go" to build):** the image is made in
+  three steps. *Base:* mmdebstrap and the package-only work (`customize-base.sh`), kept under the build VM's
+  `/srv/erp/tc-cache` (root-only, at most 6 GB, two bases) and reused while its key is unchanged (suite, sources with
+  the snapshot, package list, mmdebstrap's options, builder image and tools mirror, the stage-1 script, the dropped
+  module folders, Wi-Fi firmware, language, Tailscale pin, a format number); checked against its file manifest before
+  every use, made again after 7 days, for every full round and when the key changes. *Assemble:* a copy of the base,
+  then our own part (`customize.sh`: files, users, services, keyrings, the start-up image at every build), which may
+  not change packages (the build stops otherwise). *Pack:* the squashfs as before. The container tools are installed
+  once into local tools images; the stick step gains `--bundle-only` and writes partitions sparsely. The test tool
+  moves into the repository (`integrations/thinclient/testing/`) with the fixes of the design (firmware variables
+  instead of held keys, console markers instead of fixed waits, disks read only when the virtual PC is off, a build
+  lock and a separate pool of two virtual-PC places, "not run" when a case cannot start); its overlay mode, which kept
+  an old start-up image, is removed. A tier table by files touched decides between a ~10-minute quick check and the
+  full round (anything not listed: full round); a nightly full round is ready but not switched on until the owner
+  agrees its schedule. A quick check alone may clear a small release when a full round passed on the same base within
+  7 days. Replaces the single customize step of P166 and the hand-grown test scripts on the build VM.
+- **Why:** every build installed all of Debian again (8 to 19 minutes, the same 62 packages each time) and the test
+  rounds re-ran nearly every case for every change, with key presses missed and checks run too early; a small change
+  took half a day. The image built from the cache was compared with a from-scratch build of the same commit (file
+  lists and contents of the squashfs; see the guide's measurements).
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 16, "Fast builds and tests sized to the change");
+  `integrations/thinclient/build.sh`, `customize-base.sh`, `customize.sh`, `tcbase.py`, `tctools.sh`,
+  `build_in_container.sh`, `stick_in_container.sh`, `build_stick.sh`, `testing/`; tests `tests/test_thinclient_base.py`
+  and the testing tests.
+
 ### The phone's home in one answer, kept ready per person and refreshed by a content-free message (P297, 19 December 2026)
 
 - **Decision (developer, 19 December 2026; for the owner's review):** a new call `phone_app.api.app_home` answers

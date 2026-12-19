@@ -85,7 +85,11 @@ build once) is used as it is: nothing is laid on.
 
 All cases: the menu on UEFI and BIOS (`menu`), no key (`nokey-*`), "Make a new stick" with an old stick plugged in
 (`early`), the kept journal (`journal`), an update from a stick (`update`: an older TEST version that has the staged unit,
-`TC_OLD_P296_VERSION_DIR`, installed and started once so the menu offers the Update line), installing next to Windows (`installfull`),
+`TC_OLD_P296_VERSION_DIR`, installed and started once so the menu offers the Update line), a reset from a stick on the
+same older install (`reset-old`: RESET typed, then the PC from its own disk removes the company and the reset mark), the
+5-second screen next to Windows (`bootscreen-windows`: "Thin client" and "Windows" shown; no key and Enter start the thin
+client without the start menu, Down and Enter start no thin client), no placeholder TLS key in the running system
+(`no-snakeoil`), installing next to Windows (`installfull`),
 the BIOS install title, erase and its heading, the second ERASE answered wrongly, the installer's texts, the office
 desktop through GRUB (`grub`), the own-device step (`owndev`), the release state (`addon-off`: the same test
 stick with the add-on taken off must refuse the test-signed list, start nothing and open no test shell), desks next

@@ -731,7 +731,10 @@ DESKWIN_SETUP = ('rm -f /run/thinclient/enrol-needed /run/thinclient/approval-ne
                  'echo 100.64.0.99 > /run/thinclient/tailnet-ip; echo stand-in done')
 DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC set up)"; '
                  'systemctl is-active thinclient-desk@1.service thinclient-desk@2.service thinclient-host-screen.service '
-                 '2>&1 | tr "\\n" " "; echo; echo "qemu=$(pgrep -c -f qemu-system || true)"')
+                 '2>&1 | tr "\\n" " "; echo; echo "qemu=$(pgrep -c -f qemu-system || true)"; '
+                 # next to Windows: the desks' system in memory, as the host's own mount namespace sees it
+                 'echo "system: $(findmnt -n -o FSTYPE,SIZE /run/thinclient/host/system 2>/dev/null || echo not mounted)'
+                 ' $(ls /run/thinclient/host/system 2>/dev/null | tr "\\n" " ")"')
 DESKWIN_UP_S = 480
 
 

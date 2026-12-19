@@ -54,7 +54,8 @@ sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_nam
 grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
 # P223: systemd-boot's menu for the desktop: efi/loader.conf (to the EFI partition's \loader\) and efi/entries/ (to
 # TC_DATA's \loader\entries\, systemd-boot's XBOOTLDR partition); the installers put in this PC's TC_DATA ID.
-# P249: efi/esp-entries/ (Windows' line, to the EFI partition's \loader\entries\): systemd-boot's own lines are off.
+# P249: efi/esp-entries/ (lines for the EFI partition's \loader\entries\): empty since P296, so the first start shows
+# one line, as the running thin client writes it.
 printf '%s\n' "$cmdline" > "$dest/efi/cmdline"
 TC_MENU_SECONDS=$seconds python3 "$here/rootfs/usr/local/lib/thinclient/tcsdboot.py" desktop "$dest/efi/sd" "$version" "$boot_name" "$dest/efi/cmdline"
 mv "$dest/efi/sd/loader/loader.conf" "$dest/efi/loader.conf"; mv "$dest/efi/sd/loader/entries" "$dest/efi/entries"

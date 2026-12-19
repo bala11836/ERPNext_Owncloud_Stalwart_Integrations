@@ -293,7 +293,7 @@ class Wiring(unittest.TestCase):
     def test_grub_takes_the_slot_of_its_own_disk_and_says_which(self):
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
         kernels = [line for line in cfg.splitlines() if line.strip().startswith('if linux ')]
-        self.assertEqual(len(kernels), 6)   # P293 added "Check PC compatibility to install Thin Client alongside your OS"
+        self.assertEqual(len(kernels), 2)   # P296: the thin client and its way back while a version is on trial
         for line in kernels:
             self.assertIn(' tc_esp=$tcespid', line)
         self.assertIn("regexp --set=1:tcdisk '^\\(([^,)]*),' \"$tcesp\"", cfg)
@@ -302,7 +302,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(roots)
         for line in roots:
             self.assertTrue(line.startswith('if [ -n "$tcroot_'), line)
-        self.assertIn('export slot pick tc_bootset tc_case tcown tcroot_pick tcroot_slot tcespid', cfg)
+        self.assertIn('export slot pick tc_bootset tc_case tcown tcroot_pick tcroot_slot tcespid tctitle tcmenu', cfg)
 
     def test_the_bios_loader_reads_the_menu_of_the_disk_it_started(self):
         text = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')

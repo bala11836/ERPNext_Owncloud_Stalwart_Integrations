@@ -57,6 +57,31 @@ repository. Their public part is copied in full at the end of this file, under "
 agreements (public copy)", and binds everyone who works here, including outside contributors and their
 agents. It is generated from the owner's master and is never edited here; ask the owner for a change.
 
+# Phone app: one plan, agreed by both before any work (owner, 19 December 2026; P300)
+
+For the phone app (`mobile-native`, and every server call, setting or screen only the app uses), the owner and the
+MD both agree a piece of work before it gets a work item, and nobody (person or agent, ours or a collaborator's)
+starts work on it before that. In the owner's words: "its not like whose go / as far as mobile app is concerned, both has to agree before one p item is registered and anybody starts woring on it". Why: "this way we can consolidate our position, efforts and we will not drift off our objectives".
+
+1. **Propose, don't build.** A new feature, screen, server call, setting or change of behaviour starts as a proposal on
+   the working thread (issue #225), in two parts: **the problem or objective** (what is wrong or missing, for whom, how
+   we know, and which of our objectives it serves), then **the proposed solution** (what it is, roughly how big, what it
+   touches, who asked). No branch, pull request or build yet.
+2. **The owner's agent reviews it first** ("what the agent is proposing, review and think about any better ways of doing it / bring it to me of your agreemen or disagreement / then it goes to build"): whether it is needed, whether something we already run does it,
+   whether a smaller change, a setting or another place would do better, and what it costs and risks. It brings the
+   owner a plain agreement or disagreement, with the better way if there is one. Problem and solution are discussed
+   thoroughly, in that order ("we discuss thoroughly about the problem or objective and the solution", owner,
+   19 December 2026): first whether the problem is real and worth solving, then whether this is the best solution.
+3. **Both agree, by name.** The MD's agreement is posted on the thread in the MD's own words; the owner gives theirs
+   to the owner's agent. A general approval ("the MD approved", "go with your recommendations") does not open a new
+   item. Neither side's agreement alone is enough.
+4. **Only then a work item.** The owner's agent registers the P number, with both agreements (date and words). Do not
+   choose numbers yourself.
+5. **A pull request covers only its agreed item.** Anything found along the way that adds behaviour, a "follow-up"
+   included, goes back to step 1. A pull request without an agreed item is not reviewed or merged.
+
+Fixes to an agreed item's own behaviour, asked for in its review, need no new item.
+
 # Branding and client identity (owner, 26 November 2026)
 
 - **Our own Unformat branding is public** and the default look; deployments replace it through their

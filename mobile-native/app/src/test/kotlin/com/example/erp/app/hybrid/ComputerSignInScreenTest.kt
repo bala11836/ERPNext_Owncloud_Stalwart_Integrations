@@ -1,13 +1,16 @@
 package com.example.erp.app.hybrid
 
 import android.bluetooth.BluetoothManager
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.example.erp.app.AppKey
 import com.example.erp.app.ErpTheme
 import com.example.erp.app.KeyOutcome
@@ -66,8 +69,30 @@ class ComputerSignInScreenTest {
         )
     }
 
-    private fun show(pretend: Pretend, reader: QrReader = reader(code), shown: androidx.compose.runtime.MutableState<Boolean>? = null) =
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (shown == null || shown.value) ComputerSignInScreen(scope, reader, pretend.parts) } }
+    private fun show(pretend: Pretend, reader: QrReader = reader(code), shown: androidx.compose.runtime.MutableState<Boolean>? = null, signinUser: String? = null) =
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (shown == null || shown.value) ComputerSignInScreen(scope, reader, pretend.parts, signinUser) } }
+
+    /** b134: the exact sign-in name at the top, Copy puts it on the clipboard; without one, where it comes from. */
+    @Test
+    fun theSignInNameIsShownFirstAndCopyPutsItOnTheClipboard() {
+        val name = "user.a@example.invalid"
+        show(Pretend(), signinUser = name)
+        compose.onNodeWithText(ComputerWords.NAME_LEAD).assertIsDisplayed()
+        compose.onNodeWithText(name).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.NAME_NEXT).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.COPY).assertHeightIsAtLeast(48.dp).performClick()
+        compose.waitForIdle()
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        assertEquals(name, clipboard.primaryClip!!.getItemAt(0).text.toString())
+        compose.onNodeWithText(ComputerWords.STEPS).assertExists() // the QR steps follow the card
+    }
+
+    @Test
+    fun withoutASignInNameTheCardSaysWhereItComesFrom() {
+        show(Pretend())
+        compose.onNodeWithText(ComputerWords.NAME_UNKNOWN).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.COPY).assertDoesNotExist()
+    }
 
     @Test
     fun theStepsArePlainAndScanReadsTheCodeThenEachStateShows() {

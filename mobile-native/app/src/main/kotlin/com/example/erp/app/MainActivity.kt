@@ -835,6 +835,7 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
+                        signinUser = (now as? Door.In)?.person?.signinUser,
                         chat = if (now is Door.In) {
                             ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,

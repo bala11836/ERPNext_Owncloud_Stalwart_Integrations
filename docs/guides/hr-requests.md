@@ -233,10 +233,13 @@ On the phone a waiting request's page first reads who decides it (`hr_request_ou
 not decide it sees why, with no buttons, so nobody is asked for a fingerprint the server then refuses.
 
 **The approver's role (P291; the owner's option 1, 17 December 2026; `custom_hr/approver_role.py`).** Frappe HR
-v16.60.1 gives Submit and Cancel on these two kinds only to HR Manager and HR User (and System Manager on Attendance
-Request). So the app gives a small role, **Request Approver**, by itself to everyone who is somebody's approver on
-record (`hr_requests.approvers`: never the person, never one who shaped who approves) and holds neither HR role;
-never to Administrator or Guest, never to a disabled user.
+v16.60.1 gives Submit on these two kinds only to HR Manager and HR User (and System Manager on Attendance Request),
+and Cancel on Compensatory Leave Request to HR Manager only, **not to HR User** (the owner's review of 5d234fad, 1;
+this corrects "HR has the rights already", as first written). So the app gives a small role, **Request Approver**, by
+itself to everyone who is somebody's approver on record (`hr_requests.approvers`: never the person, never one who
+shaped who approves) and does not hold HR Manager; never to Administrator or Guest, never to a disabled user. **An HR
+User approver holds it too, with no User Permission rows** (rows would narrow their HR view of the two kinds), so they
+can cancel what they decide; every Cancel still asks `may_decide`.
 
 - **Rights:** read, write, submit and cancel on Compensatory Leave Request and Attendance Request only; no create,
   delete, amend, import, export, share or print. Write is there only because Frappe asks for it at every Submit and

@@ -20,8 +20,9 @@ and only for their own people:
   the employees of their own marked rows and their own Employee records, nothing when there are none (fail closed),
   on the list, the form, REST, reports and the phone's read alike;
 - **who holds it**: every enabled user who is an approver on record for somebody (`hr_requests.approvers`: never the
-  person themselves, never one who shaped who approves them) and holds neither HR Manager nor HR User (HR has the
-  rights already); never Administrator or Guest. The role and the rows are given and taken away together by `sync`:
+  person themselves, never one who shaped who approves them) and does not hold HR Manager (an HR User approver holds
+  it for Cancel, which Frappe HR v16.60.1 does not give HR User on Compensatory Leave Request, with no rows: `HR_ROLES`);
+  never Administrator or Guest. The role and the rows are given and taken away together by `sync`:
   at every migrate, daily, and in the background after a change of an Employee, a Department (its Department Approver
   rows are saved with it) or a User (`changed` marks it to do after the commit; `run` syncs again while marked, so a
   change during a running sync is not lost). Each grant and removal is one Activity Log line with the user ID only.
@@ -42,7 +43,11 @@ from erpnext_drive_integrations.custom_hr.hr_requests import ATTENDANCE_REQUEST,
 ROLE = 'Request Approver'
 DOCTYPES = (COMP_OFF, ATTENDANCE_REQUEST)
 RIGHTS = ('read', 'write', 'submit', 'cancel')
-HR_ROLES = ('HR Manager', 'HR User')
+# The owner's review of 5d234fad, 1: Frappe HR v16.60.1 gives HR User Submit but not Cancel on Compensatory Leave
+# Request, so only HR Manager is left out. An HR User approver holds the role for its Cancel, without rows: rows would
+# narrow their HR view of the two doctypes, and every Cancel still asks `hr_requests.may_decide`.
+HR_ROLES = ('HR Manager',)
+HR_USER = 'HR User'
 NEVER = ('Administrator', 'Guest')
 MARK = 'custom_hr_approver_sync'
 MARK_FIELD = dict(fieldname=MARK, label='Given with the role Request Approver', fieldtype='Check', read_only=1,
@@ -73,8 +78,8 @@ def install():
 
 def wanted():
     """{user: {doctype: {employee, ...}}}: who should hold the role, and for whom. An approver on record of anyone
-    (`hr_requests.approvers`), enabled, without an HR role, never Administrator or Guest; their people per doctype plus
-    their own Employee records (to read their own requests)."""
+    (`hr_requests.approvers`), enabled, without HR Manager, never Administrator or Guest; their people per doctype plus
+    their own Employee records (to read their own requests). An HR User approver: the role with no rows (`HR_ROLES`)."""
     from erpnext_drive_integrations.custom_hr import hr_requests
     hr_requests._fresh()  # #391's per-request trace cache: read afresh for this sync
     people = {}
@@ -88,7 +93,13 @@ def wanted():
                                                   'role': ['in', list(HR_ROLES)]}, pluck='parent'))
     enabled = set(frappe.get_all('User', filters={'name': ['in', users or ['']], 'enabled': 1}, pluck='name'))
     keep = {user: rows for user, rows in people.items() if user in enabled and user not in hr and user not in NEVER}
+    hr_users = set(frappe.get_all('Has Role', filters={'parenttype': 'User', 'parent': ['in', sorted(keep) or ['']],
+                                                        'role': HR_USER}, pluck='parent'))
+    for user in hr_users:
+        keep[user] = {d: set() for d in DOCTYPES}
     for user, rows in keep.items():
+        if user in hr_users:
+            continue
         mine = set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name'))
         for doctype in DOCTYPES:
             rows[doctype] |= mine

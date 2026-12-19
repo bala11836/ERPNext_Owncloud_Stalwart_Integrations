@@ -125,14 +125,15 @@ class ApproverRole(unittest.TestCase):
 
     def test_an_approver_on_record_without_hr_gets_the_role_for_their_people_and_own_records_only(self):
         self.a.sync()
-        self.assertEqual(self.site.held(), ['lead@x', 'pm@x'])  # never HR, a disabled user or Administrator
+        # never an HR Manager, a disabled user or Administrator; an HR User approver too (for Cancel), without rows
+        self.assertEqual(self.site.held(), ['hr@x', 'lead@x', 'pm@x'])
         self.assertEqual(self.site.granted(), [
             ('lead@x', ATT, 'EMP-2'), ('lead@x', COMP, 'EMP-PM'),
             ('pm@x', ATT, 'EMP-PM'), ('pm@x', COMP, 'EMP-1'), ('pm@x', COMP, 'EMP-PM')])
         for row in self.site.rows['User Permission']:
             self.assertEqual((row['allow'], row['apply_to_all_doctypes']), ('Employee', 0))
         logs = [row['subject'] for row in self.site.rows['Activity Log']]
-        self.assertEqual(logs, ['approver role given: lead@x', 'approver role given: pm@x'])
+        self.assertEqual(logs, ['approver role given: hr@x', 'approver role given: lead@x', 'approver role given: pm@x'])
 
     def test_a_second_sync_changes_nothing(self):
         self.a.sync()
@@ -178,11 +179,22 @@ class ApproverRole(unittest.TestCase):
             self.assertTrue(self.a.has_permission(doc(COMP, 'EMP-PM'), ptype, 'pm@x'), ptype)  # their own: as before
         self.assertFalse(self.a.has_permission(doc(ATT, 'EMP-1'), 'read', 'pm@x'))  # not their shift approvee
 
-    def test_given_an_hr_role_the_approver_role_goes(self):
+    def test_given_hr_manager_the_approver_role_goes(self):
         self.a.sync()
         self.site.rows['Has Role'].append({'parenttype': 'User', 'parent': 'pm@x', 'role': 'HR Manager'})
         self.a.sync()
-        self.assertEqual(self.site.held(), ['lead@x'])
+        self.assertEqual(self.site.held(), ['hr@x', 'lead@x'])
+
+    def test_an_hr_user_approver_holds_the_role_for_cancel_with_no_rows(self):
+        # The owner's review of 5d234fad, 1: Frappe HR v16.60.1 gives HR User Submit but not Cancel on Compensatory
+        # Leave Request; without the role an HR User approver could not cancel what they approved.
+        self.assertEqual(self.a.HR_ROLES, ('HR Manager',))
+        self.a.sync()
+        self.assertIn('hr@x', self.site.held())
+        self.assertNotIn('hr@x', {row['user'] for row in self.site.rows['User Permission']})  # their HR view stays
+        self.site.roles = {'hr@x': ['Request Approver', 'HR User']}
+        self.assertEqual(self.a.comp_off_query('hr@x'), '')  # not narrowed
+        self.assertEqual(self.a.wanted()['hr@x'], {COMP: set(), ATT: set()})
 
     def test_a_change_queues_one_background_sync_after_the_commit_never_while_syncing_or_migrating(self):
         self.a.changed(None)

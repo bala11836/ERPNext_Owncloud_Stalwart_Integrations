@@ -184,8 +184,10 @@ theirs; the rest was the agent's proposal, accepted with it.
   condition and a permission check allow a holder without HR or System Manager only those employees (none without
   rows: fail closed; Opus review of dd354e12); on their people's requests only read, write, submit and cancel, also
   with the role Employee (final Opus review of 2a70e5ed). Holders:
-  enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager or HR User, never
-  Administrator or Guest. Synced at migrate, daily, and in the background after any Employee, Department or User change;
+  enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager, never
+  Administrator or Guest (first written "without HR Manager or HR User"; corrected after the owner's review of
+  5d234fad: Frappe HR v16.60.1 gives HR User no Cancel on Compensatory Leave Request, so an HR User approver holds the
+  role too, with no rows, which would narrow their HR view). Synced at migrate, daily, and in the background after any Employee, Department or User change;
   each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at
   every Submit, Cancel and Discard. Cancelling an approved Attendance Request also cancels its attendance for a role
   holder (`cancel_own_attendance`, as Frappe HR's own cancel would). `hr_request_outcome` answers role holders too.

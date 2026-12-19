@@ -33,8 +33,9 @@ stands up the server and its policy.
 - `thinclient_approval.py` and `systemd/headscale-thinclient-approval.service`: the thin-client approval service
   (P234): the ERP's only way to approve a waiting thin client, so the ERP never holds the Headscale key (below).
 
-- `thinclient_desks.py` and `systemd/headscale-thinclient-desks.service`: the desks' keys (P295): an approved
-  multi-desk PC gets single-use keys for its own desks, so a desk never shows an approval code (below). The sign-in
+- `thinclient_desks.py` and `systemd/headscale-thinclient-desks.service`: the desks' keys (P295), **optional and off
+  by default** (owner, 19 December 2026): an approved multi-desk PC gets single-use keys for its own desks, so a desk
+  never shows an approval code (below). Without it each desk is approved once with its own code. The sign-in
   gate's port 8088 (`signin-gate-nginx.conf`, `signin-gate.compose.yml` `DESK_KEYS_ADDRESS`) and the policy line
   `tag:thinclient` to `tag:signin-gate:8088` carry the PC's asks to it.
 
@@ -166,7 +167,16 @@ match, a wrong match and another machine key refused) and the typed code (`appro
 removed afterwards, with the temporary key expired. Found: Docker's published port reaches the container's own
 address, which the firewall drop-in must allow.
 
-## The desks' keys (P295)
+## The desks' keys (P295): optional, off by default
+
+**Optional and off by default (owner, 19 December 2026).** This service makes the desks' keys with a Headscale API
+key. That key has full control of the private network, and it would have to be kept on the server; the owner decided
+against keeping it there: "one-time approval per desk" instead. So by default nothing here is installed, and the thin
+clients never contact it (their signed setting `host.desk_keys` is `false`): each desk of a multi-desk PC shows its
+own approval code once and is approved as any thin client. The nodes of removed desks are then not deleted by a
+service: the administrator deletes them in the node list (SOP `docs/sop/thin-client-approval.md` section C2). To use
+the service on a server where keeping the key is accepted, set it up as in that SOP and publish `host.desk_keys: true`;
+the rest of this section describes it as built.
 
 Owner, 18 December 2026: "yes, build it for next update. purpose of approval is to bind the usb.key. approval per desk
 is not necessary". A PC with several desks (P281) is approved once with its code; each desk is a VM with a node of its

@@ -91,7 +91,8 @@ object HrWrites {
      * HW1: the contracts with these calls: `ca1b57b0b8a3` (#383, sg-hr-writes on the owner's main 144dda54, 15 Dec 2026,
      * with `payroll_done`, `status_changed` and the owner's answers Q3 to Q13). The earlier `56a8fce8a43e`,
      * `664b93eadcd8`, `75e736c8345b`, `5fc08c9617a6`, `376d24e9eab2`, `a55aac3de641` and `6ca52315dac9` were never merged.
-     * `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`): P288 (site entry and exit times) on the owner's main 462bbf62 with #383 merged, 17 Dec 2026.
+     * `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): P299 (alert retries, 17 Dec 2026) on the owner's main with #383; the same calls.
+     * P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) and `3e67820e6eab` (P288 on his main d24a8c70, 19 Dec 2026); the same calls.
      */
     val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab")
 

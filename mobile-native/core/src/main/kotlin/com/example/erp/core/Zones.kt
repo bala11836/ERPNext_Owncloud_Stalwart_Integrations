@@ -343,7 +343,7 @@ object Zones {
      * The contracts that send the zone fields (S8, P215): `dc161e3d7a9a`, then `5e492f859333`, then `89bdaff6678a` (S8
      * owner review: zone decisions on the key phone with a `reason`, `phone_only`, `reason_needed`; 11 Dec 2026), and the S4-S9
      * joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef` (b96), and S10 on the owner's main 7bb79a40 `2fcbbe845df8` (b100), and the owner's main
-     * after #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`; 14 Dec 2026), and #383 on that main (`ca1b57b0b8a3`, 15 Dec 2026), and P288 on the owner's main 462bbf62 (`db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), 17 Dec 2026). A server
+     * after #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`; 14 Dec 2026), and #383 on that main (`ca1b57b0b8a3`, 15 Dec 2026), and P299 (`4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec), 17 Dec 2026), and P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) and `3e67820e6eab` (P288 on his main d24a8c70, 19 Dec 2026). A server
      * whose contract is known and not one of these has no zones, so a missing `outside_zones` there means "not outside";
      * an unknown or missing contract may be newer and stays strict.
      */

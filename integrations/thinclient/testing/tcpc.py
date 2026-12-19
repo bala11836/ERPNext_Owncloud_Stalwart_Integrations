@@ -544,6 +544,42 @@ def inner_vars(run, action, rest):
     print(f'{action}: {", ".join(json.loads(rest[0]) if action == "set" else rest)}')
 
 
+def highlight_bands(im):
+    """The rows of each light bar (a highlighted menu line: dark text on a light bar) in a greyscale screen: a row
+    counts when over a fifth of it is light; a bar is 8 to 48 rows high."""
+    w, h = im.size
+    px = im.load()
+    light = [sum(1 for x in range(0, w, 2) if px[x, y] > 128) * 2 > w // 5 for y in range(h)]
+    bands, y = [], 0
+    while y < h:
+        if light[y]:
+            top = y
+            while y < h and light[y]:
+                y += 1
+            if 8 <= y - top <= 48:
+                bands.append((top, y))
+        y += 1
+    return bands
+
+
+def highlighted_lines(im, tmp):
+    """The text of each highlighted line, read alone: inside a frame (GRUB's menu) tesseract skips the light bar in
+    the whole-screen readings, so "*Windows" as GRUB's default line was not read at all."""
+    from PIL import ImageOps
+    out = []
+    w, _ = im.size
+    px = im.load()
+    for top, bottom in highlight_bands(im):
+        lit = [x for x in range(w) if px[x, top + 1] > 128]
+        left, right = lit[0], lit[-1] + 1
+        bar = im.crop((left, top, right, bottom)).point(lambda v: 0 if v < 90 else 255)
+        ImageOps.expand(bar, border=8, fill=255).resize(((right - left + 16) * 3, (bottom - top + 16) * 3)).save(tmp)
+        p = subprocess.run(['tesseract', tmp, '-', '--psm', '7'], capture_output=True, text=True)
+        if p.stdout.strip():
+            out.append(p.stdout.strip())
+    return out
+
+
 def inner_ocr(run, label):
     """As shown, and a two-level copy where the chosen (highlighted) line reads as plain text: the union."""
     from PIL import Image
@@ -556,6 +592,7 @@ def inner_ocr(run, label):
     for src in (png, prep):
         p = subprocess.run(['tesseract', src, '-'], capture_output=True, text=True)
         texts.append(p.stdout)
+    texts += highlighted_lines(im, f'/w/run/ocr-{run}-bar.png')
     out = '\n'.join(texts)
     with open(f'/w/shots/{run}-{label}.txt', 'w') as f:
         f.write(out)

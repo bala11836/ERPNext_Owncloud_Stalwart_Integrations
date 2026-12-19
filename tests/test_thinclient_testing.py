@@ -567,6 +567,16 @@ class AddonWiringTest(unittest.TestCase):
         self.assertEqual(self.tcpc.desktop_with_addon(on), on)          # once only
         self.assertEqual(self.tcpc.desktop_without_addon(on), text)
 
+    def test_highlight_bands(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest('Pillow')
+        im = Image.new('L', (400, 120), 0)
+        ImageDraw.Draw(im).rectangle((40, 50, 360, 68), fill=170)     # GRUB's light bar, 19 rows
+        ImageDraw.Draw(im).rectangle((40, 90, 60, 100), fill=200)     # a small light spot: not a line
+        self.assertEqual(self.tcpc.highlight_bands(im), [(50, 69)])
+
     def fake_ta(self, parts, entries=(), menus=()):
         calls = []
 

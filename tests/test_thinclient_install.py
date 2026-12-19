@@ -1052,6 +1052,9 @@ class DesktopMenuSettings(unittest.TestCase):
         grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
         self.assertIn('if [ -z "$tchidden" ]; then set tcstarted="Thin client"; fi', grub)
         self.assertLess(grub.index('set tchidden=1'), grub.index('set tcstarted="Thin client"'))
+        # Enter on "Thin client" on the shown screen starts the thin client; our menu only from the hidden one
+        self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1', grub)
+        self.assertIn(' tcmenu tchidden\n', grub, 'a submenu sees exported variables only')
 
     def test_systemd_boots_default_for_the_other_system_is_our_own_line(self):
         with self.conf({'seconds': 0, 'default': 'other'}):
@@ -1185,7 +1188,7 @@ class DesktopMenuHidden(unittest.TestCase):
         sub = tail[:tail.index('\n}\n')]
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', sub)
         self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', 'tc_thinclient'])
-        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
+        self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
                       sub)
         self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
         self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,

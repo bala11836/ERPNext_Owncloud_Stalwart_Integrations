@@ -2661,7 +2661,9 @@ PC it last started on had, the words were long, and an old PC installed on its o
   systemd-boot notes that its menu was shown (`LoaderTimeMenuUSec`) and `thinclient-menu-generator` then starts
   `thinclient-install.target` instead of the kiosk, with the mark `/run/thinclient-menu`. GRUB passes `tc_menu=1`
   instead. A desktop whose admin set a wait (`boot_menu.seconds`) shows the screen at every start: its line carries
-  `tc_wait=`, and a screen that was up for the whole wait (it timed out, nobody chose) opens no menu.
+  `tc_wait=`, and a screen that was up for the whole wait (it timed out, nobody chose) opens no menu. Since 20 December
+  2026 (section 18.8) a line with `tc_wait=` never opens our menu, Enter on it included; on GRUB, only the hidden
+  screen sets `tc_menu=1`.
 - **Known limit, virtual machines** (found on the virtual PC, 19 December 2026): systemd-boot reads no clock under a
   hypervisor (it does not trust a virtualised TSC), so it sets none of its `LoaderTime*` variables and Space then Enter
   cannot be told from no key there: the thin client starts. Real PCs are not affected. A virtual PC that tests the menu
@@ -3148,8 +3150,13 @@ in section 18.9.
     the start, which costs a start of the thin client before Windows.
   - The thin client's line is titled "Thin client" only on the screen shown for a wait; the hidden screen keeps P296's
     "Started from: this PC (installed thin client)".
-  - The line carries `tc_wait=5`: a screen that timed out does not open our menu (the start menu generator); Enter on
-    "Thin client" within the 5 seconds opens it, as for any admin-set wait (P296).
+  - The line carries `tc_wait=5`, and a line with `tc_wait` never opens our start menu (`thinclient-menu-generator`):
+    nobody touches it, or Enter on "Thin client" to skip the wait, both start the thin client (the agreed table: "Thin
+    client" highlighted is the normal start). Replaces P296's "Enter on a shown line opens our menu" for any admin-set
+    wait. Our menu opens from the hidden screen (Space) only, on a PC whose wait is 0 (a PC with the thin client only,
+    or an admin's 0). **For the owner's review:** on a PC with the 5-second screen, our start menu ("Reset this thin
+    client", "Make a new stick") is not reachable at the PC itself; a stick's menu ("Reset the installed thin client")
+    or the admin's 0 reach it.
   - The default of `boot_menu.seconds` is 5 again (replaces P249's 0), and the wait counts only where another system
     is found (`menu_wait`). An admin's 0 is now written into the signed file: images from 20261214 on take 0 to 30; an
     image from before P249 (1 to 30) would refuse the file.

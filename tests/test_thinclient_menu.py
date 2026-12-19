@@ -703,7 +703,7 @@ class TheWiring(unittest.TestCase):
         code = '\n'.join(line for line in cfg.splitlines() if not line.lstrip().startswith('#'))
         self.assertIn('set tcstarted="Started from: this PC (installed thin client)"', code)
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', code)
-        self.assertIn('if [ "$timeout" != 0 ]; then\n    set tcmenu=tc_menu=1', code)
+        self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1', code)
         self.assertIn('tc_loader=grub-efi $tcmenu; then', code)
         for old in ('Make a new stick', 'Reset this thin client', 'tc_mode=makestick', 'tc_mode=reset', '@NAME@'):
             self.assertNotIn(old, code)
@@ -831,7 +831,12 @@ class TheGenerator(unittest.TestCase):
         self.assertEqual(self.run_it('boot=live tc_slot=A'), '')
         self.assertEqual(self.run_it('boot=live tc_mode=reset tc_menu=1'), '', 'a tool\'s start never')
         self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=6000000), '')
-        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=2000000), 'how=sdboot\n')
+        # 20 December 2026: Enter on "Thin client" on the screen shown for a wait starts the thin client, never our menu
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5', shown=1000000, started=2000000), '')
+        self.assertIn('chosen on the screen shown for 5 seconds', (self.root / 'kmsg').read_text())
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_wait=5'), '', 'no times either')
+        self.assertEqual(self.run_it('boot=live tc_slot=A', shown=1000000, started=2000000), 'how=sdboot\n',
+                         'the hidden screen (Space) still opens it')
 
 
 if __name__ == '__main__':

@@ -12192,7 +12192,10 @@ check themselves in keep their existing workflows.
 - **Decided** (the owner's agreed texts; the way decided by the coordinating agent while the owner was away, "dont
   wait for my decisions", for the owner's review): where the thin client is installed next to another system, systemd-boot's
   screen shows "Thin client" (default) and "Windows" or "Linux" for 5 seconds; `boot_menu.seconds` defaults to 5 again
-  and counts only where another system is found; the admin's value wins there. Any key stops the countdown.
+  and counts only where another system is found; the admin's value wins there. Any key stops the countdown. Enter
+  on "Thin client" there starts the thin client: a line from a screen shown for a wait (`tc_wait`) never opens our
+  start menu, which opens from the hidden screen (Space) only; so on such a PC our menu is reached from a stick or
+  with the admin's 0 (for review). Replaces P296's "Enter on a shown line opens our menu".
 - **Owner to review:** the countdown wording is systemd-boot's ("Boot in 5 s."), not "Starting the thin client in 5
   seconds"; the alternative is our own screen after the start (a thin-client start before Windows).
 - **Replaces:** P249's default of 0 (14 December 2026), and the same day's "a question, not built".

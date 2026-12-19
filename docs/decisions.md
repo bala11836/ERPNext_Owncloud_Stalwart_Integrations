@@ -11347,6 +11347,12 @@ check themselves in keep their existing workflows.
   (`host.desks_max: 1`, `host.enabled: false`) never refreshed that kept copy, so publishing the setting back never
   brought the desks back. The PC now keeps its host settings every time the settings service applies them
   (`thinclient-host keep-settings`), host or not.
+- **Found on the combined test round (19 December 2026), fixed:** a PC that came back as one desk told the service
+  nothing (its desk nodes stayed, offline): the report ran once inside the join, when the private network may not yet
+  reach the gate. It now runs in its own unit after the join, waits for the start's mode, and tries again for about 3
+  minutes; the host's hourly report is retried after a minute. And a desk made anew could not take its name while the
+  service had lost count of the earlier node holding it: such a holder is deleted when it is offline and counted as no
+  other PC's desk. The setting published back applies at the first restart after the PC has fetched it.
 - **Not changed:** the PC's own approval, its node, the approval service, the policy for what thin clients reach (one
   new port on the gate for thin clients only), every screen text (no new text; a waiting desk shows what a thin
   client shows before it has joined).

@@ -2161,6 +2161,9 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   TC_DESKS every time its settings service applies them (`thinclient-host keep-settings`, also while it runs one
   desk). Before, only the host service kept them, so a PC that ran one desk because of `host.desks_max: 1` or
   `host.enabled: false` never saw them published back; now the next start decides with the newly published ones.
+  The PC fetches its settings every `settings_interval_minutes` (5 by default) and at each start; a start decides
+  its mode before that start's fetch. So after publishing the setting back, the desks return at the first restart
+  after the PC has fetched it (within the interval); a restart sooner than that needs one more restart.
 - **A PC started from a stick that could run several desks** (virtualization, enough memory, two or more monitor
   ports) shows one extra line on its first-start page: "This PC can run more desks. Ask your administrator to install
   the thin client on it." Nothing else changes; it runs one desk directly, as before.
@@ -2368,8 +2371,11 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   and `tcdesk1..4` in `customize.sh`.
 - The desks' keys (P295): `rootfs/usr/local/lib/thinclient/tcdesks.py` (the host's asks to the service `desk_key`,
   `sync`; the PC's enrolment for its desks `host_enrolment`; the desk's side `wanted`, `answer`, `take`); in
-  `thinclient-host`: `key_ask`, `keys_round`, `desks_sync` and the command `desks-sync` (thinclient-tailnet.service's
-  `ExecStartPost`, after every join); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
+  `thinclient-host`: `key_ask`, `keys_round`, `desks_sync` and the command `desks-sync` (its own
+  `thinclient-desks-sync.service`, started without waiting after every join by thinclient-tailnet.service; it waits
+  for this start's mode, never tells "no desks" while the mode is unknown, and tries again every
+  `DESK_SYNC_RETRY_SECONDS` (15) up to `DESK_SYNC_TRIES` (12) while the gate does not answer yet; the host's own
+  hourly report is tried again after a minute when it was not reached); in `thinclient-tailnet`: `desk_join` (a desk never calls `wait_for_approval`);
   in `thinclient-enrol`: `from_host`; in `thinclient-desk`: `wants`. Constants in `tchost.py`: `DESK_ASKS`,
   `DESK_KEYS_PORT` (8088), `DESK_KEYS_TIMEOUT` (20 s), `DESK_SYNC_SECONDS` (3600); in `thinclient-host`
   `KEY_RETRY_SECONDS` (60: a desk the service refused is asked for again after this); `keep_host_settings` and the

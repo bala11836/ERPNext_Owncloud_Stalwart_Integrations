@@ -232,6 +232,27 @@ class Service(unittest.TestCase):
             svc.issue(cfg, self.hs, state, HOST_IP, 2, now=NOW)
         self.assertEqual(caught.exception.code, 'daily_limit')
 
+    def test_a_desk_made_anew_takes_its_name_from_an_offline_node_the_service_lost(self):
+        # 19 December 2026: the old desk node kept <PC>-d1 offline; the new one got <PC>-d1-1 from Headscale
+        self.hs.nodes.append(node('104', 'thinclient-4f0000-d1', '100.100.0.104'))
+        self.hs.nodes[-1]['online'] = False
+        self.issue(1)
+        self.hs.nodes.append(node('110', 'thinclient-4f0000-d1', '100.100.0.110', key='42',
+                                  given='thinclient-4f0000-d1-1'))
+        got = svc.sync(self.cfg, self.hs, self.state, HOST_IP, [1], now=NOW)
+        self.assertIn(('DELETE', 'node/104', None, None), self.hs.calls)
+        self.assertEqual([n['givenName'] for n in self.hs.nodes if n['id'] == '110'], ['thinclient-4f0000-d1'])
+        self.assertEqual(got['desks'], {'1': 'thinclient-4f0000-d1'})
+
+    def test_an_online_or_other_pcs_holder_of_the_name_is_never_deleted(self):
+        self.hs.nodes.append(node('104', 'thinclient-4f0000-d1', '100.100.0.104'))
+        self.hs.nodes[-1]['online'] = True
+        self.issue(1)
+        self.hs.nodes.append(node('110', 'thinclient-4f0000-d1', '100.100.0.110', key='42',
+                                  given='thinclient-4f0000-d1-1'))
+        svc.sync(self.cfg, self.hs, self.state, HOST_IP, [1], now=NOW)
+        self.assertNotIn(('DELETE', 'node/104', None, None), self.hs.calls)
+
     def test_a_key_given_another_tag_is_undone(self):
         self.issue(1)
         self.hs.nodes.append(node('40', 'thinclient-4f0000-d1', '100.100.0.41', tags=('tag:admin',), key='42'))
@@ -501,11 +522,32 @@ class HostSync(unittest.TestCase):
         self.assertEqual(self.sync({'mode': 'native'}).call_args.args[0], [])
         self.assertFalse(self.sync({'mode': 'desk'}, 'boot=live tc_desk=1').called)
 
+    def test_not_reached_yet_is_tried_again_and_an_unknown_mode_tells_nothing(self):
+        # 19 December 2026: a PC that came back as one desk sent nothing; right after a join the gate may not answer
+        answers = [tcdesks.DeskKeyError('unreachable'), tcdesks.DeskKeyError('unreachable'), {'ok': True, 'removed': 2}]
+        slept = []
+        with mock.patch.object(self.host, 'mode_info', return_value={'mode': 'native'}), \
+                mock.patch.object(self.host.tchost, 'cmdline', return_value=''), \
+                mock.patch.object(self.host.tcdesks, 'sync', side_effect=answers) as sync:
+            self.assertEqual(self.host.cmd_desks_sync(tries=5, wait=1, sleep=slept.append), 0)
+        self.assertEqual((sync.call_count, slept), (3, [1, 1]))
+        self.assertEqual(sync.call_args.args[0], [])
+        with mock.patch.object(self.host, 'mode_info', return_value={}), \
+                mock.patch.object(self.host.tchost, 'cmdline', return_value=''), \
+                mock.patch.object(self.host.tcdesks, 'sync') as sync:
+            self.assertEqual(self.host.cmd_desks_sync(tries=3, wait=0, sleep=lambda s: None), 0)
+        self.assertFalse(sync.called, 'an unknown mode never tells the service "no desks"')
+        with mock.patch.object(self.host, 'mode_info', return_value={'mode': 'host', 'desks': 2}), \
+                mock.patch.object(self.host.tchost, 'cmdline', return_value=''), \
+                mock.patch.object(self.host.tcdesks, 'sync', side_effect=tcdesks.DeskKeyError('not_a_host')) as sync:
+            self.host.cmd_desks_sync(tries=5, wait=0, sleep=lambda s: None)
+        self.assertEqual(sync.call_count, 1, 'a refusal is not retried')
+
     def test_an_unreachable_service_never_fails_the_join(self):
         with mock.patch.object(self.host, 'mode_info', return_value={'mode': 'host', 'desks': 2}), \
                 mock.patch.object(self.host.tchost, 'cmdline', return_value=''), \
                 mock.patch.object(self.host.tcdesks, 'sync', side_effect=tcdesks.DeskKeyError('unreachable')):
-            self.assertEqual(self.host.cmd_desks_sync(), 0)
+            self.assertEqual(self.host.cmd_desks_sync(tries=3, wait=0, sleep=lambda s: None), 0)
 
 
 @unittest.skipUnless(os.name == 'posix', 'thinclient-host needs a POSIX system')
@@ -564,7 +606,11 @@ class Units(unittest.TestCase):
         self.assertIn('Before=thinclient-enrol.service shutdown.target', desk)
         self.assertIn('DefaultDependencies=no', desk)
         tailnet = (RFS / 'etc/systemd/system/thinclient-tailnet.service').read_text(encoding='utf-8')
-        self.assertIn('ExecStartPost=-/usr/local/sbin/thinclient-host desks-sync', tailnet)
+        self.assertIn('ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-desks-sync.service', tailnet)
+        sync = (RFS / 'etc/systemd/system/thinclient-desks-sync.service').read_text(encoding='utf-8')
+        for line in ('ExecStart=/usr/local/sbin/thinclient-host desks-sync', 'ConditionKernelCommandLine=!tc_desk',
+                     'After=thinclient-tailnet.service thinclient-host-mode.service'):
+            self.assertIn(line, sync)
 
 
 if __name__ == '__main__':

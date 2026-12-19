@@ -748,6 +748,8 @@ def desks_up(p, case):
         state = p.sh(DESKWIN_STATE, 60)
         if re.search(r'^desk 1: running', state, re.M) and re.search(r'^desk 2: running', state, re.M):
             return True, state
+        if re.search(r'^desk 1: failed', state, re.M) and re.search(r'^desk 2: failed', state, re.M):
+            return False, state   # the host gave up on both (its unit's start limit): no use waiting
     return False, state
 
 

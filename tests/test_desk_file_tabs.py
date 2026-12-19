@@ -7,6 +7,10 @@
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
 | Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
 
+On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
+miscommunication. on OS browser dont need it"; answer "A"). On a PC each file opens in a new browser tab: no tab row,
+no ▦ tiles, and Alt+PageUp / Alt+PageDown do nothing in the Desk.
+
 The Desk's file-tab model is run in node (the block between P277-MODEL-BEGIN and -END of the Desk page); Drive's half
 (integrations/drive/workspace.js) is run in node with a stand-in router; the rest is pinned as text.
 """
@@ -307,7 +311,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
 class DriveHalf(unittest.TestCase):
     """Drive's page asks the Desk before it opens another file, and passes on the keys and the saving state."""
 
-    def probe(self, scenario):
+    def probe(self, scenario, before=''):
         stubs = r"""
 const sent=[],listeners={},docListeners={};let path='/files/spaces/personal/admin',search='';
 const location={get pathname(){return path;},get search(){return search;},href:'https://drive.example.com/',origin:'https://drive.example.com'};
@@ -327,7 +331,7 @@ const office=(src,d)=>listeners.message({origin:'https://office.example.com',sou
 const nav=(to,from)=>guards[0]({path:to.split('?')[0],fullPath:to},{matched:from?[1]:[]});
 const out={};
 """
-        return node(stubs + DRIVE_TABS + 'intervals.forEach(f=>f());' + scenario + ';console.log(JSON.stringify(out));')
+        return node(stubs + before + DRIVE_TABS + 'intervals.forEach(f=>f());' + scenario + ';console.log(JSON.stringify(out));')
 
     def test_nothing_is_held_back_until_the_desk_keeps_tabs(self):
         out = self.probe(f"out.before=nav({json.dumps(A)},true);desk({{type:'file-tabs'}});"
@@ -394,6 +398,54 @@ const out={};
         self.assertEqual(out['handed'], ['/f/xyz?x=1'])
         self.assertEqual(out['opened'], [])
 
+    def test_on_a_pc_each_file_opens_in_a_new_browser_tab_and_this_page_stays(self):
+        out = self.probe(
+            "desk({type:'new-tabs'});sent.length=0;const t0=timers.length;"
+            f"out.first=nav({json.dumps(A)},false);out.list=nav('/files/spaces/personal',true);"
+            f"out.held=nav({json.dumps(A)},true);out.held2=nav({json.dumps(C)},true);"
+            "out.opened=opened.slice();out.timers=timers.length-t0;out.pushed=pushed.slice();"
+            "out.sent=sent.map(s=>s[0]);")
+        self.assertTrue(out['first'], 'the first page the router shows is never held back')
+        self.assertTrue(out['list'])
+        self.assertFalse(out['held'], 'this page stays where it was')
+        self.assertFalse(out['held2'])
+        self.assertEqual(out['opened'], ['https://drive.example.com' + A, 'https://drive.example.com' + C])
+        self.assertEqual(out['timers'], 0, 'nothing waits: no two-second fallback')
+        self.assertEqual(out['pushed'], [])
+        self.assertNotIn('open-file', out['sent'], 'the Desk is asked nothing')
+
+    def test_on_a_pc_the_same_file_again_stays_in_its_page(self):
+        out = self.probe("desk({type:'new-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';"
+                         "out.same=nav('/external-onlyoffice/personal/admin/x.xlsx?fileId=f1&mode=edit',true);"
+                         "out.opened=opened;")
+        self.assertTrue(out['same'])
+        self.assertEqual(out['opened'], [])
+
+    def test_on_a_pc_a_blocked_new_tab_opens_the_file_here_as_before(self):
+        # a browser that blocks the new tab: window.open gives nothing back
+        out = self.probe(f"desk({{type:'new-tabs'}});sent.length=0;out.let=nav({json.dumps(A)},true);"
+                         "out.sent=sent.map(s=>s[0]);", before="window.open=(u)=>{opened.push(String(u));return null;};")
+        self.assertTrue(out['let'], 'blocked: the file opens in this page, as before P277')
+        self.assertEqual(out['sent'], [])
+
+    def test_on_a_pc_the_keys_and_new_windows_are_left_to_the_browser(self):
+        out = self.probe(
+            "desk({type:'new-tabs'});sent.length=0;let stopped=0;"
+            "docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "window.open('/f/abc','_blank');"
+            "out.sent=sent.map(s=>s[0]);out.stopped=stopped;out.opened=opened;out.helper=window.__ufOpenFile('/f/abc');")
+        self.assertEqual(out['sent'], [])
+        self.assertEqual(out['stopped'], 0)
+        self.assertEqual(out['opened'], ['/f/abc'])
+        self.assertFalse(out['helper'])
+
+    def test_file_tabs_win_over_new_tabs(self):
+        out = self.probe(f"desk({{type:'file-tabs'}});desk({{type:'new-tabs'}});sent.length=0;out.held=nav({json.dumps(A)},true);"
+                         "out.sent=sent.map(s=>s[0]);out.opened=opened;")
+        self.assertFalse(out['held'])
+        self.assertEqual(out['sent'], ['open-file'])
+        self.assertEqual(out['opened'], [])
+
     def test_the_desk_can_ask_a_page_to_go_back_or_save(self):
         self.assertIn("else if(d.type==='leave-file'&&EDIT.test(location.pathname))history.back();", DRIVE_TABS)
         self.assertIn("else if(d.type==='save-now'&&textUnsaved())document.getElementById('app-save-action')?.click();",
@@ -401,6 +453,28 @@ const out={};
 
 
 class DeskGlue(unittest.TestCase):
+    def test_file_tabs_only_on_a_thin_client(self):
+        # owner, 18 December 2026: "tabbed editor i asked only in thinstation ... on OS browser dont need it".
+        # The thin client's own mark (P219, "?thinclient=1", kept in the browser) decides; no new mark.
+        self.assertIn("if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){", GLUE)
+        self.assertLess(SCRIPT.index('const thinClient=(()=>{'), SCRIPT.index("if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){"))
+        self.assertEqual(GLUE.count('var fileTabs=null;'), 1)
+        tabs = GLUE[GLUE.index("if(thinClient&&app&&DRIVE_AT"):GLUE.index('}else if(app&&DRIVE_AT){')]
+        # everything of the tabs (row, tiles, keys, the answers to Drive) sits inside the thin-client branch
+        for part in ("fileTabs={frames:", "document.addEventListener('keydown'", "if(d.type==='ready')tell(ref,'file-tabs');",
+                     "d?.source!=='cloud-editor-keys'"):
+            self.assertIn(part, tabs)
+
+    def test_on_a_pc_drive_is_told_once_to_open_files_in_new_browser_tabs(self):
+        pc = GLUE[GLUE.index('}else if(app&&DRIVE_AT){'):]
+        self.assertIn("addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session'||e.data.type!=='ready')return;const b=frames.get('drive');if(b&&b.contentWindow===e.source)tell(b,'new-tabs');});", pc)
+        # nothing else on a PC: no keys, no row, no new text
+        self.assertNotIn('keydown', pc)
+        self.assertNotIn('textContent', pc)
+        self.assertNotIn("el('", pc)
+        # the frame may open a new browser tab of its own
+        self.assertIn('allow-popups allow-popups-to-escape-sandbox', SCRIPT)
+
     def test_the_owner_agreed_text_at_the_limit_with_the_number_from_the_setting(self):
         self.assertIn("const note=el('span','ph-ftab-note',model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'');", GLUE)
         self.assertIn("const model=fileTabsModel(F.files_open_max)", GLUE)

@@ -138,6 +138,26 @@ DEFAULTS = {
     'update': {
         'remind_hours': 4,
     },
+    # P279 (owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make
+    # use of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; then "set switchon
+    # as default. admin is the only person using this anyway. setup strict mechanism only admin can access it. also
+    # setup that if not under use, the vm will not hold the resources. all of it goes to thinclient"). A build VM, a
+    # separate machine, on a thin client installed on its own disk. On by default, but it holds nothing until the
+    # admin's build machine connects over the private network: then it starts, at the lowest priority with a capped
+    # share, and it stops itself after idle_stop_minutes without a connection or work. Read by thinclient-buildvm
+    # (tcbuildvm.py). Left out of the signed file at its defaults, so images built before P279 still take the file.
+    'builds': {
+        'enabled': True,             # the switch; false = never on any thin client
+        # The thin clients it is on for: their private-network names (thinclient-1a2b3c) or the last six hex digits of
+        # the wired card's address (1a2b3c). [] = every thin client that qualifies.
+        'machines': [],
+        'skip_machines': [],         # thin clients it is off for (the same names), whatever machines says
+        'memory_percent': 50,        # the VM's memory ceiling: this share of the PC's memory (the VM gets a little less)
+        'cpu_percent': 50,           # the VM's processor ceiling: this share of all the PC's processor threads
+        'disk_gb': 60,               # the VM's disk (TC_BUILD on the PC's own disk) must be at least this big
+        'idle_stop_minutes': 10,     # no connection and no work for this long: the VM shuts down, all goes back
+        # The VM's build user takes the admins' SSH keys (admin.ssh_keys, P287): one list for every admin door.
+    },
     # P287 (owner, 17 December 2026: "you should be able to probe and see inside without waiting forever"; then "dont
     # limit yourself. those are company owned computers and we can do whatever is needed. internal policy is what
     # should be the limit"). The admins' SSH public keys: with at least one, the thin client runs an SSH server on its
@@ -145,6 +165,29 @@ DEFAULTS = {
     # None: nothing listens. Left out of the signed file while empty, so images built before P287 still take it.
     'admin': {
         'ssh_keys': [],
+    },
+    # P281 (owner, 16 December 2026: "we'll always have 8gb min. so give 2 desks and a builvm by default ... 1st
+    # priority to desk-1, 2nd to desk-2 and build.vm gets least priority on resources"; "yes, capped by graphic ports":
+    # up to 4 desks, the number an admin setting, default 2, range 1-4). On a PC installed on its own disk with
+    # virtualization and at least min_memory_gb, the thin client becomes a small host: each desk is its own thin client
+    # in a VM, on its own monitor with its own keyboard and mouse (thinclient-host, tchost.py). The PC is a thin client
+    # of its own too (owner, 17 December 2026: "The PC joins too"): these come from its own signed settings; the host
+    # keeps a copy on TC_DESKS for the next start's decision (desk VMs ignore them). Left out of the signed file while
+    # they hold their defaults, so images built before P281 still take the file.
+    'host': {
+        'enabled': True,             # false: one desk directly on the PC, as before P281, wherever this runs
+        'min_memory_gb': 8,          # the PC's memory must be at least this (as sold: 8 GB shows as about 7.6 GiB)
+        'desks_max': 2,              # desks on one PC, capped by how many monitors its graphics can drive at once
+        'desk_memory_mb': 0,         # each desk VM's memory; 0: shared out by the PC's memory (tchost.desk_memory)
+        # Devices and monitors pinned to a desk: {"desk": 1-4, "usb": "1-2.3"} (a USB port path, as the support report
+        # lists it: every device on that port or a hub behind it) or {"desk": 1-4, "output": "HDMI-A-2"} (a monitor
+        # port). [] = the default: monitors in port order, keyboards bound by a key press on the screen that asks
+        # (desk 1 by itself with one keyboard), mice and the rest following their keyboard's hub or receiver.
+        'seats': [],
+        # Bluetooth shared between the desks (owner, 18 December 2026: one Bluetooth adapter per PC; "switch BT to the
+        # desk that requires login"; "after 2 minutes"): the longest one desk holds the PC's controller for a phone
+        # sign-in before the host takes it back (tcbt.py). Sooner when the sign-in finishes.
+        'bluetooth_hold_seconds': 120,
     },
 }
 LIMITS = {
@@ -159,19 +202,28 @@ LIMITS = {
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
+    'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
+    'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
     'admin.ssh_keys': (0, 10),
+    'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
+    'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'admin')
+          'builds', 'admin', 'host')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
+BUILDS_FILE = '/etc/thinclient/builds.json'   # P279: what thinclient-buildvm reads at every start
+BUILD_MACHINE = re.compile(r'^([a-z][a-z0-9-]{0,30}-)?[0-9a-f]{6}$')   # thinclient-1a2b3c, or 1a2b3c
 ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's AuthorizedKeysFile (thinclient-ssh)
 # P287: an admin's SSH public key line: its type, the key (base64), an optional plain comment. No options (from=,
 # command=): the lines are written as they are.
 ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
                        r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
+HOST_FILE = '/etc/thinclient/host.json'        # P281: what a desk VM hands its host (thinclient-desk), and the host reads
+HOST_USB_PORT = re.compile(r'^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$')   # a USB port path: bus-port[.port...]
+HOST_OUTPUT = re.compile(r'^[A-Za-z][A-Za-z0-9-]{0,31}$')               # a monitor port, as the kernel names it
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -431,7 +483,9 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
+    errors.extend(builds_errors(s))     # P279
     errors.extend(admin_errors(s))     # P287
+    errors.extend(host_errors(s['host']))     # P281
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -442,6 +496,24 @@ def check(raw, ignored=None):
     s['web']['sites'] = [dict(site, hosts=[h.lower() for h in site.get('hosts') or [urlsplit(site['url']).hostname]],
                               icon=site.get('icon', '')) for site in s['web']['sites']]
     return s
+
+
+def builds_errors(s):
+    """P279: the build VM's switch, the thin clients it is on and off for, its shares, idle time and the admin's keys."""
+    errors, b = [], s['builds']
+    if not isinstance(b['enabled'], bool):
+        errors.append('builds.enabled must be true or false')
+    for name in ('machines', 'skip_machines'):
+        if _list(errors, 'builds.' + name, b[name]):
+            for m in b[name]:
+                if not isinstance(m, str) or not BUILD_MACHINE.match(m):
+                    errors.append(f"builds.{name}: {m!r} is not a thin client's name (thinclient-1a2b3c) or the end of "
+                                  'its address (1a2b3c)')
+            if all(isinstance(m, str) for m in b[name]) and len(set(b[name])) != len(b[name]):
+                errors.append(f'builds.{name}: a thin client is listed twice')
+    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
+        _int(errors, 'builds.' + key, b[key])
+    return errors
 
 
 def admin_errors(s):
@@ -455,6 +527,42 @@ def admin_errors(s):
         blobs = [k.split()[1] for k in keys if isinstance(k, str) and len(k.split()) > 1]
         if len(set(blobs)) != len(blobs):
             errors.append('admin.ssh_keys: a key is listed twice')
+    return errors
+
+
+def host_errors(h):
+    """P281: the host's switch, its memory floor, the number of desks, each desk's memory, the pinned seats and how
+    long one desk may hold the shared Bluetooth."""
+    errors = []
+    if not isinstance(h.get('enabled'), bool):
+        errors.append('host.enabled must be true or false')
+    _int(errors, 'host.min_memory_gb', h.get('min_memory_gb'))
+    _int(errors, 'host.desks_max', h.get('desks_max'))
+    _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))
+    memory = h.get('desk_memory_mb')
+    if memory != 0:
+        _int(errors, 'host.desk_memory_mb', memory)
+        if errors and errors[-1].startswith('host.desk_memory_mb'):
+            errors[-1] += ', or 0 (shared out by the PC\'s memory)'
+    if _list(errors, 'host.seats', h.get('seats')):
+        seen = set()
+        for i, pin in enumerate(h['seats']):
+            where = f'host.seats[{i}]'
+            if not isinstance(pin, dict) or set(pin) - {'desk', 'usb', 'output'} or len(pin) != 2 or 'desk' not in pin:
+                errors.append(f'{where}: {{"desk": 1-4, "usb": "1-2.3"}} or {{"desk": 1-4, "output": "HDMI-A-2"}}')
+                continue
+            desk = pin['desk']
+            if isinstance(desk, bool) or not isinstance(desk, int) or not 1 <= desk <= 4:
+                errors.append(f'{where}.desk: a whole number from 1 to 4')
+            if 'usb' in pin and not (isinstance(pin['usb'], str) and HOST_USB_PORT.match(pin['usb'])):
+                errors.append(f'{where}.usb: a USB port path such as 1-2 or 1-2.3')
+            if 'output' in pin and not (isinstance(pin['output'], str) and HOST_OUTPUT.match(pin['output'])):
+                errors.append(f'{where}.output: a monitor port such as HDMI-A-2 or DP-1')
+            key = ('usb', pin['usb']) if 'usb' in pin else ('output', pin.get('output'))
+            if isinstance(key[1], str):
+                if key in seen:
+                    errors.append(f'{where}: {key[1]} is pinned twice')
+                seen.add(key)
     return errors
 
 
@@ -880,9 +988,14 @@ def files(s, build=None):
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
+        # P279: the build VM. thinclient-settings restarts thinclient-buildvm when this changes (it reads it at start).
+        BUILDS_FILE.lstrip('/'): (json.dumps(s['builds'], indent=2) + '\n', 'builds'),
         # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh
         # when it changes, so the server starts with the first key and stops when the last goes.
         ADMIN_KEYS_FILE.lstrip('/'): (''.join(k + '\n' for k in s['admin']['ssh_keys']), 'admin'),
+        # P281: the host's settings. On a host, thinclient-host reads them every few seconds (pins at once, the number
+        # of desks and their memory at the next start); a desk VM ignores them. Nothing restarts.
+        HOST_FILE.lstrip('/'): (json.dumps(s['host'], indent=2) + '\n', 'host'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

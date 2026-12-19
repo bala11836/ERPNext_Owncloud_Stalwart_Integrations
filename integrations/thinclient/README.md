@@ -163,9 +163,11 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `rootfs/usr/local/lib/thinclient/tcchunks.py` | P240: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick` and `tc_mode=erase` to `thinclient-erase-install`. |
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
+| `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): from the stick's menu only; the disk controller and mode, the disks as the stick's install sees them, BitLocker, the start mode, Secure Boot, TPM, virtualization and the desks P281 would give, Wi-Fi, a wired link, Bluetooth, the graphics outputs; only the agreed texts (below); the full result to `check-pc.txt` on TC_DATA (sent by the support report); on "All fine", "Install next to Windows" goes on to the install screens in the same start. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; shows only the agreed texts (P264, below) and only the sticks it can write; never the stick the PC started from (known again by its serial if re-plugged), the PC's own disks or the floppy; YES typed; read back; any failure ends on "Failed"; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
+| `rootfs/usr/local/sbin/thinclient-buildvm`, `rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer}` | P279: the build VM, on demand and for the admin only: the check at start, the build port on the private-network interface only, one proxy per connection (source logged), QEMU with the capped share at the lowest priority, the idle stop (see "The build VM"). |
 | `rootfs/usr/local/lib/thinclient/tcupdate.py`, `rootfs/usr/share/thinclient/consent-extension/update-notice.js` | P258: "An update is ready. Restart to finish it." once an update is in the spare slot, with Restart now (after the Desk's own sign-out) and Later (see "The restart notice after an update"). |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
@@ -266,6 +268,20 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
 | `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
+| `host.enabled` | `true` | P281 (in the signed file): on a PC installed on its own disk with virtualization, at least `host.min_memory_gb` and graphics that drive two or more monitors, each desk is its own thin client in a VM (see "Several desks on one PC"). `false`: one desk directly on the PC, as before P281. The PC is a thin client of its own on a host too (its own enrolment, approval and settings): the value comes from its own settings and applies at the next start. |
+| `host.min_memory_gb` | `8` | 8 to 64: the PC's memory as sold (MemTotal at least 90 % of it). Below it, one desk as before. |
+| `host.desks_max` | `2` | 1 to 4 (owner, 16 December 2026: default 2, up to 4): desks on one PC, capped by the monitors its graphics can drive at once. Applies at the next start. |
+| `host.desk_memory_mb` | `0` | 0, or 1024 to 16384: each desk VM's memory. 0: the PC's memory less 1 GB shared out between the desks, 1536 to 4096 MB each. A desk gives memory it does not use back to the PC. |
+| `host.seats` | `[]` | 0 to 32 pins: `{"desk": 1-4, "usb": "1-2.3"}` (a USB port path, as the support report's "Desks" section lists it; every device on that port or behind a hub there) or `{"desk": 1-4, "output": "HDMI-A-2"}` (a monitor port). Empty: monitors in port order; keyboards bound by a key press on the screen that asks ("Desk N: press any key on the keyboard for this screen."; desk 1 binds by itself when only one keyboard group is plugged in), the mouse and the rest following their keyboard's hub or receiver. A pin wins over a key press. Applies within seconds for devices, at the next start for monitors. |
+| `host.bluetooth_hold_seconds` | `120` | 30 to 600 (owner, 18 December 2026: "after 2 minutes"): on a host, the longest one desk holds the PC's Bluetooth for a phone sign-in before the host takes it back; sooner when the sign-in finishes. Another desk asking meanwhile shows "Phone sign-in is in use on another desk. It will be free in a moment." Applies within seconds. |
+| `builds.enabled` | `true` | P279 (in the signed file; owner, 16 December 2026: "set switchon as default"): the build VM may be offered on this thin client. `false` = never, on any thin client. Even when true, nothing listens and nothing runs unless every condition holds (installed on its own disk, `/dev/kvm`, `TC_BUILD`, an admin key in `admin.ssh_keys`, the VM's system), and the VM itself runs only while the admin uses it. |
+| `builds.machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is on for, by private-network name (`thinclient-1a2b3c`) or the last six hex digits of the wired card's address (`1a2b3c`); `[]` = every thin client that qualifies. |
+| `builds.skip_machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is off for (the same names), whatever `builds.machines` says. |
+| `builds.memory_percent` | `50` | 25 to 75 (P279): the VM's memory ceiling (`MemoryMax` of its service, no swap), as a share of the PC's memory; the VM gets this less 256 MB for QEMU itself, and is not started under 1024 MB. |
+| `builds.cpu_percent` | `50` | 10 to 90 (P279): the VM's processor ceiling (`CPUQuota`) as a share of all the PC's processor threads, and its processors (at least one); always at the lowest priority (`CPUWeight=idle`, nice 19, idle I/O). |
+| `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
+| `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
+| (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -444,6 +460,57 @@ at a start can mix their systems and boot files), and a stick whose write failed
 After Done (or Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
 (`kernel_restart` writes bytes with `os.write`, so it needs nothing more from the missing stick: the HP of
 15 December 2026 stopped there with "LookupError: unknown encoding: ascii").
+
+A stick plugged in before this screen asked for one (P293; owner, 17 December 2026, the old PC: "Enter: look again"
+only repeated) is offered like any other once the start knows which stick it came from (P274's
+`/run/thinclient-own-device` says `result=own` for the stick this runs from). Only a start without that note (a menu
+from before P274) still leaves out a thin-client stick that was in at the start. The texts above are unchanged.
+
+### "Check PC compatibility to install Thin Client alongside your OS": what the screen says (P293, owner, 17 December 2026)
+
+A line of the stick's start menu only (`tc_mode=check`; never on a PC's own disk or an office desktop), above "Install
+on this PC (keep Windows)". `thinclient-check-pc` checks the PC and shows one result:
+
+| Situation | Text | Choices |
+|---|---|---|
+| Shift menu on the stick | Check PC compatibility to install Thin Client alongside your OS (owner, 18 December 2026; replaces "Check this PC") | |
+| Checking | Checking this PC… about one minute. | none |
+| All fine | **This PC is ready.** The thin client can be installed next to Windows. (The line "It can run N desks." was removed, owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"; the count stays in the full result.) | I: Install next to Windows (the install screens of "Install on this PC (keep Windows)", in the same start) · Enter: restart |
+| Stick only | This PC can run the thin client from the stick, but it can't be installed next to Windows yet: <reason>. | Enter: restart |
+| No disk (owner, 18 December 2026; replaces Stick only with "no disk was found inside it") | No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator. | Enter: restart |
+| Can't run | This PC can't run the thin client: <reason>. | Enter: restart |
+| Virtualization off (owner, 18 December 2026), on every result above the last line | Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk. | |
+| Last line of every result | The full result goes to your administrator once this PC is approved. | |
+
+Reasons: "the disk uses Intel RST: switch the storage mode to AHCI in the BIOS"; "only N GB free next to Windows; it
+needs at least M GB"; "BitLocker is on: turn it off first, or have the recovery key ready"; "no Wi-Fi driver for this
+PC's Wi-Fi: use a network cable or a USB Wi-Fi adapter"; "no network found". Several reasons are joined with "; ".
+Agreed by the owner on 18 December 2026 (situations the first table had none for): "it starts the old way (BIOS):
+switch it to UEFI in the BIOS"; "Windows' disk is not set up the UEFI way" (an MBR disk, or no EFI partition); and the
+virtualization line above, which replaces the informational reason
+"virtualization is switched off in the BIOS: it runs one desk only" (owner, 18 December 2026: "somewhere in the
+dialogues, the user should be guided to switch on virtualization in bios if its set to off"). The line is shown only
+when the processor has virtualization and the firmware switched it off; nothing extra when it has none.
+
+How it decides (one rule with the install it leads to: `thinclient-install`'s `classify`):
+- **Can't run:** no Wi-Fi interface and no cable in a wired card (a wired card that is off is switched on for up to
+  6 seconds to see its carrier, then off again). With a Wi-Fi card or USB adapter that has no working driver, the Wi-Fi
+  reason; else "no network found".
+- **Stick only:** the PC started the BIOS way; Intel RST (an Intel controller in RAID mode with NVMe disks remapped
+  behind it, VMD without its driver, or RAID mode with no disk that can take the thin client); BitLocker on a disk; no
+  disk that "Install on this PC (keep Windows)" can use: less than 2056 MB (shown as 2.2 GB) unallocated next to
+  Windows' EFI partition, an MBR disk or one without an EFI partition. A blank second disk, or a disk that has the
+  thin client already (upgrade or remove), counts as usable.
+- **No disk:** none of the PC's own disks seen (and no Intel RST to explain it): the No disk screen; any other reason
+  (a BIOS start) goes to the full result only.
+- **All fine:** otherwise. Desks, for the full result only (P281's rules): virtualization on (`/dev/kvm`), at least 8 GB as sold (90 % of it as
+  MemTotal), capped by the monitors the graphics drive at once, `host.desks_max`'s default (2) and 4; else 1.
+- Secure Boot, TPM, Bluetooth and the graphics outputs are in the full result only.
+- Every fact, the result and what was shown, then tc-diag's `hardware`, `storage`, `disks`, `boot` and `windows`
+  sections, go to `check-pc.txt` on the stick's `TC_DATA` (the last check, up to 256 KB) and one line per check to
+  `check-pc.log`; the support report carries both (the first 48 KB of the result) at the stick's next normal start, so
+  the administrator sees it once the PC is approved. A check that breaks gives its cautious value (no network, no disk)
+  and is named in the result.
 
 ## The private network and the support screen (P194, owner, 7 December 2026)
 
@@ -907,6 +974,87 @@ owned computers and we can do whatever is needed. internal policy is what should
   `Set-Field`, so a note without `version` no longer stops it.
 - Guide: `docs/guides/thin-clients.md` (section 13); SOP: `docs/sop/thin-client-look-inside.md`.
 
+## The build VM (P279, owner, 16 December 2026)
+
+The owner: "i want the vm to run even in thinclient session ... this way the admin can make use of total fleet of
+thinclients for build purposes when needed"; "anytime with low priority"; "lets drop WOL"; "you add this vm into image
+we're pushing to night"; then "set switchon as default. admin is the only person using this anyway. setup strict
+mechanism only admin can access it. also setup that if not under use, the vm will not hold the resources. all of it goes
+to thinclient". The guide is `docs/guides/thin-clients.md` ("The build VM"). No screen text: everything goes to the
+journal and the support report.
+
+- **In every image:** QEMU for x86 (`qemu-system-x86`, without Recommends; P279 adds no screen, sound, USB redirection
+  or SPICE module, and the build VM never opens a screen (`-display none`) even where P281's desks add
+  `qemu-system-gui`), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
+  `thinclient-buildvm-check.service` and `thinclient-buildvm-fetch.timer` are enabled.
+- **The check** (at every start, and again whenever the signed `builds` or `admin` group changes): on for this thin
+  client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick
+  or a USB disk (P274's `tcown.own_disk`, then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on
+  the same disk, at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`, P287); at least 1024 MB for the VM
+  within the memory share; the VM's system on `TC_BUILD`. The first that fails is the reason
+  (`/run/thinclient/buildvm/status.json`, root only; the journal; the report), and nothing listens.
+- **`TC_BUILD` is made by the check** when everything else but the VM's system holds (an admin key and enough memory
+  included: a PC nobody could use gives up no disk space) and the disk's largest free space (a GPT disk;
+  P266's "Remove Windows" frees Windows' space) holds `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
+  there (type 8300, name `TC_BUILD`), `partx --add` tells the running kernel of that one partition (the running
+  system's own partitions are never re-read), then `mkfs.ext4 -L TC_BUILD`. No other partition is moved, resized or
+  written; a partition that has any filesystem is never formatted. When the kernel cannot be told, it is found after the
+  next restart.
+- **The VM's own system is fetched once** (`thinclient-buildvm-fetch.service`, started by the check when only the
+  system is missing, and daily by its timer for a newer one): `<update_url>/builder/latest.json` and `.sig`, checked by
+  `gpgv` with the update keyring built into the image (the same key as the thin client's own updates), then
+  `builder/<version>/vmlinuz`, `initrd.img` and `system.qcow2`, each by size and SHA-256, into `TC_BUILD/<version>/`,
+  at the lowest priority and within `update_max_kbps`; a broken download continues where it stopped. Only then does
+  `image.json` name the version. Older versions are deleted (the one a running VM uses stays until its next start).
+  How the image is built and signed: `buildvm/` (`build_builder.sh`, `builder_manifest.py`, `builder-lock.json`).
+- **Its own private-network machine** (optional): the admin makes a single-use `tag:builder` key on Headscale and hands
+  it over P287's admin SSH, `ssh root@<thin client> thinclient-buildvm join < keyfile` (standard input only; refused as
+  an argument). It is kept root-only on `TC_BUILD` (`join.json`) until the VM's next start, passed once through fw_cfg
+  (`opt/in.unformat.builder/join`), and deleted from the thin client once QEMU runs. The VM joins as
+  `builder-<6 hex>`, keeps its node state on its data disk and comes back by itself at every start;
+  `tag:admin-builder` reaches `tag:builder:22`, a build VM reaches nothing. The key is never in the signed settings
+  (every thin client fetches that file, over plain HTTP where allowed, and keys are never admin settings), never on a
+  command line, never in the journal or the report. SOP: `docs/sop/private-network-devices.md`.
+- **When every condition holds**, only a socket listens: port 2222, bound to the private-network interface
+  (`BindToDevice=tailscale0`, and an input rule that drops the port on every other interface), enabled for this start
+  only (`systemctl enable --runtime`), following `tailscale0`. The private network's rules
+  (`integrations/headscale/policy.hujson`) let only `tag:admin-builder` reach `tag:thinclient:2222` (and the
+  administrators, who reach every node).
+- **A connection** starts `thinclient-buildvm-proxy@.service` (user `tcbuildproxy`), which needs
+  `thinclient-buildvm.service`: the VM starts, the proxy logs the source address (never what passes), waits up to
+  240 s for the VM's SSH banner and passes the connection through. `thinclient-buildvm run` decides once more, sets
+  `CPUQuota` and `MemoryMax` on its own unit (`set-property --runtime`), loads the firewall rule, writes the admin's
+  keys, its name and a pending join (root only), makes the VM's data disk the first time (`TC_BUILD/data.img`, sparse,
+  `TC_BUILD` less 20 GB for two system versions, at least 10 GB) and becomes QEMU: KVM, `-cpu host`, the capped
+  processors and memory, a balloon with free page reporting, direct kernel boot (`vmlinuz`, `initrd.img`,
+  `root=/dev/vda rw console=ttyS0 panic=10`), two virtio disks (the system, replaced at each update; the data disk:
+  `/home/build`, the SSH host key, the node state, the Android SDK), `TC_BUILD` mounted in the service's own mount
+  namespace, QEMU's user network (outbound only) with the VM's SSH forwarded to `127.0.0.1:22220`, fw_cfg
+  (`opt/in.unformat.builder/authorized_keys`, `hostname`, `join` while one is pending), its console to
+  `/run/thinclient/buildvm/console.log` (root only), no screen, monitor, USB or shared folder, QMP on a root-only
+  socket, the seccomp sandbox, `-run-with user=tcbuild`.
+- **The firewall rule while it runs** (`inet thinclient_buildvm`): new connections to `22220` only from
+  `tcbuildproxy` (the kiosk, the Web and personal browsers and every other user get a reset); the VM's own traffic
+  (as `tcbuild`) to systemd-resolved's stub for names and then the outside world only: never this machine, the office
+  networks or the private network.
+- **Nothing held while idle:** `thinclient-buildvm-idle.timer` (started with the VM, stopped with it) checks every
+  minute; no proxy connection and under 30 % of one thread since the last round for `builds.idle_stop_minutes`, and
+  the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
+  rule are gone.
+- **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
+  `OOMScoreAdjust=1000`, and the service (and its download) in `tcbuildvm.slice` (shipped here): a top-level slice
+  with the idle weight, so the VM is last against `system.slice` (the kiosk and the PC's services), `user.slice` and
+  P281's `thinclient-host.slice` (the desks) alike. Its name has no dash: systemd nests `a-b.slice` under `a.slice`,
+  where an idle weight would only count against its siblings. The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
+  goes off.
+- **Inside the VM** (built by `buildvm/`): Debian 13, user `build` (no password, no sudo; root locked), SSH by key
+  only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and
+  `builder-android-sdk`, which the admin runs once inside the VM to fetch Google's Android SDK (platform 37) after
+  accepting Google's licences there: that SDK may not be passed on, so it is never in our image.
+- **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 30 % of one thread): the thin
+  client counts only the connections through its port 2222. An admin who wants an idle session to hold the VM connects
+  through port 2222.
+
 ## Build, try and roll out
 
 The steps, roles and what to do when a PC does not start are in the SOP,
@@ -971,6 +1119,9 @@ ignored.
 - `tests/test_thinclient_touchpad.py` (P247): the touchpad settings' defaults and ranges, the signed file leaving them
   out at their defaults, sway's configuration line, the `swaymsg` commands (touchpads only, never mice) and the live
   apply when a new signed file changes them.
+- `tests/test_thinclient_buildvm.py` (P279): the `builds` settings (defaults, ranges, keys, left out of the signed
+  file at their defaults), the decision and its order, the shares and ceilings, the free space of a GPT, QEMU's command,
+  the firewall rules, the idle stop, the power-off waiting, the report section, the private network's rule and the units.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

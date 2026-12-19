@@ -103,7 +103,7 @@ sheets the same day: "we can't lose that feature" of Alt+↑ / Alt+↓; the same
 | Alt+Home | The previous sheet. |
 | Alt+End | The next sheet. |
 | Alt+↑ / Alt+↓ | ONLYOFFICE's own, as before: on a cell with a drop-down list it opens the list, on a filter heading cell the column's filter, elsewhere the pick-from-list. |
-| Alt+PageUp / Alt+PageDown | No longer switch sheets. In the editor they do nothing else; they are kept for moving between open files (the file tabs, P277). |
+| Alt+PageUp / Alt+PageDown | No longer switch sheets. In the editor they do nothing else; they are kept for moving between open files (the file tabs, P277, on thin clients only since 18 December 2026; on a PC they do nothing). |
 | Ctrl+PageUp / Ctrl+PageDown | Unchanged (ONLYOFFICE's own sheet keys; in Chrome these keys move between the browser's tabs and do not reach the page). |
 
 Hidden sheets are skipped; on the first or last sheet Alt+Home or Alt+End does nothing. While a cell is being typed in,

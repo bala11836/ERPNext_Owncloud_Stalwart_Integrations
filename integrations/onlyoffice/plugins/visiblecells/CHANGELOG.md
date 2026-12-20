@@ -1,5 +1,13 @@
 # Change log
 
+## 1.3.0
+
+- Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the plugin no longer takes Alt+Home /
+  Alt+End (Chrome takes Alt+Home for its home page) and no longer posts a `file-tab` message to the top page. The
+  file tabs move to Ctrl+PageUp / Ctrl+PageDown, outside this plugin (P275, P277).
+- After Alt+; a short note, "N visible rows selected", shows for about 3 seconds; the file and the cells' formatting
+  are not touched (P275).
+
 ## 1.2.0
 
 - Alt+Home / Alt+End go to the previous / next sheet (hidden sheets skipped). Alt+PageUp / Alt+PageDown no longer

@@ -11157,7 +11157,8 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  3. **Replaced 20 December 2026** (entry "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown", below):
+     ~~Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped).~~ Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
      lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
      first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
      first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
@@ -12269,3 +12270,33 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+; — P275 (owner, 20 December 2026)
+
+- **Why:** Alt+Home / Alt+End did not switch sheets in Chrome (Chrome takes Alt+Home for its home page). The owner:
+  "lets fix one combination that works same on both os.browser and image for changing sheets in the editor". And the
+  selection made by Alt+; looked too subtle: "pl give some other pale color shade so user can be sure of the
+  selection is working".
+- **What was checked:** Chromium's accelerator list (`chrome/browser/ui/accelerator_table.cc`, main, 20 December
+  2026) gives PageUp / PageDown only to Ctrl (switch tab) and Ctrl+Shift (move tab) on Windows and Linux.
+  ONLYOFFICE 10.0.0 build 169 (`sdkjs` tag v10.0.0.169, `cell/model/Shortcuts.js`) uses PageUp / PageDown plain (move),
+  with Shift (extend the selection one screen up / down), with Alt and with Ctrl (previous / next sheet).
+  Alt+Shift+PageUp / PageDown were free; the owner: "no to three key combination / try shift+pg.up/down".
+  Shift+PageUp / Shift+PageDown are taken (they extend the selection one screen), so they were not used.
+- **Decision** (owner: "all good. go with your recommend"):
+  1. Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the "Visible cells" plugin no longer
+     takes Alt+Home / Alt+End and no longer posts the `file-tab` message. The file tabs move to Ctrl+PageUp /
+     Ctrl+PageDown (P277, on the Desk and the editor's start page, separate change). The plugin still keeps
+     ONLYOFFICE's key tips away after Alt with these keys.
+  2. After Alt+;, a short note "N visible rows selected" ("1 visible row selected") for about 3 seconds, in the editor
+     page only. Not a colour: the editor draws a selection of several areas in a fixed grey at 15%, with no setting
+     or public call for its colour (its drawing code is compiled, so its names change with every build), and a fill
+     written into the cells would change the file.
+- **Replaces:** item 3 of "Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on
+  every PC" (16 December 2026): Alt+Home / Alt+End for sheets and Alt+PageUp / Alt+PageDown for the file tabs.
+- **Alternatives set aside:** Alt+Shift+PageUp / PageDown (free, but three keys); Shift+PageUp / PageDown (would lose
+  extending the selection one screen); a pale fill on the selection (a patch of the editor's compiled code at every
+  upgrade, and for every selection of several areas, not only Alt+;'s).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js`, `scripts/code.js` (`showNote`),
+  `scripts/core.js` (`visibleRowsNote`), plugin 1.3.0; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; guides `docs/guides/visible-cells.md`, `docs/guides/office-editor.md`;
+  register OFFICE-9. AI-assisted by Claude Code.

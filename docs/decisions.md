@@ -31,6 +31,26 @@ discussion that led to a decision is not repeated here.
   `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
   tests `tests/test_thinclient_usb.py`.
 
+### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P310 (owner, 20 December 2026)
+
+- **Decision (owner's go, 20 December 2026, "all go"):** on a PC running several desks, the PC's Bluetooth is lent to
+  the desk whose website asks for a passkey, the same way it is already lent for our own sign-in (P281), and given back
+  after the passkey step or after 2 minutes (`host.bluetooth_hold_seconds`). The page's passkey call
+  (`navigator.credentials.get` or `create`, with `publicKey`, not the passkey suggestions) waits until the desk has the
+  Bluetooth, in every frame, in the Desk and in the Web app; the Web app reaches the desk through its own native helper
+  and socket (`thinclient-web-bt-host`, `/run/thinclient-webbt/desk-bt.sock`, the `tcweb` group only). One desk at a
+  time, as for the sign-in: a second desk's page gets "busy" and asks again. A PC with one desk is unchanged.
+- **Why:** Chromium offers "Use a phone or tablet" only when it finds a Bluetooth adapter when the request starts
+  (P281; 20 December 2026, passkeys by phone on the Web app's sites). On a shared PC the desk has the adapter only while
+  it borrows it, and before this only our own sign-in page in the Desk's top frame borrowed it: a site in the Web app,
+  a site making a passkey, or a sign-in inside a frame had no phone option.
+- **Replaces:** "a site in the Web app does not borrow it yet" (20 December 2026, open item).
+- **Where:** guide [thin clients](guides/thin-clients.md) ("The PC's Bluetooth, lent to one desk at a time");
+  `integrations/thinclient/rootfs/usr/share/thinclient/{consent-extension,web-extension}/`
+  (`bluetooth-main.js`, `bluetooth.js`, `background.js`, `manifest.json`), `usr/local/sbin/thinclient-web-bt-host`,
+  `usr/local/sbin/thinclient-desk`, `etc/systemd/system/thinclient-web.service`, `tcsettings.py` (`WEB_BT_HOST`),
+  `customize.sh`; tests `tests/test_thinclient_bt_share.py`.
+
 ### Thin clients: the full round runs on two runners, never skips silently and says whether it kept its promise — P306 (owner, 20 December 2026)
 
 - **Decision (owner, 20 December 2026: "go, all three"):** the test harness splits a round over `TC_RUNNERS` runners

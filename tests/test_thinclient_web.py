@@ -983,7 +983,15 @@ class Definitions(unittest.TestCase):
         key = base64.b64decode(manifest['key'])
         eid = ''.join(chr(97 + int(c, 16)) for c in hashlib.sha256(key).hexdigest()[:32])
         self.assertEqual(eid, tcsettings.WEB_EXTENSION_ID)
-        self.assertNotIn('nativeMessaging', manifest['permissions'])
+        # P310: native messaging for one helper only (the shared Bluetooth for a site's passkey): the policy allows no
+        # other, and the helper's folder holds nothing else.
+        self.assertIn('nativeMessaging', manifest['permissions'])
+        policy = tcsettings.web_policy(settings())
+        self.assertEqual(policy['NativeMessagingAllowlist'], ['in.unformat.thinclient_webbt'])
+        self.assertEqual(policy['NativeMessagingBlocklist'], ['*'])
+        background = (ext / 'background.js').read_text()
+        self.assertEqual(background.count('sendNativeMessage('), 1)
+        self.assertNotIn('connectNative', background)
         self.assertFalse((ext / 'sites.json').exists())        # written from the signed settings only
 
     def test_the_rendered_image_has_the_web_files(self):

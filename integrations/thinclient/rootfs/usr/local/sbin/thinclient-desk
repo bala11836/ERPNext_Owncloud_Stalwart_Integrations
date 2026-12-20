@@ -5,7 +5,8 @@
                                /run/thinclient/desk.env (the cursor drawn by sway; 2D drawing without the PC's 3D)
   thinclient-desk run          thinclient-desk.service: tells the host the desk's version and when its first page is up;
                                carries the sign-in page's asks for the PC's Bluetooth (the browser's helper, through
-                               /run/thinclient/desk-bt.sock) to the host and its answers back; asks the host for the
+                               /run/thinclient/desk-bt.sock; the Web app's helper through
+                               /run/thinclient-webbt/desk-bt.sock, P310) to the host and its answers back; asks the host for the
                                PC's enrolment (P295) and the PC's node name when the desk's own services wait for them
                                (tcdesks), and keeps the host's answers where they wait; tells the host whether the desk
                                has joined its private network or shows its approval code
@@ -38,6 +39,9 @@ READY_AFTER = 15          # seconds the kiosk has been up before the desk says i
 RESEND = 30               # the desk's news are sent again this often (the host may have restarted)
 BT_PORT = os.environ.get('THINCLIENT_DESK_BT_PORT', '/dev/virtio-ports/' + tchost.BT_PORT)
 BT_SOCK = os.environ.get('THINCLIENT_DESK_BT_SOCK', '/run/thinclient/desk-bt.sock')   # the browser's helper asks here
+# P310 (owner, 20 December 2026): the Web app's browser (user tcweb; its sandbox hides /run/thinclient) asks here, for a
+# site's passkey prompt; only the tcweb group may connect.
+WEB_BT_SOCK = os.environ.get('THINCLIENT_DESK_WEB_BT_SOCK', '/run/thinclient-webbt/desk-bt.sock')
 BT_ASK_AGAIN = 2.0        # a sign-in page that keeps asking: the host is asked again at most this often
 BT_ANSWER_FRESH = 6.0     # the host's last answer counts this long
 BT_WAIT_MAX = 15.0        # no controller in the desk this long after the host lent it: "not available"
@@ -121,7 +125,9 @@ class Bluetooth:
       'busy'         another desk is signing in: the page shows tcbt.TEXT_BUSY and asks again by itself;
       'unavailable'  the PC has no Bluetooth to share, or it did not come up: the page shows tcbt.TEXT_UNAVAILABLE.
     ask('done') tells the host the sign-in is done with it. send: a function that sends one message to the host;
-    local: a function giving the desk's own controllers (tcbt.controllers, with 'up')."""
+    local: a function giving the desk's own controllers (tcbt.controllers, with 'up').
+    who (P310): 'desk' (the Desk's browser) or 'web' (the Web app's browser). The host is told "done" only when neither
+    still holds it; a holder that never said done counts for tcbt.HOLD_SECONDS at most (the host's own limit)."""
 
     def __init__(self, send, local, clock=time.monotonic):
         self.send, self.local, self.clock = send, local, clock
@@ -129,6 +135,7 @@ class Bluetooth:
         self.asked_at = -1e9
         self.first_ask = None
         self.granted_at = None
+        self.holders = {}          # P310: who asked for it and has not said done: {'desk' | 'web': since when}
 
     def from_host(self, value):
         if value not in (tcbt.GRANTED, tcbt.BUSY, tcbt.UNAVAILABLE):
@@ -137,13 +144,18 @@ class Bluetooth:
             self.granted_at = self.clock()
         self.answer, self.answer_at = value, self.clock()
 
-    def ask(self, what):
+    def ask(self, what, who='desk'):
         now = self.clock()
+        self.holders = {k: t for k, t in self.holders.items() if now - t < tcbt.HOLD_SECONDS}
         if what == 'done':
+            self.holders.pop(who, None)
+            if self.holders:
+                return 'done'          # the desk's other browser still uses it
             if self.answer == tcbt.GRANTED or self.first_ask is not None:
                 self.send('bluetooth', 'done')
             self.answer, self.granted_at, self.asked_at, self.first_ask = None, None, -1e9, None
             return 'done'
+        self.holders.setdefault(who, now)
         found = self.local()
         if any(not c['virtual'] and c.get('up') for c in found):
             return 'ready'        # the desk's own Bluetooth-only USB adapter, passed whole to it
@@ -172,20 +184,22 @@ def local_controllers():
     return found
 
 
-def bt_listener():
-    """The socket the browser's helper asks on: the kiosk user's group only (as the support gate's)."""
-    import pwd
+def bt_listener(path=None, group='kiosk'):
+    """The socket a browser's helper asks on: the kiosk user's group only (as the support gate's); P310: the Web app's
+    helper on its own socket, the tcweb group only."""
+    import grp
     import socket
-    os.makedirs(os.path.dirname(BT_SOCK), mode=0o755, exist_ok=True)   # P295: this runs early, before /run/thinclient
-    if os.path.exists(BT_SOCK):
-        os.unlink(BT_SOCK)
+    path = path or BT_SOCK
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)   # P295: this runs early, before /run/thinclient
+    if os.path.exists(path):
+        os.unlink(path)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_NONBLOCK)
-    sock.bind(BT_SOCK)
+    sock.bind(path)
     try:
-        os.chown(BT_SOCK, 0, pwd.getpwnam('kiosk').pw_gid)
+        os.chown(path, 0, grp.getgrnam(group).gr_gid)
     except (KeyError, OSError):
         pass
-    os.chmod(BT_SOCK, 0o660)
+    os.chmod(path, 0o660)
     sock.listen(4)
     return sock
 
@@ -206,11 +220,12 @@ def cmd_run():
     fd = None
     pending = []                   # messages for the host not sent yet (its end may be closed)
     bt = Bluetooth(lambda kind, value: pending.append(tchost.agent_message(kind, value)), local_controllers)
-    try:
-        listener = bt_listener()
-    except OSError as exc:
-        print(f'Bluetooth asks: no socket ({exc})', flush=True)
-        listener = None
+    listeners = {}                 # socket -> who asks on it ('desk': the Desk's browser; 'web': the Web app's, P310)
+    for path, group, who in ((BT_SOCK, 'kiosk', 'desk'), (WEB_BT_SOCK, 'tcweb', 'web')):
+        try:
+            listeners[bt_listener(path, group)] = who
+        except OSError as exc:
+            print(f'Bluetooth asks ({who}): no socket ({exc})', flush=True)
     host_buf = b''
 
     def stopping(_sig, _frame):
@@ -251,7 +266,7 @@ def cmd_run():
         del pending[:-8]                  # never more than a few asks waiting
         if fd is None:
             continue
-        waiting = [fd] + ([listener] if listener else [])
+        waiting = [fd] + list(listeners)
         ready, _, _ = select.select(waiting, [], [], 1.0)
         if fd in ready:
             try:
@@ -271,8 +286,9 @@ def cmd_run():
                 if got:
                     bt.from_host(got)
             host_buf = host_buf[-tchost.AGENT_LINE_MAX:]
-        if listener and listener in ready:
-            serve_ask(listener, bt)
+        for listener, who in listeners.items():
+            if listener in ready:
+                serve_ask(listener, bt, who)
 
 
 def host_answer(line):
@@ -286,7 +302,7 @@ def host_answer(line):
     return None
 
 
-def serve_ask(listener, bt):
+def serve_ask(listener, bt, who='desk'):
     """One ask from the browser's helper: a line {"bluetooth": "want" | "done"}, answered with {"bluetooth": state}."""
     try:
         conn, _ = listener.accept()
@@ -300,7 +316,7 @@ def serve_ask(listener, bt):
         except (ValueError, AttributeError):
             ask = None
         if ask in ('want', 'done'):
-            conn.sendall(json.dumps({'bluetooth': bt.ask(ask)}).encode() + b'\n')
+            conn.sendall(json.dumps({'bluetooth': bt.ask(ask, who)}).encode() + b'\n')
     except OSError:
         pass
     finally:

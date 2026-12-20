@@ -686,7 +686,7 @@ class Session(
     // a reading after the step's answer. [waitWords]: what the panel says while the answer is on its way.
     private val stepWatch: com.example.erp.core.StepWatch? = null,
     private val askStep: (() -> Unit)? = null,
-    private val waitWords: String = "Hold still",
+    private val waitWords: String = "Hold still.",
 ) {
     @Volatile private var cue: Step? = cue
     // b136: the step given by the screen (main thread), taken into the plan on the next frame (the face thread).

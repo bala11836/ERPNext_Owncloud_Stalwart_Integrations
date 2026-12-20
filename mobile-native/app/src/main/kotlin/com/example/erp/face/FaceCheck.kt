@@ -114,7 +114,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false,
         // The session asks on the face thread; the step is asked on the main thread.
         cue = cue?.let(::stepOf), stepWatch = watch.takeIf { step != null }, askStep = { main.post { renew() } },
-        waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still",
+        waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still.",
     ).also { s ->
         // Again with a step still usable: the new session reads after it at once (its readings come after its answer).
         watch.held?.takeIf { step != null && it.usable(SystemClock.elapsedRealtime()) }?.let { s.giveStep(stepOf(it.step.cue)) }

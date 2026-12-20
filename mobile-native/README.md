@@ -306,7 +306,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   camera opens first; the step is asked only once one steady, well-lit single face has been in view for 0.5 s, so the
   step's time is not spent finding the face. The step's time is counted on the phone from the ask (`expires_in_s`);
   with 2 s (a fifth of a shorter window) or less left, or on the server's `cue_expired`, a new step and a new photo
-  follow by themselves ("One moment..."), at most 2 per tap (the person's own "Again" after a failed face check is not
+  follow by themselves ("One moment…"), at most 2 per tap (the person's own "Again" after a failed face check is not
   counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
   is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
   only calm hints (no red cross, no error colour; the cross stays for a real refusal of a live face); under 10 s left a

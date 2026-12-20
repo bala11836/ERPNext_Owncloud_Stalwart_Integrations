@@ -3226,7 +3226,9 @@ class AttendanceScreensTest {
         }
         showOwn(script, me)
         tap("Take a selfie and check in, with your fingerprint")
-        shown("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
+        // The owner's agreed sentence, whole and exact (#225, 20 Dec); other face reasons keep "<reason> Nothing was sent.".
+        reach(compose.onNodeWithText("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")).assertIsDisplayed()
+        assertEquals("Too dark. Nothing was sent.", closedFace("Too dark."))
         absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
         assertEquals(3, script.cuesAsked)
         assertTrue(script.sent.isEmpty())

@@ -15,7 +15,7 @@ sends to them.
 | Role | Uses it for |
 |:--|:--|
 | Office staff | accept a file someone sends (it goes to their Drive, folder "Received"); send a file from Drive to someone |
-| Operator | the six settings below, in the thin clients' signed settings |
+| Operator | the five settings below, in the thin clients' signed settings |
 | Owner | who may send to whom (`localsend.peers`) |
 
 ## 2. Setting it up from scratch
@@ -37,7 +37,7 @@ sends to them.
   Desk puts them into the person's Drive, folder "Received". Decline, no answer in 60 seconds, a file over
   `localsend.max_mb`, a file type not in `localsend.allowed_types`, or somebody already sending: the sender's app is told no (the protocol's refusal), and nothing
   is kept.
-- **Sending.** The Desk offers files from the folders in `localsend.send_folders` (default Downloads). The person types
+- **Sending.** The person may send any file they can open in Drive (of an allowed type). The person types
   a name in the search box (LocalSend devices seen on the office network, and the organization's other thin clients on
   the private network), picks one, and the Desk hands the file over. The thin client asks the other device, which shows
   its own Accept question; the Desk shows: waiting, accepted, declined, done or failed.
@@ -48,7 +48,8 @@ sends to them.
 | Rule | Who decided, when, why | Decision log |
 |:--|:--|:--|
 | The thin client speaks LocalSend's protocol (version 2), as a configurable item, to share files on the office network with people who are not on thin clients, and over the private network. | Owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item ... i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also possible?"; "get this in the current build". | "Thin client: sharing files with LocalSend (P308)" |
-| Defaults: receive on, send on, offered folder Downloads, 10 MB, from everyone on the office network. | Owner, 20 December 2026: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization / both this will be an admin setting". | same |
+| Defaults: receive on, send on, 10 MB, documents and images, from everyone on the office network. | Owner, 20 December 2026: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization / both this will be an admin setting". | same |
+| Any file the person can open in Drive may be sent; there is no setting for the folders it comes from. | Owner, 20 December 2026: the restriction to remove is "send only from Downloads" (an earlier draft had `localsend.send_folders`, default Downloads; never released). | same |
 | Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
 | `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
 | The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
@@ -122,7 +123,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 | Call | Answer |
 |:--|:--|
-| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "send_folders": ["Downloads"], "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "incoming": [offer], "received": [file], "sending": [transfer]}`. The Desk asks every 2 seconds while signed in. |
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "incoming": [offer], "received": [file], "sending": [transfer]}`. The Desk asks every 2 seconds while signed in. |
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
@@ -154,7 +155,6 @@ file while all hold their defaults, so images built before P308 still take the f
 |:--|:--|:--|:--|
 | `localsend.receive` | `true` | true, false | others may send to this thin client |
 | `localsend.send` | `true` | true, false | the person may send from Drive |
-| `localsend.send_folders` | `["Downloads"]` | 1 to 10 Drive folder paths (letters, digits, space, `. _ - ( )`, parts joined by `/`, no `..`, up to 200 characters) | the folders the Desk offers files from |
 | `localsend.max_mb` | `10` | 1 to 100 | the largest file (and all files of one transfer together) in either direction |
 | `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once; or `["any"]` alone | the file types taken and sent (the table above) |
 | `localsend.peers` | `"all"` | `"all"`, `"organization"` | `all`: anyone on the office network and the private network; `organization`: the private network only (section 4) |

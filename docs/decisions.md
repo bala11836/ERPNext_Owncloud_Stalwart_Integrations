@@ -17,7 +17,9 @@ discussion that led to a decision is not repeated here.
   is owner-only.
 - **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
   `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
-  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from bootstrap's `settings`.
+  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from the stored face download's `limits`
+  (so a cold start without signal has them too). The phone follows a stricter server value but never a looser one
+  than before P310; loosening on the phone needs the MD and the owner. The receiver phone stores the last `keep_s`.
 - **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
   December 2026).
 - **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the

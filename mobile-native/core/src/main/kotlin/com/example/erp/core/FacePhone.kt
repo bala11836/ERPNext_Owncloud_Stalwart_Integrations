@@ -92,6 +92,51 @@ data class FaceLimits(
     val identifyPerHour: Int,
 )
 
+/**
+ * P310: the numbers the phone's own face engine uses (the app's `face/Rules.kt`, `Trial.kt`, `FaceCheck.kt`): the
+ * stored face download's [FaceLimits] ([stored], set by the app's PhoneFaces whenever it keeps or reads its answer), so
+ * a cold start without signal uses them too; the values fixed before P310 when none is stored. The phone follows a
+ * stricter server value but never a looser one than before P310; loosening on the phone needs the MD and the owner.
+ */
+object FaceNumbers {
+    const val MATCH_LINE = 0.45
+    const val MATCH_MARGIN = 0.05
+    const val RESEMBLES_FLOOR = 0.30
+    const val REREGISTRATION_ATTEMPTS = 3
+    const val REREGISTRATION_DAYS = 7
+    const val REREGISTRATION_MIN_HOURS = 1
+    const val ATTEMPT_WINDOW_MINUTES = 10
+
+    @Volatile
+    var stored: FaceLimits? = null
+
+    /** The rules' own self-test ([asBefore]) checks the fixed values, whatever is stored. */
+    private val pinned = ThreadLocal<Boolean>()
+    private val limits: FaceLimits? get() = if (pinned.get() == true) null else stored
+
+    /** [block] on this thread with the values fixed before P310 (the app's RulesCheck, whose cases are written for them). */
+    fun <T> asBefore(block: () -> T): T {
+        pinned.set(true)
+        try {
+            return block()
+        } finally {
+            pinned.remove()
+        }
+    }
+
+    val matchLine: Double get() = maxOf(MATCH_LINE, limits?.matchLine ?: MATCH_LINE)
+    val matchMargin: Double get() = maxOf(MATCH_MARGIN, limits?.matchMargin ?: MATCH_MARGIN)
+
+    /** Raising the floor loosens (more picked names pass), so only a lower one is followed; always below [matchLine]. */
+    val resemblesFloor: Double get() = minOf(RESEMBLES_FLOOR, limits?.resemblesFloor ?: RESEMBLES_FLOOR, matchLine)
+    val reregistrationAttempts: Int get() = maxOf(REREGISTRATION_ATTEMPTS, limits?.reregistrationAttempts ?: REREGISTRATION_ATTEMPTS)
+
+    /** Fewer days count fewer failed attempts: only a shorter window is followed. */
+    val reregistrationDays: Int get() = minOf(REREGISTRATION_DAYS, limits?.reregistrationDays ?: REREGISTRATION_DAYS)
+    val reregistrationMinHours: Int get() = maxOf(REREGISTRATION_MIN_HOURS, limits?.reregistrationMinHours ?: REREGISTRATION_MIN_HOURS)
+    val attemptWindowMinutes: Int get() = maxOf(ATTEMPT_WINDOW_MINUTES, limits?.attemptWindowMinutes ?: ATTEMPT_WINDOW_MINUTES)
+}
+
 /** `phone_state` and `limits` together, as every answer to a phone carries them. */
 data class PhoneAnswer(val state: PhoneState, val limits: FaceLimits)
 

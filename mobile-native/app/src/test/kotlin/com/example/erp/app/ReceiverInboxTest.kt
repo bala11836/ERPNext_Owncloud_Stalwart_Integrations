@@ -85,6 +85,19 @@ class ReceiverInboxTest {
         assertTrue(ReceiverInbox.all().isEmpty())
     }
 
+    /** P310: the last `keep_s` is stored, so after a restart a message 24 to 72 hours old is not dropped before a check-in answers. */
+    @Test
+    fun theServersKeepingTimeOutlivesARestart() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        ReceiverInbox.answered(72 * 3_600_000L)
+        ReceiverInbox.answeredKeep = null // a restart: nothing answered in this process yet
+        ReceiverInbox.now = { 1_000_000L + 30 * 3_600_000L }
+        assertEquals(1, ReceiverInbox.all().size) // 30 hours old: kept by the stored 72 hours, not dropped at 24
+        ReceiverInbox.answered(2 * 3_600_000L) // a check-in answers 2 hours: that is used
+        assertEquals(0, ReceiverInbox.all().size)
+    }
+
     @Test
     fun keptSealedWhileTheAppIsOpen() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

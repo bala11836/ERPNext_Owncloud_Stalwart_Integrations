@@ -97,27 +97,22 @@ package com.example.erp.core
  * | B75 | hr_attendance_on_phone           | no                 | yes         | 1               | 2             | "nein"     |
  * | B76 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
  * | B77 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
- * | B78 | match_line                       | 0.45               | 0.5         | 0.38, 0.7       | 0.37, 0.71    | "0.45"     |
- * | B79 | match_margin                     | 0.05               | 0.1         | 0.02, 0.2       | 0.01, 0.21    | "0.05"     |
- * | B80 | resembles_floor                  | 0.3                | 0.35        | 0.2, 0.4        | 0.19, 0.41    | "0.3"      |
- * | B81 | reregistration_attempts          | 3                  | 4           | 2, 10           | 1, 11         | "3"        |
- * | B82 | reregistration_days              | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
- * | B83 | reregistration_min_hours         | 1                  | 2           | 0, 48           | -1, 49        | "1"        |
- * | B84 | attempt_window_minutes           | 10                 | 15          | 1, 120          | 0, 121        | "10"       |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
- * `mail_company_domains`, left out while empty. The server-only numbers are not read here (P4). B76 to B84 (P310,
- * proposal 9 phase 1): values the phone and the server each held before, now read from the server's one setting;
- * the face decimals (B78 to B80) and the re-registration numbers (B81 to B84) drive the phone's own face engine. `location_max_age_minutes`: a fresh place before every capture;
+ * `mail_company_domains`, left out while empty. The server-only numbers are not read here (P4). B76, B77 (P310,
+ * proposal 9 phase 1): values the phone and the server each held before, now read from the server's one setting.
+ * `location_max_age_minutes`: a fresh place before every capture;
  * `photo_max_side_px`: every photo's long side; `key_unused_days`: sign in again after that long unused (owner-only;
  * a number outside 1 to 90 is the nearest limit); `date_format`, `time_format`: `Format`; `auto_check_out_hours` and
  * `trace_visible_to` are the server's, shown only. `same_network_rule` and `same_network_check_minutes` (round 8): while
  * the rule is on, the key phone sends `phone_heartbeat` that often (`Heartbeat`).
  *
- * The face rows are the server's own names (P155; the owner, #225, 1 December 2026; API.md "What every answer to a phone
- * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
- * `parse`. ponytail: the app does not read the face download yet (#218), so the defaults hold until it does.
+ * The face rows (B23, B53 to B57, B77) are the server's own names (P155; the owner, #225, 1 December 2026; API.md
+ * "What every answer to a phone carries"): the server sends them in `bootstrap.settings` (with the other face numbers,
+ * under their own names) and in the face download's `limits`; this `parse` reads them from `bootstrap.settings`. The
+ * face engine's match line, margin, floor and re-registration numbers are not read here but from the stored face
+ * download (core `FaceNumbers`, P310), never looser than before P310.
  * `days_without_sync_stop` stops ALL team marking, at every site, by face and by hand (a sync is
  * `face_sync` with `complete: true`). `failed_checks_mark_by_hand` counts per capture session, with no minutes
  * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
@@ -171,17 +166,6 @@ class Whole(key: String, register: String, title: String, default: Int, val min:
     override val limits: String get() = "a whole number from $min to $max"
 
     override fun show(value: Any): String = "$value $unit"
-}
-
-/** P310: a decimal from [min] to [max] (the face lines); a whole number counts too, a text or a non-finite number does not. */
-class Decimal(key: String, register: String, title: String, default: Double, val min: Double, val max: Double) : Setting<Double>(key, register, title, default) {
-    init {
-        require(default in min..max) { "$key: the default is outside its own limits" }
-    }
-
-    override fun read(raw: Any): Double? = (raw as? Number)?.toDouble()?.takeIf { it.isFinite() && it in min..max }
-
-    override val limits: String get() = "a decimal from $min to $max"
 }
 
 /**
@@ -315,13 +299,6 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val hrAttendanceOnPhone: Boolean get() = this[HR_ATTENDANCE_ON_PHONE]
     val tasksSoonDays: Int get() = this[TASKS_SOON_DAYS]
     val faceCountWindowDays: Int get() = this[FACE_COUNT_WINDOW_DAYS]
-    val matchLine: Double get() = this[MATCH_LINE]
-    val matchMargin: Double get() = this[MATCH_MARGIN]
-    val resemblesFloor: Double get() = this[RESEMBLES_FLOOR]
-    val reregistrationAttempts: Int get() = this[REREGISTRATION_ATTEMPTS]
-    val reregistrationDays: Int get() = this[REREGISTRATION_DAYS]
-    val reregistrationMinHours: Int get() = this[REREGISTRATION_MIN_HOURS]
-    val attemptWindowMinutes: Int get() = this[ATTEMPT_WINDOW_MINUTES]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -423,13 +400,6 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         // P310 (proposal 9, phase 1): one setting on the server for each value the phone held a copy of; ranges as the server's.
         val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B76", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
         val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B77", "Faces: days hand marks are counted over", 7, 7, 30, "days")
-        val MATCH_LINE = Decimal("match_line", "B78", "Faces: the score a face needs to be recognised", 0.45, 0.38, 0.70)
-        val MATCH_MARGIN = Decimal("match_margin", "B79", "Faces: how far the best worker must lead the next one", 0.05, 0.02, 0.20)
-        val RESEMBLES_FLOOR = Decimal("resembles_floor", "B80", "Faces: a picked name from here up to the match line counts as a failed attempt", 0.30, 0.20, 0.40)
-        val REREGISTRATION_ATTEMPTS = Whole("reregistration_attempts", "B81", "Faces: failed attempts that open re-registration", 3, 2, 10, "attempts")
-        val REREGISTRATION_DAYS = Whole("reregistration_days", "B82", "Faces: days the failed attempts are counted over", 7, 1, 30, "days")
-        val REREGISTRATION_MIN_HOURS = Whole("reregistration_min_hours", "B83", "Faces: hours between the first and the last failed attempt", 1, 0, 48, "hours")
-        val ATTEMPT_WINDOW_MINUTES = Whole("attempt_window_minutes", "B84", "Faces: tries within these minutes are one attempt", 10, 1, 120, "minutes")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
@@ -444,8 +414,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             LATE_SAVE_MAX_DAYS,
             FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK, DECISION_RESEND_HOURS,
             PRIVATE_NETWORK_FALLBACK, PRIVATE_NETWORK_PINS, HR_ATTENDANCE_ON_PHONE,
-            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS, MATCH_LINE, MATCH_MARGIN, RESEMBLES_FLOOR,
-            REREGISTRATION_ATTEMPTS, REREGISTRATION_DAYS, REREGISTRATION_MIN_HOURS, ATTEMPT_WINDOW_MINUTES,
+            TASKS_SOON_DAYS, FACE_COUNT_WINDOW_DAYS,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

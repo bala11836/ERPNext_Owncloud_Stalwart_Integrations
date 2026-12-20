@@ -27,6 +27,9 @@ internal interface HeardQueue {
 
     fun done(item: Heard)
 
+    /** P310: a check-in answered; a message may wait [keepMs] (`keep_s`). */
+    fun answered(keepMs: Long) = Unit
+
     companion object {
         val NONE = object : HeardQueue {
             override fun all() = emptyList<Heard>()
@@ -78,8 +81,22 @@ object ReceiverInbox : HeardQueue {
     /** The word an SMS of ours begins with (the last check-in's). Replaced in tests. */
     internal var word: (Context) -> String = { ServerReceiver.of(it).word }
 
-    /** How long a message may wait (the last check-in's `keep_s`, P310). Replaced in tests. */
-    internal var keepMs: (Context) -> Long = { ServerReceiver.of(it).keepMs }
+    /**
+     * P310: how long a message may wait: the last check-in's `keep_s` in this process; until one answers (after a
+     * restart), the larger of the one stored and 24 hours, so a restart never drops what the server still matches.
+     */
+    @Volatile
+    internal var answeredKeep: Long? = null // null: no check-in answered in this process (tests set it back)
+    private const val KEEP_FILE = "receiver-keep"
+    private const val KEEP = "keep_ms"
+    internal var keepMs: (Context) -> Long = { c ->
+        answeredKeep ?: maxOf(c.getSharedPreferences(KEEP_FILE, Context.MODE_PRIVATE).getLong(KEEP, 0L), NumberReceiver.KEEP_MS)
+    }
+
+    override fun answered(keepMs: Long) {
+        answeredKeep = keepMs
+        app?.getSharedPreferences(KEEP_FILE, Context.MODE_PRIVATE)?.edit()?.putLong(KEEP, keepMs)?.apply()
+    }
 
     /** Sends what waits, off the caller's thread. Replaced in tests. */
     internal var send: (Context) -> Unit = { context -> worker.execute { ServerReceiver.of(context).handOver() } }
@@ -160,6 +177,8 @@ object ReceiverInbox : HeardQueue {
             loaded = false
             count = 0
             Safe.clear(context, FILE)
+            answeredKeep = null
+            context.getSharedPreferences(KEEP_FILE, Context.MODE_PRIVATE).edit().clear().apply()
         }
     }
 

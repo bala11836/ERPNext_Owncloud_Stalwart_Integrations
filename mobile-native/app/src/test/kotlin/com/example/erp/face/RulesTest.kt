@@ -1,7 +1,7 @@
 package com.example.erp.face
 
-import com.example.erp.app.SettingsInUse
-import com.example.erp.core.AppSettings
+import com.example.erp.core.FaceLimits
+import com.example.erp.core.FaceNumbers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,24 +30,22 @@ class RulesTest {
         }
     }
 
-    /** P310: the face engine's numbers are the server's settings (bootstrap `settings`); today's values until they arrive. */
-    @Test fun theEngineReadsTheServersSettings() {
-        val before = SettingsInUse.now
+    /** P310: the face engine's numbers come from the stored face download (core FaceNumbers); the fixed values until one is stored. */
+    @Test fun theEngineReadsTheStoredFaceNumbers() {
         val aura = FloatArray(4) { 0.5f }
         val fails = listOf(0L, 3_600_000L, 7_200_000L).map { Failure("asha", aura, it) }
         try {
-            SettingsInUse.now = AppSettings.DEFAULTS
+            FaceNumbers.stored = null
             assertTrue(Rules.reregistrationOpen(fails))
             assertEquals(listOf(0.45, 0.05, 0.45), listOf(MATCH_AURA, MARGIN, FAIL_MATCH))
             assertEquals(listOf(3L, 7L, 3_600_000L, 600_000L), listOf(FAILS_NEEDED.toLong(), FAIL_DAYS, FAIL_SPREAD_MS, ATTEMPT_GAP_MS))
-            SettingsInUse.now = AppSettings.parse(mapOf("match_line" to 0.5, "match_margin" to 0.1, "reregistration_attempts" to 4,
-                "reregistration_days" to 14, "reregistration_min_hours" to 2, "attempt_window_minutes" to 15)).settings
+            FaceNumbers.stored = FaceLimits(0.5, 0.1, 0.25, 0.8, 0.3, 4, 5, 2, 15, 5, 5, 3, 2, 7, 120, 120)
             assertEquals(listOf(0.5, 0.1, 0.5), listOf(MATCH_AURA, MARGIN, FAIL_MATCH))
-            assertEquals(listOf(4L, 14L, 7_200_000L, 900_000L), listOf(FAILS_NEEDED.toLong(), FAIL_DAYS, FAIL_SPREAD_MS, ATTEMPT_GAP_MS))
+            assertEquals(listOf(4L, 5L, 7_200_000L, 900_000L), listOf(FAILS_NEEDED.toLong(), FAIL_DAYS, FAIL_SPREAD_MS, ATTEMPT_GAP_MS))
             // Three attempts an hour apart no longer open re-registration when the server asks for four.
             assertFalse(Rules.reregistrationOpen(fails))
         } finally {
-            SettingsInUse.now = before
+            FaceNumbers.stored = null
         }
     }
 

@@ -37,6 +37,7 @@ import com.example.erp.app.StatusKind
 import com.example.erp.core.Access
 import com.example.erp.core.Door
 import com.example.erp.core.FaceAddon
+import com.example.erp.core.FaceNumbers
 import com.example.erp.core.FacePage
 import com.example.erp.core.FacePhone
 import com.example.erp.core.FaceSet
@@ -299,6 +300,7 @@ object PhoneFaces {
         val o = read(context, PHONE)?.let { JSONObject(it) } ?: return null
         val fields = mapOf("phone_state" to o.optString("phone_state"), "limits" to o.optString("limits"))
         val answer = FacePhone.answer(fields, ::jsonOf) ?: return null
+        FaceNumbers.stored = answer.limits // P310: the face engine's numbers come from this one stored copy
         return HeldPhone(o.getString("phone"), answer, prefs(context).getLong(ANSWERED, 0))
     }
 
@@ -323,6 +325,7 @@ object PhoneFaces {
         // without the time limit's clock.
         if (!timed) throw IOException("the answer's time could not be kept")
         upAtAnswer = up
+        FaceNumbers.stored = answer.limits // P310
     }
 
     /**

@@ -157,11 +157,6 @@ class ServerReceiver internal constructor(
     var word: String = NumberReceiver.WORD
         private set
 
-    /** P310: how long a message may wait on this phone, from the last check-in answer (`keep_s`); 24 hours until one. */
-    @Volatile
-    var keepMs: Long = NumberReceiver.KEEP_MS
-        private set
-
     /** `bootstrap` read again: whether the admin still has this phone on as a receiver. */
     fun reread(): Boolean = rereadGrants()
 
@@ -221,7 +216,7 @@ class ServerReceiver internal constructor(
                 ok(reply) -> {
                     val beat = NumberReceiver.beat((reply as Reply.Answer).fields) ?: return unreadable() to null
                     word = beat.word
-                    keepMs = beat.keepMs
+                    waiting.answered(beat.keepMs) // P310: `keep_s`, kept with the waiting messages
                     handOver() // every check-in also hands over what waits, one call at a time
                     return ReceiverSaid(true, if (beat.state == "confirmed") NumberReceiver.ON else NumberReceiver.TESTING, ReceiverNext.NONE) to beat
                 }

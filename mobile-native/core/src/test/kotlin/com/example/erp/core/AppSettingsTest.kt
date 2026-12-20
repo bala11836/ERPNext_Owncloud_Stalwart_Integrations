@@ -446,34 +446,6 @@ class AppSettingsTest {
         assertEquals(FacePicks.WATCH_DAYS, AppSettings.DEFAULTS.faceCountWindowDays)
     }
 
-    private fun decimal(setting: Decimal, valid: Double) =
-        fiveWays(setting, valid to valid, listOf(setting.min to setting.min, setting.max to setting.max), listOf(setting.min - 0.01, setting.max + 0.01, Double.NaN), "${setting.default}")
-
-    @Test
-    fun b78MatchLine() {
-        decimal(AppSettings.MATCH_LINE, 0.5)
-        assertEquals(0.45, AppSettings.DEFAULTS.matchLine, 0.0)
-        assertEquals(0.5, AppSettings.parse(mapOf("match_line" to 0.5)).settings.matchLine, 0.0)
-    }
-
-    @Test
-    fun b79MatchMargin() = decimal(AppSettings.MATCH_MARGIN, 0.1)
-
-    @Test
-    fun b80ResemblesFloor() = decimal(AppSettings.RESEMBLES_FLOOR, 0.35)
-
-    @Test
-    fun b81ReregistrationAttempts() = whole(AppSettings.REREGISTRATION_ATTEMPTS, 4)
-
-    @Test
-    fun b82ReregistrationDays() = whole(AppSettings.REREGISTRATION_DAYS, 14)
-
-    @Test
-    fun b83ReregistrationMinHours() = whole(AppSettings.REREGISTRATION_MIN_HOURS, 2)
-
-    @Test
-    fun b84AttemptWindowMinutes() = whole(AppSettings.ATTEMPT_WINDOW_MINUTES, 15)
-
     @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 

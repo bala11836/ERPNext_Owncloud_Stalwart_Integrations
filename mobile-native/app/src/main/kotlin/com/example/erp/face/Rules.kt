@@ -1,6 +1,6 @@
 package com.example.erp.face
 
-import com.example.erp.app.SettingsInUse
+import com.example.erp.core.FaceNumbers
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -40,15 +40,15 @@ class Failure(val label: String, val aura: FloatArray, val at: Long)
 const val WRONG_FACE = "Wrong face found"
 val DELETE_REASONS = listOf("Employment ended", WRONG_FACE)
 
-// P310: the server's re-registration settings (Field Face Settings); until they arrive, the MD's numbers of 30 Nov.
-val FAILS_NEEDED: Int get() = SettingsInUse.now.reregistrationAttempts // failed checks that open re-registration (3)
-val FAIL_DAYS: Long get() = SettingsInUse.now.reregistrationDays.toLong() // within this many days (7)
+// P310: the stored face download's re-registration numbers (core FaceNumbers), never looser than the MD's of 30 Nov.
+val FAILS_NEEDED: Int get() = FaceNumbers.reregistrationAttempts // failed checks that open re-registration (3 or more)
+val FAIL_DAYS: Long get() = FaceNumbers.reregistrationDays.toLong() // within this many days (7 or fewer)
 // From the first to the last failed check at least this long (MD, 30 Nov): a check again after about an hour, so
 // three failures cannot be gathered in two minutes (a mask, then "Again" twice).
-val FAIL_SPREAD_MS: Long get() = SettingsInUse.now.reregistrationMinHours * 3_600_000L // `reregistration_min_hours` (1)
+val FAIL_SPREAD_MS: Long get() = FaceNumbers.reregistrationMinHours * 3_600_000L // `reregistration_min_hours` (1 or more)
 // Failed tries closer than this to the one before are one attendance attempt (MD, 30 Nov: "Again" pressed three times
 // is one attempt). 10 minutes: the MD, 30 Nov.
-val ATTEMPT_GAP_MS: Long get() = SettingsInUse.now.attemptWindowMinutes * 60_000L // `attempt_window_minutes` (10)
+val ATTEMPT_GAP_MS: Long get() = FaceNumbers.attemptWindowMinutes * 60_000L // `attempt_window_minutes` (10 or more)
 // The new face against the faces that failed: the same person on other days (the match line; MD, 30 Nov).
 val FAIL_MATCH: Double get() = MATCH_AURA
 
@@ -78,7 +78,10 @@ object Rules {
         return out
     }
 
-    /** Re-registration may be asked for: enough failed attempts, the last starting an hour or more after the first. */
+    /** P310: "an hour" or "2 hours": the stored `reregistration_min_hours`, as the sentences say it. */
+    fun spreadWords(): String = FaceNumbers.reregistrationMinHours.let { if (it == 1) "an hour" else "$it hours" }
+
+    /** Re-registration may be asked for: enough failed attempts, the last starting [FAIL_SPREAD_MS] or more after the first. */
     fun reregistrationOpen(fails: List<Failure>): Boolean {
         val a = attempts(fails)
         return a.size >= FAILS_NEEDED && a.last().first().at - a.first().first().at >= FAIL_SPREAD_MS
@@ -107,7 +110,7 @@ object Rules {
         return when {
             reregistrationOpen(fails) -> "Re-register: open ($n failed attendance attempts). You ask by hand; the PM approves."
             n >= FAILS_NEEDED -> "Re-register opens if an attempt ${whenToTry(fails, now)} fails too (now $n failed attempts)."
-            else -> "Re-register opens after $FAILS_NEEDED failed attendance attempts, the last an hour after the first (now $n of $FAILS_NEEDED)."
+            else -> "Re-register opens after $FAILS_NEEDED failed attendance attempts, the last ${spreadWords()} after the first (now $n of $FAILS_NEEDED)."
         }
     }
 
@@ -225,7 +228,7 @@ object Rules {
         val fails = if (own != null) recentFailures(own.label, failures, at) else emptyList()
         if (own != null && !reregistrationOpen(fails)) return Reg.Refuse(
             "Re-registration is not open yet. Not saved.",
-            listOf("${own.label} is registered. A new face is taken only after ${own.label}'s face failed $FAILS_NEEDED attendance attempts in $FAIL_DAYS days, the last at least an hour after the first (now ${attempts(fails).size} of $FAILS_NEEDED).",
+            listOf("${own.label} is registered. A new face is taken only after ${own.label}'s face failed $FAILS_NEEDED attendance attempts in $FAIL_DAYS days, the last at least ${spreadWords()} after the first (now ${attempts(fails).size} of $FAILS_NEEDED).",
                 if (attempts(fails).size >= FAILS_NEEDED) "Try a check of ${own.label} again ${whenToTry(fails, at)}; if it fails again, you may ask for re-registration."
                 else "After a check that was not recognised, choose \"This was ${own.label}\" on the result."),
             "Re-registration not open (${attempts(fails).size} of $FAILS_NEEDED failed attempts)", mapOf("failed_attempts" to attempts(fails).size),

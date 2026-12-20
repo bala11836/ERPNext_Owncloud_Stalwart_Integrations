@@ -7,6 +7,10 @@ Space comes straight here). Enter on that line starts the thin client's own line
 that the menu was opened: this start then runs thinclient-install.target (no kiosk, no network, no vault) and
 thinclient-install hands over to this program. It looks at the PC first and shows only the lines that apply, under the
 same heading:
+(P312, owner 20 December 2026: on a stick the loader shows no screen any more; the thin client shows "Starting the thin
+client… Press Space for the start menu" for boot_menu.stick_seconds and Space opens this menu (thinclient-start-key).
+On the PC's own disk with systemd-boot, the loader's list holds Thin client, Windows, Reset this thin client and Make a
+new stick itself, so this menu opens there only on an old BIOS PC, through GRUB.)
 
   started from the PC's own disk (an office desktop next to Windows or Linux, or a disk written with the stick's
   layout):
@@ -98,7 +102,7 @@ DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
 STATE_SIZE = 1024
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
-DROP = ('tc_menu', 'tc_wait', 'tc_mode', 'tc_os', 'systemd.unit', 'vt.global_cursor_default')   # never carried
+DROP = ('tc_menu', 'tc_wait', 'tc_list', 'tc_mode', 'tc_os', 'systemd.unit', 'vt.global_cursor_default')   # never carried
 
 # The agreed texts (owner, 18 December 2026). No other text is shown on these screens.
 HEADING = {'stick': tcsdboot.HEADING_STICK, 'disk': tcsdboot.HEADING_DISK}

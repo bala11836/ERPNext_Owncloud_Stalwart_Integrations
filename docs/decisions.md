@@ -12470,3 +12470,40 @@ check themselves in keep their existing workflows.
   `integrations/thinclient/README.md` ("LocalSend" and the settings table); `tclocalsend.py`, `thinclient-localsend`,
   `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
   `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
+
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P312 (owner, 20 December 2026)
+
+- **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
+  installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
+  start, for `boot_menu.seconds` (default 5), with no key needed: "Thin client (v1.13)" (chosen after the wait),
+  "Windows" or "Linux" (only when present, one line each, named as found), "Reset this thin client", "Make a new
+  stick". Arrows and Enter pick another line; any key stops the countdown. Reset and Make a new stick start the thin
+  client straight into the tool (`tc_mode=`), with no second menu. With a wait of 0 the thin client starts at once and
+  Space shows the same list. "Start Windows by default" keeps working. Windows' line is written whenever the Boot
+  Manager is on the EFI partition, and the install bundle carries it again.
+- **Decided, sticks** (owner, 20 December 2026: "go with B, add it to this build"): systemd-boot's screen is not used
+  on a stick (`timeout menu-disabled`), and GRUB's stick menu on old BIOS PCs shows none either. While the thin client
+  starts, our own screen shows "Starting the thin client… Press Space for the start menu" for 3 seconds (new admin
+  setting `boot_menu.stick_seconds`, default 3, 0 to 10); Space (also held from before) opens our full start menu at
+  once, with only the lines that fit the PC; no key carries on to the sign-in page. Skipped for a start straight into
+  a tool and inside a desk VM; no keyboard or no console never holds the start (bounded).
+- **Way (agent):** the list's order comes from the entries' names (`tc-z*`, `tc-ow-windows`, `tc-o-*`, `tc-m1-reset`,
+  `tc-m0-makestick`); the thin client's lines carry `tc_list=1` so the generator never opens our menu for them. The
+  stick's screen is `thinclient-start-key.service`, before `basic.target` (nothing of the thin client has started),
+  reading the console with a time limit; the wait reaches it on the kernel line (`tc_keywait=`), since the signed
+  settings are not there yet at that point of a start. Considered and not chosen: drawing it in the generator (no
+  keyboard yet), and after `basic.target` (the network and vault would already be starting).
+- **Replaces:** P296's one-line design of 18 December 2026 ("Started from: this PC (installed thin client)" and
+  "Started from: USB stick" on the loader's screen, Enter opening our menu) for the PC's own disk with systemd-boot
+  and for sticks; the 20 December 2026 entries "the 5-second start screen next to another system" (in part: the list
+  now shows with or without another system) and "Thin client menu" (the line is gone). An old BIOS PC with the thin
+  client on its own disk keeps GRUB's one line and Space. The build's `--menu-seconds` default is 5 (was 0).
+- **Not proven yet:** on a real PC (a held Space through firmware and loader, `menu-disabled` across firmwares); see
+  the pull request for what was checked on the virtual PC.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.7 (15.2, 18.8 and 18.12.4 marked replaced);
+  `tcsdboot.py`, `thinclient-stick`, `thinclient-make-stick`, `thinclient-start-key`, `thinclient-start-key.service`,
+  `thinclient-menu-generator`, `thinclient-menu`, `templates/stick-grub.cfg`, `tcsettings.py`, `thinclient.py`,
+  `build_desktop.sh`, `build_stick.sh`, `customize.sh`, README settings rows; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`, `tests/test_thinclient_menu.py`,
+  `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient_boot_files.py`,
+  `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.

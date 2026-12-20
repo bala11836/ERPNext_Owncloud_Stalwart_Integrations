@@ -125,7 +125,7 @@ class Bundle(unittest.TestCase):
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('--menu-seconds: 0 to 30', text)
-        self.assertIn("out='' version='' seconds=0 dest=''", text, 'P249: hidden by default')
+        self.assertIn("out='' version='' seconds=5 dest=''", text, 'P312: the list shows from the first start')
         self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', text, "P249: Windows' own line")
         self.assertIn('shimx64.efi.signed', text)
         self.assertIn('SHA256SUMS', text)

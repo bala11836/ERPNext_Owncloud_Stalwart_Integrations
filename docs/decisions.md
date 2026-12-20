@@ -12444,7 +12444,9 @@ check themselves in keep their existing workflows.
   possible?", then "get this in the current build". The thin client speaks LocalSend's open protocol (version 2) with
   a small service of our own (`thinclient-localsend`, `tclocalsend.py`): ordinary LocalSend apps on phones and PCs
   find a thin client as `LS_<sign-in name up to "@">` while a person is signed in, send to it after the person's
-  Accept on the Desk (the file goes to their Drive, folder "Received"), and receive from it.
+  Accept on the Desk (the file goes to their Drive, Personal, Downloads, with "Saved to Drive → Downloads: <file>";
+  owner, 20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder"; this
+  replaces a folder "Received"), and receive from it.
 - **Settings** (admin, in the signed settings): `localsend.receive` and `localsend.send` (on), `localsend.max_mb` (10,
   1 to 100), `localsend.allowed_types` (documents and images), `localsend.peers` (`all`). The owner on the defaults:
   "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within

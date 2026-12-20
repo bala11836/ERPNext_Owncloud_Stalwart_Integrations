@@ -14,7 +14,7 @@ sends to them.
 
 | Role | Uses it for |
 |:--|:--|
-| Office staff | accept a file someone sends (it goes to their Drive, folder "Received"); send a file from Drive to someone |
+| Office staff | accept a file someone sends (it goes to their Drive, Personal, Downloads); send a file from Drive to someone |
 | Operator | the five settings below, in the thin clients' signed settings |
 | Owner | who may send to whom (`localsend.peers`) |
 
@@ -34,7 +34,8 @@ sends to them.
   nothing and its port is closed.
 - **Receiving.** Someone picks LS_name in their app and sends. The Desk shows "LS_sender wants to send you <file>
   (<size>)" with **Accept** and **Decline**. Only after Accept are the bytes taken; they are kept in memory only and the
-  Desk puts them into the person's Drive, folder "Received". Decline, no answer in 60 seconds, a file over
+  Desk puts them into the person's Drive, Personal, Downloads, and says "Saved to Drive → Downloads: <file>" (owner,
+  20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder"). Decline, no answer in 60 seconds, a file over
   `localsend.max_mb`, a file type not in `localsend.allowed_types`, or somebody already sending: the sender's app is told no (the protocol's refusal), and nothing
   is kept.
 - **Sending.** The person may send any file they can open in Drive (of an allowed type). The person types
@@ -156,8 +157,8 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
   `waiting` (the other device is asking its person), `accepted` (bytes going), `declined`, `done`, `failed` (`message`
   says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.
 
-The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive
-"Received", then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
+The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive,
+Personal, Downloads, then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
 
 **Settings** (in the signed settings, group `localsend`; checked when signed and again when applied, written to
 `/etc/thinclient/localsend.json`, which the service reads every few seconds: nothing restarts. Left out of the signed

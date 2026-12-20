@@ -297,7 +297,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
 | `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
 | (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
-| `localsend.receive` | `true` | true or false (P308, in the signed file; owner, 20 December 2026): others' LocalSend apps may send to this thin client while a person is signed in; the Desk asks Accept or Decline and saves accepted files in the person's Drive, folder "Received" (see "LocalSend"). |
+| `localsend.receive` | `true` | true or false (P308, in the signed file; owner, 20 December 2026): others' LocalSend apps may send to this thin client while a person is signed in; the Desk asks Accept or Decline and saves accepted files in the person's Drive, Personal, Downloads (see "LocalSend"). |
 | `localsend.send` | `true` | true or false (P308): the person may send any file they can open in Drive to a LocalSend device (owner: not only from Downloads). |
 | `localsend.max_mb` | `10` | 1 to 100 (P308): the largest file, and all files of one transfer together, in either direction; larger ones are refused before the person is asked. |
 | `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once, or `["any"]` alone (P308): the file types taken and sent, by extension and MIME type (`tclocalsend.TYPES`; the table in the guide). |
@@ -1089,8 +1089,8 @@ open protocol, version 2 (no LocalSend code is copied): `thinclient-localsend` (
   since multicast does not cross the private network. Nobody signed in, a Personal session, or both switches off:
   silent, refusing, port closed.
 - **Receiving:** the Desk asks the person Accept or Decline (60 s); only then are the bytes taken, into memory only,
-  and the Desk saves them in Drive, folder "Received". Too large, a type not allowed, declined, no answer or another
-  transfer under way: the protocol's refusal.
+  and the Desk saves them in Drive, Personal, Downloads ("Saved to Drive → Downloads: <file>"). Too large, a
+  type not allowed, declined, no answer or another transfer under way: the protocol's refusal.
 - **Sending:** the Desk hands a file from Drive to `POST /localsend/send` on 127.0.0.1:8770 with a device from the
   list (or an address); the thin client checks the receiver's certificate against the fingerprint it announced.
 - **Certificate:** this PC's own (RSA 2048, self-signed), made by openssl at its first start and kept in the vault

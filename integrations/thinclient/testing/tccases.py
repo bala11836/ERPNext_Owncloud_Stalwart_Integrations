@@ -736,6 +736,16 @@ DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC se
                  'echo "system: $(findmnt -n -o FSTYPE,SIZE /run/thinclient/host/system 2>/dev/null || echo not mounted)'
                  ' $(ls /run/thinclient/host/system 2>/dev/null | tr "\\n" " ")"')
 DESKWIN_UP_S = 480
+# When the desks do not come up: can this virtual PC run a VM of its own at all (a third level of virtualisation)? The
+# desks' own kernel, started for 45 s with KVM and then without it (software only), prints its first lines on a serial
+# file: lines with KVM show the desks could start here; none with KVM and some without show the third level is the
+# limit, not the thin client.
+DESKWIN_NESTED = ('for a in kvm tcg; do rm -f /tmp/tcn-$a.log; timeout 45 qemu-system-x86_64 -machine q35,accel=$a '
+                  '$([ $a = kvm ] && echo -cpu host) -m 512 -nodefaults -no-user-config -display none '
+                  '-serial file:/tmp/tcn-$a.log -kernel /run/thinclient/host/system/vmlinuz '
+                  '-append "console=ttyS0 earlyprintk=serial,ttyS0 panic=1" -no-reboot >/dev/null 2>&1; '
+                  'echo "--- third level, $a: $(wc -c < /tmp/tcn-$a.log 2>/dev/null || echo 0) bytes in 45 s"; '
+                  'head -c 400 /tmp/tcn-$a.log 2>/dev/null; echo; done')
 
 
 def desks_up(p, case):
@@ -799,10 +809,11 @@ def desk_windows(run, case='desk-windows'):
                     out += '\n' + p.sh('for n in 1 2; do echo "--- desk $n console"; '
                                        'ls -l /run/thinclient/host/desk$n-console.log 2>&1; '
                                        'tail -c 3000 /run/thinclient/host/desk$n-console.log 2>&1; done; '
-                                       'echo "--- desk processes"; ps -o pid,etime,time,pcpu,rss,args -C qemu-system-x86_64 '
-                                       '2>&1 | cut -c1-400; echo "--- kvm"; dmesg 2>/dev/null | grep -i -E "kvm|vmx|nested" '
-                                       '| tail -15; cat /sys/module/kvm_intel/parameters/nested 2>&1; '
-                                       'journalctl -b --no-pager -u "thinclient-desk@*" 2>&1 | tail -30', 90)
+                                       'echo "--- desk processes"; for q in $(pgrep -f thinclient-desk-); do '
+                                       'ps -o pid,etime,time,pcpu,rss,comm -p $q | tail -1; done; '
+                                       'echo "--- kvm"; dmesg 2>/dev/null | grep -i -E "kvm|svm|vmx|nested" | tail -8; '
+                                       'journalctl -b --no-pager -u "thinclient-desk@*" 2>&1 | tail -12', 90)
+                    out += '\n' + p.sh(DESKWIN_NESTED, 200)
     finally:
         p.off()
     with open(os.path.join(run.work, f'{case}.txt'), 'w') as f:

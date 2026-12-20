@@ -21,6 +21,10 @@ discussion that led to a decision is not repeated here.
   unauthorized; a udev rule authorizes what is allowed; the start sets the devices already there). usbguard was the
   alternative, set aside: it blocks whole devices, adds a daemon and its policy language, and keeps every device
   present at start (a stick too).
+- **Review fixes (20 December 2026):** a storage driver that binds by vendor and product ID (whatever class the
+  interface declares, or on a driver-CD interface) is taken off again by a udev rule on "bind", except on the system
+  stick, during "Make a new stick" or with the block off; interfaces that arrive already authorized (a dock's bus that
+  came after the start) are decided too.
 - **Smart-card software (owner, 20 December 2026: "all go"):** pcscd, libccid and OpenSC's PKCS#11 module are in the
   image (about 5 MB installed with polkitd), and the kiosk launcher lists the OpenSC module in Chromium's NSS store at
   every start, so a token serves client-certificate sign-in and signing through the browser's store. Alternative on

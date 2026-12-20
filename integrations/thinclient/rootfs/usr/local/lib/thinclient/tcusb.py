@@ -15,10 +15,14 @@ CD) stays blocked. A blocked device shows
 nothing to the person; it is noted in the PC's report for the administrator (and in the journal).
 
 How (the kernel's own USB interface authorization; no extra package): every USB bus is set to leave new interfaces
-unauthorized (usbN/interface_authorized_default = 0), so no driver binds to them; a udev rule (thinclient-usb udev)
+unauthorized (usbN/interface_authorized_default = 0), so no driver binds to them; a udev rule (thinclient-usb udev,
+for every new interface, also one that arrived authorized on a bus that came later, such as a dock's)
 authorizes each new interface that the rule below allows, and the start (thinclient-usb.service, early, and again
 before the session) authorizes what is allowed and de-authorizes what is not among the interfaces already there. It
-works per interface, so a keyboard with a built-in card reader keeps its keys and loses its card reader.
+works per interface, so a keyboard with a built-in card reader keeps its keys and loses its card reader. A storage
+driver (usb-storage, uas, ums-*) also binds by vendor and product ID whatever class an interface declares, so a second
+udev rule (thinclient-usb bound) takes it off again wherever it binds, but on the system stick, while "Make a new
+stick" runs, or with the block off (review, 20 December 2026).
 
 The rule, for one interface (decide):
   - usb.block_storage false: everything is allowed (the block is off; an owner-only switch);
@@ -484,13 +488,49 @@ def udev(devpath, sys_root='/sys'):
         return 'device'
     info = interface_info(path)
     if info['authorized'] != '0':
-        return 'already'
+        # Already authorized (review, 20 December 2026): a device behind a bus that came after the start (a USB-C or
+        # Thunderbolt dock) can appear before thinclient-usb closed that bus. It is decided all the same, with the
+        # system stick kept (its device, or a disk of it that is mounted or held).
+        verdict, why = Rule(cfg).verdict(info, mounted_devices())
+        if verdict != BLOCK:
+            return 'already'
+        _write(os.path.join(info['path'], 'authorized'), '0')
+        note_blocked(info, why)
+        return 'blocked'
     verdict, why = Rule(cfg).verdict(info)
     if verdict == BLOCK:
         note_blocked(info, why)
         return 'blocked'
     authorize([dict(info, probe=verdict == ALLOW)])
     return verdict
+
+
+STORAGE_DRIVERS = re.compile(r'^(usb-storage|uas|ums-[a-z0-9_-]+)$')
+
+
+def bound(devpath, driver, sys_root='/sys'):
+    """A driver was bound to a USB interface (the udev rule's "bind"). usb-storage and uas also bind by vendor and
+    product ID, whatever class an interface declares (review, 20 December 2026: a device that says it is a smart card
+    with a storage maker's ID), and a driver-CD interface authorized for usb_modeswitch must never become a disk: a
+    storage driver on any interface is taken off again (the interface de-authorized), except on the system stick, while
+    "Make a new stick" runs, or with the block off."""
+    if not STORAGE_DRIVERS.match(driver or ''):
+        return 'other'
+    path = os.path.join(sys_root, devpath.lstrip('/'))
+    if not INTERFACE.match(os.path.basename(path)):
+        return 'other'
+    cfg = config()
+    if not cfg.get('block_storage', True):
+        return 'allowed'
+    info = interface_info(path)
+    rule = Rule(cfg)
+    if is_system(info, rule.system) or in_use(info['path'], mounted_devices()):
+        return 'system'
+    if rule.window:
+        return 'allowed'
+    _write(os.path.join(info['path'], 'authorized'), '0')
+    note_blocked(info, f'storage driver {driver} bound (by its ID)')
+    return 'blocked'
 
 
 def open_window(pid):

@@ -277,6 +277,46 @@ class NewDevices(FakePc):
         self.assertEqual(tcusb.udev('usb2', sys_root=self.bus), 'bus')
         self.assertEqual(Path(self.devices, 'usb2', 'interface_authorized_default').read_text(encoding='utf-8'), '0')
 
+    def test_a_device_on_a_new_bus_that_arrived_authorized_is_decided(self):
+        # review, 20 December 2026: a dock's bus can show its devices before the bus is closed
+        self.system_stick()
+        self.device('2-2', '090c:1000', ['08'], name='Stick behind a dock')
+        self.device('2-3', '046d:c31c', ['03'], name='Keyboard behind a dock')
+        self.assertEqual(tcusb.udev('2-2:1.0', sys_root=self.bus), 'blocked')
+        self.assertEqual(self.authorized('2-2'), '0')
+        self.assertEqual(tcusb.udev('2-3:1.0', sys_root=self.bus), 'already')
+        self.assertEqual(self.authorized('2-3'), '1')
+        self.assertEqual(tcusb.udev('2-1:1.0', sys_root=self.bus), 'already', 'the system stick is kept')
+        self.assertEqual(self.authorized('2-1'), '1')
+
+    def test_a_storage_driver_bound_by_id_is_taken_off(self):
+        # review, 20 December 2026: usb-storage and uas bind by vendor and product ID too, whatever the class says
+        self.system_stick()
+        self.device('2-2', '0781:5567', ['0b'], name='Says smart card')
+        self.assertEqual(tcusb.bound('2-2:1.0', 'usb-storage', sys_root=self.bus), 'blocked')
+        self.assertEqual(self.authorized('2-2'), '0')
+        blocked = json.loads(Path(self.run_dir, tcusb.BLOCKED_FILE).read_text(encoding='utf-8'))
+        self.assertIn('storage driver usb-storage bound', blocked[-1]['why'])
+        self.device('2-4', '0bda:1a2b', ['08'], name='Driver CD')    # authorized for usb_modeswitch, no driver
+        self.assertEqual(tcusb.bound('2-4:1.0', 'ums-realtek', sys_root=self.bus), 'blocked')
+        self.assertEqual(tcusb.bound('2-1:1.0', 'uas', sys_root=self.bus), 'system', 'the system stick keeps its driver')
+        self.assertEqual(self.authorized('2-1'), '1')
+        self.device('2-5', '046d:c31c', ['03'])
+        self.assertEqual(tcusb.bound('2-5:1.0', 'usbhid', sys_root=self.bus), 'other')
+        self.assertEqual(self.authorized('2-5'), '1')
+
+    def test_a_storage_driver_may_bind_while_a_new_stick_is_made_or_with_the_block_off(self):
+        self.device('2-2', '090c:1000', ['08'], name='New stick')
+        write(os.path.join(self.root, 'menu'), 'how=sdboot\n')
+        write(os.path.join(self.proc, '4242', 'cmdline'), 'thinclient-make-stick')
+        self.assertTrue(tcusb.open_window(4242))
+        self.assertEqual(tcusb.bound('2-2:1.0', 'usb-storage', sys_root=self.bus), 'allowed')
+        tcusb.apply(close=True)
+        write(self.config, json.dumps({'block_storage': False}))
+        Path(self.bus, '2-2:1.0', 'authorized').write_text('1', encoding='utf-8')
+        self.assertEqual(tcusb.bound('2-2:1.0', 'usb-storage', sys_root=self.bus), 'allowed')
+        self.assertEqual(self.authorized('2-2'), '1')
+
     def test_switch_mode_wifi_gets_no_driver(self):
         write(os.path.join(self.root, 'rules'), 'ATTR{idVendor}=="0bda", ATTR{idProduct}=="1a2b", RUN+="x"\n')
         self.device('2-2', '0bda:1a2b', ['08'], authorized='0', name='Driver CD')
@@ -421,8 +461,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('thinclient-kiosk.service', session)
         self.assertIn('WantedBy=multi-user.target', session)
         rule = (RFS / 'etc/udev/rules.d/70-thinclient-usb.rules').read_text(encoding='utf-8')
-        self.assertIn('ENV{DEVTYPE}=="usb_interface", ATTR{authorized}=="0", RUN+="/usr/local/sbin/thinclient-usb udev %p"',
-                      rule)
+        self.assertIn('ENV{DEVTYPE}=="usb_interface", RUN+="/usr/local/sbin/thinclient-usb udev %p"', rule)
+        self.assertNotIn('ATTR{authorized}', rule, 'interfaces already authorized are decided too (a dock)')
+        self.assertIn('ACTION=="bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER=="usb-storage|uas|ums-*", '
+                      'RUN+="/usr/local/sbin/thinclient-usb bound %p $driver"', rule)
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('systemctl enable thinclient-usb.service thinclient-usb-session.service', customize)
 

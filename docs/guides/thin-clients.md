@@ -3616,6 +3616,14 @@ shows nothing to the person; it is noted in the PC's report for the administrato
     working); usb-storage is never bound by us;
   - blocked: mass storage 08 and still image 06 (cameras, phones' PTP/MTP), which no class setting can allow; video
     0e and everything else not listed.
+- **A storage driver bound by ID is taken off again** (review, 20 December 2026): usb-storage and uas (and their
+  `ums-*` helpers) also bind by vendor and product ID, whatever class an interface declares (a device that says it is a
+  smart card with a storage maker's ID), and a driver-CD interface authorized for usb_modeswitch must never become a
+  disk. A udev rule on the driver's "bind" de-authorizes that interface (`thinclient-usb bound`, `tcusb.bound`) and
+  notes it for the report, except on the system stick, while "Make a new stick" runs, or with `usb.block_storage` off.
+- **Interfaces that arrive already authorized are decided too** (review, 20 December 2026): on a bus that appears
+  after the start (a USB-C or Thunderbolt dock), devices can show before the bus is closed; the udev rule decides every
+  new interface and de-authorizes a blocked one (the system stick kept).
 - **The stick the system runs from** is never blocked: the USB device under live-boot's medium (`/run/live/medium`),
   P274's note of the start device, and any USB disk mounted or held at the time (only the system's can be). It is
   remembered by its port and device number, so another stick later put into the same port is blocked.

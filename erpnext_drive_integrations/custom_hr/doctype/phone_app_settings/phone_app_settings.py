@@ -42,7 +42,7 @@ class PhoneAppSettings(Document):
             self.set(setting.key, '\n'.join(value) if isinstance(value, list) else value)
 
     def on_update(self):
-        app_settings.record_version(self.doctype)
+        app_settings.record_version(self.doctype, trust_stored=True)
         was = (self.flags or {}).get('signature_was')
         if was is not None and was != self.get('decision_signature'):
             app_settings.forget_newest()

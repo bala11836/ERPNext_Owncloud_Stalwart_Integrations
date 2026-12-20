@@ -740,14 +740,16 @@ def settings_version():
     return int(found[0].version) if found else 0
 
 
-def record_version(source):
-    """After either settings page is saved (its checks passed): write the whole list as it now applies, when it
-    differs from the newest version. Two saves at once: the newest row is locked, and a number taken meanwhile is
-    retried. Answers the version in force."""
+def record_version(source, trust_stored=False):
+    """Write the whole list as it now applies, when it differs from the newest version. Only the two settings pages'
+    own checked saves pass `trust_stored`; every other caller (install or migrate, a patch) records with held values
+    held back, so a value written around the page never becomes official (P311 review, 20 December 2026: before, an
+    install or migrate recorded the raw stored values). Two saves at once: the newest row is locked, and a number
+    taken meanwhile is retried. Answers the version in force."""
     import frappe
     from frappe.utils import now_datetime
     forget_newest()
-    now = current(trust_stored=True)
+    now = current(trust_stored=trust_stored)
     text = snapshot_text(now['app'], now['face'])
     for attempt in range(3):
         newest = frappe.db.sql(f'SELECT version, settings FROM `tab{VERSION_DOCTYPE}` ORDER BY version DESC LIMIT 1 '

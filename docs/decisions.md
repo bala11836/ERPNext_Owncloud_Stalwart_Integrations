@@ -12388,6 +12388,10 @@ check themselves in keep their existing workflows.
     stored value), money kinds and payments too when it is below them (only lowers; nothing on a fresh site;
     recorded as a settings version, except when owner-only values are held back: then only an error-log note for
     the owner, so held values are never saved as the Administrator's);
+  - a held value stays held through every migrate: `record_version` keeps held values held unless the caller is one
+    of the two settings pages' own checked saves (`trust_stored=True`). Since P141 (1 December) the version that
+    install or migrate records (after the patches) took the raw stored values, so a value written around the page
+    became official at the next deploy; P311's money limits rely on the hold, so this changed;
   - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
     days without opening the app with the fingerprint; not ended;
   - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's

@@ -716,7 +716,12 @@ def installfull(run, case='install-full'):
                f"last screen: {last}; disk now: {' '.join(labels)}")
 
 
-DESKWIN_SHELL = ('cat /proc/cmdline; echo "addon=$(cat /run/thinclient-test-addon 2>/dev/null)"; '
+DESKWIN_SHELL = (# the test shell can be up before thinclient-host-mode.service has decided (seen 20 December 2026: the
+                 # mode read as "not decided" at 59 s, decided "host" at 65 s): wait for it, at most 180 s
+                 'for i in $(seq 90); do [ -s /run/thinclient/host/mode.json ] && break; '
+                 'systemctl -q is-failed thinclient-host-mode.service && break; sleep 2; done; '
+                 'echo "host-mode unit: $(systemctl show -p ActiveState --value thinclient-host-mode.service)"; '
+                 'cat /proc/cmdline; echo "addon=$(cat /run/thinclient-test-addon 2>/dev/null)"; '
                  'echo "kvm=$([ -e /dev/kvm ] && echo yes || echo no)"; echo "mem_mb=$(free -m | awk \'/^Mem:/{print $2}\')"; '
                  'echo "cpus=$(nproc)"; '   # the mode as thinclient-host-mode.service decided it at this start
                  'echo "mode=$(cat /run/thinclient/host/mode.json 2>/dev/null | tr -d \'\\n\')"; '
@@ -804,7 +809,7 @@ def desk_windows(run, case='desk-windows'):
             run.result(case, FAIL, f"installed next to Windows ({' '.join(labels)}), but it did not start in 15 min "
                                    f"(add-on: {p.addon_report or '?'})")
             return
-        out = p.sh(DESKWIN_SHELL, 120)
+        out = p.sh(DESKWIN_SHELL, 240)
         with contextlib.suppress(RuntimeError):
             out += '\n' + p.sh(DESKWIN_DIAG, 120)
         up, state = None, ''

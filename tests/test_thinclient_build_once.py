@@ -65,9 +65,28 @@ class AddonImageTest(unittest.TestCase):
         self.assertFalse(re.search(r'^\s*u?mount\b', step, re.M))   # no slot, stick or partition is touched
         self.assertNotIn('WLR_RENDERER', test_addon.step_text(False))
         for line in step.splitlines():
+            if line.startswith('ExecStart='):   # a unit's command, written by the step, run later (checked below)
+                continue
             if '>' in line and not line.strip().startswith('#'):
                 target = line.split('>')[-1].strip().strip('"')
                 self.assertTrue(target.startswith(('$R/', '/dev/console', test_addon.MARK_RUN)), line)
+
+    def test_monitors_unit_only_switches_virtual_ports(self):
+        """The virtual PC's further outputs: the unit writes nothing but "on" to virtio-gpu ports' status files, only
+        when there is more than one such port, before thinclient-host decides."""
+        unit = test_addon.MONITORS_UNIT_TEXT
+        step = test_addon.step_text(True)
+        self.assertIn(f'cat > "$R/etc/systemd/system/{test_addon.MONITORS_UNIT}"', step)
+        self.assertIn('Before=thinclient-host-mode.service', unit)
+        command = [ln for ln in unit.splitlines() if ln.startswith('ExecStart=')][0]
+        self.assertNotIn('$', command.replace('$$', ''))   # every shell "$" escaped from systemd
+        targets = re.findall(r'(?<![0-9])>\s*([^\s;]+)', command)   # not 2>&1
+        self.assertEqual(sorted(set(targets)), ['$$s', '/dev/null'])
+        self.assertIn('for s in /sys/class/drm/card*-Virtual-*/status', command)
+        self.assertIn('[ "$$n" -gt 1 ] || exit 0', command)
+        for path in (f'etc/systemd/system/{test_addon.MONITORS_UNIT}',
+                     f'etc/systemd/system/multi-user.target.wants/{test_addon.MONITORS_UNIT}'):
+            self.assertIn(path, test_addon.RUNNING_PATHS)
 
     def test_order_runs_the_step(self):
         self.assertIn('/scripts/live-bottom/thinclient-test-addon', test_addon.ORDER_TEXT)

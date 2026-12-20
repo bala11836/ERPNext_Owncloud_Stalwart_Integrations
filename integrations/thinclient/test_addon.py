@@ -21,7 +21,13 @@ start-up file system. The add-on carries:
                                               kiosk-test.env with WLR_RENDERER=pixman (a virtual PC has no GPU), unless
                                               the add-on is built with --no-software-render;
                                               /run/thinclient-test-addon, and a line on the console saying it is a
-                                              TEST start.
+                                              TEST start;
+                                              singletest-monitors.service: on a virtual PC whose graphics have more
+                                              than one output (QEMU's virtio-gpu, ports named "Virtual-N"), every
+                                              such port is marked connected before thinclient-host decides about
+                                              desks. QEMU reports only the first output as connected while no
+                                              viewer shows the others; a desks PC has two monitors plugged in, and
+                                              this stands in for the second one. Real ports are never named so.
 Nothing is written to a slot, a release file or the stick's system. The production image has no switch for the add-on
 and no copy of it: without the second start-up image the PC starts exactly the released files. An extra system layer
 (a second squashfs) is not used: tc-verify-slot refuses any layer its signed list does not name (exit 6).
@@ -58,6 +64,7 @@ TEST_KEYRING = 'etc/thinclient/update-keyring-test.gpg'
 STEP = 'scripts/live-bottom/thinclient-test-addon'
 ORDER = 'scripts/live-bottom/ORDER'
 SHELL_UNIT = 'singletest-shell.service'
+MONITORS_UNIT = 'singletest-monitors.service'
 MARK_RUN = '/run/thinclient-test-addon'
 SD_MARK = '# thinclient-sdboot'
 SD_ENTRIES = 'loader/entries'
@@ -70,7 +77,9 @@ EPOCH = 315532800                                     # the same bytes at every 
 # Every path the add-on brings: the cleanliness scan (release_scan.py) refuses any of them in a release file.
 ADDON_PATHS = ('etc/thinclient/update-keyring-test.gpg', 'scripts/live-bottom', ORDER, STEP)
 RUNNING_PATHS = ('etc/systemd/system/singletest-shell.service',
-                 'etc/systemd/system/multi-user.target.wants/singletest-shell.service')
+                 'etc/systemd/system/multi-user.target.wants/singletest-shell.service',
+                 'etc/systemd/system/singletest-monitors.service',
+                 'etc/systemd/system/multi-user.target.wants/singletest-monitors.service')
 
 SHELL_UNIT_TEXT = """[Unit]
 Description=Test shell on the second serial port (P303 test add-on: test sticks only, in memory)
@@ -83,6 +92,22 @@ TTYPath=/dev/ttyS1
 TTYReset=yes
 Restart=always
 Environment=PS1=
+[Install]
+WantedBy=multi-user.target
+"""
+
+# A virtual PC's second monitor (see the module text): the kernel's own switch for a port (writing "on" to the port's
+# status forces it connected), only for QEMU's virtio-gpu ports, waiting up to 20 s for the graphics driver. "$$" is
+# systemd's escape for the shell's "$".
+MONITORS_UNIT_TEXT = """[Unit]
+Description=Test: the virtual PC's further monitor outputs marked connected (P303 test add-on: test sticks only)
+DefaultDependencies=no
+After=systemd-udev-trigger.service
+Before=thinclient-host-mode.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for i in $$(seq 40); do ls /sys/class/drm/card*-Virtual-*/status >/dev/null 2>&1 && break; sleep 0.5; done; n=$$(ls -d /sys/class/drm/card*-Virtual-* 2>/dev/null | wc -l); [ "$$n" -gt 1 ] || exit 0; for s in /sys/class/drm/card*-Virtual-*/status; do [ "$$(cat $$s)" = connected ] || { echo on > $$s; echo "TEST: $$s marked connected (virtual PC)"; }; done'
 [Install]
 WantedBy=multi-user.target
 """
@@ -108,6 +133,9 @@ mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 cat > "$R/etc/systemd/system/{SHELL_UNIT}" <<'UNIT'
 {SHELL_UNIT_TEXT}UNIT
 ln -sf ../{SHELL_UNIT} "$R/etc/systemd/system/multi-user.target.wants/{SHELL_UNIT}"
+cat > "$R/etc/systemd/system/{MONITORS_UNIT}" <<'UNIT'
+{MONITORS_UNIT_TEXT}UNIT
+ln -sf ../{MONITORS_UNIT} "$R/etc/systemd/system/multi-user.target.wants/{MONITORS_UNIT}"
 if [ -s "$R/etc/thinclient/update-keyring.gpg" ]; then
 \tcat "$R/etc/thinclient/update-keyring.gpg" /{TEST_KEYRING} > "$R/etc/thinclient/update-keyring.gpg.test"
 else

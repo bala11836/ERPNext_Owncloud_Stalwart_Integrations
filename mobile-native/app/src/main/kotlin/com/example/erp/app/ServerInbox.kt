@@ -702,7 +702,7 @@ private fun ItemView(
                     }
                     // F5 (P316): after Reject, the optional Why (one row of four, nothing chosen at first), then the fingerprint.
                     whyStep && seen && Verdict.REJECT in choices -> {
-                        Text(Exceptions.WHY_OPTIONAL, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                        Text(Exceptions.WHY_OPTIONAL, style = MaterialTheme.typography.labelLarge, color = Look.Ink)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (cause in Exceptions.REJECT_CAUSES) ChoiceChip(Exceptions.causeWord(cause), cause == whyCause, { whyCause = if (cause == whyCause) null else cause })
                         }

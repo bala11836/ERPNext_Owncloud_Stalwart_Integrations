@@ -263,8 +263,9 @@ class ExceptionsScreenTest {
         shown(Exceptions.QUESTION)
         shown("Phone or app problem")
         absent("of 2,000")
-        shown(Exceptions.CAUSE_NEEDED)
-        shown("Done - with your fingerprint")
+        // P316 (X2): the fixed bar says what to do first; the fingerprint button only once a cause is chosen.
+        shown(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent("Done - with your fingerprint")
         absent("pm@example.com")
         absent("eng@example.com")
         checkLayout("${palette.name} / the exception")
@@ -341,6 +342,23 @@ class ExceptionsScreenTest {
         // The exception is read again after the save.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
         assertTrue(ExceptionIds.isEmpty())
+    }
+
+    /** P316 (designer's X2): a cause is a card read out as chosen; "More details" opens and closes; the bar's button only after the cause. */
+    @Test
+    fun x2_causeCardsAndMoreDetails() {
+        show(open = "FAX-1")
+        shown(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        tap("Phone or app problem")
+        compose.onNode(hasText("Phone or app problem") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Something else") and androidx.compose.ui.test.isNotSelected()).assertExists()
+        shown("Save - with your fingerprint")
+        absent(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent("Marked by Sam (Supervisor).")
+        tap(Exceptions.MORE)
+        shown("Marked by Sam (Supervisor).")
+        tap(Exceptions.MORE)
+        absent("Marked by Sam (Supervisor).")
     }
 
     /** Second review of c5a8d859: from the fingerprint's answer until the server's, a second tap and Back do nothing; it is sent once. */

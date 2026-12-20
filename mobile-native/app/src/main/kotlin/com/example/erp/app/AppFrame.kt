@@ -870,7 +870,7 @@ fun AppFrame(
  * A stated exception to "every text follows the phone's font size": the bar's labels and badge follow the phone's font
  * size up to 1.15 only; the owner, 5 December 2026.
  */
-private const val BAR_FONT_SCALE = 1.15f
+internal const val BAR_FONT_SCALE = 1.15f
 
 /** A part of the bar, with the phone's font size set to [scale] (the bar caps it itself). */
 @Composable

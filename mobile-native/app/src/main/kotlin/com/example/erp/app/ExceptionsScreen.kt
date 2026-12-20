@@ -1,7 +1,14 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,15 +17,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,11 +44,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.erp.core.AttendanceException
 import com.example.erp.core.ExceptionKind
 import com.example.erp.core.ExceptionPage
@@ -179,26 +202,34 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TopBar(onBack = { if (!ExceptionIds.sending) onLeave() })
                 Text(Exceptions.TITLE, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                // One chip row: not done (the server's default, Open and Under review) or done.
-                Chips(listOf(null, ExceptionState.CLOSED), state, { if (it == null) Exceptions.NOT_DONE else Exceptions.DONE }) { state = it }
+                // One chip row: not done (the server's default, Open and Under review) or done, and the Filter capsule
+                // only with more than 10 rows or more than one site (P316 X1). Its chips open below it, not in a sheet.
                 val many = ((read as? Part.Shown)?.value?.size ?: 0) > 10 || sites.size > 1
-                if (many || kind != null || site != null) {
-                    if (filtering || kind != null || site != null) {
-                        Chips(listOf(null) + ExceptionKind.entries, kind, { it?.word ?: "All kinds" }) { kind = it }
-                        if (sites.size > 1) Chips(listOf(null) + sites.toList(), site, { it ?: "All sites" }) { site = it }
-                    } else OutlineButton(Exceptions.FILTER, { filtering = true })
+                val filterOpen = filtering || kind != null || site != null
+                FlowRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (choice in listOf(null, ExceptionState.CLOSED)) ChoiceChip(if (choice == null) Exceptions.NOT_DONE else Exceptions.DONE, choice == state, { state = choice })
+                    if (many && !filterOpen) CapsuleButton(Exceptions.FILTER, { filtering = true })
+                }
+                if (filterOpen) {
+                    Chips(listOf(null) + ExceptionKind.entries, kind, { it?.word ?: "All kinds" }) { kind = it }
+                    if (sites.size > 1) Chips(listOf(null) + sites.toList(), site, { it ?: "All sites" }) { site = it }
                 }
                 when (val shown = read) {
                     null -> Status(StatusKind.WAIT, "Reading the attendance problems.")
                     is Part.Missing -> ActionMessage(if (shown.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, shown.why.sentence, "Try again", onAct = again)
                     is Part.Shown -> {
-                        if (shown.value.isEmpty()) Notice(StatusKind.OK, Exceptions.EMPTY)
-                        for (row in shown.value) {
-                            RowCard(
-                                R.drawable.ic_fact_check, Exceptions.title(row), Exceptions.rowLine(row), pill = toneKind(row.state.tone) to row.state.word,
-                                selected = wide && row.name == opened, chevron = true, minHeight = 84.dp,
-                                onClick = { if (!ExceptionIds.sending) opened = row.name },
-                            )
+                        if (shown.value.isEmpty()) {
+                            Column(Modifier.fillMaxWidth().widthIn(max = 460.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(StatusKind.OK.mark, style = MaterialTheme.typography.titleMedium.copy(fontSize = 28.sp, lineHeight = 32.sp), color = StatusKind.OK.color())
+                                Text(Exceptions.EMPTY, style = MaterialTheme.typography.bodyLarge, color = Look.Ink, textAlign = TextAlign.Center)
+                            }
+                        }
+                        // Plain rows with an inset line between them, as the Inbox's (P316 X1).
+                        Column {
+                            shown.value.forEachIndexed { index, row ->
+                                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = Look.LineWidth, color = Look.Line)
+                                ProblemRow(row, wide && row.name == opened) { if (!ExceptionIds.sending) opened = row.name }
+                            }
                         }
                         ReadAgain(null, again)
                     }
@@ -221,6 +252,30 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
             }
         }
     } else if (name != null) page(name) else list()
+}
+
+/** The kind's own picture at the left of a row (P316 X1). */
+private fun kindIcon(kind: ExceptionKind) = when (kind) {
+    ExceptionKind.REJECTION -> R.drawable.ic_cross_mark
+    ExceptionKind.SUPERVISOR -> R.drawable.ic_fact_check
+    ExceptionKind.NO_LOCATION -> R.drawable.ic_location_off
+}
+
+/** One problem in the list (P316 X1): a plain row, at least 72 dp, its sentence, site and age, and its state as a pill. */
+@Composable
+private fun ProblemRow(row: AttendanceException, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).background(if (selected) Look.Soft else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(kindIcon(row.kind)), contentDescription = null, modifier = Modifier.padding(top = 2.dp).size(20.dp), tint = Look.Accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(Exceptions.title(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            Text(Exceptions.rowLine(row), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            Pill(toneKind(row.state.tone), row.state.word)
+        }
+    }
 }
 
 /** One group of filter chips; they wrap to the next line when they do not fit. */
@@ -330,20 +385,73 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         }
     }
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
-            // SD13 (cleanup 3.62 a): the outbox still keeps this exception's signed review: said so, no button.
-            val held = heldDecision(setOf(Exceptions.REVIEW, Exceptions.RECORD_DAY), name)
-            // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
-            WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
-            answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
-            when (val now = read) {
-                null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the problem.")
-                is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
-                is Part.Shown -> {
-                    if (answeredElsewhere) Notice(StatusKind.NONE, Exceptions.answeredBy(now.value.exception))
-                    PageBody(now.value, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
+    // SD13 (cleanup 3.62 a): the outbox still keeps this exception's signed review: said so, no button.
+    val held = heldDecision(setOf(Exceptions.REVIEW, Exceptions.RECORD_DAY), name)
+    // P316 (X2): the answer being given, kept by the page so the fixed bar at the foot sends what the question shows.
+    val page = (read as? Part.Shown)?.value
+    val draft = remember(name, page?.exception?.revision) { page?.let { Draft(it) } }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+            Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
+                // Opus review 4: once the outbox finished it, the page and the list are read again; nothing said before stays.
+                WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
+                answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
+                when (val now = read) {
+                    null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the problem.")
+                    is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
+                    is Part.Shown -> {
+                        if (answeredElsewhere) Notice(StatusKind.WARN, Exceptions.answeredBy(now.value.exception))
+                        PageBody(now.value, draft, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
+                    }
+                }
+            }
+        }
+        if (page != null && draft != null && !busy() && !held && kept == null && Exceptions.mayReview(page.exception)) ReviewBar(page, draft) { send(page, it) }
+    }
+}
+
+/** The answer on one problem's page, from the problem as read: a new revision (after a review, or read again) starts from the server's values. */
+private class Draft(page: ExceptionPage) {
+    var cause by mutableStateOf(page.exception.cause?.takeIf { it in page.causes })
+    var action by mutableStateOf(page.exception.actionTaken.orEmpty())
+    // X19: what was done, tapped; kept only while it is one of the chosen cause's choices.
+    var tapped by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<String?>(null)
+}
+
+/**
+ * P316 (X2): the one button, fixed at the foot of the page: "Tap why it happened first" (not a button) until a cause is
+ * chosen, then Done, or Save while a follow-up waits, signed with the fingerprint. Its words follow the phone's font
+ * size up to [BAR_FONT_SCALE], as the bottom bar's.
+ */
+@Composable
+private fun ReviewBar(page: ExceptionPage, draft: Draft, onSend: (ReviewKept) -> Unit) {
+    val x = page.exception
+    val picked = Exceptions.choice(page, draft.cause, draft.tapped)
+    val review = Exceptions.reviewFor(page, draft.cause, draft.action, picked)
+    val density = LocalDensity.current
+    val capsule = RoundedCornerShape(Look.Touch / 2)
+    Column(Modifier.fillMaxWidth().background(Look.Surface)) {
+        HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
+        CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, BAR_FONT_SCALE))) {
+            Box(Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                val cause = draft.cause
+                if (cause == null) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = Look.Touch).border(Look.LineWidth, Look.Line, capsule).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(Exceptions.CAUSE_NEEDED.removeSuffix("."), style = MaterialTheme.typography.labelLarge, color = Look.Muted, textAlign = TextAlign.Center)
+                    }
+                } else Button({
+                    val args = Exceptions.args(page, review, cause, draft.action, "", picked)
+                    if (args == null) draft.problem = Exceptions.problem(page, review, cause, draft.action, picked)
+                    // Without a request ID yet: the page gives it one once the fingerprint signed.
+                    else onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, draft.action, picked), args - "request_id"))
+                }, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = capsule) {
+                    Icon(painterResource(R.drawable.ic_fingerprint), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+                    Text("${review.button} - with your fingerprint", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -380,14 +488,21 @@ private fun ExceptionPhoto(x: AttendanceException, read: (AttendanceException) -
 }
 
 @Composable
-private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held: Boolean, photo: (AttendanceException) -> PhotoRead, onSend: (ReviewKept) -> Unit) {
+private fun PageBody(page: ExceptionPage, draft: Draft?, kept: ReviewKept?, busy: Boolean, held: Boolean, photo: (AttendanceException) -> PhotoRead, onSend: (ReviewKept) -> Unit) {
     val x = page.exception
-    // P316 (X2): what happened in one big sentence, at most three facts, the rest one tap away under "More details".
-    Text(Exceptions.summary(x), style = MaterialTheme.typography.headlineSmall, color = Look.Ink)
+    // P316 (X2): what happened in one big sentence (20 sp), at most three facts on one card with the photo, the rest one
+    // tap away under "More details".
+    val title = MaterialTheme.typography.titleMedium
+    Text(Exceptions.summary(x), style = title.copy(fontSize = title.fontSize * 20 / 17, lineHeight = title.lineHeight * 27 / 23), color = Look.Ink)
     Status(toneKind(x.state.tone), listOfNotNull(x.state.word, Exceptions.openFor(x)).joinToString(". "))
     val lines = listOf("Site: ${x.site}") + page.details
-    for (line in lines.take(3)) Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-    if (page.hasPhoto && Exceptions.photoCall(x) != null) ExceptionPhoto(x, photo)
+    Panel {
+        lines.take(3).forEachIndexed { index, line ->
+            if (index > 0) HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
+            Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        }
+        if (page.hasPhoto && Exceptions.photoCall(x) != null) ExceptionPhoto(x, photo)
+    }
     // An earlier answer, in words.
     x.cause?.let { Text("Why: ${Exceptions.causeWord(it)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     x.actionChoice?.let { Text("What was done (tapped): $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
@@ -395,11 +510,21 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held
     val more = lines.drop(3) + listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }, x.correctionReason?.let { "Reason for the record: $it" }) + Exceptions.people(x)
     var open by remember(x.name) { mutableStateOf(false) }
     if (more.isNotEmpty() || x.attendanceRecord != null) {
-        if (!open) OutlineButton(Exceptions.MORE, { open = true })
-        else {
-            SectionHeader(Exceptions.MORE)
-            for (line in more) Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
+        // Closed at first; its header row opens and closes it, the chevron turned down while open.
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink) {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { open = !open }.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(Exceptions.MORE, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Look.Accent)
+                    Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(24.dp).rotate(if (open) 90f else 0f), tint = Look.Accent)
+                }
+                if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (line in more) Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                    if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
+                }
+            }
         }
     }
     if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null && !page.canRecordDay) Text(Exceptions.LINK_NOT_YET, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -408,8 +533,8 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held
         held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
         // Unanswered: the same request is offered again, nothing else, until it is answered.
         kept != null -> MainButton("Try again", { onSend(kept) })
-        Exceptions.mayReview(x) -> {
-            ReviewPart(page, onSend)
+        Exceptions.mayReview(x) && draft != null -> {
+            ReviewPart(page, draft)
             if (page.canRecordDay) RecordDayPart(page, onSend)
         }
         page.canRecordDay -> RecordDayPart(page, onSend)
@@ -425,60 +550,83 @@ private fun RecordDayPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     var status by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
     var reason by remember(x.name, x.revision) { mutableStateOf("") }
     var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    SectionHeader(Exceptions.DAY_QUESTION)
-    if (!open) {
-        OutlineButton(Exceptions.RECORD_DAY_BUTTON, { open = true })
-        return
-    }
-    Text("How the day was worked", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    for ((wire, words) in Exceptions.DAY_STATUSES) Choice(words, wire == status, { status = wire; problem = null })
-    ReasonField(reason, { reason = Exceptions.limit(it); problem = null }, "Why the day is recorded (up to 500 characters)")
-    problem?.let { Notice(StatusKind.WARN, it) }
-    MainButton("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint", {
-        val chosen = status
-        val args = chosen?.let { Exceptions.dayArgs(page, it, reason, "") }
-        if (chosen == null || args == null) {
-            problem = if (chosen == null) Exceptions.refusal("status_unknown") else Exceptions.dayProblem(reason)
-        } else {
-            onSend(ReviewKept(Exceptions.RECORD_DAY_BUTTON, Exceptions.DAY_RECORDED, Exceptions.dayKey(x, chosen, reason), args - "request_id", Exceptions.RECORD_DAY))
+    // P316 (X2): on its own card, below the question.
+    Panel {
+        SectionHeader(Exceptions.DAY_QUESTION)
+        if (!open) OutlineButton(Exceptions.RECORD_DAY_BUTTON, { open = true })
+        else {
+            Text("How the day was worked", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((wire, words) in Exceptions.DAY_STATUSES) ChoiceChip(words, wire == status, { status = wire; problem = null })
+            }
+            ReasonField(reason, { reason = Exceptions.limit(it); problem = null }, "Why the day is recorded (up to 500 characters)")
+            problem?.let { Notice(StatusKind.WARN, it) }
+            MainButton("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint", {
+                val chosen = status
+                val args = chosen?.let { Exceptions.dayArgs(page, it, reason, "") }
+                if (chosen == null || args == null) {
+                    problem = if (chosen == null) Exceptions.refusal("status_unknown") else Exceptions.dayProblem(reason)
+                } else {
+                    onSend(ReviewKept(Exceptions.RECORD_DAY_BUTTON, Exceptions.DAY_RECORDED, Exceptions.dayKey(x, chosen, reason), args - "request_id", Exceptions.RECORD_DAY))
+                }
+            })
+            OutlineButton("Do not record it", { open = false })
         }
-    })
-    OutlineButton("Do not record it", { open = false })
+    }
 }
 
 /**
- * X7 to X9, X17 (P316): one question, "Why did this happen?", four answers in our words (the server's order), an
- * optional note (needed only for a cause someone must fix), and one button: Done, or Save while a follow-up waits.
+ * X7 to X9, X17 (P316): one question, "Why did this happen?", four answers in our words (the server's order) as large
+ * cards, and an optional note (needed only for a cause someone must fix). The button is the page's fixed bar ([ReviewBar]).
  */
 @Composable
-private fun ReviewPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
-    val x = page.exception
-    // From the exception as read: a new revision (after a review, or read again) starts from the server's values.
-    var cause by remember(x.name, x.revision) { mutableStateOf(x.cause?.takeIf { it in page.causes }) }
-    var action by remember(x.name, x.revision) { mutableStateOf(x.actionTaken.orEmpty()) }
-    var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    // X19: what was done, tapped; kept only while it is one of the chosen cause's choices.
-    var tapped by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    val picked = Exceptions.choice(page, cause, tapped)
-    val review = Exceptions.reviewFor(page, cause, action, picked)
+private fun ReviewPart(page: ExceptionPage, draft: Draft) {
+    val picked = Exceptions.choice(page, draft.cause, draft.tapped)
     SectionHeader(Exceptions.QUESTION)
-    for (choice in page.causes) Choice(Exceptions.causeWord(choice), choice == cause, { cause = choice; problem = null })
-    val followUp = Exceptions.followUp(page, cause)
-    if (followUp) Notice(StatusKind.INFO, Exceptions.FOLLOW_UP)
-    val choices = Exceptions.choices(page, cause)
-    if (choices.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (choice in choices) ChoiceChip(choice, choice == picked, { tapped = if (choice == picked) null else choice; problem = null })
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (choice in page.causes) CauseCard(Exceptions.causeWord(choice), choice == draft.cause) { draft.cause = choice; draft.problem = null }
     }
-    ReasonField(action, { action = Exceptions.limit(it); problem = null }, if (followUp) Exceptions.NOTE_NEEDED else Exceptions.NOTE_OPTIONAL)
-    val length = Exceptions.length(action.trim())
-    if (length >= Exceptions.COUNT_FROM) Text(String.format(java.util.Locale.ENGLISH, "%,d of 2,000", length), style = MaterialTheme.typography.bodyMedium, color = if (length > Exceptions.ACTION_MAX) Look.Bad else Look.Muted)
+    val followUp = Exceptions.followUp(page, draft.cause)
+    if (followUp) Notice(StatusKind.INFO, Exceptions.FOLLOW_UP)
+    val choices = Exceptions.choices(page, draft.cause)
+    if (choices.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (choice in choices) ChoiceChip(choice, choice == picked, { draft.tapped = if (choice == picked) null else choice; draft.problem = null })
+    }
+    NoteField(draft.action, { draft.action = Exceptions.limit(it); draft.problem = null }, if (followUp) Exceptions.NOTE_NEEDED else Exceptions.NOTE_OPTIONAL)
+    val length = Exceptions.length(draft.action.trim())
+    if (length >= Exceptions.COUNT_FROM) Text(String.format(java.util.Locale.ENGLISH, "%,d of 2,000", length), style = MaterialTheme.typography.labelLarge, color = if (length > Exceptions.ACTION_MAX) Look.Bad else Look.Muted)
     if (length > Exceptions.ACTION_MAX) Status(StatusKind.WARN, Exceptions.ACTION_TOO_LONG)
-    problem?.let { Notice(StatusKind.WARN, it) }
-    if (cause == null) Text(Exceptions.CAUSE_NEEDED, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-    MainButton("${review.button} - with your fingerprint", {
-        val args = Exceptions.args(page, review, cause, action, "", picked)
-        if (args == null) problem = Exceptions.problem(page, review, cause, action, picked)
-        // Without a request ID yet: the page gives it one once the fingerprint signed.
-        else onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action, picked), args - "request_id"))
-    }, enabled = cause != null)
+    draft.problem?.let { Notice(StatusKind.WARN, it) }
+}
+
+/**
+ * One answer to "Why did this happen?" (P316 X2): a card at least 56 dp high with a round mark that is ticked when
+ * chosen, a thicker accent edge and the soft fill, so the choice never rests on colour alone. Read out as a radio button.
+ */
+@Composable
+private fun CauseCard(label: String, chosen: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (chosen) Look.Soft else Look.Surface, shape)
+            .border(if (chosen) Look.LineWidth + 1.dp else Look.LineWidth, if (chosen) Look.Accent else Look.Line, shape)
+            .selectable(chosen, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(22.dp).then(if (chosen) Modifier.background(Look.Accent, CircleShape) else Modifier.border(2.dp, Look.Muted, CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (chosen) Icon(painterResource(R.drawable.ic_tick), contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = Look.Ink)
+    }
+}
+
+/** The note under the question (P316 X2): one line at first, 52 dp, growing to about five lines, 14 dp corners. */
+@Composable
+private fun NoteField(value: String, onChange: (String) -> Unit, label: String) {
+    androidx.compose.material3.OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth().heightIn(min = 52.dp), label = { Text(label) },
+        textStyle = MaterialTheme.typography.bodyLarge, minLines = 1, maxLines = 5, shape = RoundedCornerShape(14.dp),
+    )
 }

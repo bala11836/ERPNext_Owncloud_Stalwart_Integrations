@@ -3058,6 +3058,14 @@ in section 18.9.
     the first one's copy. (First built as the desk unit's `ExecStartPre=+`; on the virtual PC, 20 December 2026, each
     desk then found the copy "not ready", made a new one at its next try and failed three times.) After an update the PC restarts into the new version, and the copy is
     made from it.
+  - **Desks on a virtual PC (test image only):** the test round's virtual PC is itself a VM inside the build VM, so a
+    desk there is a third level of virtualisation. Measured 20 December 2026: a VM with KVM at that level prints
+    nothing in 45 s while the same kernel without KVM starts at once, and both desks stayed "starting" for 600 s. A
+    virtual PC's test image (`tchost.TEST_MARK`) may therefore carry `/etc/thinclient/host-test-desk`
+    (`tchost.TEST_DESK_FILE`, written by the test add-on): `accel=tcg` runs its desks without KVM (`-cpu max`, no KVM
+    APIC) and `ready_seconds=` gives them longer to show their first page (`tchost.READY_SECONDS`, 600 s, up to
+    `tchost.TEST_READY_MAX`, 7200 s; `tchost.test_desk`). A real thin client's image has no test mark: its desks
+    always run with KVM and the 600 s.
   - **Space for TC_DESKS from Windows' own shrink.** The thin client cannot shrink Windows from Linux safely: C: is
     NTFS and usually BitLocker-encrypted (`ntfsresize` cannot read an encrypted volume, and resizing NTFS from Linux
     under a live Windows is not safe). Windows' own `Resize-Partition`, the method the install already uses, shrinks

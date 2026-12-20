@@ -12363,3 +12363,25 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
+
+- **Decided (owner, 20 December 2026):** "ask them to time each build stage and lets optimize build process. as we're
+  in development stage, we might be building the same app 100 times. here efficiency matters. tell them what i mean and
+  you two work together and optimize build resources". The GitHub part of P312, in `.github/workflows/check.yml`:
+  - a concurrency group per pull request (or branch) that cancels a superseded run; a description edit has its own
+    group, so it never cancels a build;
+  - `native-app` does not run on a description edit (only the `check` job reads the description, for P161);
+  - `native-app` builds only when a file under `mobile-native/` or the workflow itself changed (a pull request against
+    its base, another branch against main); a push to main always builds; when the comparison fails it builds;
+  - Gradle's downloads (`~/.gradle/caches`) kept between runs with `actions/cache`, keyed on the build files and
+    `verification-metadata.xml`, so every library is still checked against its checksum.
+- **Why:** one head of #416 got three full runs within 33 seconds (open, push, edit), each with a cold 20-minute app
+  build; README-only and server-only pushes built the app too.
+- **Kept:** every check of the `check` job on every event; the app's `checkAll` unchanged when it runs; the developer's
+  build once and no silent skips on their machines.
+- **Not changed:** `push` still runs on every branch, because branches without a pull request (test and work
+  branches) rely on those runs; the change check makes their app build run only when an app file changed.
+- **Replaces:** every event building the app from cold.
+- **Where:** guides `docs/guides/operations-build-and-deploy.md` (Checks row) and
+  `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
+  `.github/workflows/check.yml`. AI-assisted by Claude Code.

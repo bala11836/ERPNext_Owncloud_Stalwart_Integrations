@@ -735,7 +735,7 @@ DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC se
                  # next to Windows: the desks' system in memory, as the host's own mount namespace sees it
                  'echo "system: $(findmnt -n -o FSTYPE,SIZE /run/thinclient/host/system 2>/dev/null || echo not mounted)'
                  ' $(ls /run/thinclient/host/system 2>/dev/null | tr "\\n" " ")"')
-DESKWIN_UP_S = 3000   # the desks run without KVM on the virtual PC (test add-on, host-test-desk): slow
+DESKWIN_UP_S = 480
 # When the desks do not come up: can this virtual PC run a VM of its own at all (a third level of virtualisation)? The
 # desks' own kernel, started for 45 s with KVM and then without it (software only), prints its first lines on a serial
 # file: lines with KVM show the desks could start here; none with KVM and some without show the third level is the
@@ -833,9 +833,18 @@ def desk_windows(run, case='desk-windows'):
                f"{': ' + why.group(1) if why else ''} ({facts})")
     if up is not None:
         lines = '; '.join(ln.strip() for ln in state.splitlines() if ln.strip())
-        run.result(f'{case} desks up', PASS if up else FAIL,
+        # The virtual PC is itself a VM in the build VM, so a desk is a third level of virtualisation. When a VM with
+        # KVM prints nothing there while the same kernel without KVM starts, the desks' first page cannot be reached
+        # on this machine (measured 20 December 2026; without KVM a desk took about 20 minutes to its service manager,
+        # which then gave up): not run here, checked on a real PC.
+        third = (not up and re.search(r'third level, kvm: 0 bytes', out)
+                 and re.search(r'third level, tcg: [1-9][0-9]* bytes', out))
+        run.result(f'{case} desks up', PASS if up else NOT_RUN if third else FAIL,
                    f"{'both desks running' if up else 'desks not running'} after the stand-in for the PC's own "
-                   f"set-up: {lines[:300]} (shots/{case}-desks.png, shots/{case}-desks-2.png)")
+                   + ("set-up; this virtual PC cannot run a VM with KVM itself (a third level of virtualisation: "
+                      "with KVM no output in 45 s, without KVM it starts), so the desks' first page is checked on a "
+                      "real PC; " if third else 'set-up: ')
+                   + f"{lines[:300]} (shots/{case}-desks.png, shots/{case}-desks-2.png; {case}.txt)")
 
 
 def reset_old(run, case='reset-old'):

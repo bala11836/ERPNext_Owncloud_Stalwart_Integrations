@@ -171,6 +171,9 @@ DEFAULTS = {
     # P308: files to and from ordinary LocalSend apps while a person is signed in (receive, send, the size limit,
     # the file types, who may send). Defaults and ranges in tcsettings.
     'localsend': copy.deepcopy(tcsettings.DEFAULTS['localsend']),
+    # P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only; sticks blocked (switch, owner
+    # only, and the classes allowed). Defaults and checks in tcsettings.
+    'usb': copy.deepcopy(tcsettings.DEFAULTS['usb']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -204,6 +207,11 @@ CORE_PACKAGES = [
     # virtualization, each desk is a thin client in a VM. QEMU for x86 (also the build VM's, P279) and its screen
     # module (GTK and SDL displays, virgl); Recommends are never installed.
     'qemu-system-x86', 'qemu-system-gui',
+    # P309 (owner, 20 December 2026: "let digital signature keys (usb) work", then "all go" for the smart-card software):
+    # the smart-card service and its USB CCID driver, and OpenSC's PKCS#11 module, which the kiosk's Chromium loads from
+    # its NSS database (the launcher writes it), so a token's certificate can sign in and sign where a site uses the
+    # browser's own certificate store. pcscd brings polkitd (access for the active session only). Not the OpenSC tools.
+    'pcscd', 'libccid', 'opensc-pkcs11',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -292,7 +300,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -590,6 +598,7 @@ def operational(s):
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
         'localsend': copy.deepcopy(s['localsend']),
+        'usb': copy.deepcopy(s['usb']),
     }
 
 
@@ -791,6 +800,14 @@ def leave_out_defaults(out):
             out['localsend'] = localsend
         else:
             del out['localsend']
+    # The USB block (P309, 20 December 2026): only the keys that differ from their defaults, so images built before
+    # P309 (and before P222, which refuse names they do not know) still take the file.
+    if 'usb' in out:
+        usb = {k: v for k, v in out['usb'].items() if v != tcsettings.DEFAULTS['usb'][k]}
+        if usb:
+            out['usb'] = usb
+        else:
+            del out['usb']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

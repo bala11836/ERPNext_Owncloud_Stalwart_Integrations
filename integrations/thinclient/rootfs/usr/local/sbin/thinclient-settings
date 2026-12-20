@@ -62,6 +62,8 @@ RESTART = {                # what each group of changed files needs
     'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],
     # P308: thinclient-localsend reads its file every few seconds (its port opens or closes with it): nothing restarts.
     'localsend': [],
+    # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
+    'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
 }
 
 

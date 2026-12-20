@@ -111,6 +111,11 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhos
 echo "== services"
 # P296: the log kept across restarts on TC_DATA (thinclient-journal), at a normal start and in the menu's tool modes
 in_root systemctl enable thinclient-journal.service
+# P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only (sticks blocked), early in every
+# start (the menu's tool modes too) and again just before the session; the udev rule decides each new device.
+in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
+# P309: the smart-card service for signature tokens, started when a program asks (its socket)
+in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service

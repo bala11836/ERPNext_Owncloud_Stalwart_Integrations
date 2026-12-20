@@ -2373,6 +2373,14 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
   A Bluetooth-only USB adapter on a desk's seat still goes to that desk whole. USB sound goes the same way. The PC's
   own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
+- **USB devices and the USB block (P309, section 19):** a desk is given a USB device whole (QEMU `usb-host`) only when
+  every interface of it is sound (01), HID (03), smart card (0b) or Bluetooth (e0), or vendor-specific for a device in
+  `usb.allow_ids`, and none of its interfaces was blocked on the PC (`tcusb.desk_may_take`): a stick, a disk, a phone, a
+  camera, or a headset or token with a storage part never reaches a desk. Signature tokens go to the desk of their seat
+  like a headset (kind `token`): a smart-card (CCID) token, a vendor token in `usb.allow_ids`, and a HID-only token or
+  FIDO key (HID raw devices and no keyboard or mouse part); a key with a typing part (a YubiKey's OTP keyboard) goes
+  through its keyboard only, so its FIDO part stays with the PC in this version. Each desk VM runs the same image, so
+  it applies the same USB rule inside too. Keyboards and mice go as before (their input devices).
 - **The PC's Bluetooth, lent to one desk at a time** (owner, 18 December 2026: one network connection per PC;
   "password sign-in is NOT acceptable"; only one Bluetooth adapter per PC; "we need to find a way to switch BT to the
   desk that requires login"; back after the sign-in or after 2 minutes; `tcbt.py`). Replaces "desks need their own
@@ -3545,5 +3553,113 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `thinclient-web-helper` (`/web/status` `switched`); tests `tests/test_thinclient_web.py` (`WebKeys`,
   `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
   (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
+
+## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P309)
+
+The owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle. usb.sticks are
+specifically restricted", then "go, both into this build" for the agreed table; later the same day: "let digital
+signature keys (usb) work".
+
+| Device | Allowed |
+|---|---|
+| Keyboard, mouse | yes |
+| Printer | yes |
+| Wi-Fi / Bluetooth dongle, network adapter | yes |
+| USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked); pcscd, libccid and OpenSC's PKCS#11 module are in the image for Chromium's certificate store |
+| USB stick, USB disk, phone as storage, camera, anything else | blocked, in the session and on every desk |
+
+Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start
+menu, before anyone signs in, can still use a new stick; (3) USB sound devices (headsets) are allowed. A blocked device
+shows nothing to the person; it is noted in the PC's report for the administrator.
+
+### Workflow
+
+- **Person at the PC:** plugs in a keyboard, mouse, printer, headset, network or Wi-Fi/Bluetooth dongle or signature
+  token: it works as before. A stick, disk, phone (as storage) or camera does nothing; no message appears.
+- **Making a new stick** (start menu, before sign-in): "Make a new stick" lists sticks as before; while its screen is
+  open, sticks work; when it ends (done, back, failed), they are blocked again.
+- **Administrator:** sees each blocked device in the support report and in `tc-diag` (section "USB devices (P309)",
+  and `tc-diag usb` for every interface), by port, vendor:product, name and interface class, with the journal's lines
+  (`journalctl -t thinclient-usb`). To allow more classes or a token by ID: the signed settings' `usb` group (below).
+
+### Logic
+
+- **By USB interface class**, per interface, so a keyboard with a card reader keeps its keys and loses the card reader:
+  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), e0 wireless
+    controller (Bluetooth, RNDIS): `usb.allow_classes`;
+  - vendor-specific (ff): only when the kernel has a network or Bluetooth driver for that interface (its modalias
+    matches a module under `drivers/net/` or `drivers/bluetooth/`: USB Wi-Fi such as the TP-Link 0bda:c820 (rtw88),
+    USB Ethernet such as r8152 or ax88179), or when the device's ID is in `usb.allow_ids` (a signature token without a
+    class of its own). Otherwise blocked (phones' MTP and ADB, card readers, fingerprint readers);
+  - a Wi-Fi adapter in its "driver CD" mode (an ID that usb_modeswitch's own udev rules list, such as Realtek's
+    0bda:1a2b): its storage interface is authorized without a driver, so usb_modeswitch can switch it (P248 keeps
+    working); usb-storage is never bound by us;
+  - blocked: mass storage 08 and still image 06 (cameras, phones' PTP/MTP), which no class setting can allow; video
+    0e and everything else not listed.
+- **The stick the system runs from** is never blocked: the USB device under live-boot's medium (`/run/live/medium`),
+  P274's note of the start device, and any USB disk mounted or held at the time (only the system's can be). It is
+  remembered by its port and device number, so another stick later put into the same port is blocked.
+- **"Make a new stick"** opens a window (`thinclient-usb open <pid>`) that allows mass storage while that process runs;
+  it is refused outside the start menu (`/run/thinclient-menu`) or a `tc_mode=makestick` start, and for any other
+  program. It closes when "Make a new stick" ends, however it ends, and again before the session starts
+  (`thinclient-usb-session.service` runs `apply --close`).
+- **Desks:** a blocked class never reaches a desk (section 14, "USB devices and the USB block"); the desk VM applies
+  the same rule inside.
+- **Mechanism (chosen 20 December 2026):** the kernel's own USB interface authorization, not usbguard. Each USB bus is
+  set to leave new interfaces unauthorized (`usbN/interface_authorized_default` = 0), so no driver binds; a udev rule
+  authorizes each new interface the rule allows and gives it its driver (`/sys/bus/usb/drivers_probe`). Why: it works
+  per interface (usbguard allows or blocks whole devices), needs no package (usbguard is a C++ daemon with its own
+  policy language), and the exceptions (the system stick by its device, the new-stick window, network drivers by
+  modalias, usb_modeswitch's devices) are ours, in Python, and tested. usbguard's "keep the devices present at start"
+  would also have kept any stick plugged in at start.
+- **The smart-card software** (owner, 20 December 2026: "all go"): the image carries pcscd (the smart-card service,
+  started by its socket; polkit gives access to the active session only, which the kiosk's session is), libccid (its
+  driver for CCID tokens and readers) and OpenSC's PKCS#11 module (`opensc-pkcs11`, not the OpenSC tools). At every
+  kiosk start the launcher makes Chromium's certificate store fresh (`~/.pki/nssdb`, NSS) from
+  `/usr/share/thinclient/nssdb/pkcs11.txt`, which lists the OpenSC module beside NSS's own; NSS makes its databases
+  beside it (tried with Debian 13's NSS on the build VM: the module is listed and loaded). So a token's certificates
+  are offered where a site uses the browser's own certificate store: client-certificate sign-in (TLS) and signing
+  through it. A desk is a thin client of its own: the same software runs in the desk VM for a token passed to it.
+- **Not covered:** tokens OpenSC has no driver for (they need the maker's own middleware, a separate question), and
+  sites that sign through their own local signing program rather than the browser's store. **Signing on a real
+  government site is not checked.**
+- **Known limits:** a token or headset with a storage part works on the PC but is not passed to a desk: QEMU (10.2,
+  `usb_host_claim_interfaces`) must claim every interface of a device, and the kernel refuses a claim on an
+  unauthorized one, so such a device would fail to start in the desk (read from QEMU's source, not tried). A device
+  that pretends to be a switch-mode adapter (one of usb_modeswitch's IDs) has its storage interface authorized,
+  though never given a driver by us.
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcusb.py` (`decide`, `net_driver`, `switch_ids`, `system_sticks`, `apply`, `udev`,
+  `open_window`, `desk_may_take`, `report`); `rootfs/usr/local/sbin/thinclient-usb` (`apply [--close]`, `udev`,
+  `open`, `close`, `report`; never fails a start); `rootfs/etc/udev/rules.d/70-thinclient-usb.rules`;
+  `thinclient-usb.service` (early in every start, the menu and tool modes included, before `sysinit.target`, the
+  install screens, the kiosk and the host) and `thinclient-usb-session.service` (before the session); enabled in
+  `customize.sh`. Smart cards: `CORE_PACKAGES` in `thinclient.py` (`pcscd`, `libccid`, `opensc-pkcs11`),
+  `pcscd.socket` enabled in `customize.sh`, `rootfs/usr/share/thinclient/nssdb/pkcs11.txt` and the kiosk launcher
+  (`templates/thinclient-browser.template`).
+- `thinclient-make-stick` (`usb_window`), `tchost.usb_devices` (kind `token`, `tcusb.desk_may_take`),
+  `thinclient-support-report` (section "USB devices (P309)"), `tc-diag` (section `usb`), `thinclient-settings`
+  (`usb` group: `thinclient-usb apply`, nothing restarts).
+- **Settings** (signed file, `usb` group; `tcsettings.usb_errors`; left out of the signed file at its defaults, so
+  images built before P309 take it):
+
+  | Setting | Default | Range | Who |
+  |---|---|---|---|
+  | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P309 | owner only |
+  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
+  | `usb.allow_ids` | `[]` | 0 to 32 IDs `vvvv:pppp` (lower-case hex): their vendor-specific interfaces are allowed (storage stays blocked) | admin |
+
+- Tests: `tests/test_thinclient_usb.py` (the rule, the kernel's lists, the system stick, the new-stick window, udev,
+  the desks, the settings, the report, the units); the virtual-PC case `usb-block` (an extra USB stick is no disk in
+  the session, the system stick works).
+
+### Setup checklist
+
+1. Nothing to set: the block is on by default in every image from P309.
+2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
+   a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
+3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
 
 Written with AI assistance (Claude Code).

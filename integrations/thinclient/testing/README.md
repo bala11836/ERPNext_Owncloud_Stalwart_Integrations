@@ -91,7 +91,8 @@ All cases: the menu on UEFI and BIOS (`menu`), no key (`nokey-*`), "Make a new s
 same older install (`reset-old`: RESET typed, then the PC from its own disk removes the company and the reset mark), the
 5-second screen next to Windows (`bootscreen-windows`: "Thin client" and "Windows" shown; no key and Enter start the thin
 client without the start menu, Down and Enter start no thin client), no placeholder TLS key in the running system
-(`no-snakeoil`), installing next to Windows (`installfull`),
+(`no-snakeoil`), the USB block (`usb-block`, P309: with a second USB stick plugged in, the running system sees one USB
+disk, its own, and the report lists the other as blocked mass storage), installing next to Windows (`installfull`),
 the BIOS install title, erase and its heading, the second ERASE answered wrongly, the installer's texts, the office
 desktop through GRUB (`grub`), the own-device step (`owndev`), the release state (`addon-off`: the same test
 stick with the add-on taken off must refuse the test-signed list, start nothing and open no test shell), desks next

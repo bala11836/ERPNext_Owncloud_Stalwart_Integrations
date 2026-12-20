@@ -1218,6 +1218,27 @@ def no_snakeoil(run, case='no-snakeoil'):
     run.result(case, PASS if listed and not found else FAIL,
                ('none under /etc/ssl' if not found else ', '.join(found)) if listed else 'no answer from the test shell')
 
+def usb_block(run, case='usb-block'):
+    """P309: a second USB stick is blocked while the system's own stick works. The PC starts from a stick with an
+    extra USB stick plugged in; in the running system only one USB disk is seen (the system's), the extra stick's
+    interface is not authorized, and the report lists it as mass storage."""
+    p = _pc(run, case, 'uefi', 'stick', 'blank', 'blank')
+    p.start()
+    try:
+        if not p.wait(marker('shell'), 300):
+            run.result(case, FAIL, 'the PC did not start in 300 s')
+            return
+        out = p.sh('sleep 5; echo "usb disks: $(lsblk -dno TRAN | grep -c usb)"; findmnt -no SOURCE /run/live/medium; '
+                   '/usr/local/sbin/thinclient-usb report; echo "end of report"', 90)
+    finally:
+        p.off()
+    disks = re.search(r'usb disks: (\d+)', out)
+    blocked = 'mass storage' in out and 'blocked in this start: 1' in out
+    ok = disks is not None and disks.group(1) == '1' and blocked and 'end of report' in out
+    run.result(case, PASS if ok else FAIL, f"USB disks seen: {disks.group(1) if disks else '?'} (want 1, the system's); "
+               f"extra stick {'listed as blocked' if blocked else 'not listed as blocked'}")
+
+
 def biosinstall(run, case='bios-install-title'):
     p = _pc(run, case, 'bios', 'stick', 'blank')
     open_menu(p)
@@ -1495,6 +1516,7 @@ CASES = {
     'reset-old': (reset_old, NEED),
     'bootscreen-windows': (bootscreen_windows, NEED),
     'no-snakeoil': (no_snakeoil, NEED),
+    'usb-block': (usb_block, NEED),
     'desk-cases': (desk, 'external'),
     'hpc': (hpc, 'external'),
     'windows': (windows, 'external'),
@@ -1521,8 +1543,9 @@ GROUPS = {
     'resetold': ['reset-old'],
     'bootscreen': ['bootscreen-windows'],
     'snakeoil': ['no-snakeoil'],
+    'usbblock': ['usb-block'],
 }
-FULL_ORDER = ['menu', 'early', 'journal', 'update', 'resetold', 'bootscreen', 'snakeoil', 'installfull', 'biosinstall',
+FULL_ORDER = ['menu', 'early', 'journal', 'update', 'resetold', 'bootscreen', 'snakeoil', 'usbblock', 'installfull', 'biosinstall',
               'eraseheading', 'eraseabort', 'texts', 'grub', 'owndev', 'addonoff', 'desk', 'deskwin', 'hpc', 'windows']
 
 
@@ -1553,7 +1576,7 @@ DEFAULT_SECS = {
     'erase-uefi-heading': 165, 'erase-abort': 100, 'install-texts': 66, 'erase-bios': 147,
     'grub-nokey': 43, 'grub-space': 43, 'grub-enter': 120, 'grub-other': 86,
     'own-uefi-stick': 47, 'own-uefi-disk': 163, 'own-bios-stick': 41,
-    'desk-windows': 330, 'reset-old': 231, 'bootscreen-windows': 340, 'no-snakeoil': 45, 'addon-off': 46,
+    'desk-windows': 330, 'reset-old': 231, 'bootscreen-windows': 340, 'no-snakeoil': 45, 'usb-block': 60, 'addon-off': 46,
     'desk-cases': 194, 'hpc': 600, 'update-old': 210, 'windows': 900,
 }
 TIMES_FILE = 'case-times.json'

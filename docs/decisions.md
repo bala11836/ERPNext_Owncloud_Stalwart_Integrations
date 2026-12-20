@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P309 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
+  usb.sticks are specifically restricted", then "go, both into this build" for the agreed table; later the same day:
+  "let digital signature keys (usb) work"):** USB interfaces are allowed by class: HID, printer, audio, hub,
+  communications and CDC data, smart card (signature tokens), wireless controller (Bluetooth); vendor-specific only with
+  a network or Bluetooth driver or an ID in `usb.allow_ids`. Mass storage, still image (cameras, phones), video and
+  everything else are blocked, in the session and on every desk. Exceptions: the stick the PC starts from; "Make a new
+  stick" before sign-in (mass storage while it runs); USB sound; a Wi-Fi adapter's "driver CD" mode for usb_modeswitch.
+  A blocked device shows nothing; it goes to the journal and the support report. Settings `usb.block_storage` (default
+  true, owner only), `usb.allow_classes` and `usb.allow_ids`.
+- **Why:** company PCs must not copy data to or from sticks, phones or cameras; keyboards, mice, printers, headsets,
+  network and Bluetooth dongles and signature tokens are needed for the work.
+- **How, and the alternative:** the kernel's own USB interface authorization (each bus leaves new interfaces
+  unauthorized; a udev rule authorizes what is allowed; the start sets the devices already there). usbguard was the
+  alternative, set aside: it blocks whole devices, adds a daemon and its policy language, and keeps every device
+  present at start (a stick too).
+- **Smart-card software (owner, 20 December 2026: "all go"):** pcscd, libccid and OpenSC's PKCS#11 module are in the
+  image (about 5 MB installed with polkitd), and the kiosk launcher lists the OpenSC module in Chromium's NSS store at
+  every start, so a token serves client-certificate sign-in and signing through the browser's store. Alternative on
+  record: p11-kit-proxy as the NSS module. Not the OpenSC tools, not libnss3-tools (the list is written as a file).
+  Tokens that need their maker's middleware are not covered; signing on a real government site is not checked.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 19, and section 14's desk devices);
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcusb.py`, `thinclient-usb`, `70-thinclient-usb.rules`,
+  `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
+  tests `tests/test_thinclient_usb.py`.
+
 ### Thin clients: the full round runs on two runners, never skips silently and says whether it kept its promise — P306 (owner, 20 December 2026)
 
 - **Decision (owner, 20 December 2026: "go, all three"):** the test harness splits a round over `TC_RUNNERS` runners

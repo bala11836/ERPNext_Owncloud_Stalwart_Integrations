@@ -35,6 +35,7 @@ class Site:
         self.rows = {'Employee': [], 'User': [], 'Has Role': [], 'User Permission': [], 'Activity Log': [],
                      'Attendance': []}
         self.approvers = {}  # (doctype, employee): [user]
+        self.broken = set()  # employees whose approvers cannot be read
         self.cancelled, self.enqueued, self.count = [], [], 0
         self.may_cancel_attendance = False
         f = types.ModuleType('frappe')
@@ -56,6 +57,8 @@ class Site:
         f.clear_cache = lambda user=None: None
         f.enqueue = lambda *a, **k: self.enqueued.append((a, k))
         f.has_permission = lambda doctype, ptype, doc=None, user=None: self.may_cancel_attendance
+        self.errors = []
+        f.log_error = lambda title=None, message=None, **k: self.errors.append((title, message))
         self.frappe = f
 
     def delete(self, doctype, filters):
@@ -101,7 +104,8 @@ class ApproverRole(unittest.TestCase):
         self.site = site = Site()
         hr_requests = types.SimpleNamespace(
             COMP_OFF=COMP, ATTENDANCE_REQUEST=ATT, _fresh=lambda: None,
-            approvers=lambda doctype, employee: list(site.approvers.get((doctype, employee), [])))
+            approvers=lambda doctype, employee: (_ for _ in ()).throw(ValueError('Jane Doe')) if employee in site.broken
+            else list(site.approvers.get((doctype, employee), [])))
         package = types.ModuleType('erpnext_drive_integrations.custom_hr')
         package.hr_requests = hr_requests
         patch = mock.patch.dict(sys.modules, {
@@ -134,6 +138,18 @@ class ApproverRole(unittest.TestCase):
             self.assertEqual((row['allow'], row['apply_to_all_doctypes']), ('Employee', 0))
         logs = [row['subject'] for row in self.site.rows['Activity Log']]
         self.assertEqual(logs, ['approver role given: hr@x', 'approver role given: lead@x', 'approver role given: pm@x'])
+
+    def test_one_unreadable_employee_is_logged_by_id_and_everyone_else_is_still_synced(self):
+        self.site.broken = {'EMP-2'}  # lead@x and the rest of EMP-2's approvers cannot be read this run
+        self.a.sync()
+        self.assertEqual(self.site.held(), ['hr@x', 'lead@x', 'pm@x'])  # lead@x still holds it through EMP-PM
+        self.assertEqual(self.site.granted(), [
+            ('lead@x', COMP, 'EMP-PM'), ('pm@x', ATT, 'EMP-PM'), ('pm@x', COMP, 'EMP-1'), ('pm@x', COMP, 'EMP-PM')])
+        self.assertEqual(self.site.errors, [('Request Approver sync: an employee skipped', 'employee=EMP-2 error=ValueError')])
+        self.assertNotIn('Jane', repr(self.site.errors))  # the error's own text (it may name someone) is not logged
+        self.site.broken = set()
+        self.a.sync()  # readable again: the next sync gives the rows back
+        self.assertIn(('lead@x', ATT, 'EMP-2'), self.site.granted())
 
     def test_a_second_sync_changes_nothing(self):
         self.a.sync()

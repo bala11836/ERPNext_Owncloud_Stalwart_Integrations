@@ -85,8 +85,16 @@ def wanted():
     people = {}
     # ponytail: every employee's approvers on every sync (version-log reads); fine for a company, per-employee diff if slow.
     for employee in frappe.get_all('Employee', pluck='name'):
-        for doctype in DOCTYPES:
-            for user in hr_requests.approvers(doctype, employee):
+        try:
+            found = {doctype: hr_requests.approvers(doctype, employee) for doctype in DOCTYPES}
+        except Exception as error:  # one unreadable employee never stops a migrate or the sync of everyone else
+            # Keys and ids only: the error's text or traceback may carry names. Skipped this run, so its approvers
+            # get no rows for this employee until the next sync (fail closed: rights lost, never gained).
+            frappe.log_error(title=f'{ROLE} sync: an employee skipped',
+                             message=f'employee={employee} error={type(error).__name__}')
+            continue
+        for doctype, users in found.items():
+            for user in users:
                 people.setdefault(user, {d: set() for d in DOCTYPES})[doctype].add(employee)
     users = sorted(people)
     hr = set(frappe.get_all('Has Role', filters={'parenttype': 'User', 'parent': ['in', users or ['']],

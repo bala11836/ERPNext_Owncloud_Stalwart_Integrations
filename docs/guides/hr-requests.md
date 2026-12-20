@@ -260,10 +260,23 @@ can cancel what they decide; every Cancel still asks `may_decide`.
   otherwise join in; on their own requests Frappe's rules apply as before (`approver_role.ON_PEOPLE`).
 - **Given and taken away by itself:** at every migrate, every day, and in the background (one job at a time, after the
   save; a change during a running sync makes it run again) whenever an Employee is saved or a Department (its approver
-  rows) or a User is saved or deleted. The approvers of an employee who left keep it for that person's requests. A role
-  named "Request Approver" given by hand is taken away at the next sync: the server alone gives it. Someone who stops being an
-  approver on record, is given an HR role or is disabled loses the role and the rows at the next sync. One Activity
-  Log line per grant or removal (`approver role given: <user>`, `approver role taken away: <user>`).
+  rows) or a User is saved or deleted. The approvers of an employee who left keep it for that person's requests.
+  **By design, every sync takes the role away from anyone it did not choose, including a role given by hand:** the
+  server alone decides who holds it, from who is an approver on record, so a role given by hand never outlives the
+  next sync (P291 follow-up, the owner's point on #225). Someone who stops being an approver on record, is given an HR
+  role or is disabled loses the role and the rows at the next sync. One Activity Log line per grant or removal
+  (`approver role given: <user>`, `approver role taken away: <user>`). **One employee whose approvers cannot be read**
+  (an error while reading them) is skipped for that sync and logged in the Error Log by employee ID and error type
+  only ("Request Approver sync: an employee skipped"); the sync of everyone else goes on, and a migrate never stops on
+  it. Skipping fails closed: that employee's approvers get no row for them until a later sync reads them again.
+- **The role gives Desk access:** it is created with "Desk Access" on (`approver_role.install`), so a holder who was
+  a website-only user counts as a Desk user once Frappe saves their user (Frappe makes a user with any Desk role a
+  System User). The role has Desk access because Frappe's own Submit, Cancel and Discard of these two kinds on the
+  Desk, and the list and form an approver opens there, are Desk pages. **Proposal (not decided; the owner's point on
+  #225):** create the role without Desk access, so a website-only approver stays a website user and decides on the
+  phone only (the phone's calls check the role's rights on the two doctypes, not Desk access); an approver who should
+  also decide on the Desk gets Desk access from another role HR gives on purpose. Not checked yet: that Frappe v16
+  lets a website user submit and cancel through the phone's calls with the role's rights alone.
 - **The role decides nothing by itself:** every Submit, Cancel and Discard still asks `may_decide`, so a role or a row
   left for a moment before the background sync is refused (`not_allowed`). HR stays refused while someone is on record.
 - **An approved Attendance Request cancelled by a role holder:** Frappe HR's cancel also cancels the attendance it

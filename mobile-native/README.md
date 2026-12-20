@@ -1462,6 +1462,12 @@ runs the rules module's unit tests (1351), Android lint with warnings as errors,
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 
+**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
+this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
+is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
+SHA-256 is not the one pinned in `RulesTest` fails the test; without it the test is skipped and says "SKIPPED".
+
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the
 attendance cards), in two waves of at most 2 on their way at once each (b58's lanes); the sign-in's own start answer at an unlock is 1 more (`AccountTest`

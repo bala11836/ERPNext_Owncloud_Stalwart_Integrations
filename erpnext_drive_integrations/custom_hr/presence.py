@@ -509,7 +509,7 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     if problem:
         code, field = problem
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
-                'signature_expired': _expired_sentence(resend),
+                'signature_expired': _expired_sentence(resend, _age(document, now)),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
     # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
@@ -526,10 +526,19 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
 SIGNED_AGE_LOCAL = 'p311_signed_age'
 
 
-def _expired_sentence(resend_seconds):
+def _expired_sentence(resend_seconds, age=None):
+    if age is not None and age < 0:  # signed later than the server's now: the phone's clock is ahead
+        return _("The phone's clock is ahead. Check the date and time, then do it again.")
     if resend_seconds:
         return _('The fingerprint for this was given too long ago. Do it again.')
     return _('This needs signal: it is accepted only when sent at once. Do it again where there is signal.')
+
+
+def _age(document, now):
+    """Seconds from the signature to now on the server's clock (negative: the phone's clock is ahead); None."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    moment = rules.signed_moment(document, late_save._zone())
+    return None if moment is None else (now - moment).total_seconds()
 
 
 def recheck_window(action, doctype=None):

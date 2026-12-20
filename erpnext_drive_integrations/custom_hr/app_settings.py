@@ -426,6 +426,26 @@ def resolve_leniently(stored=None):
     return values, bad
 
 
+def never_looser(stored):
+    """P311 (patch `decision_windows_never_looser`): the kinds whose hours must come down to the site's stored
+    `decision_resend_hours` (the one window of every signed decision before P311), as {key: hours}; only a kind whose
+    stored or default hours are more. Nothing when no value is stored (a fresh site) or it is not a whole number."""
+    try:
+        live = int(str(stored.get('decision_resend_hours')).strip())
+    except (TypeError, ValueError):
+        return {}
+    changes = {}
+    for kind, default, _, _ in DECISION_WINDOWS:
+        key = 'decision_resend_hours_' + kind
+        try:
+            hours = int(str(stored[key]).strip()) if stored.get(key) not in (None, '') else default
+        except (TypeError, ValueError):
+            hours = default
+        if hours > live:
+            changes[key] = live
+    return changes
+
+
 def held_back(values, newest):
     """Owner-only values that differ from the newest settings version (a write that went around the page): those
     keys, with the version's values put back in `values`."""

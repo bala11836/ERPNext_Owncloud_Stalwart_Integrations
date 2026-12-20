@@ -1839,7 +1839,8 @@ class SignedDecisions(Site):
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
         self.refused('signature_expired', presence.guard, 'verify')
         self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))
-        self.refused('signature_expired', presence.guard, 'verify')
+        error = self.refused('signature_expired', presence.guard, 'verify')
+        self.assertIn("clock is ahead", str(error), 'P311: a phone clock ahead is said as such, never "needs signal"')
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59', clock_offset_s=60))  # phone 1 min slow
         presence.guard('verify')
         self.app_request(header=self.header(signed_at='yesterday'))

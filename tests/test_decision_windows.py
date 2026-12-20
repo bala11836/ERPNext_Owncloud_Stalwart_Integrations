@@ -196,7 +196,32 @@ class TheSettings(unittest.TestCase):
         for method in ('custom_hr.pay_privacy.review_request', 'onboarding.vendor.approve', 'onboarding.amendment.approve'):
             self.assertEqual(r.decision_kind(r.PACKAGE + method, r.APPROVE), r.PAYMENTS, method)
             self.assertEqual(r.decision_hours(r.PACKAGE + method, r.APPROVE, None, a.resolve({}).get), 0, method)
-        self.assertEqual(r.MOST_HOURS, max(most for _, _, most, _ in a.DECISION_WINDOWS))
+        # The one-use mark lasts MOST_HOURS: it must outlive every window, of every kind and of a call of no kind.
+        self.assertEqual(r.MOST_HOURS, max([most for _, _, most, _ in a.DECISION_WINDOWS]
+                                           + [a.BY_KEY['decision_resend_hours'].high]))
+
+    def test_an_upgrade_never_loosens_the_window_a_site_had_P311_patch(self):
+        five = ['decision_resend_hours_' + k for k in ('attendance', 'team_marks', 'leave', 'tasks', 'machinery_hours')]
+        self.assertEqual(a.never_looser({'decision_resend_hours': 6}), {k: 6 for k in five})
+        self.assertEqual(a.never_looser({'decision_resend_hours': '6'}), {k: 6 for k in five}, 'stored as text')
+        self.assertEqual(a.never_looser({'decision_resend_hours': 48}), {})
+        self.assertEqual(a.never_looser({'decision_resend_hours': 24}), {})
+        self.assertEqual(a.never_looser({}), {}, 'a fresh site: nothing')
+        self.assertEqual(a.never_looser({'decision_resend_hours': ''}), {})
+        # Idempotent: after the patch wrote them, nothing more.
+        self.assertEqual(a.never_looser({'decision_resend_hours': 6, **{k: 6 for k in five}}), {})
+        # Only ever lowers: a kind the owner set lower already stays; money kinds come down too below their 4 hours.
+        self.assertNotIn(five[0], a.never_looser({'decision_resend_hours': 6, five[0]: 2}))
+        low = a.never_looser({'decision_resend_hours': 2})
+        self.assertEqual(low['decision_resend_hours_purchases'], 2)
+        self.assertNotIn('decision_resend_hours_payments', low)
+        self.assertTrue(all(v <= 2 for v in low.values()))
+        patches = (APP / 'patches.txt').read_text(encoding='utf-8')
+        post = patches[patches.index('[post_model_sync]'):]
+        self.assertIn('erpnext_drive_integrations.custom_hr.patches.decision_windows_never_looser', post)
+        patch = (APP / 'custom_hr/patches/decision_windows_never_looser.py').read_text(encoding='utf-8')
+        self.assertIn('never_looser(stored)', patch)
+        self.assertIn('record_version(', patch)
 
     def test_the_window_is_read_from_the_setting(self):
         now = datetime.datetime(2026, 12, 2, 15, 1)  # 4 hours and a minute after the fingerprint

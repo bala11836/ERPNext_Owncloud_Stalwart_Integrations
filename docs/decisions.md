@@ -422,6 +422,11 @@ theirs; the rest was the agent's proposal, accepted with it.
   is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
   for it; if they registered that face themself, the screen says "Another HR person must register this face again so
   that you can confirm it."
+- **A deleted face takes its alerts with it (found on the test site, 20 December 2026):** Frappe refused to delete
+  a registration that a Notification Record still pointed to (LinkExistsError), so a person leaving, a face deleted by
+  HR or a rejected first face failed while its alert existed. `face_service.delete_templates` now closes the alert
+  (taken off the phones) and removes the Notification Records about that registration in the same transaction, then
+  deletes it; no link check is skipped. The registration's history stays on its Biometric Consent (HR's list).
 - **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
   (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
   on that site (the first by name when they serve several).

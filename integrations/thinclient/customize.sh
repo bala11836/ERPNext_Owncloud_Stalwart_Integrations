@@ -119,6 +119,10 @@ echo "== services"
 in_root systemctl enable thinclient-journal.service
 # P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only (sticks blocked), early in every
 # start (the menu's tool modes too) and again just before the session; the udev rule decides each new device.
+# Its program must be executable: without this line it came out 0644 (cp -a keeps the rendered mode), so the
+# service, the udev rule and "Make a new stick" (its USB window) all failed with "Permission denied" (virtual-PC
+# round of 20 December 2026: early-stick-uefi restarted the PC instead of showing "Make a new stick").
+chmod 755 "$root/usr/local/sbin/thinclient-usb"
 in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
 # P309: the smart-card service for signature tokens, started when a program asks (its socket)
 in_root systemctl enable pcscd.socket

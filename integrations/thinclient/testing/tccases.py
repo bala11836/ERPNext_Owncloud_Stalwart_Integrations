@@ -54,6 +54,9 @@ MARKERS = {
                   'Description=Mark this stick slot good'),
     'journal_kept': (r'Finished thinclient-journal\.service', 'rootfs/etc/systemd/system/thinclient-journal.service',
                      'Description=Thin client: keep the log across restarts'),
+    # P313: a stick's start screen ("Starting the thin client… Press Space for the start menu") is about to show
+    'start_key': (r'Starting thinclient-start-key\.service', 'rootfs/etc/systemd/system/thinclient-start-key.service',
+                  'Description=Thin client: Press Space for the start menu'),
     'kiosk': (r'Started thinclient-kiosk\.service', 'rootfs/etc/systemd/system/thinclient-kiosk.service',
               'Description=Thin client kiosk'),
     'shell': (re.escape(tcpc.SHELL_MARK), 'test_addon.py', 'Description=Test shell on the second serial port'),
@@ -501,14 +504,42 @@ def started_then(p, pattern, deadline, start_deadline=120):
     return p.wait(pattern, rest)
 
 
+def space_at_start_screen(p, deadline=300, window=20.0):
+    """P313 (owner, 20 December 2026): a stick shows no loader screen (systemd-boot: menu-disabled; GRUB: none); the
+    thin client's own screen "Starting the thin client… Press Space for the start menu" (thinclient-start-key, for
+    boot_menu.stick_seconds, 3 s) opens our menu on Space. Space is pressed every 0.1 s from the console's line that
+    the screen's unit starts until our menu opens (a Space pressed just before the screen reads counts too), at most
+    window seconds. {'screen': start line seen, 'pressed_s', 'opened'}."""
+    seen = p.wait(marker('start_key'), deadline)
+    if not seen:
+        return {'screen': False, 'pressed_s': 0, 'opened': False}
+    t0 = time.monotonic()
+    opened = False
+    while time.monotonic() - t0 < window * p.factor:
+        p.hmp('sendkey spc')
+        time.sleep(0.1)
+        if p.console.find(marker('menu_opens') + '|' + marker('kiosk'), p.mark):
+            opened = bool(p.console.find(marker('menu_opens'), p.mark))
+            break
+    return {'screen': True, 'pressed_s': round(time.monotonic() - t0, 1), 'opened': opened}
+
+
 def open_menu(p, one_line=0):
-    """Before power-on: the firmware variables that open our menu (UEFI); BIOS: Space from SeaBIOS's start line."""
+    """A stick (P313): Space at the thin client's start screen ("Press Space for the start menu"), UEFI and BIOS alike;
+    the loader shows no screen on a stick any more. The PC's own disk, as before P313: UEFI, the firmware variables
+    written before power-on; BIOS, Space from SeaBIOS's start line. Returns the stick's press report (None on a disk)."""
+    if p.boot == 'stick':
+        p.start()
+        got = space_at_start_screen(p)
+        p.say(f'Space at the start screen: {got}')
+        return got
     if p.fw == 'uefi':
         p.set_fw_vars(tclib.menu_vars(one_line))
     p.start()
     if p.fw == 'bios':
         got = p.press_from_marker('spc', until=r'Image check|' + marker('menu_opens') + '|' + marker('kiosk'))
         p.say(f'Space from the firmware line: {got}')
+    return None
 
 
 MENU_LINE_KEYS = ('THIN', 'THIN_STICK', 'THIN_INSTALLED', 'CHECK', 'INSTALL_LINE', 'ERASE', 'UPDATE', 'RESET_HERE',
@@ -614,16 +645,22 @@ def addon_off(run, case='addon-off'):
 
 
 def menu(run, case):
-    """A start-up menu case: UEFI opened by firmware variables written while the PC is off (the loader's one line
-    for 3 s, then our menu); BIOS by Space from SeaBIOS's start line. Console decides, the screen is checked."""
+    """A start-up menu case. A stick (P313): Space at the thin client's start screen, UEFI and BIOS; its result line
+    "<case> start screen" says whether that screen's unit started. The PC's own disk: UEFI opened by firmware variables
+    written while the PC is off (the loader's one line for 3 s, then our menu); BIOS by Space from SeaBIOS's start
+    line. Console decides, the screen is checked."""
     name = case[len('menu-'):] if case.startswith('menu-') else case
     t = run.texts
     fw, boot, disk, extra, plus, minus = menu_case(name, t)
     p = _pc(run, case, fw, boot, disk, 'newstick' if extra == 'newstick' else '-')
     head = t['HEAD_STICK'] if boot == 'stick' else t['HEAD_DISK']
-    open_menu(p, one_line=3)
+    pressed = open_menu(p, one_line=3)
     try:
-        if fw == 'uefi':
+        if boot == 'stick':
+            run.result(f'{case} start screen', PASS if pressed['screen'] else FAIL,
+                       f"the start screen's unit started; Space for {pressed['pressed_s']} s" if pressed['screen']
+                       else "console lacks the start screen's unit (thinclient-start-key) in 300 s")
+        elif fw == 'uefi':
             one = p.wait(re.escape(head), 120)
             run.result(f'{case} one line', PASS if one else FAIL,
                        head if one else f"console lacks '{head}' in 120 s")
@@ -631,7 +668,8 @@ def menu(run, case):
         screen_ok, report = False, []
         if opened and p.wait_screen(head, 120, 'menu'):
             screen_ok, report = p.screen_check('menu', plus, minus, shoot=False)
-        how = 'firmware variables (no key)' if fw == 'uefi' else 'Space from the firmware line'
+        how = ('Space at the start screen' if boot == 'stick' else
+               'firmware variables (no key)' if fw == 'uefi' else 'Space from the firmware line')
         detail = (f"console: {'our menu opened' if opened else 'our menu did not open in 180 s'} ({how}); "
                   f"screen: {'all lines as agreed' if screen_ok else '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'menu not read'} "
                   f"(shots/{case}-menu.png)")
@@ -641,7 +679,8 @@ def menu(run, case):
 
 
 def q2_menu_uefi(run, case='q2-menu-uefi'):
-    """Q2: the loader's one line, then our menu, UEFI, from the stick on a blank PC."""
+    """Q2: the start screen (P313: "Press Space for the start menu"; before, the loader's one line), then our menu,
+    UEFI, from the stick on a blank PC."""
     _menu_as(run, case, 'stick-blank')
 
 
@@ -650,15 +689,17 @@ def _menu_as(run, case, name):
     fw, boot, disk, extra, plus, minus = menu_case(name, t)
     p = _pc(run, case, fw, boot, disk)
     head = t['HEAD_STICK'] if boot == 'stick' else t['HEAD_DISK']
-    open_menu(p, one_line=3)
+    pressed = open_menu(p, one_line=3)
     try:
-        one = p.wait(re.escape(head), 120)
+        one = pressed['screen'] if pressed is not None else p.wait(re.escape(head), 120)
         opened = p.wait(marker('menu_opens'), 180)
         screen_ok, report = False, []
         if opened and p.wait_screen(head, 120, 'menu'):
             screen_ok, report = p.screen_check('menu', plus, minus, shoot=False)
-        detail = (f"console: one line {'shown' if one else 'not seen'}, our menu {'opened' if opened else 'not opened'}"
-                  f" (firmware variables, no key); screen: "
+        first = 'start screen' if pressed is not None else 'one line'
+        how = 'Space at the start screen' if pressed is not None else 'firmware variables, no key'
+        detail = (f"console: {first} {'shown' if one else 'not seen'}, our menu {'opened' if opened else 'not opened'}"
+                  f" ({how}); screen: "
                   f"{'all lines as agreed' if screen_ok else '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'menu not read'}"
                   f" (shots/{case}-menu.png)")
         run.result(case, tclib.judge(bool(one and opened), screen_ok), detail)

@@ -102,13 +102,13 @@ STICK_IN = ('A thin-client stick is plugged in. To start from it, restart and ch
             'start-up menu (usually F12).')
 UPDATING = 'Updating the installed thin client from this stick… Don\'t remove the stick.'
 UPDATED = 'Done. The new version starts at the next restart. Press Enter to restart.'
-# Placeholders, not agreed (20 December 2026), shown until the owner agrees the words:
+# Agreed (owner, 20 December 2026: "3= go to all = 5th point change company to organization"):
 # - an installed version from before the staged update seals its vault for the new version at its next start, and the
 #   new version starts at the restart after that one;
-UPDATED_TWICE = 'Done. The new version starts after the PC has restarted twice. Press Enter to restart.'   # PLACEHOLDER, not agreed
+UPDATED_TWICE = 'Done. The new version starts after the PC has restarted twice. Press Enter to restart.'   # agreed, 20 December 2026
 # - the last update of the installed thin client could not start on this PC (its marker, GAVE_WAY), shown above this
 #   menu on that PC.
-GAVE_WAY_TEXT = 'The update could not start on this PC. It is still on the previous version; nothing was changed.'   # PLACEHOLDER, not agreed
+GAVE_WAY_TEXT = 'The update could not start on this PC. It is still on the previous version; nothing was changed.'   # agreed, 20 December 2026
 UPDATE_FAILED = 'The update did not work. The installed thin client was not changed. Press Enter to go back.'
 REFUSED = 'This could not be started. Nothing was changed. Press Enter to go back.'
 

@@ -2982,9 +2982,8 @@ Written with AI assistance (Claude Code).
 
 ## 18. The next thin-client update after 20261219-635a278 (owner, 20 December 2026)
 
-Points the owner added to the next thin-client update on 20 December 2026, each with the owner's words. Placeholder
-texts (marked so in the code) are not agreed: they are shown until the owner agrees the exact words, and are listed
-in section 18.9.
+Points the owner added to the next thin-client update on 20 December 2026, each with the owner's words. Their
+texts were agreed by the owner on 20 December 2026 and are listed in section 18.9.
 
 ### 18.1 The stick's menu with a thin client installed has no "Erase this PC and install the thin client only"
 
@@ -3029,9 +3028,9 @@ in section 18.9.
 - **Workflow:**
   - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, when the disk has no
     1 GB free: **"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"**
-    (placeholder, not agreed). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
+    (agreed, 20 December 2026). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
     right after TC_DATA. No, or a C: that cannot give it (**"Windows (C:) cannot give 1 GB for desks: the thin client
-    runs without desks."**, placeholder, not agreed): the setup goes on as before, and the PC runs one desk.
+    runs without desks."**, agreed, 20 December 2026): the setup goes on as before, and the PC runs one desk.
   - *A PC that has the thin client already (an upgrade from Windows):* the same question, before anything changes;
     C: gives the 1 GB at the end of the upgrade, once the new version is in place. `-Desks Yes` or `-Desks No` answer
     it without asking. Not asked when the disk already has 1 GB free, or when the room was given before.
@@ -3096,8 +3095,8 @@ in section 18.9.
   systemd-boot (one change at a time). After the person presses Enter:
   - an installed version with the staged step: as before (section 15; one restart);
   - an older version that systemd-boot starts (for example 20261214-e36ef8f): the PC restarts into the version it
-    has, once, then restarts into the new one at the restart after. The done screen says so (placeholder, not
-    agreed: **"Done. The new version starts after the PC has restarted twice. Press Enter to restart."**);
+    has, once, then restarts into the new one at the restart after. The done screen says so (agreed, 20 December 2026:
+    **"Done. The new version starts after the PC has restarted twice. Press Enter to restart."**);
   - an older version that GRUB starts: the new version is the next start's trial, as an update over the network.
 - **Logic** (owner, 20 December 2026, "go"; replaces 19 December's "only where the installed version can finish
   it"):
@@ -3119,7 +3118,7 @@ in section 18.9.
     start gives way to the version before (`thinclient-stick giveup`; the stick's line is removed, so the good line is
     the default again) and leaves the marker `update-gave-way.json` beside the boot state (version, slot, when, why).
     The support report shows it (`thinclient-stick status`: "A NEW VERSION GAVE WAY: ..."); the stick's menu, on that
-    PC, shows above its lines (placeholder, not agreed): **"The update could not start on this PC. It is still on the
+    PC, shows above its lines (agreed, 20 December 2026): **"The update could not start on this PC. It is still on the
     previous version; nothing was changed."** The marker goes when that version starts there later, or when the stick
     writes a new update.
   - If the line itself never starts (three starts that fail), systemd-boot's boot counting gives it up and the good
@@ -3138,9 +3137,9 @@ in section 18.9.
   the reset mark (any version without the staged step; 20261214 does not know it), the screen shows the agreed
   "Updating the installed thin client from this stick… Don't remove the stick." while the stick writes its own
   version into the installed thin client (section 18.6), and that version does the reset at its first start. Done:
-  the agreed done text, or, where the PC must restart twice (placeholder, not agreed): **"Done. The PC restarts now;
-  the company is removed after the PC has restarted twice, and the first-start page follows."** When it cannot be
-  done, the mark is taken away again and the screen says (placeholder, not agreed): **"The reset could not be done
+  the agreed done text, or, where the PC must restart twice (agreed, 20 December 2026): **"Done. The PC restarts now;
+  the organization is removed after the PC has restarted twice, and the first-start page follows."** When it cannot be
+  done, the mark is taken away again and the screen says (agreed, 20 December 2026): **"The reset could not be done
   on this PC. Nothing was changed."**
 - **Logic** (owner, 20 December 2026, "go"): what the reset removes lives in the vault (the company's enrolment and
   its settings key, the private-network identity), which only the installed thin client's own start opens. So the
@@ -3190,17 +3189,18 @@ in section 18.9.
   `desktop_entries`); `templates/desktop-grub.cfg`. README settings row `boot_menu.seconds`. Tests
   `tests/test_thinclient_install.py` (`test_the_start_screen_waits_only_where_another_system_is_found`).
 
-### 18.9 Placeholder texts in this update (not agreed)
+### 18.9 Texts agreed for this update
 
-Shown until the owner agrees the words; each is marked `PLACEHOLDER, not agreed` in the code, and tests list them.
+Agreed by the owner on 20 December 2026 ("3= go to all = 5th point change company to organization"); they replace
+the placeholders of the same day.
 
-| Where | Situation | Placeholder |
+| Where | Situation | Text |
 |---|---|---|
 | Windows installer | the disk has no 1 GB free for desks | "Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no" |
 | Windows installer | C: cannot give 1 GB | "Windows (C:) cannot give 1 GB for desks: the thin client runs without desks." |
 | Stick menu, update | an older installed version: two restarts | "Done. The new version starts after the PC has restarted twice. Press Enter to restart." |
 | Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
-| Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the company is removed after the PC has restarted twice, and the first-start page follows." |
+| Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
 | Stick, reset | the reset cannot be done | "The reset could not be done on this PC. Nothing was changed." |
 
 Written with AI assistance (Claude Code).

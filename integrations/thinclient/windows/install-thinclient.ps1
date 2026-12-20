@@ -79,10 +79,10 @@ $growToMB = 4096      # P222: an upgrade makes a smaller TC_DATA this large when
 $floorMB = 2048       # a new setup on a C: that cannot give $PartitionMB gets this, when PartitionMB was not given
 # Desks next to Windows (owner, 20 December 2026: "shrink windows by 1 gb"): the room the thin client makes TC_DESKS in
 # (tchost.DESKS_PART_MB, 1024 MiB, plus whole-MiB alignment), left unallocated; the thin client makes the partition
-# itself. Asked before Windows is shrunk. The two texts are placeholders until the owner agrees the words.
+# itself. Asked before Windows is shrunk. The two texts are agreed (owner, 20 December 2026: "3= go to all = 5th point change company to organization").
 $desksMB = 1026
-$desksAskText = 'Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no'   # PLACEHOLDER, not agreed (20 December 2026)
-$desksNoRoomText = 'Windows (C:) cannot give 1 GB for desks: the thin client runs without desks.'   # PLACEHOLDER, not agreed (20 December 2026)
+$desksAskText = 'Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no'   # agreed, 20 December 2026
+$desksNoRoomText = 'Windows (C:) cannot give 1 GB for desks: the thin client runs without desks.'   # agreed, 20 December 2026
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

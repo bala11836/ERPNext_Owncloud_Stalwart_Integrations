@@ -151,6 +151,20 @@ class ApproverRole(unittest.TestCase):
         self.a.sync()  # readable again: the next sync gives the rows back
         self.assertIn(('lead@x', ATT, 'EMP-2'), self.site.granted())
 
+    def test_when_most_employees_are_unreadable_the_sync_stops_before_taking_anything_away(self):
+        self.a.sync()
+        before = (self.site.held(), self.site.granted(), len(self.site.rows['Activity Log']))
+        for broken in ({'EMP-1', 'EMP-2', 'EMP-3', 'EMP-PM'}, {'EMP-1', 'EMP-2', 'EMP-3'}):  # all of 4; more than half
+            self.site.broken, self.site.errors = broken, []
+            with self.assertRaises(RuntimeError):
+                self.a.sync()
+            self.assertEqual((self.site.held(), self.site.granted(), len(self.site.rows['Activity Log'])), before)
+            self.assertEqual(self.site.errors[-1], ('Request Approver sync stopped: approvers unreadable',
+                                                    f'skipped={len(broken)} employees=4'))
+        self.site.broken = {'EMP-1', 'EMP-3'}  # exactly half: not a broken read, the sync goes on
+        self.a.sync()
+        self.assertNotIn(('pm@x', COMP, 'EMP-1'), self.site.granted())
+
     def test_a_second_sync_changes_nothing(self):
         self.a.sync()
         before = (self.site.held(), self.site.granted(), len(self.site.rows['Activity Log']), self.site.count)

@@ -269,6 +269,11 @@ can cancel what they decide; every Cancel still asks `may_decide`.
   (an error while reading them) is skipped for that sync and logged in the Error Log by employee ID and error type
   only ("Request Approver sync: an employee skipped"); the sync of everyone else goes on, and a migrate never stops on
   it. Skipping fails closed: that employee's approvers get no row for them until a later sync reads them again.
+  The log names the employee ID only; that is a person's name only where HR names Employee records by full name (the
+  usual HR-EMP- series is safe). **When the approvers of every employee, or of more than half of at least four,
+  cannot be read** (a broken read, for example after an HRMS upgrade renames a field), the sync stops before it takes
+  anything away: it logs "Request Approver sync stopped: approvers unreadable" with the counts only and raises, so the
+  migrate fails loudly and nobody loses the role or a row.
 - **The role gives Desk access:** it is created with "Desk Access" on (`approver_role.install`), so a holder who was
   a website-only user counts as a Desk user once Frappe saves their user (Frappe makes a user with any Desk role a
   System User). The role has Desk access because Frappe's own Submit, Cancel and Discard of these two kinds on the

@@ -345,7 +345,7 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
   After "new-tabs" (a PC) the same `beforeEach` opens the file in a new browser tab (`newTab`: `window.open` to
   Drive's address for the file, then the new tab's `opener` is cut) and keeps the page where it was; if the browser
   gives no tab back (blocked), the file opens in place. The keys are left alone. The script's file name changes with
-  it (`workspace-20261220-p277c.js`).
+  it (`workspace-20261218-p277b.js`).
 - Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
   saving; `cloudFileTabKeys` sends Ctrl+PageUp / Ctrl+PageDown (Alt+PageUp / Alt+PageDown until 20 December 2026) to
   the Desk from text documents, presentations, PDFs and diagrams (spreadsheets: the "Visible cells" add-on, P275,

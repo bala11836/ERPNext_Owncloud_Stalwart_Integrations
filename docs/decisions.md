@@ -12310,7 +12310,7 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
   menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
   `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
-  Settings; `integrations/drive/workspace.js` (renamed `workspace-20261220-p277c.js`), `integrations/onlyoffice/editor-wopi.ejs`,
+  Settings; `integrations/drive/workspace.js` (its served name is joined with P268's rename, #442), `integrations/onlyoffice/editor-wopi.ejs`,
   Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
   `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.

@@ -60,7 +60,9 @@ def model(expr):
 
 PEERS = [{'alias': 'LS_ravi', 'fingerprint': 'A1'}, {'alias': 'Priya Phone', 'fingerprint': 'B2'},
          {'alias': 'LS_aravind', 'fingerprint': 'C3'}, {'alias': 'LS_ravi', 'fingerprint': 'A1'},
-         {'alias': 'LS_rená', 'fingerprint': 'D4'}, {'alias': '', 'fingerprint': 'E5'}, {'alias': 'LS_x'}]
+         {'alias': 'LS_rená', 'fingerprint': 'D4'}, {'alias': '', 'fingerprint': 'E5'}, {'alias': 'LS_x'},
+         {'alias': 'LS_kumar', 'fingerprint': 'F6', 'verified': True, 'full_name': 'Suresh Kumar'},
+         {'alias': 'LS_fake', 'fingerprint': 'G7', 'verified': False, 'full_name': 'Suresh Kumar'}]
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -71,7 +73,7 @@ class Lookup(unittest.TestCase):
         return [x['name'] for x in model('m.filter(%s,%s)' % (json.dumps(PEERS), json.dumps(typed)))]
 
     def test_empty_box_lists_everyone_once_a_to_z(self):
-        self.assertEqual(self.names(''), ['LS_aravind', 'LS_Priya Phone', 'LS_ravi', 'LS_rená'])
+        self.assertEqual(self.names(''), ['LS_aravind', 'LS_fake', 'LS_Priya Phone', 'LS_ravi', 'LS_rená', 'Suresh Kumar'])
 
     def test_any_case_part_of_the_name_and_ls_prefix_not_needed(self):
         self.assertEqual(self.names('RAV'), ['LS_ravi', 'LS_aravind'])  # starts-with first
@@ -88,7 +90,21 @@ class Lookup(unittest.TestCase):
         self.assertTrue(view['find'])
 
     def test_the_pick_carries_the_fingerprint(self):
-        self.assertEqual(model("m.filter(%s,'priya')" % json.dumps(PEERS)), [{'id': 'B2', 'name': 'LS_Priya Phone'}])
+        self.assertEqual(model("m.filter(%s,'priya')" % json.dumps(PEERS)),
+                         [{'id': 'B2', 'name': 'LS_Priya Phone', 'alias': 'LS_Priya Phone', 'verified': False}])
+
+    def test_verified_shows_the_full_name_and_matches_name_and_alias(self):
+        want = [{'id': 'F6', 'name': 'Suresh Kumar', 'alias': 'LS_kumar', 'verified': True}]
+        self.assertEqual(model("m.filter(%s,'suresh')" % json.dumps(PEERS)), want)
+        self.assertEqual(model("m.filter(%s,'ls_kum')" % json.dumps(PEERS)), want)
+
+    def test_an_unverified_full_name_is_never_shown_or_searched(self):
+        self.assertEqual(self.names('fake'), ['LS_fake'])
+        self.assertNotIn('LS_fake', self.names('suresh'))
+
+    def test_sending_texts_keep_the_ls_name(self):
+        got = model("m.sendView(m.pick({size:1},m.filter(%s,'suresh')[0],10)).text" % json.dumps(PEERS))
+        self.assertEqual(got, 'Waiting for LS_kumar to accept…')
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -107,10 +123,10 @@ class Texts(unittest.TestCase):
         self.assertEqual([(v['cancel'], v['retry']) for v in out], [(True, False), (False, False), (False, False), (True, True)])
 
     def test_too_large_uses_the_setting(self):
-        out = model("[m.pick({size:11*1048576},{id:'A1',name:'LS_ravi'},10),m.pick({size:10*1048576},{id:'A1',name:'LS_ravi'},10)]")
+        out = model("[m.pick({size:11*1048576},{id:'A1',alias:'LS_ravi'},10),m.pick({size:10*1048576},{id:'A1',alias:'LS_ravi'},10)]")
         self.assertEqual(out[0]['step'], 'too-large')
         self.assertEqual(out[1]['step'], 'waiting')
-        self.assertEqual(model("m.sendView(m.pick({size:11*1048576},{id:'A1',name:'LS_ravi'},10)).text"),
+        self.assertEqual(model("m.sendView(m.pick({size:11*1048576},{id:'A1',alias:'LS_ravi'},10)).text"),
                          "This file is larger than 10 MB and can't be sent.")
 
     def test_received_texts_with_the_virus_scan(self):
@@ -237,7 +253,7 @@ class Pinned(unittest.TestCase):
                      "'/incoming/'+id(oid)+'/'+(accept?'accept':'decline')", "call('/received/'+id(fid))",
                      "'/received/'+id(fid)+'/saved'", "'/received/'+id(fid)+'/failed'", "body:JSON.stringify({reason})", "BASE+'/end'", "'X-Thinclient-Web-Token'"]:
             self.assertIn(call, GLUE)
-        self.assertNotIn('http://', GLUE.replace('http://127.0.0.1:8770', ''))
+        self.assertNotIn('http://', GLUE.replace('http://127.0.0.1:8770', '').replace("'http://www.w3.org/2000/svg'", ''))  # the SVG namespace is a name, never fetched
 
     def test_markup(self):
         for part in ['<h2 id="ph-ls-title">Send to…</h2>', 'placeholder="Type a name"', '>Cancel</button>',
@@ -249,6 +265,13 @@ class Pinned(unittest.TestCase):
         keep = GLUE[GLUE.index('async function keep'):]
         self.assertLess(keep.index('if(n<LS.SAVE_TRIES){setTimeout(()=>saving.delete(f.id),60000);return;}'), keep.index('lsApi.failed('))
         self.assertLess(keep.index('lsApi.failed('), keep.index('toast(LS.T.notSaved,true)'))
+
+    def test_marks_with_their_labels(self):
+        self.assertIn("label=ok?'verified':'unverified'", GLUE)
+        self.assertIn("m.setAttribute('role','img');m.setAttribute('aria-label',label);m.title=label;", GLUE)
+        self.assertIn('.ph-ls-ok{color:#2e7d32}', PAGE)
+        self.assertIn('.ph-ls-unknown{color:#b7791f}', PAGE)
+        self.assertIn('b.append(mark(m.verified),t)', GLUE)
 
     def test_drive_frames_only(self):
         self.assertIn("e.origin===DRIVE&&e.data?.source==='cloud-session'&&driveFrames().some(f=>f.contentWindow===e.source)", GLUE)

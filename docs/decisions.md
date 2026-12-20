@@ -12430,6 +12430,11 @@ check themselves in keep their existing workflows.
      any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
      images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
      refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Built from the coordinator's description before `verified` and `full_name` were in the thin client's guide.
   5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
      passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
      (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches

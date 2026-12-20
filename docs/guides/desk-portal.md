@@ -450,6 +450,8 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Accepted, the file had a virus (added: "go, both into this build") | "This file had a virus and was not saved." | — |
 | Accepted, Drive could not save it | "Could not save the file. Nothing was saved." | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
+| In the list: a verified person (added: owner, 20 December 2026) | their full name with a green tick; hover text and screen-reader label "verified" | pick |
+| In the list: anyone else (added: owner, 20 December 2026) | their LocalSend name ("LS_ravi") with a yellow question mark; hover text and screen-reader label "unverified" | pick (no extra question before sending) |
 | No match | "No one found with that name." (owner, 20 December 2026; replaces "No one found. They need LocalSend open on the same network.") | — |
 | Waiting | "Waiting for LS_<name> to accept…" | Cancel |
 | Sent | "Sent to LS_<name>." | — |
@@ -464,8 +466,11 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 - A thin client is in the list only while someone is signed in on it (the thin client's design).
 - Names are always shown as "LS_<name>": a thin client already calls itself so; another device's own name gets
   "LS_" in front.
-- **The lookup:** every word typed must be part of the name (any case, accents ignored, "LS_" not needed); names that
-  start with what was typed come first, then A to Z. The list is the thin client's `GET /localsend/peers`, asked again
+- **The lookup:** every word typed must be part of the full name (verified people only) or of the LocalSend name (any
+  case, accents ignored, "LS_" not needed); names that start with what was typed come first, then A to Z. A peer is
+  verified when the service says `verified: true`; only then is its `full_name` shown and searched. The texts while
+  sending ("Waiting for LS_<name> to accept…", "Sent to …", "… declined the file.") keep the LocalSend name, as in
+  the owner's table. The list is the thin client's `GET /localsend/peers`, asked again
   every 3 seconds while the box is open (and `POST /localsend/peers/refresh` once when it opens). Enter picks the
   only name left.
 

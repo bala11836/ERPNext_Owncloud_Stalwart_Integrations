@@ -1,6 +1,8 @@
 # HR acting for someone: every text, agreed by the owner
 
-**Status:** agreed as written (owner, 16 December 2026; #383, P282) · **Last reviewed:** 16 December 2026
+**Status:** agreed as written (owner, 16 December 2026; #383, P282), except section 7a (#391, added after 16 December
+2026), which waits for the owner's agreement (one table posted on #391, 20 December 2026 (comment 7887734997)) · **Last reviewed:** 19
+December 2026
 
 Every sentence a person sees for HR's work for other people: on the phone (`mobile-native`, `core/HrWrites.kt` and the
 HR screens in `app/DocListPage.kt`), from the server (`custom_hr/hr_writes.py`, through `custom_hr/api.py`) and the
@@ -121,6 +123,23 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | Done | Contact details saved. | none |
 | Done, the mobile changed | Contact details saved. The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone. | none |
 
+### 7a. Link to this user again (`hr_employee_relink`, the HR Head only; #391)
+
+| Situation | Exact text | Choices (buttons) |
+|:--|:--|:--|
+| On the person's page (only when the server answers `may_relink`: an account the owner named, a linked user, not their own or an owner's record; any status) | none | Link to this user again |
+| Page title | Link {person} to their user again | none |
+| Note | A staff record counts for HR's requests only when the HR Head or the admin linked it to its user. Check that this is {person}'s own user, then link it again. | none |
+| The link shown | Linked user: {account id} · ✓ Counts now: yes / ! Counts now: no · Linked by: {account id} (or Not known) · ✓ Account: enabled / ! Account: disabled · Other staff records of this account: {ids} (or None) | none |
+| Sending | none | Link again with your fingerprint |
+| Confirmation line | Link {person}'s staff record to their user again. Reason: {reason} | none |
+| Done | Link set again. Their staff record now counts for HR's requests. | none |
+| No user on the record (`no_user_linked`) | This staff record has no user linked. Ask the admin to set this person's user first. | none |
+| The account changed since the page was read (`changed`) | This changed meanwhile. Read it again, then decide. | none |
+| Not the HR Head (`not_allowed`) | Only the HR Head or the admin links a staff record to its user. | none |
+| A named account without an HR role (`not_allowed`; it links on the computer instead) | Only HR does this. | none |
+| On the computer: an account on the owner's list is renamed, merged, or deleted, or another is renamed onto it (`not_allowed`, anyone, the Administrator too) | This account is on the owner's list of accounts that link staff records, so it is not renamed or deleted. Ask the owner to take it off the list first. | Frappe's OK |
+
 ## 8. Every write: the reason, the fingerprint, no signal
 
 | Situation | Exact text | Choices (buttons) |
@@ -142,7 +161,7 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 | not_allowed | deciding leave days, not an HR Manager | server's | Only an HR manager approves leave days. |
 | not_found | an active employee was not found | This is not found any more. Read the person again. | This employee is not found or not active. |
 | not_found | leave request / allocation / day not found | same | This leave request is not found. · This leave allocation is not found. · This attendance day is not found. |
-| own_record | HR's own record | This is your own record. Use My HR for your own. | This is your own record, or the record shares your mobile or mail. Another HR person can do this. |
+| own_record | HR's own record | This is your own record. Use My HR for your own. | This is your own record, or your Employee record shares its mobile or mail. Another HR person can do this. |
 | owner_record | an owner's record | This is the owner's record. HR does not change it. | This is the owner's record. HR does not change it. |
 | field_managed | a field worker's day | This worker's attendance comes from the site's marking. Use Attendance exceptions. | This worker's attendance comes from the site's marking. Use Attendance exceptions. |
 | attendance_exists | the day has a record | This day already has an attendance record. Correct that day instead. | This day already has an attendance record ({record}). Correct that one. |
@@ -219,6 +238,8 @@ the person sees the server's sentence. `{...}` is filled in at the time.
 |:--|:--|:--|
 | `hr_attendance_on_phone` (no) | HR may mark and correct an employee's day on the key phone (phone: "HR marks and corrects days on the phone") | while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen |
 | `leave_allocation_second_approver_days` (0) | Leave days above which a second HR manager approves an allocation | 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it |
+| `hr_link_trusted_users` (empty) | Accounts whose link of an Employee record to a user counts | empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts |
+| `hr_link_stamp_since` (empty, set once at install; owner only after that) | Staff records made before this time keep their old link reading | set once when the link stamp was installed; records made before it are listed in the release report and linked again |
 
 For the owner: two server sentences are older than the decisions and differ from the phone's (`field_not_allowed`
 still names only the emergency contact and the addresses; `hr_attendance_off` says "Use the Attendance screen on the

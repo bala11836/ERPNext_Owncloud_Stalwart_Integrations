@@ -162,7 +162,7 @@ class ServerInboxTest {
                 "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
                 else -> Reply.Answer(404)
             }
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites) + listOfNotNull(bootContract?.let { "contract" to it }))
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
             // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
             com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
                 "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
@@ -289,7 +289,7 @@ class ServerInboxTest {
 
     private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false, exceptions: Boolean = false) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
         compose.setContent {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
@@ -314,7 +314,7 @@ class ServerInboxTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
-    /** P315: the contract the bootstrap answers with (none: not sent). */
+    /** P315: the signed-in server's contract (none: not known). */
     @Volatile
     private var bootContract: String? = null
 
@@ -378,7 +378,7 @@ class ServerInboxTest {
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
     @Test
     fun t9_teamRequestsNoneOnlyForFrappesNoSuchCall() {
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
         teamReply = Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.team_requests", frappe = true)
         assertEquals(emptyList<Any>(), server.teamRequests())
         teamReply = Reply.Answer(404, "Not found", frappe = true)
@@ -392,7 +392,7 @@ class ServerInboxTest {
     /** S4: "more may wait" only after a full answer read now; an unreadable or absent list resets it. */
     @Test
     fun s4_moreMayWaitIsResetWhenTheListIsNotReadFull() {
-        val server = ServerInbox(reader, writer, Tracer()) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
         teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
             """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
         }))

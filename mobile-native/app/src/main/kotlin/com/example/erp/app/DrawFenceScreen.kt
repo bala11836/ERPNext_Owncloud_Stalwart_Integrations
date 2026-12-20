@@ -235,7 +235,9 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     private fun send() {
         val args = proposal ?: return
         if (busy) return
-        call({ server.post("Propose a drawn zone", DrawnFence.PROPOSE, args) }) { reply ->
+        call({ server.proposeDrawn(args) }) { reply ->
+            // The recovery pass is sending kept fences now: this one goes again by itself, never twice at once.
+            if (reply == null) return@call run { failing = true }
             if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) {
                 // Kept: it goes again once signed in and this page is open.
                 told = Why.SIGNED_OUT.sentence
@@ -291,6 +293,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
      */
     private fun restore() {
         val all = server.drawnKept() ?: run {
+            if (server.drawnLocked()) return // locked now: kept as it is, read again when the page opens unlocked
             told = DrawnFence.SAVED_NOT_KNOWN
             server.dropDrawn(null)
             return

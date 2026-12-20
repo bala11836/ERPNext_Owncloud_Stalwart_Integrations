@@ -57,14 +57,15 @@ class ServerSiteMaps(
     private fun infoFile(site: String) = File(dir, id(site) + ".info")
 
     /** Any trouble with the phone's storage is said in words (the Opus review of P298), never a crash. */
-    @Synchronized
-    override fun open(site: String): SiteMapGot = try {
-        // Leftovers of a page that ended without its close, or a fetch cut off: gone before anything else.
-        open.listFiles().orEmpty().forEach { it.delete() }
-        dir.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
-        opened(site)
-    } catch (e: java.io.IOException) {
-        SiteMapGot.Failed(NO_ROOM)
+    override fun open(site: String): SiteMapGot = synchronized(LOCK) {
+        try {
+            // Leftovers of a page that ended without its close, or a fetch cut off: gone before anything else.
+            open.listFiles().orEmpty().forEach { it.delete() }
+            dir.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
+            opened(site)
+        } catch (e: java.io.IOException) {
+            SiteMapGot.Failed(NO_ROOM)
+        }
     }
 
     private fun opened(site: String): SiteMapGot {
@@ -130,15 +131,14 @@ class ServerSiteMaps(
         .put("south", map.south).put("west", map.west).put("north", map.north).put("east", map.east).put("size", map.sizeBytes)
         .put("sha256", map.sha256).put("credit", map.credit).put("photo_day", map.photoDay?.toString() ?: "").toString()
 
-    @Synchronized
-    override fun close() {
+    override fun close() = synchronized(LOCK) {
         open.listFiles().orEmpty().forEach { it.delete() }
     }
 
-    @Synchronized
-    override fun remove(site: String) {
+    override fun remove(site: String) = synchronized(LOCK) {
         mapFile(site).delete()
         infoFile(site).delete()
+        Unit
     }
 
     companion object {
@@ -152,9 +152,13 @@ class ServerSiteMaps(
 
         fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
-        /** Every wipe: the kept maps and their open copies go (deleting needs no key). */
-        fun wipe(context: Context) {
+        // One lock for every instance and the wipe: a map being fetched is never written back after a wipe took the folder.
+        private val LOCK = Any()
+
+        /** Every wipe: the kept maps and their open copies go (deleting needs no key); waits for a fetch under way. */
+        fun wipe(context: Context) = synchronized(LOCK) {
             dir(context).deleteRecursively()
+            Unit
         }
     }
 }

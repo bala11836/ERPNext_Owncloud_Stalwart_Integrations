@@ -22,6 +22,7 @@ import pathlib
 import sys
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -910,6 +911,22 @@ class Drawn(Faked):
         self.assertEqual(self.log.response.get('code'), 'request_id_mismatch')
         self.frappe.local.response = {}
         self.refused(self.z.propose_drawn('S1', 'Plant', corners()), 'request_id_needed')
+
+    def test_the_tracking_header_must_be_the_drawing_s_request_id(self):
+        # The Opus review of fd78b039 (1): the phone sends the drawing's request ID as X-Request-ID; another one is refused.
+        header = {'X-Request-ID': 'draw-request-other-header'}
+        from erpnext_drive_integrations.custom_hr import request_log
+        patch = mock.patch.object(request_log, '_header', lambda: header['X-Request-ID'])
+        patch.start()
+        self.addCleanup(patch.stop)
+        with self.assertRaises(Exception):
+            self.draw(request_id='draw-request-header-1')
+        self.assertEqual(self.log.response.get('code'), 'request_id_mismatch')
+        self.assertEqual(World.zones, {})
+        self.frappe.local.response = {}
+        header['X-Request-ID'] = 'draw-request-header-1'
+        self.assertTrue(self.draw(request_id='draw-request-header-1')['ok'])
+        self.assertEqual(len(World.zones), 1)
 
     def test_a_check_in_inside_by_the_drawer_or_the_pm_confirms(self):
         zone = self.draw(reason=WHY)['zone']

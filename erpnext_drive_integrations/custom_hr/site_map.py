@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import json
 import struct
+import urllib.parse
 
 import frappe
 from frappe.utils import now_datetime
@@ -189,7 +190,7 @@ def site_map(site):
     details = json.loads(row.get('site_map_info') or '{}')
     return {'ok': True, 'site': site, 'map': {
         'version': row.get('site_map_version'), 'made_at': str(row.get('site_map_made_at') or '') or None,
-        'url': f'/api/method/erpnext_drive_integrations.custom_hr.site_map.site_map_file?site={site}',
+        'url': f'/api/method/erpnext_drive_integrations.custom_hr.site_map.site_map_file?site={urllib.parse.quote(site, safe="")}',
         **{k: details.get(k) for k in ('bounds', 'min_zoom', 'max_zoom', 'scene_date', 'credit', 'size_bytes',
                                        'sha256')}}}
 

@@ -399,6 +399,8 @@ object SignIn {
         "2d87382645f9",
         // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
         "6dbc54010b83",
+        // 21 Dec 2026, P298 after the Opus review (additive): 21970997e75f, `site_map` URL-encodes the site in its `url`.
+        "21970997e75f",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -74,6 +74,9 @@ class ServerWalk(
     val signDrawn: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit = sign,
     private val loadDrawn: () -> String? = { null },
     private val saveDrawn: (String?) -> Boolean = { true },
+    // Whether a sealed copy of the drawn fences is on the phone at all: with [loadDrawn] null it is locked or unreadable
+    // now, never "nothing kept" (the Opus review of fd78b039, 3).
+    private val drawnStored: () -> Boolean = { false },
     // b144: where the draw page gets the site's map file (sealed on the phone); null: no map.
     val siteMaps: SiteMapSource? = null,
 ) {
@@ -81,8 +84,7 @@ class ServerWalk(
     private val saver = Saver(tracer, Transport { method, args, id -> writer.call(method, args, id).also { replies[id] = it } })
 
     /** One step, traced; the server's own reply, for the rules. */
-    fun post(label: String, method: String, args: Map<String, String?>): Reply {
-        val id = UUID.randomUUID().toString()
+    fun post(label: String, method: String, args: Map<String, String?>, id: String = UUID.randomUUID().toString()): Reply {
         saver.save(id, label, method, args)
         return replies.remove(id) ?: Reply.NoConnection("not sent")
     }
@@ -118,23 +120,31 @@ class ServerWalk(
      * [DrawnFence.SAVED_NOT_KNOWN] before it is cleared).
      */
     @Synchronized
-    fun drawnKept(): Map<String, JSONObject>? = (loadDrawn() ?: "{}").let { text ->
-        try {
+    fun drawnKept(): Map<String, JSONObject>? {
+        val text = loadDrawn() ?: if (drawnStored()) return null else "{}"
+        return try {
             JSONObject(text).let { all -> all.keys().asSequence().associateWith { all.getJSONObject(it) } }
         } catch (e: JSONException) {
             null
-        }
-    }.also { DrawnWaiting.count = it?.values?.count { e -> !e.has("refused") } ?: 0 }
+        }.also { DrawnWaiting.count = it?.values?.count { e -> !e.has("refused") } ?: 0 }
+    }
 
-    /** Adds or changes one entry; false when the phone could not keep it (or the kept copy is damaged). */
+    /** A sealed copy is there but cannot be opened now (the app locked, the key not ready): nothing may change it. */
+    @Synchronized
+    fun drawnLocked(): Boolean = loadDrawn() == null && drawnStored()
+
+    /** Adds or changes one entry; false when the phone could not keep it (locked, or the kept copy is damaged). */
     @Synchronized
     fun keepDrawn(id: String, entry: JSONObject): Boolean {
+        if (drawnLocked()) return false
         val all = drawnKept() ?: return false
         return saveDrawn(JSONObject(all + (id to entry)).toString()).also { drawnKept() }
     }
 
+    /** Takes one entry off ([id] null: all, only for a damaged copy); does nothing while the copy is locked. */
     @Synchronized
     fun dropDrawn(id: String?) {
+        if (drawnLocked()) return
         val left = if (id == null) null else drawnKept()?.minus(id)
         saveDrawn(left?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })
         drawnKept()
@@ -152,8 +162,14 @@ class ServerWalk(
         try {
             for ((id, entry) in drawnKept().orEmpty()) {
                 if (entry.has("refused")) continue
-                val args = entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
-                val reply = post("Propose a drawn zone", DrawnFence.PROPOSE, args)
+                val args = try {
+                    entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
+                } catch (e: JSONException) {
+                    // A kept entry that cannot be read is never sent and never crashes the app: the draw page says so.
+                    keepDrawn(id, entry.put("refused", DrawnFence.SAVED_NOT_KNOWN))
+                    continue
+                }
+                val reply = proposed(args)
                 if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) break
                 when (val sent = DrawnFence.afterPropose(reply)) {
                     DrawnFence.Sent.Again -> break
@@ -166,6 +182,22 @@ class ServerWalk(
         }
         return DrawnWaiting.count > 0
     }
+
+    /**
+     * The one way a drawn fence is sent (the Opus review of fd78b039, 1 and 2): its tracking ID is its `request_id`, so
+     * the server's `X-Request-ID` check takes it; null while the recovery pass or the page is already sending one.
+     */
+    fun proposeDrawn(args: Map<String, String?>): Reply? {
+        if (!drawnSending.compareAndSet(false, true)) return null
+        try {
+            return proposed(args)
+        } finally {
+            drawnSending.set(false)
+        }
+    }
+
+    private fun proposed(args: Map<String, String?>): Reply =
+        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"] ?: UUID.randomUUID().toString())
 
     fun kept(): String? = load()
 

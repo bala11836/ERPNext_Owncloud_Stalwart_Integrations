@@ -346,32 +346,3 @@ class TeamMarkRefusal(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
-
-class DrawnZoneConfirmation(unittest.TestCase):
-    """P298 (Opus review): an own check-in confirms a drawn zone only online, with the server's cue and a passed face
-    match, after the made-up-location refusal, and never stops the check-in (its own savepoint)."""
-    SERVICE = (HR / 'service.py').read_text(encoding='utf-8')
-
-    def body(self, name):
-        tree = ast.parse(self.SERVICE)
-        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
-        return ast.get_source_segment(self.SERVICE, node)
-
-    def test_only_an_online_check_in_with_a_passed_face_match_confirms(self):
-        capture = self.body('self_capture')
-        guard = ("if not missing and not data.get('offline') and not proof.get('cue_offline') and not "
-                 "proof.get('own_face_problem'):")
-        self.assertIn(guard, capture)
-        self.assertEqual(capture.count('confirm_drawn_zones('), 1, 'one call, under the guard')
-        self.assertLess(capture.index(guard), capture.index('confirm_drawn_zones('))
-
-    def test_a_made_up_location_is_refused_before_anything_is_confirmed(self):
-        capture = self.body('self_capture')
-        self.assertLess(capture.index("if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)"),
-                        capture.index('confirm_drawn_zones('))
-
-    def test_a_failed_confirmation_is_undone_alone_and_never_stops_the_check_in(self):
-        confirm = self.body('confirm_drawn_zones')
-        self.assertIn("frappe.db.savepoint('drawn_zone_confirm')", confirm)
-        self.assertIn("frappe.db.rollback(save_point='drawn_zone_confirm')", confirm)
-        self.assertNotIn('raise', confirm)

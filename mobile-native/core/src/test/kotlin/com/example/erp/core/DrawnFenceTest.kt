@@ -183,6 +183,9 @@ class DrawnFenceTest {
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.NoConnection("x", sent = true)))
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Answer(502)))
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("code" to "busy"))))
+        // The Opus review of fd78b039 (2): an unsafe connection and the server still on the first call keep the fence.
+        assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Unsafe("the clock is wrong")))
+        assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "in_progress"))))
     }
 
     @Test

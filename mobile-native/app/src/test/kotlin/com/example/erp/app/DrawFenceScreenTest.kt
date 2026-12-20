@@ -69,7 +69,7 @@ class DrawFenceScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private class Sent(val method: String, val args: Map<String, String?>)
+    private class Sent(val method: String, val args: Map<String, String?>, val id: String)
 
     private val sent = CopyOnWriteArrayList<Sent>()
     private val answers = ConcurrentLinkedQueue<Reply>()
@@ -80,14 +80,23 @@ class DrawFenceScreenTest {
 
     @Volatile
     private var stored: String? = null
+
+    /** The safe locked: the sealed copy is there ([stored]) but cannot be opened. */
+    @Volatile
+    private var locked = false
+
+    /** Runs inside a sending call (to try a second sender at the same time). */
+    @Volatile
+    private var during: (() -> Unit)? = null
     private var walked = 0
 
     private val reader = Transport { method, _, _ ->
         if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "drawn_zones" to drawnZones)) else Reply.Answer(404)
     }
 
-    private val writer = Transport { method, args, _ ->
-        sent += Sent(method, args)
+    private val writer = Transport { method, args, id ->
+        sent += Sent(method, args, id)
+        during?.invoke()
         answers.poll() ?: Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-9", "label" to (args["label"] ?: ""), "status" to "Proposed", "area_m2" to "12000.0"))
     }
 
@@ -109,7 +118,7 @@ class DrawFenceScreenTest {
         reader, writer, Tracer(), user = { "admin@example.com" }, grants = { emptyList() }, load = { null }, save = { true },
         sign = { _, _, _ -> error("the walk's question is never asked here") },
         signDrawn = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
-        loadDrawn = { stored }, saveDrawn = { stored = it; true }, siteMaps = maps,
+        loadDrawn = { if (locked) null else stored }, saveDrawn = { stored = it; true }, drawnStored = { stored != null }, siteMaps = maps,
     )
 
     private val place = PlaceReader { done -> done(PlaceRead.Fix(LAT, LON, 5.0, LocalDateTime.of(2026, 12, 19, 10, 0), false)) }
@@ -224,6 +233,7 @@ class DrawFenceScreenTest {
         assertEquals("drawn", doc.getString("source"))
         assertEquals("admin@example.com", doc.getString("user"))
         assertEquals(one.args["request_id"], doc.getString("request_id"))
+        assertEquals("the tracking ID is the request ID (the server's X-Request-ID check)", one.args["request_id"], one.id)
         assertEquals(LAT, doc.getJSONArray("points").getJSONArray(0).getDouble(1), 0.0)
         assertNull("nothing kept once answered", stored)
     }
@@ -316,6 +326,48 @@ class DrawFenceScreenTest {
         assertFalse("answered: nothing waits", server.sendDrawn())
         assertNull(stored)
         assertEquals("D-1 twice (no answer, then again), D-2 once", listOf("D-1", "D-1", "D-2"), proposals().map { it.args["request_id"].orEmpty() }.sorted())
+        assertTrue("each sent under its own request ID", proposals().all { it.id == it.args["request_id"] })
+    }
+
+    // The Opus review of fd78b039 (2): the page and the recovery pass never send a fence at the same time.
+    @Test
+    fun onlyOneSenderAtATime() {
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
+        var second: Reply? = Reply.NoConnection("not tried")
+        during = { during = null; second = server.proposeDrawn(one) }
+        assertFalse(server.sendDrawn())
+        assertNull("the page waits while the recovery pass sends", second)
+        assertEquals(1, proposals().size)
+        assertTrue("free again afterwards", server.proposeDrawn(one) is Reply.Answer)
+    }
+
+    // The Opus review of fd78b039 (3): a locked safe is never read as "nothing kept": nothing is dropped or written over.
+    @Test
+    fun aLockedCopyIsNeitherDroppedNorWrittenOver() {
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
+        val before = stored
+        locked = true
+        assertTrue(server.drawnLocked())
+        server.dropDrawn("D-1")
+        server.dropDrawn(null)
+        assertFalse(server.keepDrawn("D-2", kept("SITE-B", "Gate", one)))
+        server.sendDrawn()
+        assertTrue("nothing sent while locked", proposals().isEmpty())
+        show(StandIn(square))
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(DrawnFence.SAVED_NOT_KNOWN).fetchSemanticsNodes().size)
+        assertEquals("the kept copy is as it was", before, stored)
+    }
+
+    // The Opus review of fd78b039 (small): an entry that cannot be read is never sent and never crashes the app.
+    @Test
+    fun anUnreadableEntryIsMarkedNotSent() {
+        stored = JSONObject().put("D-1", JSONObject().put("site", "SITE-A").put("args", "not an object")).toString()
+        assertFalse(server.sendDrawn())
+        assertTrue(proposals().isEmpty())
+        assertEquals(DrawnFence.SAVED_NOT_KNOWN, JSONObject(stored!!).getJSONObject("D-1").getString("refused"))
     }
 
     @Test

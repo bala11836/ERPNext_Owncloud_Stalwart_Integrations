@@ -36,7 +36,7 @@ import kotlin.math.cos
  * |     |                                                            | signature; `reason` only when typed                        |
  * | F13 | the answer                                                 | the zone's state in words (Zones.answered); `repeated`     |
  * |     |                                                            | the same; a refusal in words; damaged: "could not be read" |
- * | F14 | no answer, a server failure or `busy`                      | the same signed proposal again by itself (same request_id)  |
+ * | F14 | no answer, unsafe, a server failure, `busy`, `in_progress` | the same signed proposal again by itself (same request_id)  |
  * | F15 | a zone's `source` and `site_confirmed`                     | drawn, false: "Drawn on the map, not yet confirmed on      |
  * |     |                                                            | site"; true: "Fence confirmed on site"; not sent: nothing  |
  * |     |                                                            | said; with `needs_site_confirm` true: it does not count    |
@@ -329,9 +329,10 @@ object DrawnFence {
     }
 
     fun afterPropose(reply: Reply): Sent = when {
-        reply is Reply.Unsafe -> Sent.Refused(reply.sentence)
-        reply is Reply.NoConnection -> Sent.Again
-        reply is Reply.Answer && (reply.status in 500..599 || reply.fields["code"] == "busy") -> Sent.Again
+        // The Opus review of fd78b039 (2): an unsafe connection or the server still on the first call keeps the signed
+        // fence and sends it again by itself (as BackgroundSend keeps Unsafe); never a refusal that drops it.
+        reply is Reply.Unsafe || reply is Reply.NoConnection -> Sent.Again
+        reply is Reply.Answer && (reply.status in 500..599 || reply.fields["code"] in setOf("busy", "in_progress")) -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
             Sent.Done(Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
         reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"]))

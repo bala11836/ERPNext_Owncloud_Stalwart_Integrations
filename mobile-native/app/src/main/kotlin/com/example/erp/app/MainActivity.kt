@@ -165,6 +165,7 @@ class MainActivity : FragmentActivity() {
             saveDrawn = { text ->
                 if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
             },
+            drawnStored = { Safe(this).sealed(ServerWalk.DRAWN) != null },
             siteMaps = ServerSiteMaps(account.reader, { m, a, part, size -> account.fetch(m, a, part, size, {}) }, ServerSiteMaps.dir(this), { use -> Session.withKey { use(it) } }),
         )
     }

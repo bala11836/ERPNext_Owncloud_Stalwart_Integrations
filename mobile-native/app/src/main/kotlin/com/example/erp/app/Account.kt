@@ -634,6 +634,7 @@ class Account(
         SendSafe.wipe(app)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        ServerSiteMaps.wipe(app) // P298 (Opus review of fd78b039): the kept site maps go with any ending too
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
         MailLink.wipe(app)
@@ -780,6 +781,7 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
                 forgetServerFiles(app) // DF14
                 MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
@@ -1129,6 +1131,7 @@ class Account(
         forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
         Crashes.forget(app)
         KeptCopies.wipe(app)
+        ServerSiteMaps.wipe(app) // P298
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 

@@ -404,6 +404,9 @@ class Core:
         for f in offer['files']:
             self._report('received', result, f['name'], f['size'], f.get('sha256'), peer, detail)
 
+    def _held_peer(self, held):
+        return held.get('peer') or self._peer_facts('', '', held.get('from_alias'))
+
     def _drop_session(self, result, detail):
         """The accepted incoming transfer ends before every file arrived: the files still missing are recorded."""
         s, self.session = self.session, None
@@ -628,11 +631,11 @@ class Core:
             if held is None:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
             if note.get('result') == 'virus':
-                self._report('received', 'virus', held['name'], held['size'], held.get('sha256'), held['peer'],
+                self._report('received', 'virus', held['name'], held['size'], held.get('sha256'), self._held_peer(held),
                              'Drive found a virus and deleted it')
             else:
                 link = note.get('drive_link') if isinstance(note.get('drive_link'), str) else ''
-                self._report('received', 'accepted', held['name'], held['size'], held.get('sha256'), held['peer'],
+                self._report('received', 'accepted', held['name'], held['size'], held.get('sha256'), self._held_peer(held),
                              drive={'drive_path': note.get('drive_path') if isinstance(note.get('drive_path'), str)
                                     else '', 'drive_link': link if link.startswith('https://') else ''})
         return {'id': hid, 'saved': True}
@@ -646,7 +649,7 @@ class Core:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
             self.save_failed[hid] = {'id': hid, 'name': held['name'], 'reason': _text(reason, 200),
                                      'time': int(self.wall()), 'kept': self.clock()}
-            self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+            self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), self._held_peer(held),
                          'not saved in Drive: ' + _text(reason, 150))
         return {'id': hid, 'failed': True}
 
@@ -669,7 +672,7 @@ class Core:
             self.offer = None
             self._drop_session('cancelled', 'signed out')
             for held in self.held.values():
-                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), self._held_peer(held),
                              'signed out before it was saved in Drive')
             self.held.clear()
             self.save_failed.clear()
@@ -689,7 +692,7 @@ class Core:
                 self._drop_session('failed', 'the sender stopped sending')
             for hid in [h for h, v in self.held.items() if now - v['kept'] > HELD_SECONDS]:
                 held = self.held.pop(hid)
-                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), self._held_peer(held),
                              f'not saved in Drive within {HELD_SECONDS // 60} minutes')
             for hid in [h for h, v in self.save_failed.items() if now - v['kept'] > HELD_SECONDS]:
                 del self.save_failed[hid]

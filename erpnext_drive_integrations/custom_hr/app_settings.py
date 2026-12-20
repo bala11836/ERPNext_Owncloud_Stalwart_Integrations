@@ -426,24 +426,14 @@ def resolve_leniently(stored=None):
     return values, bad
 
 
-def never_looser(stored):
-    """P311 (patch `decision_windows_never_looser`): the kinds whose hours must come down to the site's stored
-    `decision_resend_hours` (the one window of every signed decision before P311), as {key: hours}; only a kind whose
-    stored or default hours are more. Nothing when no value is stored (a fresh site) or it is not a whole number."""
-    try:
-        live = int(str(stored.get('decision_resend_hours')).strip())
-    except (TypeError, ValueError):
-        return {}
-    changes = {}
-    for kind, default, _, _ in DECISION_WINDOWS:
-        key = 'decision_resend_hours_' + kind
-        try:
-            hours = int(str(stored[key]).strip()) if stored.get(key) not in (None, '') else default
-        except (TypeError, ValueError):
-            hours = default
-        if hours > live:
-            changes[key] = live
-    return changes
+def never_looser(values):
+    """P311 (patch `decision_windows_never_looser`): the kinds whose hours must come down to the site's
+    `decision_resend_hours` (the one window of every signed decision before P311), as {key: hours}. `values` are the
+    settings as the site enforces them (`values()`: out of range = the default, held = the version's value), so a bad
+    stored value never reaches a kind, and a fresh site (24 hours) changes nothing. Only ever lowers."""
+    live = values['decision_resend_hours']
+    keys = ['decision_resend_hours_' + kind for kind, _, _, _ in DECISION_WINDOWS]
+    return {key: live for key in keys if values[key] > live}
 
 
 def held_back(values, newest):

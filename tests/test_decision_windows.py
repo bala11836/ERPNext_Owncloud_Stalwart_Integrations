@@ -202,26 +202,67 @@ class TheSettings(unittest.TestCase):
 
     def test_an_upgrade_never_loosens_the_window_a_site_had_P311_patch(self):
         five = ['decision_resend_hours_' + k for k in ('attendance', 'team_marks', 'leave', 'tasks', 'machinery_hours')]
-        self.assertEqual(a.never_looser({'decision_resend_hours': 6}), {k: 6 for k in five})
-        self.assertEqual(a.never_looser({'decision_resend_hours': '6'}), {k: 6 for k in five}, 'stored as text')
-        self.assertEqual(a.never_looser({'decision_resend_hours': 48}), {})
-        self.assertEqual(a.never_looser({'decision_resend_hours': 24}), {})
-        self.assertEqual(a.never_looser({}), {}, 'a fresh site: nothing')
-        self.assertEqual(a.never_looser({'decision_resend_hours': ''}), {})
+
+        def looser(stored):  # as the patch reads them: the values the site enforces
+            return a.never_looser(a.resolve_leniently(stored)[0])
+        self.assertEqual(looser({'decision_resend_hours': 6}), {k: 6 for k in five})
+        self.assertEqual(looser({'decision_resend_hours': '6'}), {k: 6 for k in five}, 'stored as text')
+        self.assertEqual(looser({'decision_resend_hours': 48}), {})
+        self.assertEqual(looser({'decision_resend_hours': 24}), {})
+        self.assertEqual(looser({}), {}, 'a fresh site: nothing')
+        self.assertEqual(looser({'decision_resend_hours': ''}), {})
+        # Out of range (1-72): the site ran on 24, so nothing; never 0 or -3 into the kinds.
+        self.assertEqual(looser({'decision_resend_hours': 0}), {})
+        self.assertEqual(looser({'decision_resend_hours': -3}), {})
         # Idempotent: after the patch wrote them, nothing more.
-        self.assertEqual(a.never_looser({'decision_resend_hours': 6, **{k: 6 for k in five}}), {})
+        self.assertEqual(looser({'decision_resend_hours': 6, **{k: 6 for k in five}}), {})
         # Only ever lowers: a kind the owner set lower already stays; money kinds come down too below their 4 hours.
-        self.assertNotIn(five[0], a.never_looser({'decision_resend_hours': 6, five[0]: 2}))
-        low = a.never_looser({'decision_resend_hours': 2})
+        self.assertNotIn(five[0], looser({'decision_resend_hours': 6, five[0]: 2}))
+        low = looser({'decision_resend_hours': 2})
         self.assertEqual(low['decision_resend_hours_purchases'], 2)
         self.assertNotIn('decision_resend_hours_payments', low)
         self.assertTrue(all(v <= 2 for v in low.values()))
         patches = (APP / 'patches.txt').read_text(encoding='utf-8')
         post = patches[patches.index('[post_model_sync]'):]
         self.assertIn('erpnext_drive_integrations.custom_hr.patches.decision_windows_never_looser', post)
-        patch = (APP / 'custom_hr/patches/decision_windows_never_looser.py').read_text(encoding='utf-8')
-        self.assertIn('never_looser(stored)', patch)
-        self.assertIn('record_version(', patch)
+
+    def _run_patch(self, stored, newest=None):
+        """The patch's own execute(), with the stored settings and the newest version given; answers (writes, the
+        version sources recorded, the error-log titles)."""
+        import importlib
+        import types
+        from unittest import mock
+        writes, logs = {}, []
+        frappe = types.ModuleType('frappe')
+        frappe.db = types.SimpleNamespace(set_single_value=lambda doctype, key, v: writes.__setitem__(key, v))
+        frappe.log_error = lambda title=None, message=None: logs.append((title, message))
+        record = mock.Mock(return_value=1)
+        name = 'erpnext_drive_integrations.custom_hr.patches.decision_windows_never_looser'
+        with mock.patch.dict(sys.modules, {'frappe': frappe}), \
+                mock.patch.object(a, '_stored', return_value=(dict(stored), [])), \
+                mock.patch.object(a, 'newest_record', return_value=newest), \
+                mock.patch.object(a, 'record_version', record):
+            sys.modules.pop(name, None)
+            importlib.import_module(name).execute()
+            sys.modules.pop(name, None)
+        return writes, [c.args[0] for c in record.call_args_list], logs
+
+    def test_the_never_looser_patch_itself_P311(self):
+        five = ['decision_resend_hours_' + k for k in ('attendance', 'team_marks', 'leave', 'tasks', 'machinery_hours')]
+        writes, versions, logs = self._run_patch({'decision_resend_hours': 6})
+        self.assertEqual(writes, {k: 6 for k in five})
+        self.assertEqual(len(versions), 1)
+        self.assertEqual(logs, [])
+        for bad in (0, -3, 'x'):  # out of range: the site enforced 24, so no change at all
+            self.assertEqual(self._run_patch({'decision_resend_hours': bad}), ({}, [], []), bad)
+        self.assertEqual(self._run_patch({}), ({}, [], []), 'a fresh site')
+        # A held value (the database says 72, the newest version 6): the version's 6 is what the site enforces.
+        held = {'app': {'decision_resend_hours': 6}}
+        writes, versions, logs = self._run_patch({'decision_resend_hours': 72}, held)
+        self.assertEqual(writes, {k: 6 for k in five}, 'lowered to the enforced value, never left at 24')
+        self.assertEqual(versions, [], 'held owner-only values are never saved as a new version')
+        self.assertEqual(len(logs), 1)
+        self.assertIn('decision_resend_hours', logs[0][1])
 
     def test_the_window_is_read_from_the_setting(self):
         now = datetime.datetime(2026, 12, 2, 15, 1)  # 4 hours and a minute after the fingerprint

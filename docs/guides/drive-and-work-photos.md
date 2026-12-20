@@ -41,6 +41,11 @@ app (progress, hindrance, incident) are kept in each project's Drive space, reac
 **Files.** People work in Drive inside the Desk. Drive's own search is at the top of its left pane. Office files
 open in the editor; a click in the editor closes Drive's open file menu.
 
+**Recent files** (P268): under the left pane's entries, **Recent** lists the ten files that changed last, newest
+first, each with its name and time (the hour today, else the day). A click opens the file: on a thin client in a new
+file tab of the Desk, on a PC in a new browser tab. With none yet it says "No recent files yet."; if Drive cannot be
+asked, "Recent files could not be loaded." (reopen Drive).
+
 **A site photo:**
 1. A site person takes a photo in the phone app and picks the site and the kind (Progress, Hindrance, Incident,
    Other).
@@ -88,6 +93,17 @@ open in the editor; a click in the editor closes Drive's open file menu.
   gives the person's choice back when it is wide again. No setting: the owner decided the default. Code:
   `integrations/drive/workspace.js` ("Spaces open in Drive's table view", `viewChosen`); test
   `tests/test_desk_top_bar.py` (`test_drive_spaces_open_in_table_view_until_the_person_chooses_tiles`).
+- **Recent files in the left pane** (P268; owner, 20 December 2026: "we agreed on keeping recent files on left pane
+  of the drive. i cant find it anywhere", then "need this, add now"). The agreed texts: heading "Recent", "No recent
+  files yet.", "Recent files could not be loaded.". The list is the ten files the person can reach in Drive that
+  changed last, by whoever, from Drive's own search (`mtime`, widened from 7 days to last year until ten are found),
+  folders left out. Drive keeps no record of opens and its search has no "changed by", so "opened" is not counted
+  (as in P275's list in the editor's Open dialog, 16 December 2026). Shown wherever Drive draws its left pane, inside
+  the Desk and on its own, also on Preferences; not in Drive's file pickers, not at phone width, hidden while the pane
+  is folded. Asked again on a new page or when the person comes back, at most once a minute; a later failure keeps
+  the list already shown. A click opens Drive's link `/f/<file id>` through `window.open`, which P277 hands to the
+  Desk (file tab on a thin client, browser tab on a PC). No setting: ten, and once a minute, are fixed in the code.
+  Code: `integrations/drive/workspace.js` (block "P268"); test `tests/test_drive_recent.py`; register DRIVE-1.
 - **The sign-in page is plain white, without the upstream logo** (theme `cloud`).
 - **The owner's Drive account holds Drive's Admin role, not Space Admin; only the owner says who joins a new
   space** (owner, 28 November 2026: "I'll not sign into administration role for usual work anyway"; decision
@@ -106,7 +122,8 @@ open in the editor; a click in the editor closes Drive's open file menu.
 | Drive stack | `deployment/stacks/drive.compose.json` |
 | Native client registrations | `deployment/drive-clients.example.json`, `tools/prepare_native_drive_clients.py` |
 | Photo store | `erpnext_drive_integrations/drive_store/` (`api.py`), doctypes **Drive Project Space**, **Drive Photo** |
-| Tests | `tests/test_drive_store.py`, `tests/test_rebuild_templates.py` |
+| Recent files in the left pane (P268) | `integrations/drive/workspace.js`, block "P268" |
+| Tests | `tests/test_drive_store.py`, `tests/test_rebuild_templates.py`, `tests/test_drive_recent.py` |
 | Upstream register | DRIVE-1 to DRIVE-9 in `docs/upstream-customizations.md` |
 
 **Calls** (`erpnext_drive_integrations.drive_store.api`):
@@ -128,6 +145,7 @@ open in the editor; a click in the editor closes Drive's open file menu.
 | App token lifetime at enrolment | 720 h | — | admin, at enrolment |
 | Token renewal | when it ends within 5 days | fixed in code | — |
 | Photo size limit | 3 MB | fixed in code | — |
+| Recent files in the left pane (P268) | 10, asked again at most once a minute | fixed in code | — |
 | `CI_DRIVE_OCIS_THUMBNAILS_RESOLUTIONS` | upstream list plus `256x256` | — | the stack settings |
 
 ## 6. SOPs and related guides

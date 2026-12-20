@@ -295,6 +295,65 @@ window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pat
  return open0.apply(window,arguments);};
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();
+/* P268 (owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+   anywhere", then "need this, add now"): Drive's left pane lists "Recent": the ten files the person can reach in Drive
+   that changed last, newest first, each with its name and time. The same source as P275's list in the editor's Open
+   dialog: Drive's own search (Drive keeps no record of opens, and its search has no "changed by"). Inside the Desk and
+   on its own, wherever Drive draws its left pane (also the copy of the pane on Preferences); not in the file pickers
+   (`embed=true`: the Open dialog has P275's list). Texts (the owner's table): heading "Recent"; none yet: "No recent
+   files yet."; the search fails before any list was shown: "Recent files could not be loaded." A click opens the file
+   as Drive's own link /f/<file id> in a new window, through window.open, which P277 hands to the Desk: on a thin
+   client a new file tab, on a PC a new browser tab. Asked again on a new page or when the person comes back, at most
+   once a minute. */
+(()=>{'use strict';if(window.__ufDriveRecent)return;window.__ufDriveRecent=true;
+if(new URLSearchParams(location.search).get('embed')==='true')return;
+const ASKED={'X-Requested-With':'XMLHttpRequest'},MAX=10,AGAIN=60000,WINDOWS=['last 7 days','last 30 days','this year','last year'],OC='http://owncloud.org/ns';
+const token=()=>{try{for(const s of[localStorage,sessionStorage]){const k=Object.keys(s).find(x=>x.startsWith('oc_oAuth.user:'));if(k){const u=JSON.parse(s.getItem(k)||'null');return u?.access_token&&!(u.expires_at&&u.expires_at*1000<Date.now()+5000)?u.access_token:'';}}}catch(_){}return '';};
+/* null when Drive could not be asked at all (no sign-in after 10 s, or refused); a later window that fails keeps what the earlier ones found */
+async function recent(){let t=token();for(let i=0;!t&&i<10;i++){await new Promise(ok=>setTimeout(ok,1000));t=token();}if(!t)return null;const found=new Map();let asked=0;
+ for(const w of WINDOWS){const body='<?xml version="1.0"?><oc:search-files xmlns:oc="'+OC+'" xmlns:d="DAV:"><d:prop><oc:fileid/><oc:name/><d:getlastmodified/><d:resourcetype/></d:prop><oc:search><oc:pattern>mtime:"'+w+'"</oc:pattern><oc:limit>500</oc:limit></oc:search></oc:search-files>';
+  const r=await fetch('/remote.php/dav/spaces/',{method:'REPORT',headers:{...ASKED,Authorization:'Bearer '+t,'Content-Type':'application/xml'},body});if(!r.ok)break;asked++;
+  const xml=new DOMParser().parseFromString(await r.text(),'application/xml');
+  for(const res of xml.getElementsByTagNameNS('DAV:','response')){const v=(ns,n)=>res.getElementsByTagNameNS(ns,n)[0]?.textContent||'';
+   if(res.getElementsByTagNameNS('DAV:','collection').length)continue;const id=v(OC,'fileid'),name=v(OC,'name'),when=Date.parse(v('DAV:','getlastmodified'))||0;
+   let where=name;try{where=decodeURIComponent(v('DAV:','href').replace(/^\/remote\.php\/dav\/spaces\/[^/]+\//,''));}catch(_){}
+   if(id&&name)found.set(id,{id,name,when,where});}
+  if(found.size>=MAX)break;}
+ if(!asked)return null;
+ return [...found.values()].sort((a,b)=>b.when-a.when).slice(0,MAX);}
+/* the time beside a name: today the hour, this year the day and month, else also the year */
+const stamp=when=>{if(!when)return '';const d=new Date(when),now=new Date();
+ if(d.toDateString()===now.toDateString())return d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+ return d.toLocaleDateString('en-GB',d.getFullYear()===now.getFullYear()?{day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});};
+const css=document.createElement('style');css.id='uf-drive-recent-style';
+css.textContent='.uf-drive-recent{margin:8px 0;padding:0 8px;min-height:0;overflow-y:auto;flex:0 1 auto}.uf-drive-recent h3{margin:4px 8px 6px;font-size:13px;font-weight:600;color:var(--oc-color-text-muted,#5f6368)}'+
+ '.uf-drive-recent p{margin:0 8px;font-size:13px;color:var(--oc-color-text-muted,#5f6368)}.uf-drive-recent ul{list-style:none;margin:0;padding:0}'+
+ '.uf-drive-recent button{display:flex;gap:8px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:5px 8px;border-radius:5px;font:inherit;font-size:13px;color:var(--oc-color-text-default,inherit);cursor:pointer}'+
+ '.uf-drive-recent .uf-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.uf-drive-recent .uf-when{flex:0 0 auto;font-size:12px;color:var(--oc-color-text-muted,#5f6368)}'+
+ '.uf-drive-recent button:hover,.uf-drive-recent button:focus-visible{background:var(--oc-color-background-hover,#e8eaed);outline:none}'+
+ '.oc-app-navigation-collapsed .uf-drive-recent{display:none}';
+const open=f=>{const w=window.open(location.origin+'/f/'+encodeURIComponent(f.id),'_blank');if(w)try{w.opener=null;}catch(_){}};
+let list=null,failed=false,loading=false,fetched=0,seen='',round=0;const mine=new WeakMap();
+const load=()=>{if(loading)return;loading=true;recent().then(files=>{if(files){list=files;failed=false;}else if(!list)failed=true;}).catch(()=>{if(!list)failed=true;}).finally(()=>{loading=false;fetched=Date.now();round++;place();});};
+const draw=box=>{box.replaceChildren();const h=document.createElement('h3');h.textContent='Recent';box.append(h);
+ if(failed){const p=document.createElement('p');p.textContent='Recent files could not be loaded.';box.append(p);return;}
+ if(!list.length){const p=document.createElement('p');p.textContent='No recent files yet.';box.append(p);return;}
+ const ul=document.createElement('ul');
+ for(const f of list){const li=document.createElement('li'),b=document.createElement('button'),n=document.createElement('span'),t=document.createElement('span');
+  b.type='button';b.title=f.where;n.className='uf-name';n.textContent=f.name;t.className='uf-when';t.textContent=stamp(f.when);b.append(n,t);
+  b.addEventListener('click',()=>open(f));li.append(b);ul.append(li);}
+ box.append(ul);};
+const place=()=>{const navs=[...document.querySelectorAll('#web-nav-sidebar .oc-sidebar-nav')];if(!navs.length)return;
+ /* a new page, or back to this window: ask again once a minute at most */
+ const now=location.pathname+location.search+'|'+document.visibilityState;if(now!==seen){seen=now;if(document.visibilityState==='visible'&&(!fetched||Date.now()-fetched>AGAIN))load();}
+ if(!list&&!failed)return;if(!css.isConnected)(document.head||document.documentElement).append(css);
+ /* a copy of our list without its clicks (the Preferences copy of the pane is made from the pane's markup) is replaced */
+ for(const old of document.querySelectorAll('.uf-drive-recent'))if(!mine.has(old))old.remove();
+ for(const nav of navs){let box=nav.nextElementSibling;if(!box||!mine.has(box)){box=document.createElement('section');box.className='uf-drive-recent';mine.set(box,-1);nav.after(box);}
+  if(mine.get(box)!==round){draw(box);mine.set(box,round);}}};
+let busy=false;new MutationObserver(()=>{if(!busy){busy=true;requestAnimationFrame(()=>{busy=false;place();});}}).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('visibilitychange',place);place();
+})();
 /* P275 (owner, 16 December 2026, "agreed, go"): the Open dialog over the editor (Drive's "Open" in the file menu, its
    modal `.open-with-app-modal` holding Drive's file list in embed mode) covers about 75% of the screen (87% of its
    width and height); Esc closes it as Cancel does (Cancel stays); its left pane lists "Files changed recently": the

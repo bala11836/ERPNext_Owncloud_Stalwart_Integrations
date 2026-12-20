@@ -244,8 +244,8 @@ keys, is the thin client's.
 **On a PC** (any other browser): no tab row, no ▦ tiles, no new text. Each file Drive opens from its page in the
 Desk goes to a new browser tab, at Drive's own address for that file; Drive's page in the Desk stays where it was,
 and the browser's own tabs do the switching. Alt+PageUp / Alt+PageDown do nothing in the Desk. A file Drive asks to
-open in a new window (the editor's Open dialog, its "Files changed recently", a link) opens in a new browser tab, as
-before P277. If the browser blocks the new tab anyway, the file opens in Drive's page in the Desk, as before P277.
+open in a new window (the editor's Open dialog, its "Files changed recently", Drive's "Recent" list in its left pane
+(P268), a link) opens in a new browser tab, as before P277. If the browser blocks the new tab anyway, the file opens in Drive's page in the Desk, as before P277.
 How: when Drive's page says it is ready, the Desk tells it once "new-tabs"; Drive then opens the new tab itself, in
 the router's check that runs on the person's click, so a pop-up blocker lets it through (a tab opened by the Desk
 after a round of messages could be blocked). Nothing waits: Drive asks the Desk nothing.
@@ -271,7 +271,8 @@ Screen readers also hear two labels that are not shown: "Open files" (the ▦ ta
 
 **Workflow:**
 1. The person opens a file in Drive as before. It opens in Drive's page; no tab row.
-2. From inside that file (the editor's Open dialog and its "Files changed recently", P275, or any other way Drive
+2. From inside that file (the editor's Open dialog and its "Files changed recently", P275, Drive's "Recent" list in its
+   left pane, P268, or any other way Drive
    opens a file, also where Drive would open it in a new browser window) they open a second file. It opens in a page
    of its own (a file asked for by Drive's link `/f/<id>` gets its tab once Drive has opened it and its name is
    known); the first stays open, with its editor alive. The tab row appears under the

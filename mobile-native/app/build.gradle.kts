@@ -27,8 +27,12 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
 // gradle/robolectric-jars.sha256 (the hashes Maven Central publishes). With erpRobolectricJars=<folder> in the machine's own
 // gradle.properties the screen tests run offline from that folder and stop when a jar is missing or its hash differs.
 // Not set: Robolectric downloads them itself, as before.
-val robolectricJars: String = providers.gradleProperty("erpRobolectricJars").getOrElse("")
 val robolectricPins = rootProject.file("gradle/robolectric-jars.sha256")
+// One subfolder per pin set (named by the SHA-256 of the pin file, line ends ignored), filled by the machines'
+// place-robolectric-jars.sh, so branches on different Robolectric versions never block each other.
+val robolectricJars: String = providers.gradleProperty("erpRobolectricJars").getOrElse("").let { base ->
+    if (base.isEmpty()) "" else "$base/" + MessageDigest.getInstance("SHA-256").digest(robolectricPins.readText().replace("\r", "").toByteArray()).joinToString("") { "%02x".format(it) }
+}
 
 // b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
@@ -306,7 +310,7 @@ android {
                         pinned.forEach { line ->
                             val (want, name) = line.split(Regex("\\s+"), limit = 2)
                             val jar = File(robolectricJars, name)
-                            check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars)" }
+                            check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars; place-robolectric-jars.sh fills it)" }
                             // Streamed: the jars are 100-200 MB each.
                             val digest = MessageDigest.getInstance("SHA-256")
                             jar.inputStream().buffered().use { input ->

@@ -382,6 +382,10 @@ object SignIn {
         // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
         // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
         "a3beb9083b9d",
+        // 17 Dec 2026, 18 Dec 2026: P284 (additive) 4eb884e227ec, and P288 db4e6b1afd16 on the owner's main 28cdbc4b, with the site entry and exit
+        // times (`fence_event`, `fence_claim`, `fence_day`; core FenceTimes.CONTRACTS); 19 Dec 2026: 8ae66ec98b64, P288 on the owner's
+        // main b75b0c49 (#361, #393), both sides kept, nothing of P288 changed.
+        "db4e6b1afd16", "8ae66ec98b64",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
@@ -395,6 +399,29 @@ object SignIn {
         "0a9857c26983",
         // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
         "fd05fb30087d",
+        // 19 Dec 2026 (additive): d594da4ad1f9, P290 merged with the owner's main 78d6080f (not merged):
+        // `face_registrations_list` (HR's list of new face registrations, core NewFaces) and `face_registration_decide`
+        // without "check in first" for a first registration while the deciding project manager has no confirmed face;
+        // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
+        "d594da4ad1f9",
+        // 19 Dec 2026 (additive): 3e67820e6eab, P288 (#417) merged with the owner's main d24a8c70 (fd05fb30087d).
+        "3e67820e6eab",
+        // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
+        "272004e00d84",
+        // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
+        // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
+        // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
+        // 19 Dec 2026: 84283ae39460, #391 with the owner's main b75b0c49 (#361 P238, #393) merged in; additive, both sides kept.
+        // 20 Dec 2026 (additive): fc2bda881496, #391 (HR's requests) merged with the owner's main 6621fdd9; both sides kept.
+        "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
+        // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
+        "16a549d1e82a",
+        // P291 (#419), the approver's role, on #391: 0fa4b2bb04ff (18 Dec 2026); 2f58301064fe (19 Dec 2026, on #391 at e03bffd5).
+        // 20 Dec 2026 (additive): c6c9bc675119, P291 (#419) on #391 at faacd011 (the owner's main 6621fdd9); both sides kept.
+        "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
+        // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
+        "020a21ee72f5",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

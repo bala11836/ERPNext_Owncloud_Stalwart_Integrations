@@ -386,7 +386,7 @@ object NewFaces {
     const val LIST = "erpnext_drive_integrations.custom_hr.api.face_registrations_list"
 
     /** N1: the contracts with the call: P290's (17 Dec 2026, on the owner's main 462bbf62); 272004e00d84, P288 on his main b3d1db70 (20 Dec 2026). */
-    val CONTRACTS = setOf("d594da4ad1f9", "272004e00d84", "16a549d1e82a", "020a21ee72f5", "e48a71ca195e", "43c4b34fe2cb")
+    val CONTRACTS = setOf("d594da4ad1f9", "272004e00d84", "16a549d1e82a", "020a21ee72f5", "e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8")
 
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
 

@@ -333,11 +333,15 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision=None, remarks='', request_id=None):
+def review_many(names, decision=None, remarks='', request_id=None, site=None):
     """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
-    `decision` (the old form, one decision for the list, works unchanged)."""
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks),
-                            content=dict(names=data(names), decision=decision, remarks=remarks))
+    `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
+    2026): the list is of that site only; an entry of another site refuses the whole call (`mixed_sites`)."""
+    content = dict(names=data(names), decision=decision, remarks=remarks)
+    if site:
+        content['site'] = site  # only when sent: an older app's request is the same as before
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, site),
+                            content=content)
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call

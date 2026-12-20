@@ -172,6 +172,9 @@ class ServerInbox(
     fun sheet(site: String): SheetReview.Read = reader.call(SheetReview.APPROVALS, mapOf("site" to site), UUID.randomUUID().toString())
         .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }, Zones.zonesServer(read(ServerAttendance.BOOTSTRAP)?.get("contract"))) }
 
+    /** P315: the one-step sheet only for a server that takes it (its contract); unreadable: not offered. */
+    fun sheetServed(): Boolean = SheetReview.served(read(ServerAttendance.BOOTSTRAP)?.get("contract"))
+
     /** b72: the whole sheet in one call (`review_many`), and the top refusal's `code` when the server gave one. */
     fun reviewMany(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "Approve a sheet", SheetReview.METHOD, args) to codes.take(id)
@@ -284,6 +287,8 @@ fun ServerInboxScreen(
     var readFor by remember { mutableStateOf<InboxJump?>(null, referentialEqualityPolicy()) }
     // Goes up with every reading: the list read for an equal tap is equal to the last one, so it is no key by itself.
     var readings by remember { mutableIntStateOf(0) }
+    // P315: the server takes the one-step sheet (read with the list).
+    var sheetServed by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         reading = true
         val after = tap
@@ -321,6 +326,8 @@ fun ServerInboxScreen(
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
         // b120: from the kept copy (no connection) the bar keeps its last number, drawn "as last read".
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null }, noConnection = copied != null)
+        // P315: offered only by a server that takes the one-step sheet; an older one keeps each entry's own page.
+        if (copied == null) sheetServed = withContext(Dispatchers.IO) { server.sheetServed() }
         loaded = true
         reading = false
         // b34: what the computer sent and the other approvals' details are not read for a kept copy: not known now.
@@ -478,7 +485,7 @@ fun ServerInboxScreen(
                 }
             }
             // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
-            if (loaded && listAsOf == null && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a site's attendance", { sheet = true })
+            if (loaded && listAsOf == null && sheetServed && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a site's attendance", { sheet = true })
             // b120: not without a connection (the kept copy, or the list as last read): the line on top says it already.
             if (loaded && items != null && pending == null && listAsOf == null && !stale) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {

@@ -162,7 +162,7 @@ class ServerInboxTest {
                 "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
                 else -> Reply.Answer(404)
             }
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites) + listOfNotNull(bootContract?.let { "contract" to it }))
             // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
             com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
                 "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
@@ -313,6 +313,10 @@ class ServerInboxTest {
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+
+    /** P315: the contract the bootstrap answers with (none: not sent). */
+    @Volatile
+    private var bootContract: String? = null
 
     /** b125 (R9): a row returned before 1 December carries its state word, never "Needs fix"; the calm foot says nothing else waits, and reads again. */
     @Test
@@ -535,6 +539,7 @@ class ServerInboxTest {
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
     @Test
     fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
+        bootContract = "43c4b34fe2cb"
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -547,6 +552,17 @@ class ServerInboxTest {
         shown("Worker Two")
         assertTrue(read.any { it.method == Approvals.ENTRY && it.args["name"] == "FAE-2" })
         assertEquals(0, sent.size)
+    }
+
+    /** P315 (the owner's agent, 20 Dec 2026): a server before the one-step sheet, or one not read: each entry on its own page. */
+    @Test
+    fun p315_noOneStepSheetFromAnOlderServer() {
+        bootContract = "020a21ee72f5"
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to approve")
+        absent("Approve a site's attendance")
     }
 
     /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a site's attendance". */

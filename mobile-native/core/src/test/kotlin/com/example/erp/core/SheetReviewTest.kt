@@ -43,13 +43,26 @@ class SheetReviewTest {
     @Test
     fun s3_theCallNamesEachEntryWithItsRevisionAndItsOwnDecision() {
         val mine = SheetReview.mine(rows)
-        val args = SheetReview.args(listOf(mine[0] to Verdict.APPROVE, mine[1] to Verdict.REJECT), "req-0000000000000001")
+        val args = SheetReview.args(listOf(mine[0] to Verdict.APPROVE, mine[1] to Verdict.REJECT), "req-0000000000000001", "SITE-A")
         assertEquals("""[{"name":"A","revision":2,"decision":"Approve"},{"name":"B","revision":5,"decision":"Reject"}]""", args["names"])
         assertTrue("SD11: the revision shown is in the signed body", "\\\"revision\\\":2" in SignedDecision.body(args))
         // P315: no decision at the top, so an older server refuses the whole call and can never approve a rejected one.
         assertFalse("decision" in args)
         assertEquals("req-0000000000000001", args["request_id"])
         assertFalse("remarks" in args)
+        // The site: the server refuses the whole list when an entry is of another site.
+        assertEquals("SITE-A", args["site"])
+        assertTrue("\"site\":\"SITE-A\"" in SignedDecision.body(args))
+    }
+
+    @Test
+    fun theOneStepSheetIsOfferedOnlyByAServerThatTakesIt() {
+        assertTrue(SheetReview.served("43c4b34fe2cb"))
+        assertTrue("an unknown, newer server is tried", SheetReview.served("ffffffffffff"))
+        assertFalse("the owner's main before P315", SheetReview.served("020a21ee72f5"))
+        assertFalse(SheetReview.served("16a549d1e82a"))
+        assertFalse("not read: not offered", SheetReview.served(null))
+        for (c in SheetReview.CONTRACTS) assertTrue(c in SignIn.KNOWN_CONTRACTS)
     }
 
     @Test
@@ -73,7 +86,8 @@ class SheetReviewTest {
         assertEquals("Done: 1 rejected.", SheetReview.summary(mixed.drop(1)))
         // Review (1e3313e56): the line follows the state the server answers, not the decision sent.
         val other = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved")), listOf("A" to Verdict.REJECT)).single()
-        assertEquals(SheetReview.Result("A", false, SheetReview.NOT_TOLD, told = false, verdict = Verdict.REJECT), other)
+        assertEquals(SheetReview.Result("A", false, SheetReview.NOT_TOLD_REJECTED, told = false, verdict = Verdict.REJECT), other)
+        assertEquals(SheetReview.NOT_TOLD_REJECTED, SheetReview.results(null, listOf("A" to Verdict.REJECT)).single().sentence)
         assertEquals(SheetReview.NOT_TOLD, SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done")), a).single().sentence)
         assertEquals("1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", SheetReview.summary(listOf(other)))
     }
@@ -115,8 +129,8 @@ class SheetReviewTest {
         assertEquals(listOf(true, true), odd.map { it.told })
         // P315: someone else decided it first: who and when, from the server's fields.
         val first = mapOf("name" to "A", "ok" to false, "code" to "changed", "decided_by" to "x@example.invalid", "decided_by_name" to "Worker Lead", "decided_at" to "2026-12-01 09:05:00")
-        assertEquals("Already decided by Worker Lead on ${Format.dayTime(java.time.LocalDateTime.of(2026, 12, 1, 9, 5))}. Nothing was sent for this worker.", SheetReview.results(listOf(first), a).single().sentence)
-        assertEquals("Already decided by Worker Lead. Nothing was sent for this worker.", SheetReview.results(listOf(first - "decided_at"), a).single().sentence)
+        assertEquals("Already decided by Worker Lead on ${Format.dayTime(java.time.LocalDateTime.of(2026, 12, 1, 9, 5))}. Nothing was changed for this worker.", SheetReview.results(listOf(first), a).single().sentence)
+        assertEquals("Already decided by Worker Lead. Nothing was changed for this worker.", SheetReview.results(listOf(first - "decided_at"), a).single().sentence)
         // Without a name: the plain changed words, never a login.
         assertEquals("This changed after you opened it. Nothing was decided. Look at it again.", SheetReview.results(listOf(first - "decided_by_name"), a).single().sentence)
     }
@@ -132,6 +146,15 @@ class SheetReviewTest {
         val top = SheetReview.whole(SaveResult(Outcome.REFUSED, "Select between 1 and 200 records.", trace()), "selection_size")
         assertFalse(top.done || top.keepId)
         assertEquals(OtherApprovals.CHECK_IN_FIRST, SheetReview.whole(SaveResult(Outcome.REFUSED, "x", trace()), "no_check_in").sentence)
+        // Workers of another site in the list: refused whole, in our words.
+        val mixed = SheetReview.whole(SaveResult(Outcome.REFUSED, "x", trace()), "mixed_sites")
+        assertEquals(SheetReview.MIXED_SITES, mixed.sentence)
+        assertFalse(mixed.done || mixed.keepId)
+        assertTrue(mixed.reread)
+        // Worded from what was sent: rejections only never read as approved.
+        val saved = SaveResult(Outcome.SAVED, "ok", trace())
+        assertEquals(Approvals.REJECTED, SheetReview.whole(saved, null, rejectOnly = true).sentence)
+        assertEquals("Approved.", SheetReview.whole(saved, null).sentence)
     }
 
     @Test

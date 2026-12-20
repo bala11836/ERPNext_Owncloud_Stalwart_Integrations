@@ -47,7 +47,7 @@ class HrWritesTest {
         assertFalse(HrWrites.server(null))
         assertFalse("the owner's main before #383", HrWrites.server("215c6c8cbc7d"))
         // #383's server carries all of the owner's main: leave, seq, zones and the admin's jobs; so does P299's on it.
-        for (pr383 in listOf("ca1b57b0b8a3", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "fedeecfdd66f", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "e48a71ca195e", "43c4b34fe2cb")) {
+        for (pr383 in listOf("ca1b57b0b8a3", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "fedeecfdd66f", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8")) {
             assertTrue(HrWrites.server(pr383) && pr383 in SignIn.KNOWN_CONTRACTS)
             assertTrue(BoundaryWalk.takesSeq(pr383) && pr383 in BoundaryWalk.SEQ_CONTRACTS)
             assertTrue(Zones.zonesServer(pr383) && pr383 in Zones.ZONE_CONTRACTS)

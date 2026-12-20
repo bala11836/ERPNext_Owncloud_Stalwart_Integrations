@@ -463,6 +463,34 @@ class DecisionCodes(Base):
         self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'refused', 'not_approver'), result)
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
 
+    def test_a_list_with_an_entry_of_another_site_is_refused_whole_and_changes_nothing(self):
+        # The owner's agent, 20 Dec 2026: with `site`, one site per call is checked on the server too.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1')
+        self.entry('FAE-2')['site'] = 'SITE-2'
+        call = lambda: s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Reject'},
+                                      {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual(self.code(call), 'mixed_sites')
+        self.assertEqual([self.entries[n]['state'] for n in ('FAE-1', 'FAE-2')], ['Submitted', 'Submitted'])
+        self.assertEqual(self.saved_entries, [])
+        self.assertEqual(self.exceptions, {}, 'no rejection opened anything')
+        # The right site, or no site (an older app): decided as before.
+        self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')], ['done'])
+        self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}])], ['done'])
+
+    def test_a_check_out_away_from_the_site_never_reaches_a_batch(self):
+        # Pins P315 (review): a check-out away sets hr_confirmation_required, which review_entry refuses in a batch
+        # (HR or the admin decide it, through hr_confirm); nothing of the entry changes.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', checkout_outside_fence=1, hr_confirmation_required=1)
+        for decision in ('Approve', 'Reject'):
+            result, = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': decision}])
+            self.assertEqual((result['ok'], result['code']), (False, 'not_allowed'), result)
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+        self.assertEqual(self.saved_entries, [])
+
     def test_a_changed_entry_names_who_decided_it(self):
         s = self.m.service
         self.frappe.session.user = 'pm@x'

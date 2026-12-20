@@ -425,6 +425,8 @@ object SignIn {
         // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
         // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
         "e48a71ca195e", "43c4b34fe2cb",
+        // 0d1b73eaf3e8, P315 with `site` on `review_many` (mixed_sites), on his main 08b55513.
+        "0d1b73eaf3e8",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

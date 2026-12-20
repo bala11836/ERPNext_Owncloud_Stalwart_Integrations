@@ -237,7 +237,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   Field Face Change, Field Face Reregistration, Blocked Face, Field Attendance Exception, App Request.
 - **Calls:** own attendance `self_check_in`, `self_correct`, `self_check_out`, `my_attendance`; team `team`,
   `save_capture`, `submit`, `my_records`, `entry`, `entry_photo`; engineer `verifications`, `verify`; project manager
-  `approvals`, `review`, `review_many`; HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
+  `approvals` (P315: a `has_photo` flag per row, never the photo's path), `review`, `review_many` (P315: a decision
+  per entry, `[{name, revision, decision}]`, the old form unchanged; with the optional `site`, an entry of another site
+  refuses the whole call before any change, `mixed_sites`; an entry decided by someone else first answers `changed`
+  with `decided_by_name` from `refusal()`, which only `review_many` uses: the one-entry `review` refusal does not carry
+  it); HR `hr_confirmations`, `hr_confirm`; teams `team_request`, `team_requests`,
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`, `attendance_exception_photo` (a rejected capture's photo for the reviewer, batch
   S-D), `attendance_exception_record_day` (HR records the worked day from the key phone, only while the owner's setting

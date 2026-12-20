@@ -284,6 +284,20 @@ class SheetScreenTest {
         assertEquals(0, compose.onAllNodesWithText("Approved.").fetchSemanticsNodes().size)
     }
 
+    /** The owner's agent, 20 Dec 2026: the site goes with the list; workers of another site refuse it whole, said in words. */
+    @Test
+    fun aListWithAnotherSitesWorkerIsRefusedInWords() {
+        answers += Reply.Answer(417, "This list has workers from another site.", mapOf("code" to "mixed_sites"))
+        show()
+        approveAll()
+        waitFor(SheetReview.MIXED_SITES)
+        assertEquals("SITE-A", sent.single().args["site"])
+        none("Approved.")
+        none("Try again")
+        // In the sentence and on its button.
+        button("Read the sheet again").assertExists()
+    }
+
     @Test
     fun offlineNothingIsSentAndItSaysSo() {
         answers += Reply.NoConnection("no signal")

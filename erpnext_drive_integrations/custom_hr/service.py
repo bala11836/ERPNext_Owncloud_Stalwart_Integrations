@@ -1196,13 +1196,14 @@ def wfh_check_out(doc,data,site):
             'outside_fence':bool(outside),'hr_confirmation_required':False}
 
 
-def review_many(names,decision=None,remarks=''):
+def review_many(names,decision=None,remarks='',site=None):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
     every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own.
     P315 (owner, 20 December 2026): an entry may carry its own `decision` (`{name, revision, decision}`), which wins
-    over the call's `decision`; an entry with neither is refused on its own (`refused`, the decision rule)."""
+    over the call's `decision`; an entry with neither is refused on its own (`refused`, the decision rule). With `site`,
+    an entry of another site refuses the whole call before anything changes (`mixed_sites`); without it, as before."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1212,6 +1213,11 @@ def review_many(names,decision=None,remarks=''):
         given=item if isinstance(item,dict) else {'name':item}
         if given.get('name'):seen.setdefault(str(given['name']),(given.get('revision'),given.get('decision') or decision))
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
+    if site:
+        for name in seen:
+            row=frappe.db.get_value('Field Attendance Entry',name,['site'],as_dict=True)
+            if row and row.get('site') and row.get('site')!=site:
+                stop('This list has workers from another site. Nothing was sent. Read the sheet again.','mixed_sites')
     results=[]
     for name,(revision,chosen) in seen.items():
         frappe.db.savepoint('review_many')

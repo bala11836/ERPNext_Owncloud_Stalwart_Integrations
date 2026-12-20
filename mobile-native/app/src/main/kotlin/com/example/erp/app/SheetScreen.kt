@@ -150,12 +150,12 @@ internal fun SheetPage(
                 lastSent = decided
                 scope.launch {
                     try {
-                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id)) }
+                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id, chosen.name)) }
                         // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
                         val got = if (result.outcome == Outcome.SAVED) {
                             SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), decided.map { it.first.name to it.second }), null)
                         } else {
-                            SheetAnswer(null, SheetReview.whole(result, code))
+                            SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
                         }
                         if (got.said?.keepId != true) InboxIds.forget(key)
                         fresh = null

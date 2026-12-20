@@ -81,6 +81,18 @@ object SheetReview {
     const val NOT_GIVEN = "The company system did not give the sheet. Nothing was decided."
     const val WARNINGS_NOT_KNOWN = "Its warnings could not all be read. Open it on its own to see them."
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
+    /** The same for a worker chosen to be rejected (the owner's agent, 20 Dec 2026; waiting for the owner's word). */
+    const val NOT_TOLD_REJECTED = "No answer came for this one, so the app cannot tell whether it was rejected. Read the sheet again."
+    /** The server refused a list with workers of another site (`mixed_sites`); the owner's agent's words, waiting for the owner's. */
+    const val MIXED_SITES = "This list has workers from another site. Nothing was sent. Read the sheet again."
+
+    /** P315: servers that take a decision per entry and `site` (43c4b34fe2cb on); an unknown, newer one is tried. */
+    val CONTRACTS = setOf("43c4b34fe2cb", "0d1b73eaf3e8")
+
+    /** The one-step sheet is offered only to a server that takes it; an older one keeps each entry's own page. */
+    fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
+
+    private fun notTold(verdict: Verdict) = if (verdict == Verdict.REJECT) NOT_TOLD_REJECTED else NOT_TOLD
     const val ON_ITS_OWN = "Approve this one on its own: it is outside every zone of the site."
     const val ON_ITS_OWN_PLAIN = "Approve this one on its own."
 
@@ -180,9 +192,11 @@ object SheetReview {
     }
 
     /** S3: the call's fields: a decision per entry, none at the top (an older server then refuses it all). */
-    fun args(decided: List<Pair<Row, Verdict>>, requestId: String): Map<String, String?> = mapOf(
+    fun args(decided: List<Pair<Row, Verdict>>, requestId: String, site: String): Map<String, String?> = mapOf(
         "names" to decided.joinToString(",", "[", "]") { (r, v) -> Attendance.json(mapOf("name" to r.name, "revision" to r.revision, "decision" to v.server)) },
         "request_id" to requestId,
+        // The server refuses the whole list when an entry is of another site (`mixed_sites`).
+        "site" to site,
     )
 
     /** S4: which request ID a retry uses: one per site and exactly these entries at these revisions with these choices. */
@@ -203,7 +217,7 @@ object SheetReview {
                 code == "done" && r["ok"] != false -> if ((r["state"] as? String)?.trim() == (if (verdict == Verdict.REJECT) "Rejected" else "Approved")) {
                     Result(name, true, if (verdict == Verdict.REJECT) "Rejected." else "Approved.", verdict = verdict)
                 } else {
-                    Result(name, false, NOT_TOLD, told = false, verdict = verdict)
+                    Result(name, false, notTold(verdict), told = false, verdict = verdict)
                 }
                 // S13 (P215): left out of the batch on purpose; its own page approves it.
                 code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
@@ -212,14 +226,14 @@ object SheetReview {
                 else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String, verdict), verdict = verdict)
             }
         }
-        return sent.map { (name, verdict) -> told[name] ?: Result(name, false, NOT_TOLD, told = false, verdict = verdict) }
+        return sent.map { (name, verdict) -> told[name] ?: Result(name, false, notTold(verdict), told = false, verdict = verdict) }
     }
 
     /** P315: someone else decided it first; who (`decided_by_name`) and, when it can be read, when. */
     private fun decidedBy(r: Map<*, *>): String? {
         val by = (r["decided_by_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val at = Attendance.time(r["decided_at"] as? String)?.let { " on ${Format.dayTime(it)}" }.orEmpty()
-        return "Already decided by ${Inbox.short(by)}$at. Nothing was sent for this worker."
+        return "Already decided by ${Inbox.short(by)}$at. Nothing was changed for this worker."
     }
 
     private val NO_TRACE = Trace("", "", 0, emptyList())
@@ -259,5 +273,9 @@ object SheetReview {
     }
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */
-    fun whole(result: SaveResult, code: String?): Said = Approvals.said(Verdict.APPROVE, result, code)
+    fun whole(result: SaveResult, code: String?, rejectOnly: Boolean = false): Said = when {
+        code == "mixed_sites" && !result.kept -> Said(MIXED_SITES, false, reread = true)
+        // Worded from what was sent: a list of rejections only never reads as approved.
+        else -> Approvals.said(if (rejectOnly) Verdict.REJECT else Verdict.APPROVE, result, code)
+    }
 }

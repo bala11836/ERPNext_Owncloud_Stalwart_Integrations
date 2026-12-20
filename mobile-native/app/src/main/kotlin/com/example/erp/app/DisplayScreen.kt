@@ -52,7 +52,7 @@ fun DisplayScreen(
             }
             Panel {
                 Text("Text size", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                Text("Makes the words in this app bigger. Other apps stay as they are.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                Text("Changes the size of words in this app only.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 Column(Modifier.selectableGroup()) {
                     for (size in TextSize.entries) Choice(size.label, chosen = size == textSize, onClick = { onTextSize(size) })
                 }

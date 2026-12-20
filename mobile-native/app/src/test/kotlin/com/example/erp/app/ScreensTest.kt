@@ -72,21 +72,27 @@ class ScreensTest {
     // A test build starts from the stand-in server's settings, as on the phone.
     private var signOuts = 0
 
+    /** P317: what Display handed on to be kept, in order; and the font scale the screens were last drawn with. */
+    private val keptSizes = mutableListOf<TextSize>()
+    private var drawnScale = 0f
+
     // The phone's own Back, as the frame hears it (walk R8).
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
     private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
 
-    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null) {
+    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null, startSize: TextSize = TextSize.PHONE) {
         val tracer = Tracer()
         if (withTraces) TestParts.sampleTraces(tracer)
         compose.setContent {
             var traces by androidx.compose.runtime.remember { mutableStateOf(tracer.all()) }
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
             var forced by androidx.compose.runtime.remember { mutableStateOf(false) }
+            var textSize by androidx.compose.runtime.remember { mutableStateOf(startSize) }
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-            ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
+            ErpTheme(if (forced) Palettes.OUTDOOR else palette, textSize) {
+                drawnScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice, textSize = textSize),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -105,6 +111,7 @@ class ScreensTest {
                     onAddSample = { TestParts.sampleTraces(tracer); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it },
                     onForcedOutdoor = { forced = it },
+                    onTextSize = { textSize = it; keptSizes += it },
                     onSignOut = if (signedIn != null) ({ signOuts++ }) else null,
                 )
             }
@@ -137,8 +144,8 @@ class ScreensTest {
         }
     }
 
-    private fun walk(palette: Palette, wide: Boolean) {
-        show(palette)
+    private fun walk(palette: Palette, wide: Boolean, size: TextSize = TextSize.PHONE) {
+        show(palette, startSize = size)
         val name = "${palette.name}${if (wide) " wide" else ""}"
         // Every place in the bar opens its own screen.
         for (place in Place.entries) {
@@ -1751,6 +1758,68 @@ class ScreensTest {
         compose.onNodeWithText("Add a sample trace (test builds)").performClick()
         compose.onNode(hasText("Sample: check-in saved", substring = true) and hasClickAction()).assertIsDisplayed()
     }
+
+    /** P317: Follow the phone at first; a pick is handed on to be kept and draws every screen at its size. */
+    @Test
+    fun textSizeFollowsThePhoneUntilPickedThenIsKeptAndApplied() {
+        show(Palettes.LIGHT)
+        tool(Tool.DISPLAY)
+        assertEquals(1.0f, drawnScale)
+        reach(compose.onNode(hasText("Follow the phone") and androidx.compose.ui.test.isSelectable())).assertIsSelected()
+        reach(compose.onNode(hasText("Large") and androidx.compose.ui.test.isSelectable())).performClick()
+        assertEquals(listOf(TextSize.LARGE), keptSizes)
+        compose.waitForIdle()
+        assertEquals(1.3f, drawnScale)
+        reach(compose.onNode(hasText("Large") and androidx.compose.ui.test.isSelectable())).assertIsSelected()
+        reach(compose.onNode(hasText("Follow the phone") and androidx.compose.ui.test.isSelectable())).performClick()
+        compose.waitForIdle()
+        assertEquals(1.0f, drawnScale)
+        assertEquals(listOf(TextSize.LARGE, TextSize.PHONE), keptSizes)
+    }
+
+    /** P317: what is kept reads back the same; nothing kept, or something unknown, follows the phone. */
+    @Test
+    fun textSizeIsKeptByName() {
+        for (size in TextSize.entries) assertEquals(size, TextSize.from(size.name))
+        assertEquals(TextSize.PHONE, TextSize.from(null))
+        assertEquals(TextSize.PHONE, TextSize.from("HUGE"))
+        assertEquals(listOf(null, 1.0f, 1.3f, 1.6f), TextSize.entries.map { it.scale })
+    }
+
+    /** P317: never past double, also the phone's own size; with Outdoor's step on the smallest (15 sp) text too. */
+    @Test
+    fun textSizeNeverGoesPastDouble() {
+        val outdoorStep = 17f / 15f
+        assertEquals(2.0f, textScale(TextSize.PHONE, 3.0f, outdoor = false))
+        assertEquals(2.0f, textScale(TextSize.PHONE, 2.0f, outdoor = false))
+        assertEquals(1.15f, textScale(TextSize.PHONE, 1.15f, outdoor = false))
+        assertEquals(1.6f, textScale(TextSize.LARGER, 3.0f, outdoor = false))
+        assertEquals(1.0f, textScale(TextSize.NORMAL, 2.0f, outdoor = false))
+        for (size in TextSize.entries) for (phone in listOf(0.85f, 1.0f, 1.3f, 2.0f, 3.0f)) {
+            assertTrue("$size at $phone", textScale(size, phone, outdoor = false) <= MOST_TEXT_SCALE)
+            assertTrue("$size at $phone outdoors", textScale(size, phone, outdoor = true) * outdoorStep <= MOST_TEXT_SCALE + 1e-4f)
+        }
+    }
+
+    /** P317: Larger with Outdoor is drawn at under double in total. */
+    @Test
+    fun largerOutdoorsStaysUnderDouble() {
+        show(Palettes.OUTDOOR, startSize = TextSize.LARGER)
+        compose.waitForIdle()
+        assertTrue("drawn at $drawnScale", drawnScale * 17f / 15f <= MOST_TEXT_SCALE)
+        assertEquals(1.6f, drawnScale)
+    }
+
+    /** P317: at double, Follow the phone outdoors is held so the total stays at double. */
+    @Test @Config(fontScale = 2.0f)
+    fun followThePhoneOutdoorsAtDoubleIsHeld() {
+        show(Palettes.OUTDOOR)
+        compose.waitForIdle()
+        assertTrue("drawn at $drawnScale", drawnScale * 17f / 15f <= MOST_TEXT_SCALE + 1e-4f)
+    }
+
+    /** P317: every place and link at Larger (1.6), outdoors, the busiest look: no cut text, every target 48 dp. */
+    @Test fun everyLinkOutdoorAtLargerTextSize() = walk(Palettes.OUTDOOR, wide = false, size = TextSize.LARGER)
 
     @Test
     fun theOutdoorSwitchChangesTheLookAndSaysSo() {

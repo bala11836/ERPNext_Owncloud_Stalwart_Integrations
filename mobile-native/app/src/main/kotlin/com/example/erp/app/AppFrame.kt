@@ -235,7 +235,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
     SESSIONS("Sign out other devices", "Your other sign-ins: computers, tablets, Apple. End them all; this phone stays.", R.drawable.ic_computer, Group.APP),
-    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
+    DISPLAY("Display", "The look in use, Outdoor mode and text size.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone_lock, Group.APP, screen = Screen.PHONE),
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
@@ -326,6 +326,8 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
+    /** P317: the text size picked on Display; kept on this phone. */
+    val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -440,6 +442,7 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit = {},
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -771,7 +774,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
@@ -954,6 +957,7 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -1137,6 +1141,8 @@ private fun MoreScreen(
                     lux = if (state.testBuild) state.lux else null,
                     onAutomatic = onAutomaticOutdoor,
                     onForced = onForcedOutdoor,
+                    textSize = state.textSize,
+                    onTextSize = onTextSize,
                 )
             }
         }

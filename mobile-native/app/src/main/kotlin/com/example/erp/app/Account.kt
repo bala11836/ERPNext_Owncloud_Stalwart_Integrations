@@ -1096,7 +1096,7 @@ class Account(
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
  *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
-     * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
     @Synchronized

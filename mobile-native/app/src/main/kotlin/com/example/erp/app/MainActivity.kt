@@ -726,7 +726,7 @@ class MainActivity : FragmentActivity() {
         door = account.door
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
-        val settings = getSharedPreferences("display", Context.MODE_PRIVATE)
+        val settings = displaySettings(this)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
         if (savedInstanceState == null) opened(intent)
@@ -741,6 +741,7 @@ class MainActivity : FragmentActivity() {
             ResendLost(outbox, ::sendWaiting)
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }
             var forced by remember { mutableStateOf(settings.getBoolean("outdoor-forced", false)) }
+            var textSize by remember { mutableStateOf(keptTextSize(this@MainActivity)) }
             var bright by remember { mutableStateOf(false) }
             var lux by remember { mutableStateOf<Float?>(null) }
 
@@ -767,7 +768,7 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
-            ErpTheme(palette) {
+            ErpTheme(palette, textSize) {
                 val view = lockView
                 val now = door
                 // One rule decides what is in front of the app's own screens: the door, the sign-in, "update the app".
@@ -793,7 +794,7 @@ class MainActivity : FragmentActivity() {
                 } else if (view != null) AppFrame(
                     FrameState(
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
-                        hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux,
+                        hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux, textSize = textSize,
                         alerts = alerts,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
@@ -891,6 +892,7 @@ class MainActivity : FragmentActivity() {
                     onAddSample = { addSample(); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
+                    onTextSize = { textSize = it; settings.edit { putString("text-size", it.name) } },
                     onSettings = { SettingsInUse.now = it },
                     // Q8 (`approve_off`): the start answer read again, as when the app comes to the front.
                     onSettingsStale = { starting { account.start() } },
@@ -985,3 +987,9 @@ internal fun batteryPages(packageName: String): List<Intent> = listOf(
     Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
     Intent(Settings.ACTION_SETTINGS),
 )
+
+/** P317: the text size picked on Display, kept in the phone's display settings next to the Outdoor switches. */
+internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySettings(context).getString("text-size", null))
+
+/** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
+private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

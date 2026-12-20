@@ -10,9 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -95,7 +97,7 @@ object Look {
  * never below 15. Buttons stay 56 dp tall ([Look.Touch]).
  */
 private fun type(outdoor: Boolean): Typography {
-    val more = if (outdoor) 2 else 0
+    val more = if (outdoor) OUTDOOR_STEP_SP else 0
     val body = if (outdoor) FontWeight.Medium else FontWeight.Normal
     val base = TextStyle(fontFamily = FontFamily.SansSerif, fontFeatureSettings = "tnum")
     return Typography(
@@ -119,6 +121,30 @@ private fun type(outdoor: Boolean): Typography {
     )
 }
 
+/** Outdoor's own step up, in sp, on every text style; the smallest style is [SMALLEST_SP]. */
+private const val OUTDOOR_STEP_SP = 2
+private const val SMALLEST_SP = 15
+
+/** P317: the most the text grows in total, choice and Outdoor's step together; the screens are tested up to this. */
+const val MOST_TEXT_SCALE = 2.0f
+
+/** P317, Display: the person's text size, kept on this phone (`display`, key `text-size`). [scale] null = the phone's own. */
+enum class TextSize(val label: String, val scale: Float?) {
+    PHONE("Follow the phone", null), NORMAL("Normal", 1.0f), LARGE("Large", 1.3f), LARGER("Larger", 1.6f);
+
+    companion object {
+        /** What is kept; anything unknown (or nothing yet) follows the phone. */
+        fun from(kept: String?): TextSize = entries.firstOrNull { it.name == kept } ?: PHONE
+    }
+}
+
+/**
+ * The font scale the app draws with: the choice, or the phone's own, never so large that the smallest text (with
+ * Outdoor's step on top) grows past [MOST_TEXT_SCALE].
+ */
+fun textScale(choice: TextSize, phone: Float, outdoor: Boolean): Float =
+    minOf(choice.scale ?: phone, if (outdoor) MOST_TEXT_SCALE * SMALLEST_SP / (SMALLEST_SP + OUTDOOR_STEP_SP) else MOST_TEXT_SCALE)
+
 /** Every screen now takes the design's 24 and 17 from the theme itself; this wrapper does nothing (its 6 uses go in S9). */
 @Composable
 fun CockpitType(content: @Composable () -> Unit) = content()
@@ -134,7 +160,7 @@ private val shapes = Shapes(
 
 /** Wallpaper colours are deliberately not used: a status colour must mean the same, with the same contrast, on every phone. */
 @Composable
-fun ErpTheme(palette: Palette, content: @Composable () -> Unit) {
+fun ErpTheme(palette: Palette, textSize: TextSize = TextSize.PHONE, content: @Composable () -> Unit) {
     val scheme = (if (palette == Palettes.DARK) darkColorScheme() else lightColorScheme()).copy(
         primary = palette.accent.color,
         onPrimary = palette.onAccent.color,
@@ -163,7 +189,12 @@ fun ErpTheme(palette: Palette, content: @Composable () -> Unit) {
         errorContainer = palette.badSoft.color,
         onErrorContainer = palette.text.color,
     )
-    CompositionLocalProvider(LocalPalette provides palette) {
+    // P317: the phone's own density is kept (with its gentler growth of large text on newer phones) unless the choice
+    // or the cap changes the scale; the bar's cap and the screens' layout switches read this same value.
+    val phone = LocalDensity.current
+    val scale = textScale(textSize, phone.fontScale, outdoor = palette == Palettes.OUTDOOR)
+    val density = if (scale == phone.fontScale) phone else Density(phone.density, scale)
+    CompositionLocalProvider(LocalPalette provides palette, LocalDensity provides density) {
         MaterialTheme(colorScheme = scheme, typography = type(palette == Palettes.OUTDOOR), shapes = shapes, content = content)
     }
 }

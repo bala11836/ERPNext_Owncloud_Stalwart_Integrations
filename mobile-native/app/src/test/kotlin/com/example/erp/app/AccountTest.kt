@@ -2077,11 +2077,13 @@ class AccountTest {
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         mailKept()
+        val maps = keptSiteMap()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         mailGone()
+        assertFalse("P298: the kept site maps go on `no_access` too", maps.exists())
     }
 
     @Test

@@ -56,56 +56,74 @@ class ServerSiteMaps(
     private fun mapFile(site: String) = File(dir, id(site) + ".map")
     private fun infoFile(site: String) = File(dir, id(site) + ".info")
 
-    /** Any trouble with the phone's storage is said in words (the Opus review of P298), never a crash. */
-    override fun open(site: String): SiteMapGot = synchronized(LOCK) {
-        try {
+    /**
+     * Any trouble with the phone's storage is said in words (the Opus review of P298), never a crash. No lock is held
+     * over the server's read or the download (a wipe never waits for them): files are written only under [LOCK] and
+     * only while no wipe came since this opening began ([generation]).
+     */
+    override fun open(site: String): SiteMapGot = try {
+        val began = generation
+        synchronized(LOCK) {
             // Leftovers of a page that ended without its close, or a fetch cut off: gone before anything else.
             open.listFiles().orEmpty().forEach { it.delete() }
             dir.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
-            opened(site)
-        } catch (e: java.io.IOException) {
-            SiteMapGot.Failed(NO_ROOM)
         }
+        opened(site, began)
+    } catch (e: java.io.IOException) {
+        SiteMapGot.Failed(NO_ROOM)
     }
 
-    private fun opened(site: String): SiteMapGot {
+    /** [write] under the lock, unless a wipe came since [began]: then nothing is written and [part] goes. */
+    private fun <T> unlessWiped(began: Long, part: File?, write: () -> T): T? = synchronized(LOCK) {
+        if (generation != began) null.also { part?.delete() } else write()
+    }
+
+    private fun opened(site: String, began: Long): SiteMapGot {
         val reply = reader.call(DrawnFence.SITE_MAP, mapOf("site" to site), UUID.randomUUID().toString())
         val kept = keptInfo(site)
         val answer = reply as? Reply.Answer
-        if (answer == null || answer.status in 500..599) return if (reply is Reply.Unsafe) SiteMapGot.Failed(reply.sentence) else kept?.let { plain(site, it, true) } ?: SiteMapGot.NoAnswer
+        if (answer == null || answer.status in 500..599) return if (reply is Reply.Unsafe) SiteMapGot.Failed(reply.sentence) else kept?.let { plain(site, it, true, began) } ?: SiteMapGot.NoAnswer
         if (answer.status == 401 || answer.status in 300..399) return SiteMapGot.Failed(com.example.erp.core.Why.SIGNED_OUT.sentence)
         val map = answer.takeIf { it.status in 200..299 }?.let { DrawnFence.siteMap(ServerAttendance.nested(it.fields["map"])) }
             ?: return SiteMapGot.NotReady.also { remove(site) }
-        if (kept != null && kept.version == map.version && kept.sha256 == map.sha256) return plain(site, map, false)
-        dir.mkdirs()
+        if (kept != null && kept.version == map.version && kept.sha256 == map.sha256) return plain(site, map, false, began)
         val part = File(dir, id(site) + ".part")
+        unlessWiped(began, null) { dir.mkdirs() } ?: return SiteMapGot.NoAnswer
         return when (fetch(map.method, map.args, part, map.sizeBytes)) {
             Fetched.Whole -> {
+                unlessWiped(began, part) { } ?: return SiteMapGot.NoAnswer
                 val bytes = part.readBytes().also { part.delete() }
                 if (bytes.size.toLong() != map.sizeBytes || hex(MessageDigest.getInstance("SHA-256").digest(bytes)) != map.sha256) return SiteMapGot.Failed(DAMAGED)
                 val name = id(site)
                 val sealedMap = withKey { Seal.seal(it, "$DIR/$name.map", bytes) } ?: return SiteMapGot.Failed(LOCKED)
                 val sealedInfo = withKey { Seal.seal(it, "$DIR/$name.info", info(map).toByteArray()) } ?: return SiteMapGot.Failed(LOCKED)
-                mapFile(site).writeBytes(sealedMap)
-                infoFile(site).writeBytes(sealedInfo)
-                plain(site, map, false)
+                unlessWiped(began, part) {
+                    mapFile(site).writeBytes(sealedMap)
+                    infoFile(site).writeBytes(sealedInfo)
+                } ?: return SiteMapGot.NoAnswer
+                plain(site, map, false, began)
             }
-            is Fetched.Lost -> kept?.let { plain(site, it, true) } ?: SiteMapGot.NoAnswer
+            is Fetched.Lost -> {
+                unlessWiped(began, part) { } ?: return SiteMapGot.NoAnswer
+                kept?.let { plain(site, it, true, began) } ?: SiteMapGot.NoAnswer
+            }
             else -> {
-                part.delete()
+                unlessWiped(began, part) { part.delete() }
                 SiteMapGot.Failed(DAMAGED)
             }
         }
     }
 
     /** The kept map opened into a plain copy for the engine. */
-    private fun plain(site: String, map: DrawnFence.SiteMap, fromCopy: Boolean): SiteMapGot {
+    private fun plain(site: String, map: DrawnFence.SiteMap, fromCopy: Boolean, began: Long): SiteMapGot {
         val sealed = mapFile(site).takeIf { it.exists() }?.readBytes() ?: return SiteMapGot.NoAnswer
         val bytes = withKey { Seal.open(it, "$DIR/${id(site)}.map", sealed) ?: ByteArray(0) } ?: return SiteMapGot.Failed(LOCKED)
         if (bytes.isEmpty()) return SiteMapGot.NoAnswer.also { remove(site) }
-        open.mkdirs()
         val file = File(open, UUID.randomUUID().toString() + ".pmtiles")
-        file.writeBytes(bytes)
+        unlessWiped(began, null) {
+            open.mkdirs()
+            file.writeBytes(bytes)
+        } ?: return SiteMapGot.NoAnswer
         return SiteMapGot.Ready(file, map, fromCopy)
     }
 
@@ -152,11 +170,16 @@ class ServerSiteMaps(
 
         fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
-        // One lock for every instance and the wipe: a map being fetched is never written back after a wipe took the folder.
+        // One short lock for every instance and the wipe, never held over a network call; [generation] moves with each
+        // wipe, so an opening that began before it writes nothing afterwards (the Opus review of 6e5997a0).
         private val LOCK = Any()
 
-        /** Every wipe: the kept maps and their open copies go (deleting needs no key); waits for a fetch under way. */
+        @Volatile
+        private var generation = 0L
+
+        /** Every wipe: the kept maps and their open copies go (deleting needs no key); never waits for a download. */
         fun wipe(context: Context) = synchronized(LOCK) {
+            generation++
             dir(context).deleteRecursively()
             Unit
         }

@@ -128,6 +128,37 @@ class SiteMapsTest {
     }
 
     /** B1 (the Opus review of P298): the phone's wipe takes every kept map, its sealed details and any open copy. */
+    // The Opus review of 6e5997a0 (1): a wipe never waits for a download, and nothing is written after it.
+    @Test
+    fun aWipeNeverWaitsForADownloadAndNothingIsWrittenAfterIt() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val folder = ServerSiteMaps.dir(app)
+        val inFetch = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slow = ServerSiteMaps(
+            Transport { _, _, _ -> answer },
+            { _, _, part, _ ->
+                inFetch.countDown()
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                part.parentFile!!.mkdirs() // the download goes on writing after the wipe
+                part.writeBytes(served)
+                Fetched.Whole
+            },
+            folder,
+            { use -> use(key) },
+        )
+        var got: SiteMapGot? = null
+        val opening = Thread { got = slow.open("SITE-A") }.apply { start() }
+        assertTrue(inFetch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val started = System.nanoTime()
+        ServerSiteMaps.wipe(app)
+        assertTrue("the wipe did not wait for the download", System.nanoTime() - started < 2_000_000_000L)
+        release.countDown()
+        opening.join(10_000)
+        assertEquals(SiteMapGot.NoAnswer, got)
+        assertEquals("no map, info, part or open copy after the wipe", emptyList<String>(), folder.walkTopDown().filter { it.isFile }.map { it.name }.toList())
+    }
+
     @Test
     fun theWipeTakesTheSiteMapsFolder() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()

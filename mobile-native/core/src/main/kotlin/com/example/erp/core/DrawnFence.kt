@@ -37,6 +37,7 @@ import kotlin.math.cos
  * | F13 | the answer                                                 | the zone's state in words (Zones.answered); `repeated`     |
  * |     |                                                            | the same; a refusal in words; damaged: "could not be read" |
  * | F14 | no answer, unsafe, a server failure, `busy`, `in_progress` | the same signed proposal again by itself (same request_id)  |
+ * |     | 429, 408, a 409 without a code, a 404 outside Frappe      |                                                            |
  * | F15 | a zone's `source` and `site_confirmed`                     | drawn, false: "Drawn on the map, not yet confirmed on      |
  * |     |                                                            | site"; true: "Fence confirmed on site"; not sent: nothing  |
  * |     |                                                            | said; with `needs_site_confirm` true: it does not count    |
@@ -333,6 +334,10 @@ object DrawnFence {
         // fence and sends it again by itself (as BackgroundSend keeps Unsafe); never a refusal that drops it.
         reply is Reply.Unsafe || reply is Reply.NoConnection -> Sent.Again
         reply is Reply.Answer && (reply.status in 500..599 || reply.fields["code"] in setOf("busy", "in_progress")) -> Sent.Again
+        // The Opus review of 6e5997a0 (3), as Outbox OB10/OB11: too many calls, a timeout, a 409 without the server's code
+        // and a 404 outside Frappe's own frame (a gateway during a deploy) are passing: sent again by itself.
+        reply is Reply.Answer && (reply.status == 429 || reply.status == 408 || (reply.status == 409 && reply.fields["code"] == null) ||
+            (reply.status == 404 && !reply.frappe)) -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
             Sent.Done(Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
         reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"]))

@@ -85,6 +85,14 @@ class DrawFenceScreenTest {
     @Volatile
     private var locked = false
 
+    /** The sealed copy cannot be opened although the app is open (a damaged seal). */
+    @Volatile
+    private var sealBroken = false
+
+    /** Runs at every read of the kept fences (to lock the app between two reads). */
+    @Volatile
+    private var onRead: (() -> Unit)? = null
+
     /** Runs inside a sending call (to try a second sender at the same time). */
     @Volatile
     private var during: (() -> Unit)? = null
@@ -118,7 +126,8 @@ class DrawFenceScreenTest {
         reader, writer, Tracer(), user = { "admin@example.com" }, grants = { emptyList() }, load = { null }, save = { true },
         sign = { _, _, _ -> error("the walk's question is never asked here") },
         signDrawn = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
-        loadDrawn = { if (locked) null else stored }, saveDrawn = { stored = it; true }, drawnStored = { stored != null }, siteMaps = maps,
+        loadDrawn = { onRead?.invoke(); if (locked || sealBroken) null else stored }, saveDrawn = { if (locked) false else { stored = it; true } },
+        drawnStored = { stored != null }, sessionOpen = { !locked }, siteMaps = maps,
     )
 
     private val place = PlaceReader { done -> done(PlaceRead.Fix(LAT, LON, 5.0, LocalDateTime.of(2026, 12, 19, 10, 0), false)) }
@@ -318,7 +327,7 @@ class DrawFenceScreenTest {
         val two = DrawnFence.proposeArgs("SITE-B", "Gate", "draw-request-0002", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoyfQ", "AQID", "")
         assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
         assertTrue(server.keepDrawn("draw-request-0002", kept("SITE-B", "Gate", two)))
-        assertEquals(setOf("draw-request-0001", "draw-request-0002"), server.drawnKept()!!.keys)
+        assertEquals(setOf("draw-request-0001", "draw-request-0002"), (server.drawnKept() as DrawnStore.Kept).all.keys)
         assertEquals(2, DrawnWaiting.count)
         answers += Reply.NoConnection("timeout", sent = true)
         assertTrue("no answer: both still wait", server.sendDrawn())
@@ -349,7 +358,7 @@ class DrawFenceScreenTest {
         assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
         val before = stored
         locked = true
-        assertTrue(server.drawnLocked())
+        assertEquals(DrawnStore.Locked, server.drawnKept())
         server.dropDrawn("draw-request-0001")
         server.dropDrawn(null)
         assertFalse(server.keepDrawn("draw-request-0002", kept("SITE-B", "Gate", one)))
@@ -359,6 +368,56 @@ class DrawFenceScreenTest {
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(DrawnFence.SAVED_NOT_KNOWN).fetchSemanticsNodes().size)
         assertEquals("the kept copy is as it was", before, stored)
+    }
+
+    // The Opus review of 6e5997a0 (2): the app locking between two reads never erases the kept fences.
+    @Test
+    fun theAppLockingBetweenReadsNeverErasesTheKeptFences() {
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "draw-request-0001", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
+        assertTrue(server.keepDrawn("draw-request-0002", kept("SITE-B", "Gate", one)))
+        var reads = 0
+        onRead = { if (++reads > 1) locked = true } // the first read sees the copy; the app is locked from the next one
+        server.dropDrawn("draw-request-0001")
+        val left = JSONObject(stored!!).keys().asSequence().toSet()
+        assertEquals(setOf("draw-request-0002"), left)
+        server.dropDrawn("draw-request-0002")
+        server.dropDrawn(null)
+        assertFalse(server.keepDrawn("draw-request-0003", kept("SITE-C", "Pit", one)))
+        assertEquals("nothing changed while locked", left, JSONObject(stored!!).keys().asSequence().toSet())
+    }
+
+    // The Opus review of 6e5997a0 (4): a sealed copy that cannot be opened while the app is open is damaged, and said.
+    @Test
+    fun aBrokenSealWhileTheAppIsOpenIsSaid() {
+        stored = JSONObject().put("draw-request-0001", JSONObject().put("site", "SITE-A")).toString()
+        sealBroken = true
+        assertEquals(DrawnStore.Damaged, server.drawnKept())
+        show(StandIn(square))
+        shown(DrawnFence.SAVED_NOT_KNOWN)
+        assertNull(stored)
+    }
+
+    // The Opus review of 6e5997a0 (5): the page's fence waits while the recovery pass sends another, then goes by itself.
+    @Test
+    fun thePageWaitsWhileTheRecoveryPassSendsAndThenSendsByItself() {
+        val other = DrawnFence.proposeArgs("SITE-B", "Gate", "draw-request-0009", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoyfQ", "AQID", "")
+        assertTrue(server.keepDrawn("draw-request-0009", kept("SITE-B", "Gate", other)))
+        val inside = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        during = { during = null; inside.countDown(); go.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+        val pass = Thread { server.sendDrawn() }.apply { start() }
+        assertTrue(inside.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        drawAndClose()
+        compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Yard")
+        tap("Save with your fingerprint")
+        shown("No answer yet. The fence is kept on this phone and is sent by itself.")
+        assertEquals("only the recovery pass has sent", listOf("draw-request-0009"), proposals().map { it.args["request_id"] })
+        go.countDown()
+        pass.join(10_000)
+        passNow()
+        shown("Saved. The zone waits for approval.")
+        assertEquals(listOf("SITE-B", "SITE-A"), proposals().map { it.args["site"] })
     }
 
     // The Opus review of fd78b039 (small): an entry that cannot be read is never sent and never crashes the app.

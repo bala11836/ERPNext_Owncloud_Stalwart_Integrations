@@ -77,6 +77,8 @@ class ServerWalk(
     // Whether a sealed copy of the drawn fences is on the phone at all: with [loadDrawn] null it is locked or unreadable
     // now, never "nothing kept" (the Opus review of fd78b039, 3).
     private val drawnStored: () -> Boolean = { false },
+    // Whether the app is open now ([Session.isOpen]): a sealed copy that cannot be read while it is open is damaged.
+    private val sessionOpen: () -> Boolean = { true },
     // b144: where the draw page gets the site's map file (sealed on the phone); null: no map.
     val siteMaps: SiteMapSource? = null,
 ) {
@@ -116,38 +118,50 @@ class ServerWalk(
 
     /**
      * P298 (M1 of the Opus review): the signed fences waiting for an answer, one per request ID, never written over:
-     * `{<request_id>: {site, name, reason, args, corners, refused?}}`. Null: the kept copy cannot be read (the page says
-     * [DrawnFence.SAVED_NOT_KNOWN] before it is cleared).
+     * `{<request_id>: {site, name, reason, args, corners, refused?}}`, from one read (the Opus review of 6e5997a0, 2).
+     * [DrawnStore.Locked]: a sealed copy is there and the app is locked, so nothing may change it. [DrawnStore.Damaged]: it
+     * is there, the app is open, and it still cannot be read (the page says [DrawnFence.SAVED_NOT_KNOWN], then clears it).
      */
     @Synchronized
-    fun drawnKept(): Map<String, JSONObject>? {
-        val text = loadDrawn() ?: if (drawnStored()) return null else "{}"
-        return try {
-            JSONObject(text).let { all -> all.keys().asSequence().associateWith { all.getJSONObject(it) } }
-        } catch (e: JSONException) {
-            null
-        }.also { DrawnWaiting.count = it?.values?.count { e -> !e.has("refused") } ?: 0 }
+    fun drawnKept(): DrawnStore {
+        val openBefore = sessionOpen()
+        val text = loadDrawn()
+        val got = when {
+            text != null -> try {
+                DrawnStore.Kept(JSONObject(text).let { all -> all.keys().asSequence().associateWith { all.getJSONObject(it) } })
+            } catch (e: JSONException) {
+                DrawnStore.Damaged
+            }
+            !drawnStored() -> DrawnStore.Kept(emptyMap())
+            !openBefore || !sessionOpen() -> DrawnStore.Locked
+            else -> DrawnStore.Damaged
+        }
+        if (got is DrawnStore.Kept) counted(got.all)
+        return got
     }
 
-    /** A sealed copy is there but cannot be opened now (the app locked, the key not ready): nothing may change it. */
-    @Synchronized
-    fun drawnLocked(): Boolean = loadDrawn() == null && drawnStored()
+    private fun counted(all: Map<String, JSONObject>) {
+        DrawnWaiting.count = all.values.count { !it.has("refused") }
+    }
 
     /** Adds or changes one entry; false when the phone could not keep it (locked, or the kept copy is damaged). */
     @Synchronized
     fun keepDrawn(id: String, entry: JSONObject): Boolean {
-        if (drawnLocked()) return false
-        val all = drawnKept() ?: return false
-        return saveDrawn(JSONObject(all + (id to entry)).toString()).also { drawnKept() }
+        val all = (drawnKept() as? DrawnStore.Kept)?.all?.plus(id to entry) ?: return false
+        return saveDrawn(JSONObject(all).toString()).also { if (it) counted(all) }
     }
 
-    /** Takes one entry off ([id] null: all, only for a damaged copy); does nothing while the copy is locked. */
+    /** Takes one entry off ([id] null: all, only for a damaged copy); a locked copy is never written or removed. */
     @Synchronized
     fun dropDrawn(id: String?) {
-        if (drawnLocked()) return
-        val left = if (id == null) null else drawnKept()?.minus(id)
-        saveDrawn(left?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })
-        drawnKept()
+        when (val got = drawnKept()) {
+            is DrawnStore.Kept -> {
+                val left = if (id == null) emptyMap() else got.all - id
+                if (saveDrawn(left.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })) counted(left)
+            }
+            DrawnStore.Damaged -> if (id == null && saveDrawn(null)) DrawnWaiting.count = 0
+            DrawnStore.Locked -> Unit
+        }
     }
 
     private val drawnSending = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -160,7 +174,7 @@ class ServerWalk(
     fun sendDrawn(): Boolean {
         if (!drawnSending.compareAndSet(false, true)) return DrawnWaiting.count > 0
         try {
-            for ((id, entry) in drawnKept().orEmpty()) {
+            for ((id, entry) in (drawnKept() as? DrawnStore.Kept)?.all.orEmpty()) {
                 if (entry.has("refused")) continue
                 val args = try {
                     entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
@@ -1086,6 +1100,15 @@ private fun CornerPart(
 }
 
 /** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
+/** One read of the kept drawn fences (ServerWalk.drawnKept). */
+sealed interface DrawnStore {
+    data object Locked : DrawnStore
+
+    data object Damaged : DrawnStore
+
+    data class Kept(val all: Map<String, JSONObject>) : DrawnStore
+}
+
 internal object DrawnWaiting {
     var count by mutableIntStateOf(0)
 }

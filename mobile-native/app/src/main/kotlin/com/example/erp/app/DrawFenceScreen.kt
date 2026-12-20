@@ -292,11 +292,14 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
      * read is said ([DrawnFence.SAVED_NOT_KNOWN], A21), then cleared: it cannot be sent.
      */
     private fun restore() {
-        val all = server.drawnKept() ?: run {
-            if (server.drawnLocked()) return // locked now: kept as it is, read again when the page opens unlocked
-            told = DrawnFence.SAVED_NOT_KNOWN
-            server.dropDrawn(null)
-            return
+        val all = when (val got = server.drawnKept()) {
+            DrawnStore.Locked -> return // locked now: kept as it is, read again when the page opens unlocked
+            DrawnStore.Damaged -> {
+                told = DrawnFence.SAVED_NOT_KNOWN
+                server.dropDrawn(null)
+                return
+            }
+            is DrawnStore.Kept -> got.all
         }
         val (id, json) = all.entries.firstOrNull { it.value.optString("site") == site } ?: return
         try {

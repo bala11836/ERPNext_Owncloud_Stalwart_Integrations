@@ -186,6 +186,11 @@ class DrawnFenceTest {
         // The Opus review of fd78b039 (2): an unsafe connection and the server still on the first call keep the fence.
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Unsafe("the clock is wrong")))
         assertSame(DrawnFence.Sent.Again, DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "in_progress"))))
+        // The Opus review of 6e5997a0 (3): passing answers go again by themselves, never a refusal.
+        for (passing in listOf(Reply.Answer(429), Reply.Answer(429, fields = mapOf("code" to "busy")), Reply.Answer(408), Reply.Answer(409), Reply.Answer(404))) {
+            assertSame(passing.toString(), DrawnFence.Sent.Again, DrawnFence.afterPropose(passing))
+        }
+        assertTrue("Frappe's own 404 is a refusal", DrawnFence.afterPropose(Reply.Answer(404, fields = mapOf("ok" to "false"), frappe = true)) is DrawnFence.Sent.Refused)
     }
 
     @Test

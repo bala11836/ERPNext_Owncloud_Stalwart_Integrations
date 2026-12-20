@@ -117,7 +117,23 @@ def make_frappe():
     def set_single_value(doctype, field, value):
         frappe.single[field] = value
     frappe.db = types.SimpleNamespace(set_value=set_value, exists=exists, set_single_value=set_single_value,
-                                      get_single_value=lambda doctype, field: frappe.single.get(field))
+                                      get_single_value=lambda doctype, field: frappe.single.get(field),
+                                      sql_list=lambda query, values=(): [k for k in frappe.single
+                                                                         if not isinstance(frappe.single[k], list)])
+    model = types.ModuleType('frappe.model')
+    document = types.ModuleType('frappe.model.document')
+
+    class Document(dict):
+        def __init__(self, data=None, new=True):
+            super().__init__(data or {})
+            self.new = new
+
+        def is_new(self):
+            return self.new
+    document.Document = Document
+    model.document = document
+    frappe.model = model
+    sys.modules.update({'frappe.model': model, 'frappe.model.document': document})
     frappe.delete_doc = lambda doctype, name, **kw: (store.transfers if doctype == 'LocalSend Transfer'
                                                      else store.rows).pop(name)
     utils = types.ModuleType('frappe.utils')
@@ -605,6 +621,19 @@ class Role(unittest.TestCase):
         self.assertEqual(setup.install(), 0)
         self.assertNotIn(ROLE, FRAPPE.roles['old@example.com'])
 
+    def test_the_settings_defaults_are_stored_and_never_overwritten(self):
+        """P311 test-site finding (20 December 2026): the form showed 0 for idle_minutes, retention_days and
+        localsend_retention_days, never stored; the migrate stores each missing setting's default."""
+        FRAPPE.single = {'role_backfill_done': 1, 'idle_minutes': 25}
+        added = setup.store_defaults()
+        self.assertEqual(FRAPPE.single['idle_minutes'], 25)                  # the admin's value stays
+        self.assertEqual((FRAPPE.single['retention_days'], FRAPPE.single['localsend_retention_days']), (90, 365))
+        self.assertEqual(FRAPPE.single['short_sessions'], 1)
+        self.assertNotIn('idle_minutes', added)
+        self.assertEqual(setup.store_defaults(), [])                         # the next migrate: nothing to add
+        setup.install()
+        self.assertEqual(FRAPPE.single['localsend_retention_days'], 365)
+
     def test_a_new_person_gets_it_when_created(self):
         class User(dict):
             name = 'new@example.com'
@@ -957,11 +986,14 @@ class LocalSendRecord(CallsBase):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/localsend_transfer'
         doc = json.loads((folder / 'localsend_transfer.json').read_text(encoding='utf-8'))
         self.assertEqual(doc['permissions'], [{'role': 'System Manager', 'read': 1, 'report': 1, 'export': 1}])
-        self.assertEqual((doc['in_create'], doc['read_only']), (1, 1))
+        # P311 test-site finding: a "read only" doctype gets no list page in Frappe; the records stay immutable
+        # through the permissions above (no create, write or delete) and the controller's guard
+        self.assertNotIn('read_only', doc)
+        self.assertEqual(doc['in_create'], 1)
         fields = {f['fieldname']: f for f in doc['fields']}
         self.assertTrue(all(f.get('read_only') for f in fields.values() if f['fieldtype'] != 'Section Break'))
         self.assertEqual(set(doc['field_order']), set(fields))
-        for name in ('user', 'file_name', 'result', 'direction', 'device'):
+        for name in ('user', 'file_name', 'result', 'direction', 'device', 'at'):
             self.assertEqual(fields[name].get('in_standard_filter'), 1, name)
         self.assertEqual(fields['at']['fieldtype'], 'Datetime')
         self.assertEqual(fields['result']['options'].split('\n')[:6],
@@ -970,6 +1002,27 @@ class LocalSendRecord(CallsBase):
         self.assertFalse({'Attach', 'Attach Image', 'Long Text'} & {f['fieldtype'] for f in fields.values()})
         self.assertIn('erpnext_drive_integrations.thinclient_sessions.localsend_api.purge',
                       (ROOT / 'erpnext_drive_integrations/thinclient_sessions/hooks.py').read_text(encoding='utf-8'))
+
+    def test_nobody_creates_changes_or_deletes_a_record_but_the_report_and_the_job(self):
+        from erpnext_drive_integrations.cloud_integrations.doctype.localsend_transfer.localsend_transfer import \
+            LocalSendTransfer
+        FRAPPE.local.flags = types.SimpleNamespace()
+        for call, new in (('before_insert', True), ('validate', False), ('on_trash', False)):
+            with self.assertRaises(PermissionError_) as caught:
+                getattr(LocalSendTransfer({}, new=new), call)()
+            self.assertIn('ls_read_only', str(caught.exception), call)
+        LocalSendTransfer({}, new=True).validate()                    # a new one passes validate
+        FRAPPE.local.flags.localsend_report = True
+        LocalSendTransfer({}, new=True).before_insert()
+        FRAPPE.local.flags = types.SimpleNamespace(localsend_purge=True)
+        LocalSendTransfer({}, new=False).on_trash()
+        FRAPPE.local.flags = types.SimpleNamespace()
+        source = (ROOT / 'erpnext_drive_integrations/thinclient_sessions/localsend_api.py').read_text(encoding='utf-8')
+        self.assertIn('frappe.local.flags.localsend_report = True', source)
+        self.assertIn('frappe.local.flags.localsend_purge = True', source)
+        t = self.ticket('work')['ticket']
+        self.assertEqual(self.report(t), {'ok': True})
+        self.assertFalse(FRAPPE.local.flags.localsend_report)            # set only around the insert
 
     def test_the_menu_entry_only_for_system_manager(self):
         FRAPPE.session.user = 'boss@example.com'

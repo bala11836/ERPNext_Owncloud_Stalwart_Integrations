@@ -68,7 +68,11 @@ def report(**_ignored):
     fields = localsend.record(values, claim, sessions._full_name(claim['u']), at)
     fields['at'] = sessions._dt(at)
     doc = frappe.get_doc(dict(fields, doctype=DOCTYPE, name=values['id']))
-    doc.insert(ignore_permissions=True)
+    frappe.local.flags.localsend_report = True      # the doctype's guard lets only this insert through
+    try:
+        doc.insert(ignore_permissions=True)
+    finally:
+        frappe.local.flags.localsend_report = False
     return {'ok': True}
 
 
@@ -77,8 +81,12 @@ def purge():
     default, low, high, _what = rules.SETTINGS['localsend_retention_days']
     before = localsend.purge_before(int(clock()), sessions.settings()['localsend_retention_days'], default, low, high)
     names = [d['name'] for d in frappe.get_all(DOCTYPE, filters={'at': ['<', sessions._dt(before)]}, fields=['name'])]
-    for name in names:
-        frappe.delete_doc(DOCTYPE, name, ignore_permissions=True, force=True)
+    frappe.local.flags.localsend_purge = True       # the doctype's guard lets only these deletes through
+    try:
+        for name in names:
+            frappe.delete_doc(DOCTYPE, name, ignore_permissions=True, force=True)
+    finally:
+        frappe.local.flags.localsend_purge = False
     return len(names)
 
 

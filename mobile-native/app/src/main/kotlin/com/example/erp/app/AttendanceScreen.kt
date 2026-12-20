@@ -252,6 +252,12 @@ internal const val NOT_SIGNED = "Not signed. Nothing was sent."
 internal const val NO_KEY = "This phone holds no sign-in key for you, so the check-in cannot be signed. Nothing was sent. Ask your admin for a new key."
 internal const val NO_SELFIE = "No selfie was taken. Nothing was sent."
 
+/** P318 (owner, #225 20 Dec): the camera closed after failed face checks; the no-live-face case says how to do better. */
+internal const val NO_LIVE_FACE_CLOSED = "No good live face was seen. Nothing was sent. Try again in good light, facing the camera."
+
+internal fun closedFace(face: String): String =
+    if (face == com.example.erp.face.NO_LIVE_FACE) NO_LIVE_FACE_CLOSED else "$face Nothing was sent."
+
 /**
  * b107: said at the tap on a phone without the person's sign-in key; nothing was taken, signed or kept. b109: the way
  * that exists in a real build: This phone offers none (its invitation tool is test-only); the signed-out Welcome screen's
@@ -730,9 +736,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                         val step = stepRefusal
                         when {
                             // Closed after failed face checks with no new step left: the face's reason, not the step's.
-                            ranOut && face != null -> trouble = "$face Nothing was sent."
+                            ranOut && face != null -> trouble = closedFace(face)
                             step != null -> refusal = step
-                            face != null -> trouble = "$face Nothing was sent."
+                            face != null -> trouble = closedFace(face)
                             else -> trouble = NO_SELFIE
                         }
                     }

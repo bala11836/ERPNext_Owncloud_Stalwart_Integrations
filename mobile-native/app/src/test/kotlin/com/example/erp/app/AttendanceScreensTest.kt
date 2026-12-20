@@ -3226,7 +3226,7 @@ class AttendanceScreensTest {
         }
         showOwn(script, me)
         tap("Take a selfie and check in, with your fingerprint")
-        shown("No good live face was seen. Nothing was sent.")
+        shown("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
         absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
         assertEquals(3, script.cuesAsked)
         assertTrue(script.sent.isEmpty())
@@ -3251,7 +3251,7 @@ class AttendanceScreensTest {
         showOwn(script, me)
         tap("Take a selfie and check in, with your fingerprint")
         shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
-        absent("No good live face was seen. Nothing was sent.")
+        absent("No good live face was seen. Nothing was sent. Try again in good light, facing the camera.")
         assertEquals(4, script.cuesAsked)
         assertTrue(script.sent.isEmpty())
     }

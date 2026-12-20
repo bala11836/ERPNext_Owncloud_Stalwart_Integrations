@@ -280,16 +280,17 @@ def answered_at_reject(cause):
     return CLOSED if cause in NO_FOLLOW_UP else UNDER_REVIEW
 
 
-def day_recordable(state, cause):
-    """Whether HR may still record a rejection's worked day in this state (P316, proposal, owner to confirm): while it
-    is open, and also once closed as the supervisor's mistake, which closes at once and would otherwise leave a day
-    the worker really worked with no way to record it."""
-    return state != CLOSED or cause in NO_FOLLOW_UP
+def day_recordable(state, cause, closed_at_reject=False, paid=False):
+    """Whether HR may still record a rejection's worked day (P316, proposal, owner to confirm): while it is open; and,
+    once closed, only when it was closed at the rejection itself as the supervisor's mistake (`closed_at_reject`, set
+    by the server at that close, never by a later review) and payroll for that day is not done (`paid`: a submitted
+    salary slip covers it, hr_writes.payroll_done)."""
+    return state != CLOSED or bool(closed_at_reject and cause in NO_FOLLOW_UP and not paid)
 
 
 def fixed_unchanged(before, after):
     """A review in the Desk form changes only the review: what the rejection wrote stays as it was."""
-    for field in FIXED + CHOICE_FIELDS:
+    for field in FIXED + CHOICE_FIELDS + ('closed_at_reject',):
         if (before.get(field) or None) != (after.get(field) or None):
             raise RuleError('What the rejection recorded cannot be changed; only the review.', 'fixed_field')
 

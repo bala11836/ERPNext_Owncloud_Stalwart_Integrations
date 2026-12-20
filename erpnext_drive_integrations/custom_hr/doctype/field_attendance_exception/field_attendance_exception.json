@@ -37,6 +37,7 @@
     "action_choice",
     "action_choice_by",
     "action_choice_at",
+    "closed_at_reject",
     "attendance_record",
     "correction_reason",
     "column_review",
@@ -261,6 +262,14 @@
       "fieldtype": "Datetime",
       "label": "Tapped at",
       "read_only": 1
+    },
+    {
+      "fieldname": "closed_at_reject",
+      "fieldtype": "Check",
+      "label": "Closed at the rejection",
+      "default": "0",
+      "read_only": 1,
+      "description": "P316: closed at once by the project manager's Reject with the cause Supervisor (the supervisor's mistake)."
     },
     {
       "fieldname": "attendance_record",

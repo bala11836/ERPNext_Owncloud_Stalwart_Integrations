@@ -1282,8 +1282,9 @@ records the day in its own Attendance screen as before). A rejected **face captu
 characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
-only to the site's HR Exec or the HR Head while the rejection's exception is open, or closed with cause `Supervisor`:
-P316, proposal, owner to confirm), or `attendance_record` to link
+only to the site's HR Exec or the HR Head while the rejection's exception is open, or was closed at the Reject itself
+with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
+confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
 once make one record: the second is answered `already_linked` or `attendance_exists`. On MariaDB 11.8 with snapshot
 isolation the second of two calls at the same moment may first get a deadlock error (Frappe's `QueryDeadlockError`);

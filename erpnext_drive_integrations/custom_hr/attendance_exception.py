@@ -144,24 +144,38 @@ def may_see_entry(entry, user):
 def allows_hr_attendance(employee, attendance_date, user):
     """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
     P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
-    employee and date is open (Open or Under review), or closed as the supervisor's mistake (P316); never a project
-    manager (they approve, they do not record), the person who marked it or the worker. The project manager's review
-    then links it."""
+    employee and date is open (Open or Under review), or closed at the rejection as the supervisor's mistake while
+    payroll for that day is not done (P316); never a project manager (they approve, they do not record), the person
+    who marked it or the worker. The project manager's review then links it."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not user or user == 'Guest' or project_manager_anywhere(user):
         return False
     where = {'kind': rules.REJECTION, 'employee': employee, 'attendance_date': attendance_date}
-    # P316: or one closed as the supervisor's mistake (`exception_rules.day_recordable`).
+    # P316: or one closed at the rejection as the supervisor's mistake, before payroll (`_day_recordable`).
     name = (frappe.db.get_value(DOCTYPE, {**where, 'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
-            or frappe.db.get_value(DOCTYPE, {**where, 'state': rules.CLOSED, 'cause': ['in', list(rules.NO_FOLLOW_UP)]},
-                                   'name'))
+            or frappe.db.get_value(DOCTYPE, {**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
+                                             'cause': ['in', list(rules.NO_FOLLOW_UP)]}, 'name'))
     if not name:
         return False
     doc = frappe.get_doc(DOCTYPE, name)
+    if not _day_recordable(doc):
+        return False
     if user in set(concerned(doc)) - {None, ''}:
         return False
     return is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)
+
+
+def _paid(employee, day):
+    from erpnext_drive_integrations.custom_hr import hr_writes
+    return hr_writes.payroll_done(employee, day)
+
+
+def _day_recordable(doc):
+    """P316: `exception_rules.day_recordable` for this exception; payroll is looked up only for a closed one."""
+    closed = doc.get('state') == rules.CLOSED
+    return rules.day_recordable(doc.get('state'), doc.get('cause'), doc.get('closed_at_reject'),
+                                closed and _paid(doc.get('employee'), doc.get('attendance_date')))
 
 
 def people_to_tell(doc):
@@ -208,7 +222,9 @@ def open_for(entry, user, cause=None):
     if existing:
         return existing
     at = entry.get('reviewed_at') or now_datetime()
-    answer = dict(cause=cause, state=rules.answered_at_reject(cause), reviewed_by=user, reviewed_at=at) if cause else {}
+    state = rules.answered_at_reject(cause)
+    answer = dict(cause=cause, state=state, reviewed_by=user, reviewed_at=at,
+                  closed_at_reject=int(state == rules.CLOSED)) if cause else {}
     return _insert(dict(
         kind=rules.REJECTION, entry=entry.name, site=entry.site, project=entry.get('project'),
         employee=entry.employee, employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
@@ -550,9 +566,9 @@ def record_day_on():
 
 def may_record_day(doc, user):
     """Whether this person may record the exception's day from the phone: the setting on, a rejection of a known
-    worker, not closed (or closed as the supervisor's mistake, P316), nothing linked yet, and HR's own rule for
-    recording that day by hand (`allows_hr_attendance`: the site's HR Exec or the HR Head, never a project manager or
-    the people it is about)."""
+    worker, not closed (or closed at the rejection as the supervisor's mistake before payroll, P316), nothing linked
+    yet, and HR's own rule for recording that day by hand (`allows_hr_attendance`: the site's HR Exec or the HR Head,
+    never a project manager or the people it is about)."""
     return not doc.get('attendance_record') and _may_record(doc, user)
 
 
@@ -561,7 +577,7 @@ def _may_record(doc, user):
     # no field records that HR confirmed who it was. HR records such a day in the Attendance screen until the owner
     # decides how a confirmed worker is recorded.
     return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
-                and not doc.get('face_capture') and rules.day_recordable(doc.get('state'), doc.get('cause'))
+                and not doc.get('face_capture') and _day_recordable(doc)
                 and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user))
 
 

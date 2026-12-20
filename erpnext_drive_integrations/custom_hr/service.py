@@ -1216,13 +1216,14 @@ def review_many(names,decision=None,remarks='',site=None):
     if site:
         for name in seen:
             row=frappe.db.get_value('Field Attendance Entry',name,['site'],as_dict=True)
-            if row and row.get('site') and row.get('site')!=site:
+            # An entry with no site, or another one, refuses the list; a missing entry is answered on its own (not_found).
+            if row and row.get('site')!=site:
                 stop('This list has workers from another site. Nothing was sent. Read the sheet again.','mixed_sites')
     results=[]
     for name,(revision,chosen) in seen.items():
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,chosen,remarks,revision,batch=True),ok=True,code='done'))
+            results.append(dict(review_entry(name,chosen,remarks,revision,batch=True,site=site),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
@@ -1297,13 +1298,15 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
-def review_entry(name,decision,remarks='',revision=None,batch=False):
+def review_entry(name,decision,remarks='',revision=None,batch=False,site=None):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides('Field Attendance Entry', name)
     presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)
+    if site and doc.get('site')!=site:  # P315: read again under the lock; it may have moved since the list was checked
+        stop('This list has workers from another site. Nothing was sent. Read the sheet again.','mixed_sites')
     if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
         stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))

@@ -57,7 +57,8 @@ class SheetReviewTest {
 
     @Test
     fun theOneStepSheetIsOfferedOnlyByAServerThatTakesIt() {
-        assertTrue(SheetReview.served("43c4b34fe2cb"))
+        assertTrue(SheetReview.served("0d1b73eaf3e8"))
+        assertFalse("P315 before the server checked the site", SheetReview.served("43c4b34fe2cb"))
         assertTrue("an unknown, newer server is tried", SheetReview.served("ffffffffffff"))
         assertFalse("the owner's main before P315", SheetReview.served("020a21ee72f5"))
         assertFalse(SheetReview.served("16a549d1e82a"))

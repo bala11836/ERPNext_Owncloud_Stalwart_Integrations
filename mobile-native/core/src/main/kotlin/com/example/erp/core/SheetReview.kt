@@ -86,8 +86,8 @@ object SheetReview {
     /** The server refused a list with workers of another site (`mixed_sites`); the owner's agent's words, waiting for the owner's. */
     const val MIXED_SITES = "This list has workers from another site. Nothing was sent. Read the sheet again."
 
-    /** P315: servers that take a decision per entry and `site` (43c4b34fe2cb on); an unknown, newer one is tried. */
-    val CONTRACTS = setOf("43c4b34fe2cb", "0d1b73eaf3e8")
+    /** P315: servers that take a decision per entry and check `site` (0d1b73eaf3e8 on; 43c4b34fe2cb had no site check); an unknown, newer one is tried. */
+    val CONTRACTS = setOf("0d1b73eaf3e8")
 
     /** The one-step sheet is offered only to a server that takes it; an older one keeps each entry's own page. */
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

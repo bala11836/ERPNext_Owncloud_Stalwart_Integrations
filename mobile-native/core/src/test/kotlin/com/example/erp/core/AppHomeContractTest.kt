@@ -10,7 +10,7 @@ class AppHomeContractTest {
         for (c in listOf("e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8")) for (set in listOf(SignIn.KNOWN_CONTRACTS, AdminPhone.ADMIN_CONTRACTS, BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS, LeaveSend.CONTRACTS, HrWrites.CONTRACTS, HrRequests.CONTRACTS, NewFaces.CONTRACTS, FenceTimes.CONTRACTS)) {
             assertTrue(c in set)
         }
-        for (c in listOf("43c4b34fe2cb", "0d1b73eaf3e8")) for (set in listOf(SheetReview.CONTRACTS, SignIn.KNOWN_CONTRACTS)) {
+        for (c in listOf("0d1b73eaf3e8")) for (set in listOf(SheetReview.CONTRACTS, SignIn.KNOWN_CONTRACTS)) {
             assertTrue(c in set)
         }
     }

@@ -539,7 +539,7 @@ class ServerInboxTest {
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
     @Test
     fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
-        bootContract = "43c4b34fe2cb"
+        bootContract = "0d1b73eaf3e8"
         show()
         goTo = Place.INBOX
         compose.waitForIdle()

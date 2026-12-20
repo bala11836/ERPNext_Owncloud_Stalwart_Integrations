@@ -479,6 +479,42 @@ class DecisionCodes(Base):
         self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')], ['done'])
         self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}])], ['done'])
 
+    def test_with_a_site_an_entry_without_one_refuses_the_list_and_a_missing_one_is_answered_alone(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1')
+        self.entry('FAE-2')['site'] = None
+        call = lambda: s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
+                                      {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual(self.code(call), 'mixed_sites')
+        self.assertEqual(self.saved_entries, [])
+        # A missing entry passes the site check and is refused on its own (as Frappe's "not found" would be).
+        def lock(name):
+            if name not in self.entries:
+                raise self.frappe.ValidationError('Field Attendance Entry FAE-404 not found')
+            return self.entries[name]
+        self.patch(s, 'lock_entry_for_submission', lock)
+        result = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}, {'name': 'FAE-404', 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual([(r['name'], r['ok']) for r in result], [('FAE-1', True), ('FAE-404', False)])
+
+    def test_the_site_is_read_again_under_the_entrys_lock(self):
+        # The list was checked before the loop; an entry moved to another site since is refused on its own.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1')
+        self.entry('FAE-2')
+        real = s.lock_entry_for_submission
+        def moved(name):
+            doc = real(name)
+            if name == 'FAE-2':
+                doc['site'] = 'SITE-2'
+            return doc
+        self.patch(s, 'lock_entry_for_submission', moved)
+        results = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
+                                 {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual([(r['name'], r['ok'], r.get('rule')) for r in results], [('FAE-1', True, None), ('FAE-2', False, 'mixed_sites')])
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-2', 'Approve', '', 2, site='SITE-1')), 'mixed_sites')
+
     def test_a_check_out_away_from_the_site_never_reaches_a_batch(self):
         # Pins P315 (review): a check-out away sets hr_confirmation_required, which review_entry refuses in a batch
         # (HR or the admin decide it, through hr_confirm); nothing of the entry changes.

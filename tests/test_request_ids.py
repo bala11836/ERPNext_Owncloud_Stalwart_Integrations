@@ -453,6 +453,21 @@ class EveryWrite(unittest.TestCase):
         self.assertEqual(str(refused.exception), request_log.MISMATCH)
         self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
 
+    def test_review_many_with_a_site_is_the_same_request_only_for_that_site(self):
+        # P315 (review): `site` is in the content when sent; the same ID for another site is refused, never carried out.
+        site = Site()
+        names = [{'name': 'FAE-1', 'revision': 2, 'decision': 'Reject'}]
+        sent = lambda where: dict(names=names, decision=None, remarks='', site=where)
+        self.assertEqual(request_log.once('review_many', RID, lambda: [{'name': 'FAE-1', 'ok': True}], content=sent('SITE-1'))['request_id'], RID)
+        self.assertTrue(request_log.once('review_many', RID, lambda: self.fail('twice'), content=sent('SITE-1'))['repeated'])
+        with self.assertRaises(Refused):
+            request_log.once('review_many', RID, lambda: self.fail('carried out for another site'), content=sent('SITE-2'))
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+        api = (HR / 'api.py').read_text(encoding='utf-8')
+        body = api.split('def review_many(')[1].split('\n\n\n')[0]
+        self.assertIn("content['site'] = site", body)
+        self.assertIn('service.review_many(data(names), decision, remarks, site)', body)
+
     def test_rows_kept_before_have_no_fingerprint_and_tasks_rows_keep_theirs_in_the_name(self):
         site = Site()
         site.log['R0'] = Row(request_id=RID, user='pm@x', method='review', name='R0', outcome=json.dumps({'ok': 1}))

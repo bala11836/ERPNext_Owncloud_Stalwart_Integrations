@@ -3628,8 +3628,13 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     counting is unchanged: a trial line that has used its tries goes to the end and the good line is the default.
   - The thin client's lines on that list carry `tc_list=1` (and `tc_wait=` above 0): `thinclient-menu-generator` never
     opens our menu for them; the tools are lines of the list. The tool lines start the good slot with `tc_mode=reset`
-    or `tc_mode=makestick` and `systemd.unit=thinclient-install.target` and no `tc_slot` (no vault, no network), as
-    the tool lines before P296 did.
+    or `tc_mode=makestick` and `systemd.unit=thinclient-install.target` and no `tc_slot` (no slot helpers, no vault,
+    no network), as the tool lines before P296 did. They carry `tc_check=<the good slot>` instead (20 December 2026):
+    only the start-up image's check (`0031-thinclient-verify`) reads it, when there is no `tc_slot`, so a tool starts
+    only a checked image and a refused one is handled as at a normal start (the other slot, else the PC turns off).
+    Before this a tool line started its image unchecked; before P313 the tools ran from a checked start (our menu).
+    The same holds for the BIOS list's tool lines (`templates/stick-grub.cfg`) and the desktop GRUB menu's "Remove"
+    lines (`templates/desktop-grub.cfg`).
   - Windows' own line (`tc-ow-windows`) is written whenever `\EFI\Microsoft\Boot\bootmgfw.efi` is on the EFI
     partition (before: only with a wait or "start Windows by default"), and the install bundle carries it again
     (`efi/esp-entries/`), so the list shows "Windows" from the first start. The build's `--menu-seconds` default is 5.

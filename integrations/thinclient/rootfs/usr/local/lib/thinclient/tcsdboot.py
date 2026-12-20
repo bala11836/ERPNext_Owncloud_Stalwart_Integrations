@@ -129,7 +129,8 @@ OWN_KEYS = ('panic', 'live-media', 'live-media-path', 'tc_slot', 'tc_boot', 'tc_
             'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd',
             'tc_esp',   # P274: GRUB's ID of the EFI partition it started from, never carried into another menu
             'tc_menu', 'tc_wait', 'tc_os',   # P296: our menu's marks, never carried into another line
-            'tc_list', 'tc_keywait')         # P313: the list's mark, a stick's start screen
+            'tc_list', 'tc_keywait',         # P313: the list's mark, a stick's start screen
+            'tc_check')                      # a tool line's image check (20 December 2026)
 SDBOOT_MAGIC = b'.sdmagic'
 
 
@@ -207,7 +208,7 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case
     if listed:
         files = f'/{SLOT_DIR}/{good}'
         out.update(_tools(lambda mode: (f'{cmdline.get(good, "")} live-media=/dev/disk/by-label/TC_{good} '
-                                        f'tc_mode={mode} systemd.unit=thinclient-install.target '
+                                        f'tc_mode={mode} tc_check={good} systemd.unit=thinclient-install.target '
                                         'vt.global_cursor_default=1').strip(), files))
     return out
 
@@ -220,8 +221,12 @@ def list_marks(wait):
 
 def _tools(options, files):
     """P313: "Reset this thin client" and "Make a new stick" on the PC's own list, each starting the good slot straight
-    into the tool (tc_mode=, thinclient-install.target; no tc_slot, so the slot helpers, the vault and the private
-    network stay off, as the tool lines before P296). options(mode) is the line's command line; files its folder."""
+    into the tool (tc_mode=, thinclient-install.target). No tc_slot: the slot helpers (thinclient-stick-boot, -good,
+    -install, -update, -staged need it), the vault and the private network stay off, as the tool lines before P296.
+    tc_check=<the good slot> instead (20 December 2026): the start-up image's check (0031-thinclient-verify) reads it
+    when there is no tc_slot, so a tool starts only a checked image, as a normal start does (before P313 the tools ran
+    in a checked start, from our menu). Nothing else reads tc_check. options(mode) is the line's command line; files
+    its folder."""
     return {RESET_ID: (0, _entry(TITLE_RESET, '', f'{files}/vmlinuz', f'{files}/initrd.img', options('reset'))),
             MAKESTICK_ID: (0, _entry(TITLE_MAKESTICK, '', f'{files}/vmlinuz', f'{files}/initrd.img',
                                      options('makestick')))}
@@ -261,7 +266,8 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
     folder = folders[good]
     out.update(_tools(lambda mode: (f'{cmdline.get(good, "")} toram live-media=/dev/disk/by-uuid/{data_uuid} '
                                     f'live-media-path=/{folder} tc_route=desktop tc_data={data_uuid} tc_mode={mode} '
-                                    'systemd.unit=thinclient-install.target vt.global_cursor_default=1').strip(),
+                                    f'tc_check={good} systemd.unit=thinclient-install.target '
+                                    'vt.global_cursor_default=1').strip(),
                       f'/{folder}'))
     return out
 

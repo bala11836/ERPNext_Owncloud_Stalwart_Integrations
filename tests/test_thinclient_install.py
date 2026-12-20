@@ -148,7 +148,7 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set tckeywait=tc_list=1', disk)
         self.assertIn("regexp --set=1:tcwin '^(hd1),' \"$tcwinpart\"", disk, 'Windows only when found')
         for mode in ('reset', 'makestick'):
-            self.assertIn(f'tc_mode={mode} systemd.unit=thinclient-install.target vt.global_cursor_default=1; then', disk)
+            self.assertIn(f'tc_mode={mode} tc_check=$slot systemd.unit=thinclient-install.target vt.global_cursor_default=1; then', disk)
         for tool in disk.split('menuentry "Reset this thin client"')[1:]:
             self.assertNotIn('tc_slot=', tool)
         self.assertNotIn('tc_menu=1', disk)
@@ -1256,7 +1256,7 @@ class DesktopMenuHidden(unittest.TestCase):
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
                       sub)
         self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
-        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
+        self.assertIn('export tcroot tcdir pick tcgood tccheck tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
 

@@ -132,7 +132,8 @@ class Menu(unittest.TestCase):
                 self.assertNotIn('\nversion ', text)
                 self.assertIn('linux /live-b/vmlinuz', text)
                 self.assertIn('options boot=live quiet toram live-media=/dev/disk/by-uuid/1A2B-3C4D live-media-path=/live-b '
-                              f'tc_route=desktop tc_data=1A2B-3C4D tc_mode={mode} systemd.unit=thinclient-install.target '
+                              f'tc_route=desktop tc_data=1A2B-3C4D tc_mode={mode} tc_check=B '
+                              'systemd.unit=thinclient-install.target '
                               'vt.global_cursor_default=1\n', text)
                 self.assertNotIn('tc_slot', text, 'a tool starts no slot helpers, vault or private network')
             good = entries['tc-z1-good-B'][1]
@@ -161,7 +162,7 @@ class Menu(unittest.TestCase):
         self.assertIn('tc_slot=A tc_boot=current tc_loader=sdboot tc_list=1 tc_wait=5\n', entries['tc-z1-good-A'][1])
         reset = entries[SD.RESET_ID][1]
         self.assertIn('linux /EFI/thinclient/slots/A/vmlinuz', reset)
-        self.assertIn('options boot=live live-media=/dev/disk/by-label/TC_A tc_mode=reset '
+        self.assertIn('options boot=live live-media=/dev/disk/by-label/TC_A tc_mode=reset tc_check=A '
                       'systemd.unit=thinclient-install.target vt.global_cursor_default=1\n', reset)
         self.assertIn('tc_mode=makestick ', entries[SD.MAKESTICK_ID][1])
         zero = SD.stick_entries({'slot': 'A'}, {}, 'x', case='disk', wait=0)
@@ -172,6 +173,56 @@ class Menu(unittest.TestCase):
         self.assertEqual(sorted(stick), ['tc-z1-good-A', 'tc-z2-trial-B'], 'a stick is not changed')
         self.assertIn('title Started from: USB stick\n', stick['tc-z1-good-A'][1])
         self.assertNotIn('tc_list', stick['tc-z1-good-A'][1])
+
+    def test_every_line_that_starts_our_system_is_checked_and_no_tool_line_starts_a_slot(self):
+        # 20 December 2026: since P313 the tools are lines of the list; each starts the good slot without tc_slot (the
+        # slot helpers, the vault and the private network stay off) but with tc_check=, which the start-up image's
+        # check reads, so no line of ours starts an unchecked image
+        states = ({'slot': 'A'}, {'slot': 'B', 'trial': 'A', 'boot_trial': 'next'})
+        lists = []
+        for state in states:
+            for case in ('stick', 'disk'):
+                lists.append(SD.stick_entries(state, {'A': 'boot=live', 'B': 'boot=live'}, 'x', {'A': 'a', 'B': 'b'},
+                                              case=case, wait=5))
+            lists.append(SD.desktop_entries(state, {'A': 'boot=live', 'B': 'boot=live'}, 'x', '1A2B-3C4D',
+                                            {'A': 'a', 'B': 'b'}, wait=5))
+        tools = 0
+        for entries in lists:
+            for entry_id, (_, text) in entries.items():
+                options = next((line for line in text.splitlines() if line.startswith('options ')), None)
+                if options is None:
+                    continue   # another loader (GRUB as the way back), not our system
+                words = dict(w.split('=', 1) for w in options.split()[1:] if '=' in w)
+                with self.subTest(entry=entry_id):
+                    self.assertTrue(words.get('tc_slot') in ('A', 'B') or words.get('tc_check') in ('A', 'B'),
+                                    options)
+                    if 'tc_mode' in words:
+                        tools += 1
+                        self.assertNotIn('tc_slot', words, 'a tool line starts no slot helpers, vault or network')
+                        good = next(k for k in entries if k.startswith('tc-z1-good-'))[-1]
+                        self.assertEqual(words['tc_check'], good, 'the tool checks the image it starts')
+                    else:
+                        self.assertNotIn('tc_check', words)
+        self.assertEqual(tools, 8)
+        self.assertIn('tc_check', SD.OWN_KEYS)
+        self.assertEqual(SD.base_cmdline('boot=live tc_check=A quiet'), 'boot=live quiet')
+
+    def test_every_grub_line_that_starts_our_system_is_checked_and_no_tool_line_starts_a_slot(self):
+        # the BIOS list's "Reset this thin client" and "Make a new stick", the desktop GRUB menu's two "Remove" lines
+        for name, want in (('stick-grub.cfg', 2), ('desktop-grub.cfg', 2)):
+            text = (MODULE / 'templates' / name).read_text(encoding='utf-8')
+            tools = 0
+            for line in text.splitlines():
+                if not re.search(r'^\s*if linux /\S*vmlinuz ', line):
+                    continue
+                with self.subTest(template=name, line=line.strip()[:80]):
+                    words = dict(w.split('=', 1) for w in line.split() if '=' in w)
+                    self.assertTrue('tc_slot' in words or 'tc_check' in words, line)
+                    if 'tc_mode' in words:
+                        tools += 1
+                        self.assertNotIn('tc_slot', words)
+                        self.assertIn(words['tc_check'], ('$slot', '$tccheck'))
+            self.assertEqual(tools, want, name)
 
     def test_the_editor_is_off_and_the_default_is_ours(self):
         conf = SD.loader_conf(0)

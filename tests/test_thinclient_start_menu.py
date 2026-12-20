@@ -408,7 +408,7 @@ class DesktopGrubMenu(unittest.TestCase):
     def test_the_remove_lines_start_the_good_slot_in_remove_mode(self):
         self.assertIn('menuentry "Remove the thin client from this PC" --id tc-removetc', self.cfg)
         body = self.cfg.split('function tc_remove_os {')[1].split('\n}\n')[0]
-        self.assertIn('tc_mode=remove tc_os=$2 systemd.unit=thinclient-install.target', body)
+        self.assertIn('tc_mode=remove tc_os=$2 tc_check=$tccheck systemd.unit=thinclient-install.target', body)
         self.assertIn('live-media-path=/$tcgood', body, 'from the good slot, never a trial')
         self.assertNotIn('tc_slot', body)
 

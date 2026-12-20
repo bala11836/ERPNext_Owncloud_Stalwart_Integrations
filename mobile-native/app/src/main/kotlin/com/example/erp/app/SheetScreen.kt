@@ -63,6 +63,7 @@ import com.example.erp.core.TeamSite
 import com.example.erp.core.Verdict
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -96,8 +97,10 @@ internal fun SheetPage(
     var sending by remember { mutableStateOf(false) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var answer by remember { mutableStateOf<SheetAnswer?>(null) }
-    // QC4: the sheet read again by itself after an answer; null while not read or when that reading failed.
-    var fresh by remember { mutableStateOf<SheetReview.Read?>(null) }
+    // QC4: the sheet read again by itself after an answer, with the site it is of; null while not read or when that
+    // reading failed. A reading of another site is never shown (review of 1e3313e56): it is kept with its site.
+    var fresh by remember { mutableStateOf<Pair<String, SheetReview.Read>?>(null) }
+    var freshJob by remember { mutableStateOf<Job?>(null) }
     var lastSent by remember { mutableStateOf<List<Pair<SheetReview.Row, Verdict>>>(emptyList()) }
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
@@ -160,7 +163,10 @@ internal fun SheetPage(
                         // Something may have changed (done, or not told): the list is read again.
                         if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
                         // QC4: one reading by itself; if it fails, the old list stays and "Read the sheet again" reads.
-                        if (got.results != null) scope.launch { fresh = withContext(Dispatchers.IO) { server.sheet(chosen.name) }.takeIf { it.rows != null } }
+                        if (got.results != null) freshJob = scope.launch {
+                            val again = withContext(Dispatchers.IO) { server.sheet(chosen.name) }
+                            if (again.rows != null && site?.name == chosen.name) fresh = chosen.name to again
+                        }
                     } finally {
                         sending = false
                         tapped.set(false)
@@ -176,7 +182,7 @@ internal fun SheetPage(
         }
     }
 
-    val otherSite = { site = null; read = null; loaded = false; trouble = null }
+    val otherSite = { freshJob?.cancel(); fresh = null; site = null; read = null; loaded = false; trouble = null }
     Column(Modifier.fillMaxSize().padding(Look.Gap)) {
         // Tablets from 840 dp use the full width for the 40 / 60 split; phones keep the reading width.
         val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
@@ -198,11 +204,11 @@ internal fun SheetPage(
                         again = { answer = null; if (chosen != null) send(chosen, lastSent) },
                         readAgain = {
                             answer = null
-                            val kept = fresh
+                            val kept = fresh?.takeIf { it.first == chosen?.name }?.second
                             fresh = null
                             if (kept != null) { choices.clear(); read = kept } else readCount++
                         },
-                        next = { s -> answer = null; fresh = null; trouble = null; read = null; loaded = false; site = s },
+                        next = { s -> freshJob?.cancel(); answer = null; fresh = null; trouble = null; read = null; loaded = false; site = s },
                         back = back,
                     )
                     sites == null -> Status(StatusKind.WAIT, "Reading your sites.")

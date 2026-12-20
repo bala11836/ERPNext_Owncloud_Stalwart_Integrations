@@ -72,6 +72,13 @@ class SheetScreenTest {
     @Volatile
     private var sheetValue: String? = null
 
+    /** Site B's sheet, when set; and a gate that holds Site A's readings until it opens. */
+    @Volatile
+    private var siteB: String? = null
+
+    @Volatile
+    private var gateA: java.util.concurrent.CountDownLatch? = null
+
     private val sheet get() = sheetValue ?: "[" + listOf(
         row("FAE-1", "Worker One", true),
         row("FAE-2", "Worker Two", true, 5),
@@ -85,7 +92,11 @@ class SheetScreenTest {
         read += Call(method, args)
         when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("sites" to sites))
-            SheetReview.APPROVALS -> sheetReply ?: Reply.Answer(200, fields = mapOf("value" to sheet))
+            SheetReview.APPROVALS -> {
+                if (args["site"] == "SITE-A") gateA?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                val b = siteB?.takeIf { args["site"] == "SITE-B" }
+                sheetReply ?: Reply.Answer(200, fields = mapOf("value" to (b ?: sheet)))
+            }
             // R8: no team request waits (a bare 404 would make Inbox's list unreadable, T9).
             com.example.erp.core.TeamDecisions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
@@ -154,7 +165,7 @@ class SheetScreenTest {
     @Test
     fun allDoneSendsEachWithItsDecisionAndOneRequestId() {
         answers += results(
-            """{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""", """{"name": "FAE-4", "ok": true, "code": "done"}""",
+            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
         )
         show()
         shown("2 ready")
@@ -183,7 +194,7 @@ class SheetScreenTest {
     @Test
     fun rejectInTheRowUndoAndTheQuestionNamesTheRejected() {
         answers += results(
-            """{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""",
+            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""",
             """{"name": "FAE-4", "ok": false, "code": "changed", "decided_by_name": "Lead One", "decided_at": "2026-12-01 09:05:00"}""",
         )
         show()
@@ -245,9 +256,9 @@ class SheetScreenTest {
     @Test
     fun partialSaysWhichWereDoneAndWhyTheOthersWereNot() {
         answers += results(
-            """{"name": "FAE-1", "ok": true, "code": "done"}""",
+            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""",
             """{"name": "FAE-2", "ok": false, "code": "refused", "rule": "attendance_exists", "error": "Attendance exists."}""",
-            """{"name": "FAE-4", "ok": true, "code": "done"}""",
+            """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
         )
         show()
         approveAll()
@@ -266,8 +277,8 @@ class SheetScreenTest {
         )
         show()
         approveAll()
-        waitFor("Done: 0 approved.")
-        shown("3 not decided: see why below.")
+        waitFor("3 not decided: see why below.")
+        none("Done:")
         shown("This changed after you opened it.")
         assertEquals(2, compose.onAllNodesWithText("You may not decide this one.", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Approved.").fetchSemanticsNodes().size)
@@ -286,7 +297,7 @@ class SheetScreenTest {
     @Test
     fun aLostAnswerIsSentAgainWithTheSameRequestId() {
         answers += Reply.NoConnection("lost", sent = true)
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""", """{"name": "FAE-4", "ok": true, "code": "done"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         approveAll()
         waitFor("Try again")
@@ -494,6 +505,31 @@ class SheetScreenTest {
         assertEquals(0, sent.size)
     }
 
+    /** Review of 1e3313e56: a lost answer to a mixed sheet is sent again unchanged, with the same request ID. */
+    @Test
+    fun aLostAnswerToAMixedSheetIsSentAgainTheSame() {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += results(
+            """{"name": "FAE-1", "ok": true, "code": "done", "state": "Rejected"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""",
+            """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""",
+        )
+        show()
+        press("Reject", 1) // Worker One, a ready row
+        press("Approve") // Worker Four, the warned row
+        toEnd()
+        tap("Approve 2, reject 1, with your fingerprint")
+        waitFor("Try again")
+        tap("Try again")
+        waitFor("Done: 2 approved, 1 rejected.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
+        assertEquals(
+            """[{"name":"FAE-1","revision":2,"decision":"Reject"},{"name":"FAE-2","revision":5,"decision":"Approve"},{"name":"FAE-4","revision":3,"decision":"Approve"}]""",
+            sent[1].args["names"],
+        )
+        assertEquals(sent[0].args["names"], sent[1].args["names"])
+    }
+
     private val twoSites get() = sites.replace("}]}]", """}]}, {"name": "SITE-B", "label": "Site B", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [], "shifts": []}]""")
 
     /** b80 (cleanup 3.52 c): with two sites, "Choose another site" goes back to the choice; with one there is no such button. */
@@ -515,7 +551,7 @@ class SheetScreenTest {
     @Test
     fun afterTheAnswerTheNextSiteOpens() {
         sites = twoSites
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""", """{"name": "FAE-4", "ok": true, "code": "done"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
         show(until = "Site B")
         tap("Site A")
         waitFor("Ready to approve")
@@ -546,7 +582,7 @@ class SheetScreenTest {
     /** QC4: after the answer the sheet is read again by itself, once; "Read the sheet again" then shows it at once. */
     @Test
     fun afterTheAnswerTheSheetIsReadAgainByItself() {
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""", """{"name": "FAE-4", "ok": true, "code": "done"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         approveAll()
         waitFor("Done: 3 approved.")
@@ -556,10 +592,43 @@ class SheetScreenTest {
         assertEquals(2, read.count { it.method == SheetReview.APPROVALS })
     }
 
+    /** Review of 1e3313e56: Site A's slow reading after its answer is never shown under Site B. */
+    @Test
+    fun aLateReadingOfTheFirstSiteIsNeverShownForTheNext() {
+        sites = twoSites
+        siteB = "[" + row("FAE-B1", "Worker Bee", true) + "]"
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
+        answers += results("""{"name": "FAE-B1", "ok": true, "code": "done", "state": "Approved"}""")
+        show(until = "Site B")
+        tap("Site A")
+        waitFor("Ready to approve")
+        val gate = java.util.concurrent.CountDownLatch(1)
+        gateA = gate
+        approveAll()
+        waitFor("Next: Site B")
+        // Site A's reading after the answer is on its way and held.
+        compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS && it.args["site"] == "SITE-A" } == 2 }
+        tap("Next: Site B")
+        waitFor("Worker Bee")
+        toEnd()
+        tap("Approve 1 with your fingerprint")
+        waitFor("Done: 1 approved.")
+        compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS && it.args["site"] == "SITE-B" } == 2 }
+        gate.countDown()
+        compose.waitForIdle()
+        Thread.sleep(500)
+        compose.waitForIdle()
+        tap("Read the sheet again")
+        waitFor("Ready to approve")
+        shown("Worker Bee")
+        none("Worker One")
+        assertEquals(listOf("Site A: approve 3", "Site B: approve 1"), signed)
+    }
+
     /** QC4: when that reading fails, the old answer stays and "Read the sheet again" reads. */
     @Test
     fun aFailedReadingAfterTheAnswerLeavesTheButtonToRead() {
-        answers += results("""{"name": "FAE-1", "ok": true, "code": "done"}""", """{"name": "FAE-2", "ok": true, "code": "done"}""", """{"name": "FAE-4", "ok": true, "code": "done"}""")
+        answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-4", "ok": true, "code": "done", "state": "Approved"}""")
         show()
         sheetReply = Reply.NoConnection("no signal")
         approveAll()

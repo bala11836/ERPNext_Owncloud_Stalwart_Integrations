@@ -199,7 +199,12 @@ object SheetReview {
             val code = (r["code"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
             val verdict = verdicts[name] ?: Verdict.APPROVE
             told[name] = when {
-                code == "done" && r["ok"] != false -> Result(name, true, if (verdict == Verdict.REJECT) "Rejected." else "Approved.", verdict = verdict)
+                // Done only as the server says the entry now stands; another state than the one asked for cannot be told.
+                code == "done" && r["ok"] != false -> if ((r["state"] as? String)?.trim() == (if (verdict == Verdict.REJECT) "Rejected" else "Approved")) {
+                    Result(name, true, if (verdict == Verdict.REJECT) "Rejected." else "Approved.", verdict = verdict)
+                } else {
+                    Result(name, false, NOT_TOLD, told = false, verdict = verdict)
+                }
                 // S13 (P215): left out of the batch on purpose; its own page approves it.
                 code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
                 r["skipped"] == true -> Result(name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
@@ -233,13 +238,13 @@ object SheetReview {
         val approved = results.count { it.done && it.verdict != Verdict.REJECT }
         val rejected = results.count { it.done && it.verdict == Verdict.REJECT }
         if (results.isEmpty()) return "Nothing was approved."
-        // The texts table (QS20, QS21): always "Done:" with the counts, then a line of its own for the rest.
+        // The texts table (QS20, QS21): "Done:" with the counts when anything was decided, then a line of its own for the rest.
         val counts = listOfNotNull("$approved approved".takeIf { approved > 0 || rejected == 0 }, "$rejected rejected".takeIf { rejected > 0 }).joinToString(", ")
         val own = results.count { it.onItsOwn }
         val not = results.count { !it.done && it.told && !it.onItsOwn }
         val unknown = results.count { !it.told }
         return listOfNotNull(
-            "Done: $counts.",
+            "Done: $counts.".takeIf { approved + rejected > 0 },
             "$not not decided: see why below.".takeIf { not > 0 },
             "$own to approve on ${if (own == 1) "its" else "their"} own: open ${if (own == 1) "it" else "each"} below.".takeIf { own > 0 },
             // b77: plain words, right for one and for many.

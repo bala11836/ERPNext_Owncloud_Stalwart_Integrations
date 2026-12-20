@@ -64,18 +64,23 @@ class SheetReviewTest {
 
     @Test
     fun s5_allDone() {
-        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "B", "ok" to true, "code" to "done")), ab)
+        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved"), mapOf("name" to "B", "ok" to true, "code" to "done", "state" to "Approved")), ab)
         assertTrue(SheetReview.allDone(got))
         assertEquals("Done: 2 approved.", SheetReview.summary(got))
-        val mixed = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "B", "ok" to true, "code" to "done")), listOf("A" to Verdict.APPROVE, "B" to Verdict.REJECT))
+        val mixed = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved"), mapOf("name" to "B", "ok" to true, "code" to "done", "state" to "Rejected")), listOf("A" to Verdict.APPROVE, "B" to Verdict.REJECT))
         assertEquals(listOf("Approved.", "Rejected."), mixed.map { it.sentence })
         assertEquals("Done: 1 approved, 1 rejected.", SheetReview.summary(mixed))
         assertEquals("Done: 1 rejected.", SheetReview.summary(mixed.drop(1)))
+        // Review (1e3313e56): the line follows the state the server answers, not the decision sent.
+        val other = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved")), listOf("A" to Verdict.REJECT)).single()
+        assertEquals(SheetReview.Result("A", false, SheetReview.NOT_TOLD, told = false, verdict = Verdict.REJECT), other)
+        assertEquals(SheetReview.NOT_TOLD, SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done")), a).single().sentence)
+        assertEquals("1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", SheetReview.summary(listOf(other)))
     }
 
     @Test
     fun s6_partial() {
-        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "B", "ok" to false, "code" to "refused", "rule" to "not_ready")), ab)
+        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved"), mapOf("name" to "B", "ok" to false, "code" to "refused", "rule" to "not_ready")), ab)
         assertEquals(listOf(true, false), got.map { it.done })
         assertFalse(SheetReview.allDone(got))
         assertEquals("Done: 1 approved.\n1 not decided: see why below.", SheetReview.summary(got))
@@ -133,7 +138,7 @@ class SheetReviewTest {
     fun s13_anEntryOutsideEveryZoneIsLeftForItsOwnPage() {
         // P215 (S8): `review_many` answers such an entry `skipped: true`, code `review_one_by_one` (the rule the same).
         val skipped = mapOf("name" to "A", "ok" to false, "error" to "Outside every zone", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
-        val got = SheetReview.results(listOf(skipped, mapOf("name" to "B", "ok" to true, "code" to "done")), ab)
+        val got = SheetReview.results(listOf(skipped, mapOf("name" to "B", "ok" to true, "code" to "done", "state" to "Approved")), ab)
         assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), got[0])
         assertTrue(got[1].done)
         assertFalse(SheetReview.allDone(got))
@@ -147,7 +152,7 @@ class SheetReviewTest {
         )
         assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped - "skipped"), a).single().sentence)
         val two = SheetReview.results(listOf(skipped, skipped + ("name" to "B")), ab)
-        assertEquals("Done: 0 approved.\n2 to approve on their own: open each below.", SheetReview.summary(two))
+        assertEquals("2 to approve on their own: open each below.", SheetReview.summary(two))
         assertTrue("an older server never sends the field: warnings not known", "outside_zones" in SheetReview.WARNING_FIELDS)
     }
 
@@ -174,9 +179,9 @@ class SheetReviewTest {
             assertEquals("$answer", listOf(false, false), got.map { it.told })
             assertTrue(got.all { !it.done && it.sentence == SheetReview.NOT_TOLD })
             assertFalse(SheetReview.allDone(got))
-            assertEquals("Done: 0 approved.\n2 with no answer: the app cannot tell whether they were approved. Read the sheet again.", SheetReview.summary(got))
+            assertEquals("2 with no answer: the app cannot tell whether they were approved. Read the sheet again.", SheetReview.summary(got))
         }
-        val some = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "Z", "ok" to true, "code" to "done")), ab)
+        val some = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done", "state" to "Approved"), mapOf("name" to "Z", "ok" to true, "code" to "done", "state" to "Approved")), ab)
         assertEquals(listOf("A", "B"), some.map { it.name })
         assertEquals("Done: 1 approved.\n1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", SheetReview.summary(some))
         assertFalse(SheetReview.allDone(emptyList()))

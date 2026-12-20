@@ -454,6 +454,15 @@ class DecisionCodes(Base):
         self.assertEqual([(r['ok'], r['code']) for r in results], [(True, 'done'), (False, 'review_one_by_one')])
         self.assertEqual(self.entries['FAE-2']['state'], 'Submitted')
 
+    def test_a_non_approver_rejecting_an_entry_of_a_batch_is_refused(self):
+        # Review of P315: a decision per entry changes nothing of who may decide; a Reject is refused like an Approve.
+        s = self.m.service
+        self.frappe.session.user = 'sup2@x'
+        self.entry('FAE-1')
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Reject'}])
+        self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'refused', 'not_approver'), result)
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+
     def test_a_changed_entry_names_who_decided_it(self):
         s = self.m.service
         self.frappe.session.user = 'pm@x'

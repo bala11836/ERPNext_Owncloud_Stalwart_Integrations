@@ -999,7 +999,7 @@ class ServerInboxTest {
         show(exceptions = true)
         tapAlert(exception, null)
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
-        shown("Save, keep open with your fingerprint")
+        shown(com.example.erp.core.Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Open it on the web")
         // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
         reach(compose.onNodeWithContentDescription("Back")).performClick()

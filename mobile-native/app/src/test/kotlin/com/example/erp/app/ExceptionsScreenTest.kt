@@ -395,8 +395,10 @@ class ExceptionsScreenTest {
     @Test
     fun aFollowUpCause_closesOnlyWithWhatWasDone() {
         show(open = "FAX-1")
-        tap("Done - with your fingerprint")
-        assertTrue("inactive until an answer is tapped", sent.isEmpty() && signed.isEmpty())
+        // P316 (X2): no fingerprint button until an answer is tapped; the bar says so.
+        shown(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent("Done - with your fingerprint")
+        assertTrue("nothing sent until an answer is tapped", sent.isEmpty() && signed.isEmpty())
         tap("Something else")
         shown(Exceptions.FOLLOW_UP)
         shown(Exceptions.NOTE_NEEDED)

@@ -119,7 +119,7 @@ object BoundaryWalk {
      * P302: the contracts whose `start` takes `way=corners` and whose `add_points` keeps a typed corner. Only these: an
      * older server drops both silently, and would save the spots stood on as the corners.
      */
-    val CORNER_CONTRACTS = setOf("2d87382645f9")
+    val CORNER_CONTRACTS = setOf("2d87382645f9", "fe2180b24980")
 
     /** W27: the longest typed distance (m) when the corner way is offered here; null: only the walk. */
     fun cornerWay(contract: String?, settings: AppSettings): CornerLimits? =

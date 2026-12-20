@@ -924,6 +924,19 @@ class Drawn(Faked):
         self.assertEqual(len(self.z.zones_for('S1')), 1, 'now it counts')
         self.assertEqual(self.z.confirm_by_check_in('S1', ADMIN, *inside, 5), [], 'confirmed once')
 
+    def test_a_confirming_corner_walk_keeps_a_typed_corner_s_distance_and_direction(self):
+        # P302 on P298: a corner walk's kept points may carry a typed corner's offset; confirming keeps it, as add_zone.
+        zone = self.draw(reason=WHY)['zone']
+        kept = [(p['latitude'], p['longitude'], 5.0) for p in square(17.4452, 78.4001)]
+        kept[1] = kept[1] + (12.5, 90.0, 'compass')
+        self.z.confirm_by_walk('S1', zone, ENG, kept, 1000.0, 'SESS-1')
+        points = World.zones[zone].points
+        self.assertEqual((points[1].offset_m, points[1].offset_bearing, points[1].offset_by), (12.5, 90.0, 'compass'))
+        self.assertIsNone(getattr(points[0], 'offset_m', None), 'a corner stood on has no offset')
+
+    def test_bootstrap_offers_drawing_with_the_walk_s_limits(self):
+        self.assertEqual(set(self.z.drawn_capability()), {'min_area_m2', 'max_area_m2', 'max_points', 'margin_m'})
+
     def test_a_corner_walk_confirms_with_the_walked_corners_and_goes_back_to_the_approver(self):
         zone = self.draw(reason=WHY)['zone']
         raw = self.walk.issue_token('S1', ENG)['token']

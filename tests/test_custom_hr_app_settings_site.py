@@ -487,9 +487,28 @@ class AroundThePage(SiteTest):
         self.assertIn(('phone-app-settings-held', 'open', 'critical'), self.site.alerts)
         setup = (ROOT / 'erpnext_drive_integrations/custom_hr/setup.py').read_text(encoding='utf-8')
         self.assertIn("app_settings.record_version('Install or migrate')", setup)  # never trust_stored there
-        for page in ('phone_app_settings', 'field_face_settings'):  # only the pages' own checked saves trust
+        for page, part in (('phone_app_settings', 'app'), ('field_face_settings', 'face')):  # each save trusts its own
             code = (ROOT / f'erpnext_drive_integrations/custom_hr/doctype/{page}/{page}.py').read_text(encoding='utf-8')
-            self.assertIn('record_version(self.doctype, trust_stored=True)', code)
+            self.assertIn(f"record_version(self.doctype, trust=('{part}',))", code)
+
+    def test_a_face_page_save_never_makes_a_held_app_value_official_P311(self):
+        self.save_page('Phone App Settings', {'decision_resend_hours_payments': 0}, 'owner@x')
+        self.site.singles['Phone App Settings']['decision_resend_hours_payments'] = 4  # a script wrote it
+        self.a.forget_newest()
+        self.save_page('Field Face Settings', {'reregistration_days': 9}, 'admin@x')  # not the owner
+        newest = json.loads(max(self.site.versions, key=lambda r: r.version).settings)
+        self.assertEqual((newest['face']['reregistration_days'], newest['app']['decision_resend_hours_payments']), (9, 0))
+        self.assertEqual(self.a.check_settings()['held'], ['decision_resend_hours_payments'])
+        self.assertIn(('phone-app-settings-held', 'open', 'critical'), self.site.alerts)
+
+    def test_an_app_page_save_never_makes_a_held_face_value_official_P311(self):
+        self.save_page('Field Face Settings', {'reregistration_days': 9}, 'admin@x')
+        self.site.singles['Field Face Settings']['match_line'] = 0.39  # a script wrote it
+        self.a.forget_newest()
+        self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')
+        newest = json.loads(max(self.site.versions, key=lambda r: r.version).settings)
+        self.assertEqual((newest['app']['remind_hours'], newest['face']['match_line']), (4, 0.45))
+        self.assertEqual(self.a.check_settings()['held'], ['match_line'])
 
     def test_a_face_number_written_without_the_page_too(self):
         self.save_page('Field Face Settings', {'reregistration_days': 9}, 'admin@x')

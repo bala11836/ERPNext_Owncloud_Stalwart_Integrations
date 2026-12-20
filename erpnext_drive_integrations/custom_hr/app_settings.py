@@ -725,9 +725,11 @@ def value(key):
     return values()[key]
 
 
-def current(trust_stored=False):
+def current(trust=()):
+    """Both pages' settings as they apply; `trust` names the pages ('app', 'face') whose stored values are taken as
+    they are (right after that page's own checked save); every other page keeps its held values held."""
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'app': values(trust_stored), 'face': face_settings.values(trust_stored)}
+    return {'app': values('app' in trust), 'face': face_settings.values('face' in trust)}
 
 
 def settings_version():
@@ -740,16 +742,17 @@ def settings_version():
     return int(found[0].version) if found else 0
 
 
-def record_version(source, trust_stored=False):
-    """Write the whole list as it now applies, when it differs from the newest version. Only the two settings pages'
-    own checked saves pass `trust_stored`; every other caller (install or migrate, a patch) records with held values
-    held back, so a value written around the page never becomes official (P311 review, 20 December 2026: before, an
-    install or migrate recorded the raw stored values). Two saves at once: the newest row is locked, and a number
+def record_version(source, trust=()):
+    """Write the whole list as it now applies, when it differs from the newest version. A settings page's own checked
+    save trusts only its own page (`trust=('app',)` or `('face',)`); the other page, and every other caller (install
+    or migrate, a patch), records with held values held back, so a value written around a page never becomes
+    official (P311 reviews, 20 December 2026: before, an install or migrate, or a save of either page, recorded the
+    raw stored values of both). Two saves at once: the newest row is locked, and a number
     taken meanwhile is retried. Answers the version in force."""
     import frappe
     from frappe.utils import now_datetime
     forget_newest()
-    now = current(trust_stored=trust_stored)
+    now = current(trust)
     text = snapshot_text(now['app'], now['face'])
     for attempt in range(3):
         newest = frappe.db.sql(f'SELECT version, settings FROM `tab{VERSION_DOCTYPE}` ORDER BY version DESC LIMIT 1 '

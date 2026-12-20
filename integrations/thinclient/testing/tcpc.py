@@ -215,11 +215,13 @@ class PC:
         if enter:
             self.hmp('sendkey ret')
 
-    def shot(self, label):
+    def shot(self, label, head=None):
+        """The screen as a PNG; head: another output of a two-output graphics card (1: the second monitor)."""
         png = self.path('shots', f'{self.name}-{label}.png')
         with __import__('contextlib').suppress(FileNotFoundError):
             os.unlink(png)
-        self.hmp(f'screendump /w/shots/{self.name}-{label}.png -f png')
+        where = f' video0 {head}' if head is not None else ''
+        self.hmp(f'screendump /w/shots/{self.name}-{label}.png -f png{where}')
         tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 10, every=0.2)
         return png
 
@@ -513,7 +515,7 @@ def inner_start(spec):
         if os.path.exists(f):
             os.unlink(f)
     heads = int(spec.get('heads') or 1)
-    gfx = ['-vga', 'none', '-device', f'virtio-vga,max_outputs={heads}'] if heads > 1 else ['-vga', 'std']
+    gfx = ['-vga', 'none', '-device', f'virtio-vga,id=video0,max_outputs={heads}'] if heads > 1 else ['-vga', 'std']
     args += ['-netdev', 'user,id=n0,restrict=on', '-device', 'e1000,netdev=n0'] + gfx + ['-display', 'none',
              '-serial', f'file:{logf}', '-serial', f'unix:/w/run/{run}.sh,server=on,wait=off',
              '-monitor', f'unix:/w/run/{run}.mon,server=on,wait=off', '-pidfile', f'/w/run/{run}.pid', '-daemonize',

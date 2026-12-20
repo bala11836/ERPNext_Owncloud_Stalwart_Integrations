@@ -2717,6 +2717,9 @@ Tests: `tests/test_thinclient_journal.py`.
 
 ### 15.2 The start menu (P296)
 
+**Replaced in part (P312, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
+GRUB's on a stick, are gone; see section 18.12.7. The menu's lines below are unchanged.
+
 Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
 the same day (below, exact). It replaces the menus of section 11 (P265, P266, the P274 update) and P293's line name.
 Before, the menu was systemd-boot's (or GRUB's) own list, written at the stick's normal starts: a stick showed what the
@@ -3330,6 +3333,9 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
 
 ### 18.8 The 5-second start screen next to another system
 
+**Replaced in part (P312, 20 December 2026):** the list now shows on every PC's own disk, with or without another
+system, and holds "Reset this thin client" and "Make a new stick"; see section 18.12.7.
+
 - **Workflow:** a PC with the thin client next to Windows or Linux shows systemd-boot's screen for 5 seconds at every
   start: **"Thin client"** (first, highlighted, the default) and one line for each other system found, **"Windows"** or
   **"Linux"** (named as on the stick's menu). Nobody touches it: the thin client starts. Down and Enter on "Windows":
@@ -3513,6 +3519,8 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
 
 #### 18.12.4 "Thin client menu" on the 5-second screen next to another system
 
+**Replaced (P312, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
+
 - **Workflow:** on a PC with the thin client next to Windows or Linux, systemd-boot's screen shown for the wait (section
   18.8) now has three kinds of line: "Thin client" (the default, as before), "Windows" or "Linux", and last "Thin
   client menu". Choosing "Thin client menu" opens our start menu (thinclient-menu) in that start, as Space on the
@@ -3585,6 +3593,77 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `thinclient-web-helper` (`/web/status` `switched`); tests `tests/test_thinclient_web.py` (`WebKeys`,
   `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
   (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
+
+#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P312)
+
+Owner, 20 December 2026: "go, add it to this build" (the PC's own disk) and "go with B, add it to this build" (sticks).
+**Replaces**, for the PC's own disk, P296's one line on systemd-boot's screen ("Started from: this PC (installed thin
+client)", Enter opening our menu; section 15.2), section 18.8's "a PC with the thin client only shows no screen" and
+section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boot's and GRUB's screens (section 15.2).
+
+- **Workflow, the PC's own disk** (an office desktop next to Windows or Linux, or the thin client only on the PC's
+  disk, started through systemd-boot): every start shows the whole list at once, for 5 seconds, with no key needed:
+
+  | Line | Shown | What it does |
+  |---|---|---|
+  | **Thin client (v1.13)** | always, first; chosen after the wait | starts the thin client |
+  | **Windows** / **Linux** | one line for each other system found, named as found | starts that system |
+  | **Reset this thin client** | always | starts the thin client straight into the reset screens (no second menu) |
+  | **Make a new stick** | always | starts the thin client straight into the make-a-stick screens |
+
+  Below the list systemd-boot's own countdown ("Boot in 5 s."). The arrow keys and Enter pick another line; any key
+  stops the countdown (systemd-boot's own behaviour). During a trial the trial's line and the way back stay, as
+  before (two "Thin client" lines with their numbers). The admin's `boot_menu.seconds` (default 5, 0 to 30) is the
+  wait; with 0 the thin client starts at once and holding Space shows the same list. `boot_menu.default` "other"
+  still starts Windows (or the first other system) after the wait.
+- **Workflow, a stick** (UEFI and old BIOS PCs): the loader shows no screen. While the thin client starts, the console
+  shows **"Starting the thin client… Press Space for the start menu"** for 3 seconds (`boot_menu.stick_seconds`,
+  0 to 10). Space (or a Space held from before) opens our start menu (thinclient-menu) straight away, with only the
+  lines that fit this PC, as it did after the one line. No key, or no keyboard: the start carries on to the sign-in
+  page. A start straight into a tool (`tc_mode=`) and a desk VM on a multi-desk PC never show it. With 0 the screen is
+  not shown (the start menu is then not reachable from that stick).
+- **Logic:**
+  - systemd-boot sorts lines by their file names, highest first, so the names give the order: `tc-z*` (the thin
+    client's, the default `tc-z*`), `tc-ow-windows`, `tc-o-<folder>` (Linux), `tc-m1-reset`, `tc-m0-makestick`. Boot
+    counting is unchanged: a trial line that has used its tries goes to the end and the good line is the default.
+  - The thin client's lines on that list carry `tc_list=1` (and `tc_wait=` above 0): `thinclient-menu-generator` never
+    opens our menu for them; the tools are lines of the list. The tool lines start the good slot with `tc_mode=reset`
+    or `tc_mode=makestick` and `systemd.unit=thinclient-install.target` and no `tc_slot` (no vault, no network), as
+    the tool lines before P296 did.
+  - Windows' own line (`tc-ow-windows`) is written whenever `\EFI\Microsoft\Boot\bootmgfw.efi` is on the EFI
+    partition (before: only with a wait or "start Windows by default"), and the install bundle carries it again
+    (`efi/esp-entries/`), so the list shows "Windows" from the first start. The build's `--menu-seconds` default is 5.
+  - Every good start, every update and every change of the settings rewrites the list for the case the PC is in
+    (`thinclient-stick` `sd_sync`; `thinclient-stick menu` now also on a stick and the PC's own disk). A disk written
+    by "Erase this PC and install the thin client only" or "Make a new stick" onto a fixed disk has the list from its
+    first start (`thinclient-make-stick` `efi_files`).
+  - A stick: `loader.conf` says `timeout menu-disabled`, so systemd-boot shows no screen even when a key is held;
+    GRUB's stick menu (old BIOS PCs) starts at once (`timeout=0`, no Space line). The stick's lines carry
+    `tc_keywait=N` (the admin's `boot_menu.stick_seconds`; GRUB reads it from the stick's `grubenv` `stick_wait`, 3
+    without it). `thinclient-start-key.service` runs before `basic.target` (before the kiosk, the network and the
+    vault): it opens the console itself (a console that cannot be opened is skipped), shows the line in the middle,
+    reads keys one by one for the wait, and on Space writes `/run/thinclient-menu` and isolates
+    `thinclient-install.target`, which hands over to thinclient-menu as before. The unit is bounded (20 s) whatever
+    happens.
+  - **An old BIOS PC with the thin client on its own disk** (coordinator for the owner, 20 December 2026: the go
+    covers every PC with the thin client installed) shows the same list in GRUB (`templates/stick-grub.cfg`,
+    `tc_case=disk`): "Thin client (v1.N)" (the default; `short_a`/`short_b` in its `grubenv`), "Windows" only when
+    another disk holds Windows' Boot Manager (`/bootmgr` found on `hd1`; started through `drivemap`, as `tc_once`),
+    "Reset this thin client", "Make a new stick", for `boot_menu.seconds` (`grubenv` `menu_wait`, 5 without it). A
+    Linux on another disk is not listed (GRUB cannot tell it reliably on a BIOS PC). With a wait of 0 GRUB keeps the
+    list hidden and shows it on Shift or Esc (GRUB's hidden wait answers no other key). Our start menu (section 15.2's
+    first row) is therefore no longer reached from the PC's own disk; a stick reaches it.
+- **Not proven on a real PC yet:** the timing of a held Space through the firmware and loader on real keyboards, and
+  `menu-disabled` on every firmware.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `stick_entries`, `_tools`,
+  `list_marks`, `RESET_ID`, `MAKESTICK_ID`, `LIST_MARK`, `STICK_SECONDS`, `loader_conf(menu=False)`, `main`),
+  `rootfs/usr/local/sbin/thinclient-stick` (`list_wait`, `sd_wanted`, `sd_conf`, `sd_write`, `menu`,
+  `stick_wait_state`, `menu_settings`), `thinclient-make-stick` (`efi_files`), `thinclient-start-key` (new),
+  `rootfs/etc/systemd/system/thinclient-start-key.service` (new), `thinclient-menu-generator` (`tc_list`),
+  `templates/stick-grub.cfg`, `tcsettings.py` and `thinclient.py` (`boot_menu.stick_seconds`, default 3, 0 to 10),
+  `build_desktop.sh` and `build_stick.sh` (`--menu-seconds` 5), `customize.sh`; tests
+  `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
 
 ## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P309)
 

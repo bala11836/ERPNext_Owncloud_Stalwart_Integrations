@@ -36,8 +36,8 @@
 # stick with dd), stick.img.sha256 and install.tar (the install bundle without its system files, published with the
 # update so sticks in use refresh their TC_INSTALL; stick_manifest.py lists it). The stick image is the one download
 # (P218, owner 10 December 2026): the install bundle for Windows and Linux PCs is on it, not handed out separately.
-# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P249: 0, the default,
-# keeps the menu hidden until Space, Shift or Esc is held).
+# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P312: 5, the default, as
+# the signed setting's; 0 keeps the menu hidden until Space, Shift or Esc is held).
 # With --signed-list (P250), the build stops when the install bundle (install.tar) or the boot set (boot.tar) it has
 # just written, or a system file, is not the file the signed list names (stick_manifest.py --check).
 # --install-mb: TC_INSTALL's size; default the bundle's size plus a quarter and 64 MB, so a somewhat larger version
@@ -76,7 +76,7 @@
 # by its own boot counting on UEFI PCs, P223; GRUB by grubenv's tries on BIOS PCs).
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=2560 wifi='' authkey='' seconds=0 install_mb='' signed_list='' pmbr_active='' xz='' bundle_only='' no_xz=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active='' xz='' bundle_only='' no_xz=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;

@@ -82,6 +82,10 @@ DEFAULTS = {
     'boot_menu': {
         'seconds': 5,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
+        # P312 (owner, 20 December 2026: "go with B, add it to this build"): a stick's start screen, "Starting the thin
+        # client… Press Space for the start menu", 0 (none: the start menu is then reached only from a stick started
+        # with another image) to 10 seconds; on the stick's start line as tc_keywait= (thinclient-stick).
+        'stick_seconds': 3,
     },
     # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites
     # (government portals and their payment pages), opened from the Desk bar. Off while the list of sites is empty, so
@@ -240,7 +244,7 @@ LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
-    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30),
+    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30), 'stick_seconds': (0, 10),
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
@@ -534,6 +538,7 @@ def check(raw, ignored=None):
     if ss['repeat'] not in ('alternate', 'once'):
         errors.append('start_screen.repeat: "alternate" or "once"')
     _int(errors, 'boot_menu.seconds', s['boot_menu']['seconds'], 'menu_seconds')
+    _int(errors, 'boot_menu.stick_seconds', s['boot_menu']['stick_seconds'], 'stick_seconds')
     if s['boot_menu']['default'] not in MENU_DEFAULTS:
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
@@ -1081,7 +1086,8 @@ def files(s, build=None):
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
         CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url'])}) + '\n',
                                                          'kiosk'),
-        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv; nothing on a stick).
+        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv); P312: a stick's start
+        # screen too (stick_seconds, on its start line as tc_keywait=).
         'etc/thinclient/boot-menu.json': (json.dumps(s['boot_menu'], indent=2) + '\n', 'bootmenu'),
         # P219: the Web app. Its browser reads these at its next start (an open Web window keeps its settings).
         WEB_ETC.lstrip('/') + '/flags': (' '.join(shlex.quote(f) for f in web_flags(s)) + '\n', 'web'),

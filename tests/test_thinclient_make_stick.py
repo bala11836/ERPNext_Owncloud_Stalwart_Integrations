@@ -171,8 +171,16 @@ class TheNewStick(unittest.TestCase):
     def test_a_pcs_own_disk_gets_the_pc_disk_boot_screen_from_its_first_start(self):
         # P296 (the virtual PC, 19 December 2026): erase-install's disk showed "Started from: USB stick" at its first
         # start; the PC-disk heading and GRUB's tc_case are written with the disk now
-        disk = self.mod.efi_files(self.info, 'disk')['loader/entries/tc-z1-good-A.conf'].decode()
-        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', disk)
+        # P312 (owner, 20 December 2026): the PC's own disk shows the whole list for the admin's wait from that start
+        files = self.mod.efi_files(self.info, 'disk')
+        disk = files['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Thin client\n', disk)
+        self.assertIn(' tc_list=1', disk)
+        self.assertEqual(sorted(n for n in files if n.startswith('loader/entries/')),
+                         ['loader/entries/tc-m0-makestick.conf', 'loader/entries/tc-m1-reset.conf',
+                          'loader/entries/tc-z1-good-A.conf'])
+        with mock.patch.object(self.mod.ts, 'MENU_CONF', '/nonexistent/boot-menu.json'):
+            self.assertIn(b'\ntimeout 5\n', self.mod.efi_files(self.info, 'disk')['loader/loader.conf'])
         stick = self.mod.efi_files(self.info)['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('\ntitle Started from: USB stick\n', stick)
         self.assertEqual(self.mod.fresh_state('v9', 'disk')['tc_case'], 'disk')
@@ -202,7 +210,8 @@ class TheNewStick(unittest.TestCase):
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
-        self.assertEqual(files['loader/loader.conf'], tcsdboot.loader_conf(0).encode())
+        self.assertEqual(files['loader/loader.conf'], tcsdboot.loader_conf(0, menu=False).encode(), 'P312: no screen')
+        self.assertIn(' tc_keywait=3\n', good, 'P312: the thin client\'s own start screen, 3 s')
         modules = sorted(n for n in files if n.startswith('EFI/debian/i386-pc/'))
         self.assertEqual(modules, ['EFI/debian/i386-pc/command.lst', 'EFI/debian/i386-pc/part_gpt.mod'],
                          'core.img goes into the gap, boot.img into the MBR')
@@ -334,8 +343,10 @@ class TheMenus(unittest.TestCase):
             self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
         self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
-        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
-            self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / name).read_text(encoding='utf-8'), name)
+        # P296: no longer GRUB lines on a desktop; P312: the stick layout on an old BIOS PC's own disk lists it again
+        self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
+        self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=makestick'),
+                         1)
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

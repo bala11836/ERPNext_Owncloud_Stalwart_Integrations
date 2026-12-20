@@ -21,7 +21,7 @@ chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thincl
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
 # P296: the log kept across restarts; the start menu (Space) and the switch that opens it in the same start
-chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" \
+chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" "$root/usr/local/sbin/thinclient-start-key" \
   "$root/usr/lib/systemd/system-generators/thinclient-menu-generator"
 chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
@@ -123,6 +123,7 @@ in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
 # P309: the smart-card service for signature tokens, started when a program asks (its socket)
 in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
+in_root systemctl enable thinclient-start-key.service   # P312: a stick's "Press Space for the start menu"
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

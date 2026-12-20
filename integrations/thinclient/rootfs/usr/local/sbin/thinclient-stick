@@ -13,7 +13,8 @@ option since 10 December 2026, owner: "capability for admin to push live upgrade
                             bundle (install.tar, kept in the slot with the update) and the slot's system files; on a
                             stick made before P218, first add TC_INSTALL as partition 6 when there is room after the
                             last partition (else it is logged and skipped: such a stick is rewritten once)
-  thinclient-stick menu     (a desktop) write the boot menu's wait and default line from the signed settings
+  thinclient-stick menu     (a desktop; P312 also a stick and the PC's own disk: their start lines) write the boot
+                            menu's wait and default line from the signed settings
                             (/etc/thinclient/boot-menu.json) into TC_DATA/grubenv, where the menu reads them (P218;
                             P249: a wait of 0, the default, keeps the menu hidden until Space, Shift or Esc is held)
   thinclient-stick boot     (a stick or a desktop) take the good slot's boot files (shim, grub, the menu) when they
@@ -112,8 +113,10 @@ INSTALL_MAX = 64 * 1024 * 1024       # the install bundle without its system fil
 BASIC_DATA = 'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 MENU_CONF = os.environ.get('THINCLIENT_MENU_CONF', '/etc/thinclient/boot-menu.json')
-MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient'}   # as tcsettings.DEFAULTS['boot_menu'] (20 December 2026: 5)
+MENU_DEFAULTS = {'seconds': 5, 'default': 'thinclient', 'stick_seconds': 3}   # as tcsettings.DEFAULTS['boot_menu']
 MENU_SECONDS = (0, 30)                                     # as tcsettings.LIMITS['menu_seconds']
+STICK_SECONDS = (0, 10)                                    # as tcsettings.LIMITS['stick_seconds'] (P312)
+STICK_WAIT = 'stick_wait'   # a stick's grubenv (P312): boot_menu.stick_seconds for GRUB's line (stick-grub.cfg)
 LIST_NAMES = ('latest.json', 'latest.json.sig')   # P221: the signed list kept in each slot
 RELEASE_MARK = 'release-stick'   # P221 (owner, 12 December 2026): a slot without a signed list is refused on such a stick
 PARTIAL = '.download.json'   # P225: in the idle slot, what a broken-off update was fetching (version and checksums)
@@ -316,11 +319,13 @@ def good():
                     write_state(state_path(efi), state)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
             print(f'boot files not moved to current: {exc}', file=sys.stderr)
-    if desktop():
-        try:
+    try:
+        if desktop():
             menu()
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
-            print(f'boot menu settings not written: {exc}', file=sys.stderr)
+        else:
+            stick_wait_state(boot_case())   # P312: GRUB's waits (sd_sync below writes systemd-boot's)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
+        print(f'boot menu settings not written: {exc}', file=sys.stderr)
     try:
         sd_sync()   # P223: systemd-boot's entries follow the new state (the trial's entry goes, the good one stays)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
@@ -970,12 +975,14 @@ def menu_settings():
         return dict(MENU_DEFAULTS)
     if not isinstance(conf, dict):
         return dict(MENU_DEFAULTS)
-    seconds, default = conf.get('seconds'), conf.get('default')
+    seconds, default, stick = conf.get('seconds'), conf.get('default'), conf.get('stick_seconds')
     if isinstance(seconds, bool) or not isinstance(seconds, int) or not MENU_SECONDS[0] <= seconds <= MENU_SECONDS[1]:
         seconds = MENU_DEFAULTS['seconds']
     if default not in ('thinclient', 'other'):
         default = MENU_DEFAULTS['default']
-    return {'seconds': seconds, 'default': default}
+    if isinstance(stick, bool) or not isinstance(stick, int) or not STICK_SECONDS[0] <= stick <= STICK_SECONDS[1]:
+        stick = MENU_DEFAULTS['stick_seconds']
+    return {'seconds': seconds, 'default': default, 'stick_seconds': stick}
 
 
 def menu_wait(wanted, others):
@@ -985,6 +992,13 @@ def menu_wait(wanted, others):
     return wanted['seconds'] if others else 0
 
 
+def list_wait():
+    """P312 (owner, 20 December 2026: "go, add it to this build"): systemd-boot's list on the PC's own disk shows at every
+    start for the admin's boot_menu.seconds (default 5), with or without another system; 0 keeps it hidden until Space.
+    (menu_wait above stays for a desktop that still starts GRUB.)"""
+    return menu_settings()['seconds']
+
+
 def others_found():
     """True when the PC's EFI partition has another system's loader (Windows, Linux)."""
     try:
@@ -992,6 +1006,28 @@ def others_found():
             return bool(tcsdboot.other_entries(esp))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, StopIteration):
         return False
+
+
+def stick_wait_state(case='stick'):
+    """P312: GRUB's waits in a stick's grubenv (stick-grub.cfg). A stick: stick_wait only when the admin's
+    boot_menu.stick_seconds is not the default (3), so a stick at the default keeps its grubenv as before. The stick's
+    layout on the PC's own disk (an old BIOS PC): menu_wait, the admin's boot_menu.seconds, the wait of its list."""
+    settings = menu_settings()
+    with mounted(state_label()) as folder:
+        state = read_state(state_path(folder))
+        new = dict(state)
+        if case == 'disk':
+            new.pop(STICK_WAIT, None)
+            new['menu_wait'] = str(settings['seconds'])
+        else:
+            new.pop('menu_wait', None)
+            if settings['stick_seconds'] == MENU_DEFAULTS['stick_seconds']:
+                new.pop(STICK_WAIT, None)
+            else:
+                new[STICK_WAIT] = str(settings['stick_seconds'])
+        if new != state:
+            write_state(state_path(folder), new)
+            print(f"start waits written: {new.get('menu_wait') or new.get(STICK_WAIT) or 'the defaults'}")
 
 
 def menu_state(wanted):
@@ -1004,8 +1040,13 @@ def menu_state(wanted):
 
 
 def menu():
-    """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only)."""
-    if not desktop() or not my_slot():
+    """Write menu_wait, menu_seconds and menu_default into the desktop's grubenv when they differ (a desktop only). P312:
+    on the stick's layout on the PC's own disk, systemd-boot's list follows the settings too (its wait and default)."""
+    if not my_slot():
+        return 0
+    if not desktop():
+        stick_wait_state(boot_case())   # P312: GRUB's waits on an old BIOS PC (stick-grub.cfg)
+        sd_sync()   # P312: systemd-boot's lines (a stick's tc_keywait=; the PC's own disk's wait and default)
         return 0
     wanted = dict(menu_settings())
     wanted['seconds'] = menu_wait(wanted, others_found())
@@ -2283,6 +2324,9 @@ def grub_menu_files():
 
 
 def sd_wanted(state, kind, data_uuid='', wait=0):
+    """(slots, entries, the lines for the EFI partition) for systemd-boot. P312: on the PC's own disk (a desktop, or a
+    stick's layout there, case 'disk') the whole list: the thin client's lines "Thin client (v1.N)", then (sd_write)
+    the other systems, then "Reset this thin client" and "Make a new stick"; wait is the admin's boot_menu.seconds."""
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     slots = [good] + ([trial] if trial in ('A', 'B') and trial != good else [])
@@ -2297,15 +2341,20 @@ def sd_wanted(state, kind, data_uuid='', wait=0):
         # P296 (owner, 18 December 2026): only the lines that start the thin client, called by where the PC started
         # from; the tools and the other systems are started once from our menu (thinclient-menu), which looks at the PC
         # itself (before, the stick's menu showed what the PC it last started on had: installed_here, other_systems)
-        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=boot_case())
+        case = boot_case()
+        shorts = {}
+        if case == 'disk':   # P312: the PC's own disk shows the whole list, "Thin client (v1.13)" first
+            table = tcshort.load()
+            shorts = {slot: slot_short(slot, table) for slot in slots}
+        entries = tcsdboot.stick_entries(state, lines, name, versions, grub_fallback=fallback, case=case, wait=wait,
+                                         shorts=shorts, keywait=menu_settings()['stick_seconds'])
         if fallback:   # the first start through systemd-boot is a trial too
             good_id = f'tc-z1-good-{good}'
             entries[good_id] = (tcsdboot.TRIES, entries[good_id][1])
         return slots, entries, {}
-    # P296: the admin's wait goes on the line (tc_wait=), so a menu that only timed out does not open ours
-    # P296 follow-up (owner, 20 December 2026): the line shown for a wait reads "Thin client (v1.11)"
+    # P296 follow-up and P312 (owner, 20 December 2026): the thin client's lines read "Thin client (v1.11)", at any wait
     table = tcshort.load()
-    shorts = {slot: slot_short(slot, table) for slot in slots} if int(wait or 0) > 0 else {}
+    shorts = {slot: slot_short(slot, table) for slot in slots}
     entries = tcsdboot.desktop_entries(state, lines, name, data_uuid, versions, wait=wait, shorts=shorts)
     if fallback:
         good_id = f'tc-z1-good-{good}'
@@ -2315,12 +2364,14 @@ def sd_wanted(state, kind, data_uuid='', wait=0):
 
 
 def sd_conf(state, kind, others=None):
-    if kind == 'stick':
-        return tcsdboot.loader_conf(0)
+    """loader.conf: a stick stays hidden (0); the PC's own disk (a desktop, or the stick's layout there) waits the
+    admin's boot_menu.seconds (P312: whether or not another system is found), with Windows (or the first other
+    system) as the default when the admin chose "other", one is there and nothing is on trial."""
+    if kind == 'stick' and boot_case() != 'disk':
+        return tcsdboot.loader_conf(0, menu=False)   # P312: no loader screen on a stick (thinclient-start-key's)
     wanted = dict(menu_settings())
-    wanted['seconds'] = menu_wait(wanted, others)
     default = tcsdboot.DEFAULT
-    if wanted['default'] == 'other' and not state.get('trial') and not state.get('boot_trial'):
+    if wanted['default'] == 'other' and others and not state.get('trial') and not state.get('boot_trial'):
         default = tcsdboot.OTHER_DEFAULT   # P249: our own lines (Windows first); systemd-boot's own lines are off
     return tcsdboot.loader_conf(wanted['seconds'], default)
 
@@ -2435,8 +2486,13 @@ def sd_write(esp, kind):
     files first, then the entries, then loader.conf, so a stop half-way leaves a menu that still starts."""
     with state_at(esp, kind) as folder:
         state = read_state(state_path(folder))
+    others = {}
     if kind == 'stick':
-        slots, entries, _ = sd_wanted(state, kind)
+        disk = boot_case() == 'disk'
+        slots, entries, _ = sd_wanted(state, kind, wait=list_wait() if disk else 0)
+        if disk:   # P312: the other systems on this EFI partition are lines of the list too (Windows when it is there)
+            others = tcsdboot.other_entries(esp)
+            entries.update(others)
         for slot in slots:
             copy_slot_files(esp, slot)
         apply_plan(os.path.join(esp, tcsdboot.ENTRIES), entries)
@@ -2446,16 +2502,14 @@ def sd_write(esp, kind):
     else:
         uuid = cmdline_value('tc_data')
         others = tcsdboot.other_entries(esp)
-        wait = menu_wait(menu_settings(), others)
-        slots, entries, on_esp = sd_wanted(state, kind, uuid, wait)
+        slots, entries, on_esp = sd_wanted(state, kind, uuid, list_wait())
         with sd_entries(esp, kind) as folder:
             apply_plan(folder, entries)
-        # P249: the PC starts Windows by default, so its line is needed; 20 December 2026: the start screen shown for
-        # a wait lists each other system beside "Thin client". Else (P296) the other systems are in our menu only.
-        if menu_settings()['default'] == 'other' or wait > 0:
-            on_esp.update(others)
+        # P312 (owner, 20 December 2026): the list shows each other system at every start, so Windows' line (and each
+        # Linux line) is written whenever its loader is there (before: only for a wait above 0 or the default "other")
+        on_esp.update(others)
         apply_plan(os.path.join(esp, tcsdboot.ENTRIES), on_esp)
-    conf = sd_conf(state, kind, others if kind != 'stick' else None).encode()
+    conf = sd_conf(state, kind, others).encode()
     path = os.path.join(esp, tcsdboot.LOADER_CONF)
     if read_or_empty(path) != conf:
         safe_write(path, conf)
@@ -2654,8 +2708,9 @@ SHORT_KEYS = {'A': 'short_a', 'B': 'short_b'}   # a desktop's grubenv: desktop-g
 def short_note():
     """P296 follow-up (owner, 20 December 2026): a desktop that GRUB starts shows "Thin client (v1.11)" on the start
     screen shown for a wait (desktop-grub.cfg reads short_a and short_b from grubenv). Written at each good start,
-    only when it changes; a stick's GRUB shows no such screen."""
-    if not desktop():
+    only when it changes. P312: also the stick's layout on the PC's own disk, whose GRUB list (an old BIOS PC) reads
+    "Thin client (v1.13)"; a stick's GRUB shows no screen."""
+    if not desktop() and boot_case() != 'disk':
         return 0
     table = tcshort.load()
     want = {key: slot_short(slot, table) for slot, key in SHORT_KEYS.items()}

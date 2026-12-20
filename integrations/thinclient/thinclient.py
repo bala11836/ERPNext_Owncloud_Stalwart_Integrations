@@ -140,6 +140,7 @@ DEFAULTS = {
     'boot_menu': {
         'seconds': 5,               # 20 December 2026: the 5-second start screen next to another system
         'default': 'thinclient',
+        'stick_seconds': 3,         # P312: a stick's "Press Space for the start menu" screen (0 to 10)
     },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)

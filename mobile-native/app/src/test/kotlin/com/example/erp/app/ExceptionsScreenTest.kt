@@ -718,7 +718,7 @@ class ExceptionsScreenTest {
             val before = read.count { it.method == Exceptions.DETAIL }
             box.forget()
             compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before }
-            waitFor("Done - with your fingerprint")
+            waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
             assertEquals("the page's own Try again is gone", 0, buttons())
             absent(com.example.erp.core.NO_ANSWER)
             assertEquals("never sent again from the page", 1, sent.size)

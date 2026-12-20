@@ -683,6 +683,21 @@ class WhatEndsIt(SendToken):
         with mock.patch.object(app_settings, 'value', side_effect=lambda key: {'send_key_idle_days': 5}[key]):
             self.assertEqual(self.send(self.raw), 'pm@x')
 
+    def test_two_tokens_of_one_sign_in_count_the_newest_opening_P311(self):
+        # Owner's review of b5cff820: a stale Active token of the same sign-in never makes the person look idle.
+        self.signed_in_app(token='t-old')  # the same browser sign-in
+        fake.db.tokens = {'t-old': fake.db.tokens.pop('t-old'), **fake.db.tokens}  # found first
+        with sso.registry() as db:
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 5 * mobile.DAY), mobile.digest('t-old')))
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 1 * mobile.DAY), mobile.digest('t-phone')))
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        with sso.registry() as db:  # and both stale: it rests
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 4 * mobile.DAY), mobile.digest('t-phone')))
+        self.refused_send('send_token_invalid', self.raw)
+
     def test_only_the_key_phones_own_app_sign_in_counts_as_an_opening_P311(self):
         # Never a request under the send-only token, a browser (cookie) session on the phone, or a tablet.
         from erpnext_drive_integrations.custom_hr import presence_rules as rules

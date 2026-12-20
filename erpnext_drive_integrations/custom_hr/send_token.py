@@ -338,7 +338,9 @@ def sign_in_live(user, mark):
     """The binding of the phone app's sign-in the token was issued from, while it is still live (else None): an Active
     app token of the person whose binding (portal.mobile) comes from the same browser sign-in and is itself active (not
     signed out, not revoked at the sign-in service, not older than the native sign-in's maximum age, the user enabled).
-    Frappe revokes a token when it is refreshed and when the app signs out, so a live sign-in has a live token."""
+    Frappe revokes a token when it is refreshed and when the app signs out, so a live sign-in has a live token. When
+    more than one Active token shares that sign-in, the one opened last (P311: a stale one never makes the person
+    look idle)."""
     from erpnext_drive_integrations.portal import mobile, sso
     clients = mobile.clients()
     if not clients:
@@ -346,14 +348,22 @@ def sign_in_live(user, mark):
     mobile.init_state()
     names = frappe.get_all('OAuth Bearer Token', filters={'client': ['in', sorted(clients)], 'status': 'Active',
                                                          'user': user}, pluck='name')
+    live = []
     for name in names:
         with sso.registry() as db:
             binding = db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',
                                  (mobile.digest(name), frappe.local.site)).fetchone()
         if binding is not None and binding['user'] == user and digest(binding['browser']) == mark and \
                 mobile.binding_device(binding) == 'phone' and mobile.active(binding):
-            return binding
-    return None
+            live.append(binding)
+    return max(live, key=_opened_at, default=None)
+
+
+def _opened_at(binding):
+    """When the app was last opened on this sign-in (`last_seen`), else when it signed in."""
+    from erpnext_drive_integrations.portal import mobile
+    return int(binding['last_seen'] if 'last_seen' in binding.keys() and binding['last_seen'] else
+               mobile.signed_in_at(binding))
 
 
 def idle(binding, now=None):
@@ -363,10 +373,8 @@ def idle(binding, now=None):
     request under this token never touches it). No new personal data: the time the sign-in already keeps."""
     from erpnext_drive_integrations.custom_hr import app_settings
     from erpnext_drive_integrations.portal import mobile
-    seen = binding['last_seen'] if 'last_seen' in binding.keys() and binding['last_seen'] else \
-        mobile.signed_in_at(binding)
     days = int(app_settings.value('send_key_idle_days'))
-    return (now or time.time()) - int(seen) > days * mobile.DAY
+    return (now or time.time()) - _opened_at(binding) > days * mobile.DAY
 
 
 def _sign_in_ends_at(binding):

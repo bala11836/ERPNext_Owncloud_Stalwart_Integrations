@@ -508,8 +508,11 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
     if problem:
         code, field = problem
+        age = _age(document, now)
+        if code == 'signature_expired' and age is not None and age < 0:
+            _reason(CLOCK_AHEAD)
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
-                'signature_expired': _expired_sentence(resend, _age(document, now)),
+                'signature_expired': _expired_sentence(resend, age),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
     # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
@@ -542,6 +545,17 @@ def _hours(method, action, doctype):
     if isinstance(extra, str) and extra in rules.DOCUMENT_KINDS:
         hours = min(hours, rules.window_hours(rules.DOCUMENT_KINDS[extra], setting))
     return hours
+
+
+CLOCK_AHEAD = 'clock_ahead'
+
+
+def _reason(reason):
+    """P311: a `reason` beside a refusal's `code`, for the app to tell two causes of one code apart without reading
+    the sentence (`signature_expired` with `clock_ahead`: the phone's clock is ahead, not a late decision)."""
+    response = getattr(getattr(frappe, 'local', None), 'response', None)
+    if isinstance(response, dict):
+        response['reason'] = reason
 
 
 def _expired_sentence(resend_seconds, age=None):

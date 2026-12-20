@@ -12622,7 +12622,8 @@ check themselves in keep their existing workflows.
     takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
     against its own kind with the same age; the one-use mark lasts the longest any kind may be set to (72 hours);
   - with 0 hours the refusal says the decision needs signal, and a signature from a phone whose clock is ahead says
-    so; the code stays `signature_expired`;
+    so, with `reason`: `clock_ahead` beside the code, so the app keeps that sentence (it tells them apart by the
+    field, never by the words); the code stays `signature_expired`;
   - an upgrade never loosens: the patch `decision_windows_never_looser` brings every kind whose hours are more down
     to the `decision_resend_hours` the site enforces (out of range = 24, held = the version's value; never the raw
     stored value), money kinds and payments too when it is below them (only lowers; nothing on a fresh site;

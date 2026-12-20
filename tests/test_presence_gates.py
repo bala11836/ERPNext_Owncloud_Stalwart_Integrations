@@ -1870,9 +1870,12 @@ class SignedDecisions(Site):
         self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_team_marks', 24)
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
         self.refused('signature_expired', presence.guard, 'verify')
+        self.assertNotIn('reason', fake.local.response, 'too old: no reason, the phone says its own words')
         self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))
         error = self.refused('signature_expired', presence.guard, 'verify')
         self.assertIn("clock is ahead", str(error), 'P311: a phone clock ahead is said as such, never "needs signal"')
+        # P311 (owner's review of b5cff820): the app tells the two apart by this field, never by the sentence.
+        self.assertEqual(fake.local.response.get('reason'), presence.CLOCK_AHEAD)
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59', clock_offset_s=60))  # phone 1 min slow
         presence.guard('verify')
         self.app_request(header=self.header(signed_at='yesterday'))

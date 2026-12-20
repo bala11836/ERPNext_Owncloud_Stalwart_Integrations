@@ -196,14 +196,19 @@ object SignedDecision {
 
     /**
      * SD15 (P311): [reply] of a decision whose kind has [hours]. With 0: an answer the outbox would keep is [NOT_KEPT]
-     * (it may have been carried out, so the list is read again), `signature_expired` is [SIGNAL_ONLY]; else unchanged.
+     * (it may have been carried out, so the list is read again), `signature_expired` is [SIGNAL_ONLY], except when the
+     * server's `reason` says the phone's clock is ahead ([CLOCK_AHEAD]: its own sentence stays); else unchanged.
      */
     fun onlyWithSignal(reply: Reply, hours: Int): Reply = when {
         hours > 0 -> reply
         keeps(reply) -> Reply.Answer(NOT_SIGNED_STATUS, NOT_KEPT, mapOf("code" to NOT_KEPT_CODE))
-        reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE -> Reply.Answer(reply.status, SIGNAL_ONLY, mapOf("code" to SIGNAL_ONLY_CODE))
+        reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE && reply.fields["reason"] != CLOCK_AHEAD ->
+            Reply.Answer(reply.status, SIGNAL_ONLY, mapOf("code" to SIGNAL_ONLY_CODE))
         else -> reply
     }
+
+    /** P311: the server's `reason` beside `signature_expired` when the phone signed ahead of the server's clock (S3). */
+    const val CLOCK_AHEAD = "clock_ahead"
 
     /** SD4: the phone's own answer when its key did not sign; nothing was sent (never a server code). */
     const val NOT_SIGNED_CODE = "phone_not_signed"

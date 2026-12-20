@@ -82,6 +82,9 @@ class DecisionWindowsTest {
         assertEquals(SignedDecision.SIGNAL_ONLY, signalOnly.message)
         assertEquals(SignedDecision.SIGNAL_ONLY, OtherApprovals.refusalSaid(SignedDecision.SIGNAL_ONLY_CODE)!!.sentence)
         assertEquals(true, OtherApprovals.refusalSaid(SignedDecision.NOT_KEPT_CODE)!!.reread)
+        // The server says the phone's clock is ahead (its `reason`, never its sentence): that sentence stays (S3).
+        val ahead = Reply.Answer(417, "The phone's clock is ahead.", mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD))
+        assertSame(ahead, SignedDecision.onlyWithSignal(ahead, 0))
         // A kind with hours, and any other answer: unchanged.
         assertSame(lost, SignedDecision.onlyWithSignal(lost, 4))
         assertSame(expired, SignedDecision.onlyWithSignal(expired, 4))

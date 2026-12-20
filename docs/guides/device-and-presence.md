@@ -331,7 +331,10 @@ ends the token with the sessions.
 (the accepted risk); a re-key is seen at the token's next use within the phone key's cache time (10 minutes) if the
 enrolment check has not ended it first; the server checks the sign-in at each use, so a token cannot outlive it.
 A token also rests after `send_key_idle_days` (P311; 3, owner only, 1 to 30) without opening the app with the
-fingerprint: refused `send_token_invalid`, not ended; the app asks for a new one at the next opening.
+fingerprint: refused `send_token_invalid`, not ended; the app asks for a new one at the next opening. **Known limit:**
+an opening counts only when a request of the opened app reaches the server, so a worker who opens the app daily but
+without signal for more than `send_key_idle_days` has the locked phone's sends refused until an opening reaches the
+server; nothing is lost (the items wait for the open app). The owner can raise `send_key_idle_days` within 1 to 30.
 
 ## 6. SOPs and related guides
 

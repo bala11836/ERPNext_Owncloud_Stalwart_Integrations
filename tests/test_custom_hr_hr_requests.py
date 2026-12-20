@@ -102,8 +102,12 @@ class Shape(unittest.TestCase):
         found = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         for name in self.WRITES:
             body = [ast.unparse(s) for s in found[name].body]
-            self.assertIn("presence.guard('approve')", body[:5], name)  # P311: make names its request's kind first
             self.assertTrue(body[2].startswith('presence.decides('), name)
+            if name == 'make':  # P311: make names its request's type for the hours, then the guard
+                self.assertEqual(body[3], 'presence.window_document(doctype)', name)
+                self.assertEqual(body[4], "presence.guard('approve')", name)
+            else:
+                self.assertEqual(body[3], "presence.guard('approve')", name)
             self.assertLess(body.index("presence.guard('approve')"),
                             next(i for i, s in enumerate(body) if 'require_hr' in s or 'require_user' in s), name)
 

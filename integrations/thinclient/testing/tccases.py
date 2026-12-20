@@ -923,6 +923,20 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.pc.boot = 'disk'
     thin, win = run.texts['THIN'], run.texts['WINDOWS']
 
+    # 0. the first start after the install: the other system's line and the wait are written by the running thin
+    # client (thinclient-stick sd_sync), so this start may show no screen; recorded, then the PC starts again
+    p.start()
+    try:
+        first = p.wait(re.escape(win), 120)
+        run.result(f'{case} first start', PASS if first else LOOK,
+                   'the 5-second screen at the first start after the install' if first else
+                   'no 5-second screen at the first start after the install (the Windows line is written by the '
+                   'running thin client); the later starts are checked below')
+        if not first:
+            p.wait(marker('kiosk'), 300)
+            time.sleep(20 * p.factor)   # its menu files written
+    finally:
+        p.off()
     # 1. no key: the screen (read while its 5 s run; systemd-boot draws its entries on the serial console too), then
     # the thin client without our menu
     p.start()

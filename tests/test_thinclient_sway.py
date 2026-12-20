@@ -135,7 +135,7 @@ class KioskUnit(unittest.TestCase):
         with self.assertRaises(tc.ProfileError):
             tc.check_profile({'extra_packages': ['xwayland']})
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        self.assertIn('xwayland must not be in the image', customize)
+        self.assertIn('xwayland must not be in the image', (MODULE / 'customize-base.sh').read_text(encoding='utf-8'))
         self.assertNotIn('thinclient-web-bar', customize)
         self.assertEqual(tc.COMPOSITOR, 'sway')
 

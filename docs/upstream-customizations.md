@@ -1405,6 +1405,24 @@ Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with
 Made against: Synapse v1.166.0, Matrix Authentication Service v1.30.0. Both run unmodified; everything here is
 configuration we write (`integrations/chat/configure.py`).
 
+**Moved to Synapse v1.167.1 and MAS v1.31.1 and re-checked on the test site (security round, 20 December 2026).** The
+test chat stack ran the new images with everything else unchanged (the same Coolify definition apart from the three
+image lines and the template mount). Results per entry: CHAT-1 re-checked (no new account, registration or login
+option in either release's notes; a person registered in MAS for the check got a token Synapse accepted through the
+delegation, sent and received messages, and the token was refused once the person was deactivated); CHAT-2
+re-checked (a room asked for with encryption was made without it, switching a room to encryption answered 403; the
+federation version, key and server addresses still answer 404 and no federation listener runs); CHAT-3 re-checked
+(old-style login 404, legacy SSO login 404, admin paths not routed); CHAT-4 re-checked (the bot signs in, an
+invitation to a person on this server was accepted automatically, `auto_accept_invites` unchanged); CHAT-5, -6 not
+affected (Sygnal unchanged); CHAT-7, -8 not affected (Element Web unchanged; the chat screen answers 200); CHAT-9
+re-checked (registration 403 at the proxy, compat login 404, both our clients reach the sign-in page, an unknown
+redirect address 400; MAS 1.31.1 now also refuses a private-scheme redirect without a dot, and ours has one);
+CHAT-10 **re-applied** (below); CHAT-11 re-checked (transports and discovery file unchanged, `livekit` only; a ticket
+for a call room issued by our token service; Synapse now also advertises `org.matrix.msc4195.stable` and serves its
+own MSC4195 token address, which issues tickets only for other servers' call servers and is not used by our apps);
+CHAT-12, -13 not tried live (no change to the client interface they use in either changelog); CHAT-14 re-checked (a
+clean upload 200, the EICAR test file 400).
+
 ### CHAT-1 Sign-in delegated to the authentication service, which uses only the sign-in service
 
 - **What and why:** Synapse's `matrix_authentication_service` block; passwords and registration off on both sides;
@@ -1569,6 +1587,11 @@ configuration we write (`integrations/chat/configure.py`).
   upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
   `deployment/stacks/chat.compose.json` (`mas`, mount `chat_mas_0` at `/cloud-templates`).
 - **Made against:** Matrix Authentication Service 1.30.0 (image pinned in `deployment/stacks/chat.compose.json`).
+  **Re-applied for 1.31.1 (20 December 2026):** the 49 files taken again from the 1.31.1 image (identical to the
+  v1.31.1 release's `templates/`; 30 files changed upstream, mostly page titles, `pages/consent.html` included), our
+  change made again in the new consent page, unchanged; `mas-cli templates check` renders every template in every
+  language on the test site; the proxy still replaces MAS's headers (`X-Frame-Options: DENY` from MAS, our
+  `frame-ancestors` outside).
 - **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
   image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
   a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
@@ -2128,6 +2151,29 @@ every authentik upgrade.**
 - **Files:** `integrations/authentik/signin-text/`, `integrations/authentik/configuration.json`,
   `docs/guides/sign-in.md`. The profiles (with the deployment's name and the live flow names) are in the private
   companion.
+
+### AUTHENTIK-20 Who has which mailbox: the person's `office_mailbox` attribute, read by the mail mapping and the ERP (P294)
+
+- **What and why:** one list (owner, 18 December 2026, option B). The mailbox a person signs in to Mail as is the
+  attribute `office_mailbox` on the person in the sign-in service, set in its admin screens (Directory, Users, the
+  person, Attributes). The `office_mail` scope mapping returns it as the claim `office_mailbox` and refuses a
+  signed-in person without it (`deployment/scope-mappings.example.json`, `integrations/authentik/configuration.json`);
+  before, the live mapping held a hand-written table keyed by mail address, which the ERP could not read. The ERP reads
+  the same attribute (`custom_hr/mail_reach.signin_login`) for the Desk's "no mailbox" message and the phone app's
+  `has_mailbox`.
+- **How:** a setting on each person (made by hand, on the owner's word: SOP
+  [mailboxes-and-membership](sop/mailboxes-and-membership.md)) and the mapping's expression. The ERP calls
+  `GET /api/v3/core/users/?username=` (the sign-in username P284 keeps, then the ERP address in small letters) and
+  `?email=` with the issuing account of AUTHENTIK-16 (`cloud_signup_authentik`), which already has `view_user`; no new
+  account, token or right. The answer is kept five minutes per person.
+- **Relies on:** `User.attributes` in the user list's answer and the `email` filter of the user list (authentik
+  2026.8.7, `core/api/users.py` `UsersFilter`); the mapping's `request.user.attributes`.
+- **Upgrade:** **re-check** on the test site: a person with `office_mailbox` signs in to webmail and the phone app
+  gets `has_mailbox` true; a person without it is refused at webmail and sees the Desk's message. A renamed field
+  makes the ERP's answer "not known" (webmail as before), never a wrong mailbox.
+- **Files:** `erpnext_drive_integrations/custom_hr/mail_reach.py`, `deployment/scope-mappings.example.json`,
+  `integrations/authentik/configuration.json`, `tests/test_mailbox_attribute.py`. Which person has which mailbox is
+  in the private companion.
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -3133,6 +3179,16 @@ Made against: 3.4.2.
   production.
 
 ## Traefik (Coolify's proxy)
+
+Moved from 3.8.2 to 3.8.3 and re-checked on the test site (security round, 20 December 2026). The same 52 requests on
+13 hosts answered the same before and after the restart (status, redirect target, framing headers, `Alt-Svc`, HSTS,
+certificate validity, issuer and expiry); the dashboard and API reachable on no host and port 8080 closed; no
+configuration refused. Compression, which production's Drive and DMS routes use (the test routes do not), was checked
+on a temporary route with production's middleware, removed afterwards: gzip, br and zstd answered compressed, a
+standard weight (`q=0.5`) honoured, non-standard weights (`q=.5`, `q=2`) ignored as 3.8.3's migration notes say,
+and an `Accept-Encoding` of 2000 entries refused at once. PROXY-1 to -8 unchanged; the 3.8.3 migration notes touch
+only TCP IP allow-list logging, Kubernetes, the OpenTelemetry metric unit, the compress weights and the
+ingress-nginx provider, none of which we use apart from compression.
 
 Moved from 3.8.0 to 3.8.2 and re-checked on the test site (P292, 17 December 2026). Every route the test proxy serves
 (52 requests on 13 hosts, from the containers' labels and the dynamic files) answered the same before and after the

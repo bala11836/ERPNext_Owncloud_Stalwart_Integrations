@@ -20,6 +20,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -477,6 +478,11 @@ class OldInboxItems(More):
         if hasattr(package, 'service'):
             delattr(package, 'service')
         from erpnext_drive_integrations.notifications import service as notifications  # noqa: F401
+        # P297: the phone app's home is dropped by the service; its own tests are in test_app_home.py.
+        home = types.SimpleNamespace(changed=lambda users=None: None, requesters=lambda doctype, name: [])
+        patcher = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.phone_app.home': home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         records, jobs = {'R9': Row(name='R9', open_key='decide|Field Attendance Entry|FAE-2|hrh@x')}, []
         entries = [
             Row(name='FAE-1', state='Approved', site='SITE-1', captured_by='pm@x', hr_confirmation_required=1,

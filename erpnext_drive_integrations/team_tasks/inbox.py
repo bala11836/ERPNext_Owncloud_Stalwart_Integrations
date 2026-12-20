@@ -260,4 +260,8 @@ def _read(keys):
             if frappe.db.get_value(RECORD, name, 'user') == me['user']:
                 frappe.db.set_value(RECORD, name, READ_FIELD, now, update_modified=False)
                 marked += 1
+    if marked:
+        # P297: the phone app's home counts the unread notices.
+        from erpnext_drive_integrations.phone_app import home
+        home.changed([me['user']])
     return {'ok': True, 'marked': marked}

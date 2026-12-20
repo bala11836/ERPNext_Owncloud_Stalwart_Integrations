@@ -391,8 +391,12 @@ object SignIn {
         "4eb884e227ec", "3048e22cb2b4", "70f315748538",
         // 19 Dec 2026: P299 (#418) merged with the owner's main b75b0c49 (e364eb40225b): b00727192a23; both sides kept.
         "b00727192a23",
-        // 19 Dec 2026, P302 (additive): 88587debe3f1, corner points in the edge walk (`start` `way`, a typed corner; BoundaryWalk.CORNER_CONTRACTS).
-        "88587debe3f1",
+        // 19 Dec 2026 (additive): 0a9857c26983, P297 (#426) on the owner's main: new call `app_home`; `waiting` under the send-only token.
+        "0a9857c26983",
+        // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
+        "fd05fb30087d",
+        // 20 Dec 2026, P302 with the owner's main 6621fdd9 (additive): 89cffb99eb96, corner points in the edge walk (`start` `way`, a typed corner; BoundaryWalk.CORNER_CONTRACTS).
+        "89cffb99eb96",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

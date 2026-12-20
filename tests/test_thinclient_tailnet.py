@@ -57,7 +57,9 @@ class Settings(unittest.TestCase):
         self.assertRegex(tc.TAILSCALE['sha256'], r'^[0-9a-f]{64}$')
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service', customize)
-        self.assertIn('is not the pinned', customize, 'the download is checked against the pinned SHA-256')
+        # P303: the pinned download is laid into the cached base (stage 1)
+        self.assertIn('is not the pinned', (MODULE / 'customize-base.sh').read_text(encoding='utf-8'),
+                      'the download is checked against the pinned SHA-256')
 
     def test_the_login_server_reaches_the_image(self):
         s = tc.check_profile({'tailnet': {'login_server': 'https://vpn.example.com'}})

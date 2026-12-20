@@ -80,7 +80,10 @@ Frappe's version history records who changed what and when.
 | `localsend_retention_days` | 365 | 30 to 3650 | P311: LocalSend transfer records older than this are deleted every day. |
 | `role_backfill_done` | off (hidden, read only) | set by the migrate | The role was given to existing users once. |
 
-A stored value out of range falls back to its default; a row that does not pass the checks is left out. Refusals when
+Every migrate stores the default of each setting not stored yet (`setup.store_defaults`; never changes a saved value):
+the settings form loads a single from the database once any value of it is stored, and Frappe showed a number never
+stored as 0 (found on the test site, 20 December 2026). A stored value out of range falls back to its default; a row
+that does not pass the checks is left out. Refusals when
 saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`, `tc_bad_level`,
 `tc_bad_site`, `tc_duplicate_site`, `tc_bad_extension_id`, `tc_bad_role`, `tc_bad_device`.
 
@@ -152,7 +155,10 @@ thin client, file name, result, direction, and the time; search by file name, na
 our thin clients is two records (the sender's "Sent" and the receiver's "Received").
 
 **Who:** System Manager only, read only (no edit, no delete; the list's report and export are allowed). Only the
-daily job deletes.
+daily job deletes. The doctype is not marked "read only" in Frappe (Frappe then gives it no list page: "Page
+localsend-transfer not found", found on the test site on 20 December 2026); its permissions give System Manager read,
+report and export only, and its controller refuses (`ls_read_only`) any insert but the report's, any change, and any
+delete but the daily job's.
 
 **The call** `erpnext_drive_integrations.thinclient_sessions.localsend_api.report` POST (JSON): `ticket` (the Work
 session's ticket the thin client already holds for the session log), `id` (32 hex, made by the thin client), `at`

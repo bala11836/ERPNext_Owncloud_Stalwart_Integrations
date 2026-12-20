@@ -12464,6 +12464,12 @@ check themselves in keep their existing workflows.
   client (`POST /localsend/me`) and our thin clients pass only to private-network callers; every office-network
   device is unverified (yellow question mark, hover "unverified"), also when the same alias is verified elsewhere;
   both rows are listed. No extra confirmation step.
+- **After an independent review (20 December 2026):** "verified" and the full name go by the private network's tag
+  `tag:thinclient`, which only an administrator's approval gives, no longer by the name a device reports for itself;
+  a multicast source address never counts as the private network; the full name is given only to verified thin
+  clients. The service holds at most 24 office-network and 16 Desk connections (each closed after 30 s idle), handles
+  multicast in 4 workers with a bounded queue, restarts a stopped server or listener, never ends its loop on an error,
+  and keeps at most 160 MB of file bytes in memory (new offers and sends above it are refused), without second copies.
 - **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
   window and file storage on disk, outside the Desk and Drive).
 - **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied

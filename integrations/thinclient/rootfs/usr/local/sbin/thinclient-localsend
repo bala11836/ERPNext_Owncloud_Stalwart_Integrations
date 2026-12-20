@@ -15,7 +15,6 @@ docs/guides/thin-client-localsend.md. Written with AI assistance (Claude).
 import copy
 import json
 import os
-import re
 import socket
 import ssl
 import struct
@@ -23,7 +22,6 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True
@@ -35,7 +33,6 @@ RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 SETTINGS = os.environ.get('THINCLIENT_LOCALSEND_FILE', tcsettings.LOCALSEND_FILE)
 ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/desk-origin')
-TAILNET_FILE = '/etc/thinclient/tailnet.json'
 PROFILE_SOCK = os.path.join(RUN, 'profile-ctl.sock')
 TAILSCALE = ['/usr/bin/tailscale', '--socket', '/run/tailscale/tailscaled.sock']
 TICK_SECONDS = 2
@@ -108,14 +105,6 @@ def read_text(path):
         return ''
 
 
-def hostname_prefix():
-    try:
-        with open(TAILNET_FILE, encoding='utf-8') as handle:
-            return json.load(handle).get('hostname_prefix') or 'thinclient'
-    except (OSError, ValueError, AttributeError):
-        return 'thinclient'
-
-
 def tailnet_status():
     try:
         result = subprocess.run(TAILSCALE + ['status', '--json'], capture_output=True, timeout=15)
@@ -149,6 +138,8 @@ def mreqn(index):
 class Multicast:
     def __init__(self, core):
         self.core = core
+        self.pool = ls.Pool()
+        self.pool.ensure()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(('', ls.PORT))
@@ -180,22 +171,21 @@ class Multicast:
             self.send(json.dumps(self.core.info(announce=True)).encode('utf-8'))
 
     def listen(self):
+        """Each message goes to the worker pool (a flood is dropped there); nothing here can end the loop."""
         while True:
             try:
                 raw, (address, _port) = self.sock.recvfrom(65535)
-            except OSError:
+                self.pool.submit(self.core.on_datagram, raw[:16384], address, self.core.register_with, self.send)
+            except Exception:   # noqa: BLE001
                 time.sleep(1)
-                continue
-            threading.Thread(target=self.core.on_datagram, daemon=True,
-                             args=(raw[:16384], address, self.core.register_with, self.send)).start()
 
 
 # ---------- the servers ----------
 
-class TLSServer(ThreadingHTTPServer):
-    """The office network's HTTPS server; the TLS handshake runs in the request's own thread, never the accept loop."""
-    daemon_threads = True
-    request_queue_size = 32
+class TLSServer(ls.CappedServer):
+    """The office network's HTTPS server: at most LAN_CONNECTIONS_MAX connections; the TLS handshake runs in the
+    connection's own thread, never the accept loop."""
+    connections_max = ls.LAN_CONNECTIONS_MAX
     tls = None
 
     def finish_request(self, request, client_address):
@@ -216,7 +206,7 @@ class TLSServer(ThreadingHTTPServer):
 def probe_tailnet(core):
     """Ask the private network's other thin clients (register): multicast does not cross the private network."""
     status = tailnet_status()
-    addresses, thin = ls.tailnet_peers(status, hostname_prefix())
+    addresses, thin = ls.tailnet_peers(status)
     core.tailnet = addresses
     core.thin_clients = {p['address'] for p in thin}
     own = read_text(os.path.join(RUN, 'tailnet-ip'))
@@ -254,48 +244,72 @@ def serve():
         except OSError:
             return None
 
-    api = ThreadingHTTPServer(('127.0.0.1', ls.API_PORT), ls.api_handler(
+    api = ls.CappedServer(('127.0.0.1', ls.API_PORT), ls.api_handler(
         core, lambda: read_text(ORIGIN_FILE), lambda: kiosk, peer_uid, lambda: tcweb.read_token()))
-    api.daemon_threads = True
     TLSServer.tls = server_ctx
     lan = TLSServer(('0.0.0.0', ls.PORT), ls.lan_handler(core))
     multicast = Multicast(core)
-    for target in (api.serve_forever, lan.serve_forever, multicast.listen):
-        threading.Thread(target=target, daemon=True).start()
+    threads = {}
 
-    mode, last_announce, last_probe, probing = None, 0.0, 0.0, None
+    def keep_running():
+        """The two servers and the multicast listener: started, and started again if one has stopped."""
+        for name, target in (('api', api.serve_forever), ('lan', lan.serve_forever), ('multicast', multicast.listen)):
+            if name not in threads or not threads[name].is_alive():
+                thread = threading.Thread(target=target, daemon=True)
+                try:
+                    thread.start()
+                except RuntimeError:
+                    continue
+                if name in threads:
+                    log(f'{name} started again')
+                threads[name] = thread
+        multicast.pool.ensure()
+
+    state = {'mode': None, 'announce': 0.0, 'probe': 0.0, 'probing': None}
     log('ready')
     while True:
-        core.settings = read_settings()
-        alias = ls.alias_for(signed_in_user(profile))
-        if alias != core.alias:
-            if core.alias:
-                core.end()
-            core.alias = alias
-            last_announce = last_probe = 0.0
-            log('signed in: announcing' if alias else 'nobody signed in: silent')
-        want = ls.firewall_mode(core.settings, bool(alias))
-        if want != mode and firewall(want):
-            mode = want
-        core.tick()
-        multicast.join()
-        now = time.monotonic()
-        if core.active():
-            if core.refresh.is_set() or now - last_announce >= ls.ANNOUNCE_SECONDS:
-                multicast.announce()
-                last_announce = now
-            if (core.refresh.is_set() or now - last_probe >= ls.PROBE_SECONDS) and \
-                    (probing is None or not probing.is_alive()):
-                probing = threading.Thread(target=probe_tailnet, args=(core,), daemon=True)
-                probing.start()
-                last_probe = now
-        elif core.settings.get('peers') == 'organization' and now - last_probe >= ls.PROBE_SECONDS:
-            addresses, thin = ls.tailnet_peers(tailnet_status(), hostname_prefix())
-            core.tailnet, core.thin_clients = addresses, {p['address'] for p in thin}
-            last_probe = now
-        core.refresh.clear()
+        try:
+            keep_running()
+            tick(core, profile, multicast, state)
+        except Exception as exc:   # noqa: BLE001 - the loop never ends; what is held stays held
+            log(f'tick failed: {type(exc).__name__}')
         time.sleep(TICK_SECONDS)
 
+
+def tick(core, profile, multicast, state):
+    """One round: the settings, who is signed in, the firewall, the announcement and the private network's list."""
+    core.settings = read_settings()
+    alias = ls.alias_for(signed_in_user(profile))
+    if alias != core.alias:
+        if core.alias:
+            core.end()
+        core.alias = alias
+        state['announce'] = state['probe'] = 0.0
+        log('signed in: announcing' if alias else 'nobody signed in: silent')
+    want = ls.firewall_mode(core.settings, bool(alias))
+    if want != state['mode'] and firewall(want):
+        state['mode'] = want
+    core.tick()
+    multicast.join()
+    now = time.monotonic()
+    if core.active():
+        if core.refresh.is_set() or now - state['announce'] >= ls.ANNOUNCE_SECONDS:
+            multicast.announce()
+            state['announce'] = now
+        probing = state['probing']
+        if (core.refresh.is_set() or now - state['probe'] >= ls.PROBE_SECONDS) and \
+                (probing is None or not probing.is_alive()):
+            probing = threading.Thread(target=probe_tailnet, args=(core,), daemon=True)
+            try:
+                probing.start()
+                state['probing'], state['probe'] = probing, now
+            except RuntimeError:
+                pass
+    elif core.settings.get('peers') == 'organization' and now - state['probe'] >= ls.PROBE_SECONDS:
+        addresses, thin = ls.tailnet_peers(tailnet_status())
+        core.tailnet, core.thin_clients = addresses, {p['address'] for p in thin}
+        state['probe'] = now
+    core.refresh.clear()
 
 def main(argv):
     command = argv[1] if len(argv) > 1 else ''

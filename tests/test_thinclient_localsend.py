@@ -9,6 +9,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -243,7 +244,7 @@ class Discovery(unittest.TestCase):
         self.assertEqual(core.peer_list(), [], 'a LAN name proves nothing')
         core.tailnet = {'100.64.0.7'}
         core.on_datagram(self.announcement(fingerprint='d' * 64), '100.64.0.7', calls.append, calls.append)
-        self.assertEqual([p['source'] for p in core.peer_list()], ['private-network'])
+        self.assertEqual([p['source'] for p in core.peer_list()], ['lan'], 'a multicast source is never trusted')
         self.assertFalse(core.allowed_address('100.64.0.8'), 'not in this private network\'s list')
 
     def test_verified_only_for_our_thin_clients_over_the_private_network(self):
@@ -265,15 +266,15 @@ class Discovery(unittest.TestCase):
         with self.assertRaises(ls.Refusal):
             core.resolve('d' * 64 + '@10.9.9.9')
 
-    def test_the_full_name_goes_to_the_private_network_only(self):
+    def test_the_full_name_goes_to_our_thin_clients_only(self):
         core = self.core()
-        core.tailnet = {'100.64.0.5'}
+        core.tailnet, core.thin_clients = {'100.64.0.5', '100.64.0.7'}, {'100.64.0.5'}
         self.assertNotIn('fullName', core.info_for('100.64.0.5'), 'none given yet')
         with self.assertRaises(ls.Refusal):
             core.set_full_name('asha.rao@example.com')
         self.assertEqual(core.set_full_name('Asha Rao'), {'full_name': 'Asha Rao'})
         self.assertEqual(core.info_for('100.64.0.5')['fullName'], 'Asha Rao')
-        for caller in ('192.168.1.30', '100.64.0.6'):
+        for caller in ('192.168.1.30', '100.64.0.6', '100.64.0.7'):     # 100.64.0.7: on the private network, untagged
             self.assertNotIn('fullName', core.info_for(caller), caller)
         self.assertNotIn('fullName', core.register({'alias': 'X', 'fingerprint': 'c' * 64}, '192.168.1.30'))
         self.assertEqual(core.register({'alias': 'X', 'fingerprint': 'c' * 64}, '100.64.0.5')['fullName'], 'Asha Rao')
@@ -284,16 +285,34 @@ class Discovery(unittest.TestCase):
         with self.assertRaises(ls.Refusal):
             core.set_full_name('Asha Rao')
 
-    def test_the_private_networks_thin_clients(self):
+    def test_the_private_networks_thin_clients_by_the_administrators_tag(self):
+        tag = ['tag:thinclient']
         status = {'Self': {'HostName': 'thinclient-aaaaaa'}, 'Peer': {
-            'k1': {'HostName': 'thinclient-1a2b3c', 'Online': True, 'TailscaleIPs': ['100.64.0.5', 'fd7a:115c:a1e0::5']},
-            'k2': {'HostName': 'thinclient-9f9f9f', 'Online': False, 'TailscaleIPs': ['100.64.0.6']},
+            'k1': {'HostName': 'pc-at-desk', 'Online': True, 'Tags': tag,
+                   'TailscaleIPs': ['100.64.0.5', 'fd7a:115c:a1e0::5']},
+            'k2': {'HostName': 'thinclient-9f9f9f', 'Online': False, 'Tags': tag, 'TailscaleIPs': ['100.64.0.6']},
             'k3': {'HostName': 'laptop', 'Online': True, 'TailscaleIPs': ['100.64.0.9']},
-            'k4': {'HostName': 'thinclients-x', 'Online': True, 'TailscaleIPs': ['100.64.0.10']}}}
-        addresses, thin = ls.tailnet_peers(status, 'thinclient')
-        self.assertEqual(thin, [{'name': 'thinclient-1a2b3c', 'address': '100.64.0.5'}])
+            # a member's own device that calls itself a thin client: no tag, so not one of ours
+            'k4': {'HostName': 'thinclient-1a2b3c', 'Online': True, 'TailscaleIPs': ['100.64.0.10']},
+            'k5': {'HostName': 'thinclient-4d4d4d', 'Online': True, 'Tags': ['tag:phone'],
+                   'TailscaleIPs': ['100.64.0.11']}}}
+        addresses, thin = ls.tailnet_peers(status)
+        self.assertEqual(thin, [{'name': 'pc-at-desk', 'address': '100.64.0.5'}])
         self.assertIn('100.64.0.9', addresses)
-        self.assertEqual(ls.tailnet_peers({}, 'thinclient'), (set(), []))
+        core = self.core()
+        core.tailnet, core.thin_clients = addresses, {p['address'] for p in thin}
+        fake = {'alias': 'LS_boss', 'fingerprint': '9' * 64, 'fullName': 'The Boss'}
+        core.note_peer(ls.clean_info(fake), '100.64.0.10', 'private-network')
+        row = core.peer_list()[0]
+        self.assertEqual((row['verified'], row['full_name']), (False, ''), 'a name it gives itself proves nothing')
+
+    def test_a_multicast_source_is_never_the_private_network(self):
+        core = self.core()
+        core.tailnet, core.thin_clients = {'100.64.0.5'}, {'100.64.0.5'}
+        core.on_datagram(self.announcement(fullName='Spoofed'), '100.64.0.5', lambda p: None, lambda d: None)
+        row = core.peer_list()[0]
+        self.assertEqual((row['source'], row['verified'], row['full_name']), ('lan', False, ''))
+        self.assertEqual(ls.tailnet_peers({}), (set(), []))
 
 
 @unittest.skipUnless(OPENSSL, 'needs openssl for the certificates')
@@ -635,3 +654,111 @@ class LocalApi(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Limits(unittest.TestCase):
+    """A flood never takes the service down, and memory stays bounded (independent review, 20 December 2026)."""
+
+    def core(self):
+        core = ls.Core('ab' * 32)
+        core.alias, core.settings = 'LS_me', settings(max_mb=100)
+        return core
+
+    def test_memory_budget(self):
+        core = self.core()
+        core.held['h'] = {'id': 'h', 'name': 'a.pdf', 'size': 100 * 1024 * 1024, 'type': 'application/pdf',
+                          'from_alias': 'x', 'time': 1, 'data': bytearray(100 * 1024 * 1024), 'kept': core.clock()}
+        files = {'f1': {'id': 'f1', 'fileName': 'b.pdf', 'size': 70 * 1024 * 1024, 'fileType': 'application/pdf'}}
+        body = {'info': {'alias': 'Phone', 'fingerprint': 'c' * 64}, 'files': files}
+        with self.assertRaises(ls.Refusal) as exc:
+            core.prepare_upload(body, '192.168.1.20')
+        self.assertEqual((exc.exception.status, exc.exception.code), (409, 'busy'))
+        with self.assertRaises(ls.Refusal) as exc:
+            core.room(70 * 1024 * 1024)
+        self.assertEqual(exc.exception.code, 'busy')
+        with self.assertRaises(ls.Refusal) as exc:
+            core.start_send('192.168.1.5', 'c.pdf', bytearray(70 * 1024 * 1024), run=False)
+        self.assertEqual(exc.exception.code, 'busy')
+        core.room(10 * 1024 * 1024)
+        core.start_send('192.168.1.5', 'c.pdf', bytearray(10 * 1024 * 1024), run=False)
+        self.assertEqual(core.in_memory(), 110 * 1024 * 1024)
+
+    def test_no_second_copy_of_a_file(self):
+        source = Path(LIB / 'tclocalsend.py').read_text(encoding='utf-8')
+        self.assertNotIn('bytes(data)', source)
+
+    def test_a_thread_that_cannot_start_refuses_the_send_only(self):
+        core = self.core()
+        real = threading.Thread.start
+
+        def no_thread(self):
+            raise RuntimeError("can't start new thread")
+        threading.Thread.start = no_thread
+        try:
+            with self.assertRaises(ls.Refusal) as exc:
+                core.start_send('192.168.1.5', 'c.pdf', b'x')
+        finally:
+            threading.Thread.start = real
+        self.assertEqual(exc.exception.code, 'busy')
+        self.assertEqual(core.status()['sending'], [])
+
+    def test_the_multicast_pool_drops_a_flood_and_restarts_workers(self):
+        pool = ls.Pool(workers=2, size=3)
+        gate, done = threading.Event(), []
+        pool.ensure()
+        accepted = [pool.submit(lambda: (gate.wait(5), done.append(1))) for _ in range(10)]
+        self.assertLessEqual(sum(accepted), 2 + 3, 'a few run, a few wait, the rest are dropped')
+        self.assertIn(False, accepted)
+        gate.set()
+        end = time.monotonic() + 5
+        while len(done) < sum(accepted) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(len(done), sum(accepted))
+        pool.submit(lambda: 1 / 0)          # an error never stops a worker
+        time.sleep(0.2)
+        self.assertEqual(sum(t.is_alive() for t in pool.threads), 2)
+        pool.threads = pool.threads[:1]
+        pool.ensure()
+        self.assertEqual(len(pool.threads), 2, 'a missing worker is started again')
+
+    def test_the_server_caps_its_connections(self):
+        import socket
+        from http.server import BaseHTTPRequestHandler
+
+        class Slow(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+
+        server_class = type('Server', (ls.CappedServer,), {'connections_max': 2})
+        server = server_class(('127.0.0.1', 0), Slow)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        idle = [socket.create_connection(server.server_address) for _ in range(2)]    # two idle connections
+        try:
+            time.sleep(0.3)
+            third = socket.create_connection(server.server_address)
+            third.settimeout(5)
+            self.assertEqual(third.recv(1), b'', 'one too many is closed at once')
+            third.close()
+        finally:
+            for sock in idle:
+                sock.close()
+        time.sleep(0.3)
+        conn = http.client.HTTPConnection(*server.server_address, timeout=5)
+        conn.request('GET', '/')
+        self.assertEqual(conn.getresponse().status, 200, 'served again once the idle ones went')
+        conn.close()
+        server.shutdown()
+        server.server_close()
+
+    def test_the_service_keeps_its_threads_and_loop_alive(self):
+        text = SERVICE.read_text(encoding='utf-8')
+        self.assertIn('def keep_running', text)
+        self.assertIn("log(f'tick failed", text)
+        self.assertIn('class TLSServer(ls.CappedServer)', text)
+        self.assertIn('self.pool.submit(', text)
+        self.assertNotIn('threading.Thread(target=self.core.on_datagram', text)
+        unit = (RFS / 'etc/systemd/system/thinclient-localsend.service').read_text(encoding='utf-8')
+        need = ls.LAN_CONNECTIONS_MAX + ls.API_CONNECTIONS_MAX + ls.DATAGRAM_WORKERS + ls.SENDS_MAX + 10
+        self.assertLessEqual(need, int(re.search(r'TasksMax=(\d+)', unit).group(1)))

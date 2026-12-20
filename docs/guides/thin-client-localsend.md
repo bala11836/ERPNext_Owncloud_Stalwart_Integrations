@@ -72,8 +72,8 @@ with `POST /api/localsend/v2/register`, else a multicast reply with `announce: f
 at its first start (RSA 2048, self-signed, 10 years) and kept in the vault (`/run/thinclient-vault/localsend`, sealed
 to the PC); with no vault open, one is made for this start only. The fingerprint is the SHA-256 of the certificate
 (64 lower-case hex digits; a device's announced fingerprint is compared without regard to case). When the thin client sends, it checks that the receiver's certificate has the fingerprint
-it announced. The private network's other thin clients (peers named `<hostname_prefix>-*` in `tailscale status
---json`) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network.
+it announced. The private network's other thin clients (peers with the tag `tag:thinclient` in `tailscale status
+--json`: only an administrator's approval gives it, while the name a device reports for itself proves nothing) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network.
 
 **Refusals to a sender** (the protocol's codes): 403 declined, no answer in 60 s, a file (or the files together) over
 `max_mb`, a file type not allowed (any one file refuses the whole transfer, before the person is asked), nobody signed in, receive off, or a sender not allowed by `peers`; 409 another transfer is under way; 429 too
@@ -104,7 +104,12 @@ network's interfaces (`en*`, `eth*`, `wl*`) and on the private network (`tailsca
 on. Nobody signed in, both off, or the service stopped: both are dropped.
 
 **Limits:** one incoming transfer at a time; 20 requests a minute from one address; at most twice `max_mb` held in
-memory waiting for the Desk; held files go after 10 minutes, at sign-out and when the service stops. The service runs
+memory waiting for the Desk, and at most 160 MB of file bytes in memory at once (incoming, held and going out
+together: a new offer or send above it is refused, `busy`); held files go after 10 minutes, at sign-out and when the
+service stops. At most 24 office-network connections and 16 Desk connections at once (more are closed at once), each
+closed after 30 s without a byte; multicast messages go to 4 worker threads through a queue of 64 (a flood is
+dropped). A server or the multicast listener that stops is started again within seconds, and the main loop never
+ends on an error, so held files are not lost. The service runs
 as root with every capability dropped except `CAP_NET_ADMIN` (the firewall rule), a read-only file system, no shell,
 and at most 400 MB of memory.
 
@@ -148,11 +153,11 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
   "lan" or "private-network", "verified": bool, "full_name": text, "seen": seconds ago}`. One row per device and
   address: the same alias (even the same device) seen over the private network and on the office network is two
   rows. `"verified": true` only when the device was reached over the private network and its address is one of our
-  thin clients in the private network's peer list (`tailscale status`, peers named `<hostname_prefix>-*`); every
-  office-network (multicast) row is `false`. The Desk shows a green tick (hover "verified") or a yellow question mark
+  thin clients in the private network's peer list (`tailscale status`, peers with the tag `tag:thinclient`, which only
+  an administrator's approval gives); every office-network (multicast) row is `false`, whatever its source address. The Desk shows a green tick (hover "verified") or a yellow question mark
   (hover "unverified"); no extra confirmation step (owner, 20 December 2026). `"full_name"`: only on verified rows
-  (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers for private-network callers
-  only.
+  (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers only for verified
+  callers (one of our thin clients, by the same rule).
 - **transfer:** `{"id", "to": {"alias", "address"}, "name", "size", "state", "sent": bytes, "message"}`; `state`:
   `waiting` (the other device is asking its person), `accepted` (bytes going), `declined`, `done`, `failed` (`message`
   says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.

@@ -650,7 +650,8 @@ function settings(s){const n=Number(s&&s.max_mb),cats=(Array.isArray(s&&s.allowe
  return{up:!!(s&&s.available===true&&s.signed_in!==false),send:!!(s&&s.send!==false),maxMb:Number.isInteger(n)&&n>=1&&n<=100?n:DEFAULT_MB,
   types:kinds.includes('any')?['*']:[...new Set(kinds.flatMap(c=>KINDS[c]))]};}
 const T={
- incoming:(from,file,n)=>who(from)+' wants to send you '+plain(file).slice(0,160)+' ('+size(n)+').',
+ wants:(file,n)=>' wants to send you '+plain(file).slice(0,160)+' ('+size(n)+').',
+ incoming:(from,file,n)=>who(from)+T.wants(file,n),
  saved:file=>'Saved to Drive → Downloads: '+plain(file).slice(0,120),
  checking:file=>'Saved to Drive → Downloads: '+plain(file).slice(0,120)+' (still being checked for viruses)',
  infected:'This file had a virus and was not saved.',
@@ -674,12 +675,17 @@ function sendView(s){const to=s&&s.to||'';switch(s&&s.step){
 const pick=(file,peer,maxMb)=>(Number(file&&file.size)||0)>maxMb*MB?{step:'too-large',to:peer.alias,maxMb}:{step:'waiting',to:peer.alias,peer};
 /* A transfer's state (the local API) as a step: waiting and accepted (bytes going) keep waiting. */
 const sendStep=state=>({done:'sent',declined:'declined',failed:'failed',cancelled:'failed'})[String(state||'')]||'waiting';
+/* Who sends, with the send list's mark (owner, 20 December 2026): verified (verified: true from the service, with a
+   full name) shows the full name and a green tick ("verified"); anyone else "LS_<name>" and a yellow question mark
+   ("unverified"). Example: "Ravi Kumar ✓ wants to send you report.xlsx (2.1 MB)." */
+function sender(o){const full=o&&o.verified===true?plain(o.full_name).slice(0,120):'';return full?{name:full,verified:true}:{name:who(o&&o.from&&o.from.alias),verified:false};}
 /* Offers to this person: asked one at a time, oldest first; an offer the sender took back (or that ran out) goes. */
 function inbox(){const answered=new Set();let shown=null;return{
  update(list){const offers=(Array.isArray(list)?list:[]).filter(o=>o&&typeof o.id==='string'&&o.id&&!answered.has(o.id));
   if(shown&&!offers.some(o=>o.id===shown.id))shown=null;
   if(!shown&&offers.length){const o=offers[0],files=(Array.isArray(o.files)?o.files:[]).filter(f=>f&&plain(f.name)),total=Number(o.total)||files.reduce((n,f)=>n+(Number(f.size)||0),0);
-   shown={id:o.id,text:T.incoming(o.from&&o.from.alias,files.map(f=>plain(f.name)).join(', ')||'a file',total)};}
+   const by=sender(o),rest=T.wants(files.map(f=>plain(f.name)).join(', ')||'a file',total);
+   shown={id:o.id,name:by.name,verified:by.verified,rest,text:by.name+rest};}
   return shown;},
  answer(id){answered.add(id);if(shown&&shown.id===id)shown=null;},current:()=>shown};}
 /* Drive's answer for a received file, as the text shown. */
@@ -691,7 +697,7 @@ const SAVE_TRIES=3;
    the name Drive gave it, and Drive's link when Drive gave the file's id), or that Drive found a virus. */
 const savedNote=(d,name,drive)=>d&&d.reason==='infected'?{result:'virus'}:{result:'accepted',drive_path:'Personal/Downloads/'+plain(name).slice(0,255),
  drive_link:d&&typeof d.fileId==='string'&&/^[\x21-\x7e]{1,200}$/.test(d.fileId)?drive+'/f/'+encodeURIComponent(d.fileId):''};
-return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,meName,savedNote,MB,SAVE_TRIES};}
+return{who,size,filter,settings,T,sendView,pick,sendStep,sender,inbox,saveText,meName,savedNote,MB,SAVE_TRIES};}
 /* P308-MODEL-END */
 if(thinClient){const LS=localSendModel(),DRIVE='https://drive.example.com';
 /* The local API (docs/guides/thin-client-localsend.md, "The local API for the Desk page"); every call lives here. */
@@ -749,7 +755,7 @@ cancelB.addEventListener('click',()=>box.close());retryB.addEventListener('click
 box.addEventListener('close',()=>{round++;clearTimeout(endTimer);if(sending)void lsApi.cancel(sending).catch(()=>{});sending='';step={step:'idle'};});
 /* Receiving: one question at a time, whatever app is in front; then every file received goes to Drive, once. */
 const offers=LS.inbox(),saving=new Set();
-function paintAsk(){const c=offers.current();if(c){if(askText.textContent!==c.text)askText.textContent=c.text;if(!ask.open)ask.showModal();}else if(ask.open)ask.close();}
+function paintAsk(){const c=offers.current();if(c){const key=c.id+'|'+c.verified+'|'+c.text;if(askText.dataset.shown!==key){const n=document.createElement('span');n.textContent=c.name;askText.replaceChildren(n,' ',mark(c.verified),c.rest);askText.dataset.shown=key;}if(!ask.open)ask.showModal();}else if(ask.open)ask.close();}
 function answer(accept){const c=offers.current();if(!c)return;offers.answer(c.id);paintAsk();void lsApi.answer(c.id,accept).catch(()=>{if(accept)toast(LS.T.notSaved,true);});}
 /* Drive answers once its virus scan has run (owner, 20 December 2026, "go, both into this build"): clean, still being
    checked after 30 seconds, or infected (Drive deleted it). An infected file is reported to the service as handled too, so

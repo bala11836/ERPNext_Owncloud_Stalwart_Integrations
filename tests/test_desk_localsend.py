@@ -6,6 +6,9 @@ The owner's table:
 
 | Situation | Text | Next |
 | Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
+  (changed the same day, "go, both as recommended": the send list's mark beside the sender: a verified colleague's
+  full name with a green tick, "Ravi Kumar ✓ wants to send you report.xlsx (2.1 MB).", anyone else "LS_<name>" with a
+  yellow question mark)
 | Accepted | "Saved to Drive → Downloads: <file>" (changed the same day from "Saved to Drive › Received: <file>": "we already
   have 'Downloads' lets use it rather than creating another folder") | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
@@ -122,6 +125,20 @@ class Texts(unittest.TestCase):
         offer = {'id': 'o1', 'from': {'alias': 'LS_ravi'}, 'files': [{'name': 'Budget.xlsx', 'size': 2621440}], 'total': 2621440}
         got = model("(()=>{const i=m.inbox();return i.update([%s]);})()" % json.dumps(offer))
         self.assertEqual(got['text'], 'LS_ravi wants to send you Budget.xlsx (2.5 MB).')
+
+    def test_incoming_question_carries_the_send_lists_mark(self):
+        base = {'from': {'alias': 'LS_ravi'}, 'files': [{'name': 'report.xlsx', 'size': 2202010}], 'total': 2202010}
+        cases = [dict(base, id='v', verified=True, full_name='Ravi Kumar'),
+                 dict(base, id='u', verified=False, full_name='Ravi Kumar'),     # a name without verified is never shown
+                 dict(base, id='n', verified=True, full_name=''),                # as the send list: no name, no tick
+                 dict(base, id='o')]                                             # an older thin client: no fields
+        got = model("%s.map(o=>m.inbox().update([o]))" % json.dumps(cases))
+        self.assertEqual([(g['name'], g['verified'], g['rest']) for g in got], [
+            ('Ravi Kumar', True, ' wants to send you report.xlsx (2.1 MB).'),
+            ('LS_ravi', False, ' wants to send you report.xlsx (2.1 MB).'),
+            ('LS_ravi', False, ' wants to send you report.xlsx (2.1 MB).'),
+            ('LS_ravi', False, ' wants to send you report.xlsx (2.1 MB).')])
+        self.assertEqual(got[0]['text'], 'Ravi Kumar wants to send you report.xlsx (2.1 MB).')
 
     def test_sending_steps(self):
         out = model("['waiting','sent','declined','failed'].map(s=>m.sendView({step:s,to:'ravi'}))")
@@ -301,6 +318,8 @@ class Pinned(unittest.TestCase):
         self.assertIn('.ph-ls-ok{color:#2e7d32}', PAGE)
         self.assertIn('.ph-ls-unknown{color:#b7791f}', PAGE)
         self.assertIn('b.append(mark(m.verified),t)', GLUE)
+        self.assertIn("askText.replaceChildren(n,' ',mark(c.verified),c.rest)", GLUE)
+        self.assertIn('n.textContent=c.name', GLUE)
 
     def test_my_full_name_goes_once_and_never_a_mail_address(self):
         self.assertEqual(model("['  Suresh   Kumar ','someone@example.com','',null].map(m.meName)"), ['Suresh Kumar', '', '', ''])

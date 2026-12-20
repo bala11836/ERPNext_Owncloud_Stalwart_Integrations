@@ -12442,6 +12442,11 @@ check themselves in keep their existing workflows.
   7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
      after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
      our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+  8. **The Accept / Decline question carries the same mark** (owner, 20 December 2026: "go, both as recommended"): a
+     verified sender (the incoming offer's `verified: true` with a `full_name`, added to the thin client's status on
+     branch `p308/incoming-verified`) shows the full name and a green tick, hover "verified": "Ravi Kumar ✓ wants to
+     send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
+     yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
 - **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
   `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
   P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension

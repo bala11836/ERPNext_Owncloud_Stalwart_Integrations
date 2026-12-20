@@ -92,6 +92,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | A face is registered only under the agreement in force (version 5, 2026-12-5). | Owner, 7 December 2026 (agreement version 5 approved; version 4 of 2 December before it). |
 | Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature` = no) is the owner's alone; since the owner's exception of 14 December 2026 it is allowed on production until the app that signs ships, with a standing notice "Phone-key signatures are switched off" in the admin alert inbox while it is off (replacing "refused outside a test site", O1 of 10 December 2026). An Apple-exception sign-in cannot sign: its decisions go unsigned only while `apple_signin_approvals` is on, each in the owner's daily summary (O2). The phone's web pages cannot sign and stay refused (`decision_web_view_unsigned` = no, O3): signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site; O2 and O3 answered on #225). |
 | A decision approved with the fingerprint that failed on the network is sent again by the app by itself, with no second fingerprint: the same request with the same signature counts up to `decision_resend_hours` (24) after the fingerprint, once; a carried-out one gets its first answer. A payment too; only a Payment Entry made and paid online in the same request is not resent (its name, the payout's key, may change), and the person does it again. | MD, 11 December 2026 (money decision). |
+| How late a signed decision may still arrive depends on its kind (P311): attendance, team marks, leave, tasks and machinery hours 24 hours (at most 72); petty cash, purchases, expenses and store issues 4 hours (at most 24); payments 0, only with signal (at most 4). Owner-only settings `decision_resend_hours_<kind>`, the upper limits fixed in code; every pay is a payment; a document of no kind takes the fewest hours; each later guard of the same request is checked against its own kind. The phone obeys the same hours (`bootstrap`'s `decision_windows`), says "Needs signal" on a payment's page and never keeps a decision of a kind with 0 hours. The send-only token rests after `send_key_idle_days` (3, owner only, 1 to 30) without opening the app with the fingerprint. | Owner and MD, 20 December 2026 (#225: "owner-only, within limits fixed in code, because these guard money"). |
 | A save kept on the phone goes out on the signature the phone key made when it was saved: one fingerprint, not two (a correction needs no check-in signature of its own). The owner switches each kind off (`late_signature_kinds`: `correction`, `check_out`, `tasks`). | Owner, 11 December 2026 (P217, S10, BG-S11, BG-S12, O4). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
 
@@ -110,6 +111,11 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
   approve and pay), `presence_rules.decision_problem` and `body_digest`; settings `decision_signature`,
   `decision_signature_seconds`, `decision_resend_hours`, `decision_web_view_unsigned` in `app_settings.py`; tests
   `tests/test_presence_gates.py` (`SignedDecisions`), `tests/test_custom_hr_app_settings.py`;
+- the windows by kind (P311): `presence_rules.decision_kind`, `METHOD_KINDS`, `DOCUMENT_KINDS`, `window_hours`,
+  `decision_windows` (bootstrap), `presence.recheck_window`; settings `decision_resend_hours_<kind>` and
+  `send_key_idle_days` (`app_settings.DECISION_WINDOWS`); `send_token.idle`, `presence.note_opened`; tests
+  `tests/test_decision_windows.py`, `tests/test_presence_gates.py`, `tests/test_send_token.py`; the phone:
+  `core` `DecisionWindows`, `SignedDecision` SD14 to SD16;
 - `notifications/entry_points.py`: the paying routes that may queue work (bulk submit, `run_doc_method`, REST
   document methods, Data Import).
 
@@ -318,6 +324,8 @@ ends the token with the sessions.
 **Limits, said plainly:** within its life a taken phone can send what its owner made on it before it was taken
 (the accepted risk); a re-key is seen at the token's next use within the phone key's cache time (10 minutes) if the
 enrolment check has not ended it first; the server checks the sign-in at each use, so a token cannot outlive it.
+A token also rests after `send_key_idle_days` (P311; 3, owner only, 1 to 30) without opening the app with the
+fingerprint: refused `send_token_invalid`, not ended; the app asks for a new one at the next opening.
 
 ## 6. SOPs and related guides
 

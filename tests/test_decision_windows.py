@@ -1,0 +1,221 @@
+"""How late a signed decision may still arrive, by kind (P311; owner and MD, 20 December 2026: owner-only settings with
+sensible defaults, within limits fixed in code, because these guard money). The rules without Frappe (custom_hr/presence_rules.py, custom_hr/app_settings.py); the
+server's own check on a request is in tests/test_presence_gates.py (SignedDecisions), the send-only token's rest in
+tests/test_send_token.py.
+
+These checks fail if a call that takes a signed decision has no kind in the one table (or the table names a call
+that no longer signs); if a pay can be anything but a payment; if a document of no kind gets more than the fewest
+hours; if a kind's default, code limit or owner level differs from the decision; if an admin who is not the owner can
+change one; if a window is not read from its setting; or if the start answer does not carry the windows.
+"""
+import ast
+import datetime
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+APP = ROOT / 'erpnext_drive_integrations'
+
+from erpnext_drive_integrations.custom_hr import app_settings as a  # noqa: E402
+from erpnext_drive_integrations.custom_hr import presence_rules as r  # noqa: E402
+
+SIGNING = {'verify', 'approve', 'pay', 'VERIFY', 'APPROVE', 'PAY'}
+
+
+def _dotted(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return head and head + '.' + node.attr
+    return None
+
+
+def signed_methods():
+    """Every whitelisted function of the app that reaches a verify, approve or pay guard (or the signed-decision check
+    itself), followed through the calls and references between the app's own modules. Over-counting is safe: a call
+    found here needs a kind in the table."""
+    functions, imports = {}, {}
+    for path in APP.rglob('*.py'):
+        if re.search(r'(^test_|_tests?$)', path.stem):  # the app's own test modules
+            continue
+        parts = path.relative_to(ROOT).with_suffix('').parts
+        module = '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
+        package = '.'.join(parts[:-1])
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        names = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                base = node.module or ''
+                if node.level:
+                    up = package.split('.')[:len(package.split('.')) - node.level + 1]
+                    base = '.'.join(up + ([base] if base else []))
+                for alias in node.names:
+                    names[alias.asname or alias.name] = base + '.' + alias.name
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    names[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else \
+                        alias.name.split('.')[0]
+        imports[module] = names
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                functions[module + '.' + node.name] = (module, node)
+
+    def resolve(module, name):
+        head, _, rest = name.partition('.')
+        known = imports[module]
+        full = (known[head] + ('.' + rest if rest else '')) if head in known else module + '.' + name
+        return full if full in functions else None
+
+    signing, edges = set(), {}
+    for full, (module, node) in functions.items():
+        out = set()
+        for inner in ast.walk(node):
+            if isinstance(inner, ast.Call):
+                called = (_dotted(inner.func) or '').rsplit('.', 1)[-1]
+                if called == 'guard' and inner.args:
+                    words = {getattr(x, 'value', None) for x in ast.walk(inner.args[0]) if isinstance(x, ast.Constant)}
+                    words |= {x.attr for x in ast.walk(inner.args[0]) if isinstance(x, ast.Attribute)}
+                    if words & SIGNING:
+                        signing.add(full)
+                if called == 'require_signed_decision' and not full.endswith('.guard'):
+                    signing.add(full)
+            if isinstance(inner, (ast.Name, ast.Attribute)):
+                target = resolve(module, _dotted(inner) or '') if _dotted(inner) else None
+                if target and target != full:
+                    out.add(target)
+        edges[full] = out
+    grown = True
+    while grown:
+        grown = False
+        for full, out in edges.items():
+            if full not in signing and out & signing:
+                signing.add(full)
+                grown = True
+    whitelisted = {full for full in signing
+                   if any('whitelist' in ast.unparse(d) for d in functions[full][1].decorator_list)}
+    return {full[len(r.PACKAGE):] for full in whitelisted}
+
+
+class EveryCallHasAKind(unittest.TestCase):
+    def test_every_signed_call_is_in_the_table_and_only_those(self):
+        found = signed_methods()
+        self.assertGreater(len(found), 40, 'the search finds the signed calls')
+        self.assertEqual(sorted(found - set(r.METHOD_KINDS)), [], 'a signed call without a kind: add it to METHOD_KINDS')
+        self.assertEqual(sorted(set(r.METHOD_KINDS) - found), [], 'METHOD_KINDS names a call that no longer signs')
+
+    def test_every_kind_in_the_tables_is_a_kind(self):
+        allowed = set(r.DECISION_KINDS) | {r.OTHER, r.BY_DOCUMENT}
+        self.assertNotIn(r.UNKNOWN, set(r.METHOD_KINDS.values()) | set(r.DOCUMENT_KINDS.values()))
+        self.assertLessEqual(set(r.METHOD_KINDS.values()), allowed)
+        self.assertLessEqual(set(r.DOCUMENT_KINDS.values()), set(r.DECISION_KINDS))
+        for doctype in r.PAY_DOCTYPES:
+            self.assertEqual(r.DOCUMENT_KINDS[doctype], r.PAYMENTS, doctype)
+
+
+class WhichKind(unittest.TestCase):
+    def test_a_pay_is_always_a_payment(self):
+        for method in ('erpnext_drive_integrations.custom_hr.api.verify', 'frappe.client.submit', '', None):
+            self.assertEqual(r.decision_kind(method, r.PAY, 'Purchase Order'), r.PAYMENTS)
+
+    def test_a_call_of_the_table_has_its_kind(self):
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.review', r.APPROVE), 'attendance')
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.hr_leave_apply', r.APPROVE, 'Employee'), 'leave')
+        self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_block', r.APPROVE), r.OTHER)
+
+    def test_a_call_that_decides_any_document_takes_the_documents_kind(self):
+        decide = r.PACKAGE + 'notifications.api.approval_decide'
+        for doctype, kind in (('Purchase Order', 'purchases'), ('Material Request', 'purchases'),
+                              ('Expense Claim', 'expenses'), ('Employee Advance', 'petty_cash'),
+                              ('Stock Entry', 'store_issues'), ('Leave Application', 'leave'), ('Team Task', 'tasks'),
+                              ('Payment Entry', r.PAYMENTS), ('Journal Entry', r.PAYMENTS),
+                              ('Sales Order', r.UNKNOWN), (None, r.UNKNOWN)):
+            self.assertEqual(r.decision_kind(decide, r.APPROVE, doctype), kind, doctype)
+        # Frappe's own routes and the REST document routes are not in the table: the document decides.
+        self.assertEqual(r.decision_kind('frappe.model.workflow.apply_workflow', r.APPROVE, 'Stock Entry'),
+                         'store_issues')
+        self.assertEqual(r.decision_kind('/api/resource/Expense Claim/EC-1', r.APPROVE, 'Expense Claim'), 'expenses')
+
+
+class TheSettings(unittest.TestCase):
+    DECIDED = {'attendance': (24, 72), 'team_marks': (24, 72), 'leave': (24, 72), 'tasks': (24, 72),
+               'machinery_hours': (24, 72), 'petty_cash': (4, 24), 'purchases': (4, 24), 'expenses': (4, 24),
+               'store_issues': (4, 24), 'payments': (0, 4)}
+
+    def test_each_kind_is_an_owner_setting_with_its_default_and_a_limit_fixed_in_code(self):
+        self.assertEqual(set(self.DECIDED), set(r.DECISION_KINDS))
+        for kind, (hours, most) in self.DECIDED.items():
+            setting = a.BY_KEY[r.window_setting(kind)]
+            self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),
+                             (hours, 0, most, True, True), kind)
+            self.assertEqual(a.check(setting, 0), 0)
+            self.assertEqual(a.check(setting, most), most)
+            for bad in (-1, most + 1, 1.5):
+                with self.subTest(kind=kind, bad=bad), self.assertRaises(a.SettingError):
+                    a.check(setting, bad)
+        self.assertEqual(r.window_setting(r.OTHER), 'decision_resend_hours')
+
+    def test_an_admin_who_is_not_the_owner_cannot_change_them_and_the_owner_only_within_the_limits(self):
+        keys = [r.window_setting(kind) for kind in r.DECISION_KINDS] + ['send_key_idle_days']
+        for key in keys:
+            self.assertIn(key, a.OWNER_ONLY)
+            setting = a.BY_KEY[key]
+            changed = 1 if setting.default != 1 else 2
+            with self.subTest(key=key), self.assertRaises(a.SettingError) as caught:
+                a.validate({key: changed}, {}, owner=False)
+            self.assertEqual(caught.exception.code, 'owner_only', key)
+            self.assertEqual(a.validate({key: changed}, {}, owner=True)[key], changed, key)
+            self.assertEqual(a.validate({key: setting.default}, {}, owner=False)[key], setting.default, key)
+        # Past the code's limits even the owner's save is refused, and a value written around the page is not used.
+        for key, value in (('decision_resend_hours_payments', 5), ('decision_resend_hours_purchases', 25)):
+            with self.subTest(key=key), self.assertRaises(a.SettingError):
+                a.validate({key: value}, {}, owner=True)
+            self.assertEqual(a.resolve_leniently({key: value})[0][key], a.BY_KEY[key].default)
+
+    def test_a_document_of_no_kind_takes_the_fewest_hours(self):
+        values = a.resolve({})
+        self.assertEqual(r.window_hours(r.UNKNOWN, values.get), 0)
+        values = a.resolve({'decision_resend_hours_payments': 3})
+        self.assertEqual(r.window_hours(r.UNKNOWN, values.get), 3)
+        self.assertEqual(r.window_seconds(r.UNKNOWN, a.resolve({}).get), 120, 'never less than a fresh signature')
+        self.assertEqual(r.window_seconds('leave', a.resolve({}).get), 24 * 3600)
+
+    def test_the_window_is_read_from_the_setting(self):
+        now = datetime.datetime(2026, 12, 2, 15, 1)  # 4 hours and a minute after the fingerprint
+        document = dict(user='u', method='m', request_id='r', body_sha256='b', signed_at='2026-12-02T11:00:00',
+                        clock_offset_s=0)
+        sent = {k: document[k] for k in r.DECISION_SIGNED}
+        values = a.resolve({})
+        for kind, refused in (('purchases', ('signature_expired', 'signed_at')), ('attendance', None),
+                              ('payments', ('signature_expired', 'signed_at'))):
+            resend = values[r.window_setting(kind)] * 3600
+            self.assertEqual(r.decision_problem(document, sent, now, 120, resend_seconds=resend), refused, kind)
+        values = a.resolve({'decision_resend_hours_purchases': 5})
+        self.assertIsNone(r.decision_problem(document, sent, now, 120,
+                                             resend_seconds=values['decision_resend_hours_purchases'] * 3600))
+
+
+class TheStartAnswer(unittest.TestCase):
+    def test_the_phone_gets_every_window_and_the_kind_of_every_call(self):
+        values = a.resolve({'decision_resend_hours_payments': 2})
+        out = r.decision_windows(values)
+        self.assertEqual(out['hours']['payments'], 2)
+        self.assertEqual(out['hours']['purchases'], 4)
+        self.assertEqual(out['hours'][r.OTHER], 24)
+        self.assertEqual(set(out['hours']), set(r.DECISION_KINDS) | {r.OTHER})
+        self.assertEqual(out['signal_seconds'], 120)
+        self.assertEqual(out['pay_kind'], 'payments')
+        self.assertEqual(out['methods'][r.PACKAGE + 'custom_hr.api.verify'], 'team_marks')
+        self.assertEqual(out['documents']['Payment Entry'], 'payments')
+        self.assertEqual((out['other'], out['by_document'], out['unknown']), (r.OTHER, r.BY_DOCUMENT, r.UNKNOWN))
+        self.assertTrue(all(type(v) is int for v in out['hours'].values()))
+        # The flat settings carry the same numbers, as every other setting.
+        flat = a.phone_values(values, {})
+        self.assertEqual((flat['decision_resend_hours_payments'], flat['send_key_idle_days']), (2, 3))
+
+
+if __name__ == '__main__':
+    unittest.main()

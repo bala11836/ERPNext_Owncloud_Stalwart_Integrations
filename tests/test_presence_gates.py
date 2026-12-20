@@ -194,6 +194,7 @@ fake.enqueue = enqueue
 sys.modules.update({'frappe': fake, 'frappe.utils': utils, 'frappe.utils.oauth': oauth, 'frappe.sessions': sessions})
 
 from erpnext_drive_integrations.custom_hr import presence, presence_rules as rules, signin_service  # noqa: E402
+from erpnext_drive_integrations.custom_hr import app_settings  # noqa: E402
 from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 
 SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_in_cue_seconds': 30,
@@ -203,7 +204,9 @@ SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_i
             # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
             # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
             'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24, 'pay_resend_after_rollback': 'no',
-            'decision_web_view_unsigned': 'yes'}
+            'decision_web_view_unsigned': 'yes',
+            # P311 (owner and MD, 20 December 2026): how late each kind of signed decision may arrive, at the defaults.
+            **{key: value for key, value in app_settings.DEFAULTS.items() if key.startswith('decision_resend_hours_')}}
 
 
 def b64(data):
@@ -1195,7 +1198,7 @@ class SigninService(unittest.TestCase):
         self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
 
 
-DECIDED = ('Field Team Request', 'Field Attendance Entry')
+DECIDED = ('Field Team Request', 'Field Attendance Entry', 'Purchase Order')
 
 
 class SignedDecisions(Site):
@@ -1224,7 +1227,7 @@ class SignedDecisions(Site):
         if version is not None:
             fake.local.form_dict['version'] = version
         fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
-        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.NO_RELEASE_LOCAL,
+        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.SIGNED_AGE_LOCAL, presence.NO_RELEASE_LOCAL,
                      presence.NEW_ENTRIES_LOCAL, presence.DECIDES_LOCAL):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
@@ -1346,8 +1349,12 @@ class SignedDecisions(Site):
 
     def test_a_lost_approve_and_a_lost_pay_are_resent_by_the_app_and_go_through_once_MD(self):
         # MD, 11 December 2026: approved with the fingerprint, then the network failed; the app resends by itself.
+        # P311 (owner and MD, 20 December 2026): a payment only with signal by default; here the owner allows it the
+        # most the code lets him, 4 hours.
         rollbacks = self.rollbacks()
         self.revision_is(3)
+        SETTINGS['decision_resend_hours_payments'] = 4
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_payments', 0)
         for action in ('approve', 'pay'):
             request_id = action[0] * 20
             body = action.encode()
@@ -1355,7 +1362,7 @@ class SignedDecisions(Site):
             self.app_request(header=value, request_id=request_id, body=body)
             presence.guard(action)
             rollbacks.run()  # the server failed mid-way: rolled back, nothing kept
-            NOW[0] = datetime.datetime(2026, 12, 3, 10, 0)  # no signal for a day: 23 hours after the fingerprint
+            NOW[0] = datetime.datetime(2026, 12, 2, 14, 0)  # no signal for three hours after the fingerprint
             self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
             self.app_request(header=value, request_id=request_id, body=body, version='3')
             self.refused('decision_too_old', presence.guard, action)  # past the window: only a named document
@@ -1380,11 +1387,75 @@ class SignedDecisions(Site):
         self.revision_is(3)
         self.app_request(header=self.header(), version='3')
         self.refused('signature_expired', presence.guard, 'verify')
+        # P311: `verify` is a team mark, so its own setting decides (decision_resend_hours: calls of no kind).
         SETTINGS['decision_resend_hours'] = 72
         self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
         self.app_request(header=self.header(), version='3')
+        self.refused('signature_expired', presence.guard, 'verify')
+        SETTINGS['decision_resend_hours_team_marks'] = 72
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_team_marks', 24)
+        self.app_request(header=self.header(), version='3')
         presence.decides('Field Team Request', 'FTR-1')
         presence.guard('verify')
+
+    def test_each_kind_has_its_own_late_window_on_the_servers_clock_P_next(self):
+        # P311 (owner and MD, 20 December 2026): admin settings per kind, never hard-coded; checked here against the server's
+        # clock, after the phone's measured clock difference, in the same age check.
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.revision_is(3)
+        approve = 'erpnext_drive_integrations.notifications.api.approval_decide'
+        body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
+
+        def sent_after(hours, action, doctype, method=approve, offset=0):
+            NOW[0] = datetime.datetime(2026, 12, 2, 10, 59, 30) + datetime.timedelta(hours=hours)
+            self.app_request(body=body, path='/api/method/' + method, version='3',
+                             header=self.header(body=body, method=method, clock_offset_s=offset))
+            presence.decides(doctype, 'PO-1' if doctype == 'Purchase Order' else 'FTR-1')
+            return lambda: presence.guard(action)
+
+        # A purchase approval: 4 hours by default.
+        sent_after(3.9, 'approve', 'Purchase Order')()
+        self.refused('signature_expired', sent_after(4.1, 'approve', 'Purchase Order'))
+        # A phone 30 minutes slow (measured): its signature is 30 minutes older on the server's clock.
+        self.refused('signature_expired', sent_after(3.9, 'approve', 'Purchase Order', offset=-1800))
+        SETTINGS['decision_resend_hours_purchases'] = 8
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_purchases', 4)
+        sent_after(7.9, 'approve', 'Purchase Order')()
+        # A payment: only with signal by default (0), whatever the call; within the signature's seconds it passes.
+        error = self.refused('signature_expired', sent_after(0.05, 'pay', 'Purchase Order'))
+        self.assertIn('needs signal', str(error))
+        sent_after(60 / 3600, 'pay', 'Purchase Order')()
+        # A call of no kind keeps decision_resend_hours.
+        other = 'erpnext_drive_integrations.custom_hr.api.person_block'
+        sent_after(23.9, 'approve', 'Field Team Request', method=other)()
+        self.refused('signature_expired', sent_after(24.1, 'approve', 'Field Team Request', method=other))
+        # A document of no kind takes the fewest hours of any kind (payments' 0): only with signal (fail closed).
+        self.refused('signature_expired', sent_after(0.05, 'approve', 'Sales Order'))
+        sent_after(60 / 3600, 'approve', 'Sales Order')()
+
+    def test_a_late_decision_never_carries_a_stricter_kind_along_in_the_same_request_P311(self):
+        # P311 (fail closed): the signature is checked once per request; a later guard of the same request (a bulk
+        # call, a hook that pays) is checked against its own kind with the same age.
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.revision_is(3)
+        approve = 'erpnext_drive_integrations.notifications.api.approval_decide'
+        body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
+
+        def request(hours):
+            NOW[0] = datetime.datetime(2026, 12, 2, 10, 59, 30) + datetime.timedelta(hours=hours)
+            self.app_request(body=body, path='/api/method/' + approve, version='3',
+                             header=self.header(body=body, method=approve))
+            presence.decides('Purchase Order', 'PO-1')
+            presence.guard('approve', 'Purchase Order')
+
+        request(3)  # a purchase, 3 hours late: inside its 4 hours
+        self.refused('signature_expired', presence.guard, 'pay', 'Payment Entry')  # the pay it reaches: needs signal
+        request(3)
+        self.refused('signature_expired', presence.guard, 'verify', 'Sales Order')  # a document of no kind
+        request(3)
+        presence.guard('approve', 'Leave Application')  # a kind with more hours passes
+        request(60 / 3600)
+        presence.guard('pay', 'Payment Entry')  # within the signature's own seconds: with signal, it passes
 
     def test_a_late_resend_over_a_changed_record_is_refused_stale_decision_Q(self):
         # Third review, Q: never over newer server data. Past the window the resend names the revision it decided on;
@@ -1732,8 +1803,8 @@ class SignedDecisions(Site):
         self.refused('signature_invalid', presence.guard, 'verify')
 
     def test_the_time_window_after_the_clock_difference(self):
-        SETTINGS['decision_resend_hours'] = 0  # the window alone (the resend time has its own tests)
-        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
+        SETTINGS['decision_resend_hours_team_marks'] = 0  # the window alone (the resend time has its own tests)
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_team_marks', 24)
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
         self.refused('signature_expired', presence.guard, 'verify')
         self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))

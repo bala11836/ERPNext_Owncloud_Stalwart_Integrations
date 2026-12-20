@@ -12269,3 +12269,33 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### Offline time limits per approval kind, and the send-key idle limit — P311 (owner and MD, 20 December 2026)
+
+- **Why:** a signed decision made without signal could be sent up to `decision_resend_hours` (one number, 24 hours)
+  later for every kind: a leave approval and a bank payment had the same window; the send-only token had no limit
+  while the app was not opened (proposal 8 on #225).
+- **Decided (owner, #225, 20 December 2026: "owner-only, within limits fixed in code, because these guard money";
+  the MD's agreement the same day):**
+  - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
+    machinery hours 24 hours (0 to 72); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
+    0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
+    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings);
+  - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
+    the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
+    takes the fewest hours of any kind (fail closed); a later guard of the same request (a bulk call, a hook that
+    pays) is checked against its own kind with the same age;
+  - with 0 hours the refusal says the decision needs signal; the code stays `signature_expired`;
+  - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
+    days without opening the app with the fingerprint; not ended;
+  - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
+    hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
+    nothing (the strictest).
+- **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
+  payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
+  `decision_resend_hours`.
+- **Not changed:** the phone key, the fingerprint lock, the signature counter, TLS, `decision_signature_seconds`.
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code", the send-only token's limits);
+  `presence_rules.py`, `presence.py`, `app_settings.py`, `send_token.py`, the Phone App Settings doctype, README and
+  API.md; `mobile-native` `core` `DecisionWindows.kt`, `SignedDecision.kt`, app `Account.kt`, `OutboxStore.kt`,
+  `ServerApprovals.kt`; tests `tests/test_decision_windows.py`, `tests/test_presence_gates.py`,
+  `tests/test_send_token.py`, `DecisionWindowsTest`. AI-assisted by Claude Code.

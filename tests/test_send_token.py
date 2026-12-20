@@ -647,6 +647,50 @@ class WhatEndsIt(SendToken):
             with self.subTest(bad=bad), self.assertRaises(app_settings.SettingError):
                 app_settings.check(setting, bad)
 
+    def test_it_rests_after_days_without_opening_the_app_and_works_again_at_the_next_opening_P_next(self):
+        # P311 (owner and MD, 20 December 2026): `send_key_idle_days` (default 3, owner only, 1 to 30). An opening is a request
+        # of the key phone's normal app sign-in; the time is the one the sign-in already keeps (no new personal data).
+        from erpnext_drive_integrations.custom_hr import presence_rules as rules
+
+        def last_opened(days_ago):
+            with sso.registry() as db:
+                db.execute('UPDATE mobile_tokens SET last_seen=?', (int(time.time() - days_ago * mobile.DAY),))
+
+        def binding():
+            with sso.registry() as db:
+                return db.execute('SELECT * FROM mobile_tokens WHERE hash=?', (mobile.digest('t-phone'),)).fetchone()
+        last_opened(2.9)
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        last_opened(3.1)
+        self.refused_send('send_token_invalid', self.raw)
+        self.assertEqual(self.row()['status'], 'Live', 'resting, not ended')
+        self.assertNotIn('end_job', gates.JOBS)
+        # Requests under the token itself never count as an opening.
+        self.assertLess(binding()['last_seen'], time.time() - 3 * mobile.DAY)
+        # The person opens the app with the fingerprint: a request of the phone's normal app sign-in.
+        self.app_request()
+        with mock.patch.object(presence, 'request_device', return_value=rules.PHONE), \
+                mock.patch.object(presence, 'suspended', return_value=False), \
+                mock.patch.object(presence, 'note_phone'):
+            fake.local.request = types.SimpleNamespace(path='/api/method/' + P + 'custom_hr.api.bootstrap', method='GET')
+            presence.check_request()
+        self.assertGreater(binding()['last_seen'], time.time() - 60)
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        # A background renewal of the sign-in keeps the time of the last opening.
+        last_opened(3.1)
+        self.assertLess(mobile.binding_last_seen(binding(), int(time.time())), time.time() - 3 * mobile.DAY)
+        # The admin's setting decides.
+        with mock.patch.object(app_settings, 'value', side_effect=lambda key: {'send_key_idle_days': 5}[key]):
+            self.assertEqual(self.send(self.raw), 'pm@x')
+
+    def test_send_key_idle_days_is_a_checked_owner_setting(self):
+        setting = app_settings.BY_KEY['send_key_idle_days']
+        self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),
+                         (3, 1, 30, True, True))
+        for bad in (0, 31):
+            with self.subTest(bad=bad), self.assertRaises(app_settings.SettingError):
+                app_settings.check(setting, bad)
+
     def test_another_persons_end_does_not_touch_it(self):
         self.assertEqual(send_token.end('hr@x', 'kill_switch'), 0)
         self.assertEqual(self.send(self.raw), 'pm@x')

@@ -50,6 +50,7 @@
   "hr_attendance_on_phone",
   "leave_allocation_second_approver_days",
   "send_wake_after_minutes",
+  "send_key_idle_days",
   "section_9",
   "latest_app_version",
   "latest_app_sha256",
@@ -70,6 +71,16 @@
   "decision_signature",
   "decision_signature_seconds",
   "decision_resend_hours",
+  "decision_resend_hours_attendance",
+  "decision_resend_hours_team_marks",
+  "decision_resend_hours_leave",
+  "decision_resend_hours_tasks",
+  "decision_resend_hours_machinery_hours",
+  "decision_resend_hours_petty_cash",
+  "decision_resend_hours_purchases",
+  "decision_resend_hours_expenses",
+  "decision_resend_hours_store_issues",
+  "decision_resend_hours_payments",
   "pay_resend_after_rollback",
   "decision_web_view_unsigned",
   "late_signature_kinds",
@@ -400,6 +411,14 @@
    "description": "Default 30; allowed 15 to 240. With a live send-only token; once per silence."
   },
   {
+   "fieldname": "send_key_idle_days",
+   "label": "Days the phone may send while locked without the app being opened",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 1 to 30. The send-only token (sending while the phone is locked) stops working after this many days without opening the app with the fingerprint, and works again at the next opening. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
    "fieldname": "section_9",
    "label": "The app release (download page)",
    "fieldtype": "Section Break"
@@ -550,7 +569,87 @@
    "label": "Hours the app may resend a signed decision",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 1 to 72. After a lost answer or no signal the app sends the same request again with the same signature, without a second fingerprint; accepted this long after the fingerprint, only for that request, and only if it was not carried out (a carried-out one gets its first answer). Security setting (owner only).",
+   "description": "Default 24; allowed 1 to 72. After a lost answer or no signal the app sends the same request again with the same signature, without a second fingerprint; accepted this long after the fingerprint, only for that request, and only if it was not carried out (a carried-out one gets its first answer). For a call that is none of the kinds below (people, keys, devices, sites, settings). Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_attendance",
+   "label": "Hours a signed decision on attendance may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_team_marks",
+   "label": "Hours a signed decision on team marks may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_leave",
+   "label": "Hours a signed decision on leave may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_tasks",
+   "label": "Hours a signed decision on tasks may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_machinery_hours",
+   "label": "Hours a signed decision on machinery hours may arrive late",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_petty_cash",
+   "label": "Hours a signed decision on petty cash may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_purchases",
+   "label": "Hours a signed decision on purchases may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_expenses",
+   "label": "Hours a signed decision on expenses may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_store_issues",
+   "label": "Hours a signed decision on store issues may arrive late",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours_payments",
+   "label": "Hours a signed decision on payments (bank transfers and payouts) may arrive late",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "Default 0; allowed 0 to 4 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {

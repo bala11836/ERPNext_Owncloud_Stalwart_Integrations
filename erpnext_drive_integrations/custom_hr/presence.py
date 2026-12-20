@@ -380,6 +380,7 @@ def guard(action, doctype=None, name=None, amount=None):
     from erpnext_drive_integrations.custom_hr import send_token
     if send_token.in_use() and action in rules.PHONE_ONLY_ACTIONS:
         send_token.refuse_send_only()  # BG-1b: a send-only token never verifies, approves or pays
+    recheck_window(action, doctype)
     done = _local('p172_passed') or set()
     if action in done:
         return
@@ -448,7 +449,9 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
     per request, after the device rule. A resend of a request whose first answer is kept passes the one-use mark, so
     `request_log.once` answers it with the first answer. The app's own resend of a request that was not carried out (a
-    lost answer, no signal; MD, 11 December 2026) is accepted up to `decision_resend_hours` after the fingerprint.
+    lost answer, no signal; MD, 11 December 2026) is accepted up to the hours its kind allows after the fingerprint
+    (P311, owner and MD 20 December 2026: `decision_resend_hours_<kind>`, `presence_rules.decision_kind`; 0, payments by
+    default: only with signal; a call of no kind: `decision_resend_hours`).
 
     The two sign-ins that cannot sign (owner, 11 December 2026 on #225): an Apple sign-in of the Apple exception group
     passes unsigned only while the owner's `apple_signin_approvals` is on (O2; each such decision is recorded and goes
@@ -493,21 +496,51 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
             'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
-    resend = int(setting('decision_resend_hours')) * 3600
+    # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
+    # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
+    # `decision_resend_hours`, a document of no kind takes the fewest hours (fail closed).
+    kind = rules.decision_kind(sent['method'], action, doctype or (_local(DECIDES_LOCAL) or (None,))[0])
+    resend = rules.window_hours(kind, setting) * 3600
     now = frappe.utils.now_datetime()
     problem = rules.decision_problem(document, sent, now, window, late_save._zone(), resend)
     late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
     if problem:
         code, field = problem
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
-                'signature_expired': _('The fingerprint for this was given too long ago. Do it again.'),
+                'signature_expired': _expired_sentence(resend),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
+    # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
+    _set_local(SIGNED_AGE_LOCAL, ((now - rules.signed_moment(document, late_save._zone())).total_seconds(),
+                                  sent['method']))
     once_only(signature, user, sent['request_id'], window, resend, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
         _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+SIGNED_AGE_LOCAL = 'p311_signed_age'
+
+
+def _expired_sentence(resend_seconds):
+    if resend_seconds:
+        return _('The fingerprint for this was given too long ago. Do it again.')
+    return _('This needs signal: it is accepted only when sent at once. Do it again where there is signal.')
+
+
+def recheck_window(action, doctype=None):
+    """P311 (fail closed): one signed decision is checked once per request, but a request can reach more guards (a
+    bulk call, a document hook that pays). Each later verify, approve or pay must also lie within its own document's
+    kind (a payment: only with signal by default), so a late decision never carries a stricter kind along."""
+    found = _local(SIGNED_AGE_LOCAL)
+    if not found or action not in rules.PHONE_ONLY_ACTIONS:
+        return
+    age, method = found
+    kind = rules.decision_kind(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0])
+    if age > rules.window_seconds(kind, setting):
+        refuse(_expired_sentence(rules.window_hours(kind, setting) * 3600), 'signature_expired',
+               frappe.ValidationError)
 
 
 MADE_OFFLINE_LOCAL = 'p217_made_offline'
@@ -1204,6 +1237,7 @@ def check_request():
         second_device(user, device)
     elif device == rules.PHONE:
         note_phone(user)  # the network rule compares second devices with the address the phone's requests come from
+        note_opened()
     from erpnext_drive_integrations.notifications import entry_points
     request = _local('request')
     for doctype, doc_method in entry_points._rest_methods(request.method, request.path):
@@ -1314,6 +1348,17 @@ def heartbeat_authentic():
 
 
 BEAT_EVERY = 60  # seconds: the phone's address is written at most once a minute
+
+
+def note_opened():
+    """P311 (owner and MD, 20 December 2026): a request of the key phone's normal app sign-in (the app opened with the
+    fingerprint) keeps the time on that sign-in (`last_seen`, at most once a minute), for the send-only token's
+    `send_key_idle_days`. Never under the send-only token, never a browser session."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    from erpnext_drive_integrations.portal import mobile
+    binding = mobile.token_binding_now()
+    if binding is not None and not send_token.in_use():
+        mobile.touch(binding)
 
 
 def note_phone(user, network=None, force=False):

@@ -382,6 +382,10 @@ object SignIn {
         // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
         // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
         "a3beb9083b9d",
+        // 17 Dec 2026, 18 Dec 2026: P284 (additive) 4eb884e227ec, and P288 db4e6b1afd16 on the owner's main 28cdbc4b, with the site entry and exit
+        // times (`fence_event`, `fence_claim`, `fence_day`; core FenceTimes.CONTRACTS); 19 Dec 2026: 8ae66ec98b64, P288 on the owner's
+        // main b75b0c49 (#361, #393), both sides kept, nothing of P288 changed.
+        "db4e6b1afd16", "8ae66ec98b64",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
@@ -395,6 +399,15 @@ object SignIn {
         "0a9857c26983",
         // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
         "fd05fb30087d",
+        // 19 Dec 2026 (additive): d594da4ad1f9, P290 merged with the owner's main 78d6080f (not merged):
+        // `face_registrations_list` (HR's list of new face registrations, core NewFaces) and `face_registration_decide`
+        // without "check in first" for a first registration while the deciding project manager has no confirmed face;
+        // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
+        "d594da4ad1f9",
+        // 19 Dec 2026 (additive): 3e67820e6eab, P288 (#417) merged with the owner's main d24a8c70 (fd05fb30087d).
+        "3e67820e6eab",
+        // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
+        "272004e00d84",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

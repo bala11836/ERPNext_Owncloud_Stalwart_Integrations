@@ -29,6 +29,9 @@ doc_events = {
     "Leave Application": {"validate": ["erpnext_drive_integrations.custom_hr.work_from_home.validate_leave", "erpnext_drive_integrations.custom_hr.hr_writes.maker_never_approves", "erpnext_drive_integrations.custom_hr.hr_writes.not_their_approver"], "before_submit": ["erpnext_drive_integrations.custom_hr.work_from_home.before_submit_leave", "erpnext_drive_integrations.custom_hr.hr_writes.maker_never_approves"], "on_submit": "erpnext_drive_integrations.custom_hr.work_from_home.on_submit_leave", "on_cancel": "erpnext_drive_integrations.custom_hr.work_from_home.on_cancel_leave"},
     "Attendance Request": {"validate": "erpnext_drive_integrations.custom_hr.work_from_home.validate_attendance_request"},
     "Field Attendance Entry": {"before_insert": "erpnext_drive_integrations.custom_hr.work_from_home.flag_entry", "after_insert": "erpnext_drive_integrations.custom_hr.work_from_home.tell_project_managers"},
+    # P290: a waiting first face's alert follows who may decide it (a move of the worker, a project manager joining or leaving).
+    "Field Worker Assignment": {"after_insert": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "on_update": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "after_delete": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change"},
+    "Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"},
 }
 permission_query_conditions = {
     "Field Attendance Entry": "erpnext_drive_integrations.custom_hr.permissions.entry_query",
@@ -66,5 +69,7 @@ scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr
                               "erpnext_drive_integrations.custom_hr.face_phone.sweep",
                               "erpnext_drive_integrations.custom_hr.face_phone.prune_changes",
                               "erpnext_drive_integrations.custom_hr.face_attempts.purge",
+                              # P288: site fence entry and exit times after fence_keep_days
+                              "erpnext_drive_integrations.custom_hr.fence_times.purge",
                               # P156: attendance exceptions still open after the set days
                               "erpnext_drive_integrations.custom_hr.attendance_exception.remind"]}

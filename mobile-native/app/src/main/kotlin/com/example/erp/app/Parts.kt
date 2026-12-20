@@ -431,7 +431,7 @@ fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
  * the mark, so it is never told by colour alone. Read out as a tab.
  */
 @Composable
-fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
     Surface(
         selected = selected, onClick = onClick, modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RoundedCornerShape(50),
         color = if (selected) Look.Accent else Look.Surface, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else Look.Ink,
@@ -439,6 +439,7 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selected) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }

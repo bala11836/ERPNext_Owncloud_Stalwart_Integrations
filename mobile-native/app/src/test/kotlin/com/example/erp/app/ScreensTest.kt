@@ -1159,7 +1159,7 @@ class ScreensTest {
         // Never the higher official, and nobody who is on leave too.
         absent("Management, R. Example")
         absent("Project manager, V. Example")
-        tap("1 day later") // cannot go past the leave
+        tap(com.example.erp.core.DayWords.UNTIL_LEAVE_ENDS) // P314: the delegation's default end, never past the leave
         tap("Project manager, P. Example")
         tap("Delegate with your fingerprint")
         assertEquals(1, signed.size)

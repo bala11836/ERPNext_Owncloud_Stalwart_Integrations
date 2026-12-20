@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Chat
 import com.example.erp.core.ChatThread
+import com.example.erp.core.DayWords
 import com.example.erp.core.Format
 import com.example.erp.core.Message
 import com.example.erp.core.NewTask
@@ -516,7 +517,7 @@ private fun TaskPage(
             Eyebrow("Who does it")
             if (people.isEmpty()) Notice(StatusKind.INFO, "There is nobody you may give a task to.")
             for ((user, person) in people) Choice(person, draft.who == user, { drafts.edit(message.id) { it.copy(who = user) } })
-            Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) drafts.edit(message.id) { it.copy(due = due.minusDays(1)) } }, { drafts.edit(message.id) { it.copy(due = due.plusDays(1)) } })
+            DayPick("Due date", due, today, DayWords.dueChips(today), { !it.isBefore(today) }, DayWords.DUE_NOT_BEFORE_TODAY, { day -> drafts.edit(message.id) { it.copy(due = day) } })
             trouble?.let { Notice(StatusKind.WARN, it) }
             if (online) MainButton("Make the task with your fingerprint", { make(again = false) }, enabled = !busy)
             else Notice(StatusKind.NONE, "Needs a connection. No task is made now.")

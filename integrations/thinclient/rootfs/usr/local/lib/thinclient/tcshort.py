@@ -121,6 +121,31 @@ def of_folder(folder, version, table, own=False):
             or valid(_read(os.path.join(folder, FILE), 64).strip()) or (next_test(table) if own else ''))
 
 
+DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}    # a desktop's slot folders on TC_DATA (as thinclient-menu)
+KERNEL_KEY = 'tc_short'                        # a desk VM's kernel line: its host's short number (tchost.desk_cmdline)
+
+
+def kernel_form(short):
+    """A short number as a word on a kernel line ("v1.13", "v1.14-test"); '' when it is not one."""
+    return valid(short).replace(TEST, '-test')
+
+
+def running(line=None, medium='/run/live/medium'):
+    """The short number of what runs here (20 December 2026, the Desk page's user menu, tc_version): in a desk VM the
+    host's (tc_short= on the desk's kernel line); else the running slot's, as the start menu shows it (of_folder with
+    own=True: "v1.N", or "v1.N test" for a build not published). '' when it cannot be told."""
+    if line is None:
+        line = _read('/proc/cmdline', 65536)
+    words = dict(w.split('=', 1) for w in line.split() if '=' in w)
+    if KERNEL_KEY in words:
+        return valid(words[KERNEL_KEY].replace('-test', TEST))
+    folder = medium
+    if words.get('tc_route') == 'desktop':
+        folder = os.path.join(medium, DESKTOP_DIRS.get(words.get('tc_slot') or 'A', 'live'))
+    version = _read(os.path.join(folder, 'version'), 128).strip()
+    return of_folder(folder, version, load(), own=True) if BUILD.match(version) else ''
+
+
 def suffix(text, short):
     """The agreed way a number is shown: "<text> (v1.11)"; the text alone when the number is not known."""
     return f'{text} ({short})' if short else text

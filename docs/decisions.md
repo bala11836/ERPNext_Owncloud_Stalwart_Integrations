@@ -12360,3 +12360,17 @@ check themselves in keep their existing workflows.
   menu is reached from a stick or with the admin's 0": it is now also reached from this line.
 - **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
   `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: the desk's number and the version in the Desk page's user menu, not on a label (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "pl move that to within user menu. Also add TS ver. in user menu"): the sway
+  label "D1", "D2" inside a desk VM is removed; the Desk page gets `tc_desk` (only with two or more desks) and
+  `tc_version` (the short number, `tcshort`) from the kiosk's extension, as `window.thinclientInfo` and the event
+  `thinclient-info`, for its user menu. The host's "This PC" label on its own pages stays.
+- **Why the extension, not the address mark:** the `?thinclient=1` mark is dropped by the sign-in and kept by the page
+  in storage; the extension gives fresh values at every page load (a version changes with an update), from the same
+  helper and the same Desk-origin check as P219's token.
+- **Replaces:** the 19 December 2026 label "D1", "D2" left of the page's user icon ("go, iii and iv as proposed").
+- **Where:** guide section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, consent extension, `sway/config`; tests `tests/test_thinclient_desk_screens.py`,
+  `tests/test_thinclient_host.py`. AI-assisted by Claude Code.

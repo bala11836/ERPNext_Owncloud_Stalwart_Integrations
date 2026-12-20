@@ -11,9 +11,10 @@
                                has joined its private network or shows its approval code
   thinclient-desk bt           thinclient-desk-bt.service: while the host lends this desk the PC's Bluetooth, the desk
                                has a Bluetooth controller of its own (tcbt.DeskRelay, /dev/vhci)
-  thinclient-desk label        the label's status command (the kiosk's sway bar "desk"), the owner's agreed texts:
-                               "Desk N" in a desk VM; "This PC" on a host while it shows its own page
-  thinclient-desk show-label   sway runs it at start: the label is shown in a desk VM and on a host's own page only
+  thinclient-desk label        the label's status command (the kiosk's sway bar "desk"), the owner's agreed text
+                               "This PC" on a host while it shows its own page; none in a desk VM since 20 December
+                               2026 (the desk's number is in the Desk page's user menu)
+  thinclient-desk show-label   sway runs it at start: the label is shown on a host's own page only
 
 env, run and bt only in a desk VM (tc_desk= on the kernel line, which the host sets); the units' conditions keep them off
 a PC.
@@ -313,12 +314,12 @@ def desk_total():
 
 
 def label_text():
-    """The agreed label: "D1", "D2", ... in desk VM N when the PC runs two or more desks (owner, 19 December 2026; it was
-    "Desk N", 17 December); "This PC" on a PC that is a host (its kiosk runs only while it shows its own first-start or
-    approval page); none on a PC with one desk."""
-    desk = desk_number()
-    if desk:
-        return tchost.TEXT_LABEL.format(n=desk) if desk_total() >= 2 else ''
+    """The agreed label: "This PC" on a PC that is a host (its kiosk runs only while it shows its own first-start or
+    approval page). None in a desk VM: its "D1", "D2", ... (owner, 19 December 2026) moved into the Desk page's user menu
+    (owner, 20 December 2026: "pl move that to within user menu"; thinclient-consent-host "tc-info"). None on a PC with
+    one desk."""
+    if desk_number():
+        return ''
     if (tchost.read_json(tchost.MODE_FILE, {}) or {}).get('mode') == tchost.HOST:
         return tchost.TEXT_THIS_PC
     return ''
@@ -330,10 +331,6 @@ def cmd_label():
     print('[', flush=True)
     block = [] if not text else [{'full_text': ' ' + text + ' ', 'color': '#ffffff', 'background': '#1f2937cc',
                                   'separator': False, 'separator_block_width': 0}]
-    if text and desk_number():
-        # owner, 19 December 2026: the desk label sits to the left of the page's user icon, which keeps the corner
-        block.append({'full_text': ' ', 'min_width': tchost.LABEL_RIGHT_GAP_PX, 'separator': False,
-                      'separator_block_width': 0})
     print(json.dumps(block) + ',', flush=True)
     while True:
         time.sleep(3600)

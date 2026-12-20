@@ -90,11 +90,10 @@ bar {
   }
 }
 
-# P281 (owner's agreed texts, 17 December 2026; the label changed 19 December 2026): inside a desk VM, a small "D1"
-# (… "D4") label at the top right, to the left of the page's user icon, only on a PC running two or more desks; on a
-# host, "This PC" on the PC's own first-start and approval pages; hidden on a PC with one
-# desk (thinclient-desk show-label shows it only where it applies). It floats over the page ("overlay"), takes no room
-# and no input.
+# P281 (owner's agreed texts, 17 December 2026): on a host, "This PC" on the PC's own first-start and approval pages
+# (thinclient-desk show-label shows it only there). It floats over the page ("overlay"), takes no room and no input.
+# Inside a desk VM there is no label since 20 December 2026: its "D1", "D2", ... (19 December) moved into the Desk
+# page's user menu (owner: "pl move that to within user menu. Also add TS ver. in user menu").
 bar {
   id desk
   mode invisible

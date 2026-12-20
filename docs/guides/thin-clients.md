@@ -2415,7 +2415,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
 | A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner | as today |
-| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus ~~a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner~~ (replaced 19 December 2026, owner: "go, iii and iv as proposed": it covered the page's user icon) a small label "D1" / "D2" (… "D4") at the top right, to the left of the page's user icon, only when the PC runs two or more desks; with one desk, nothing | as today |
+| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus ~~a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner~~ (replaced 19 December 2026, owner: "go, iii and iv as proposed": it covered the page's user icon) ~~a small label "D1" / "D2" (… "D4") at the top right, to the left of the page's user icon~~ (replaced 20 December 2026, owner: "pl move that to within user menu. Also add TS ver. in user menu": section 18.12.5) the desk's number in the Desk page's user menu, only when the PC runs two or more desks; with one desk, nothing | as today |
 | ~~A desk waits for its key from the PC (P295, 18 December 2026; only with `host.desk_keys: true`)~~ (removed 19 December 2026 with the desks' keys service) | ~~nothing new~~ | |
 | A desk that has not joined shows its approval page (owner, 19 December 2026, "texts fine"; replaces the stick's wording on a desk) | "This desk needs an administrator's approval." "Send this code to your administrator." and the code | the admin approves it once |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
@@ -3469,5 +3469,31 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`; tests `tests/test_thinclient_sdboot.py`
   (`test_the_screen_shown_for_a_wait_has_the_thin_client_menu_line`), `tests/test_thinclient_menu.py`
   (`test_the_thin_client_menu_line_opens_it_even_with_a_wait`).
+
+#### 18.12.5 The desk's number and the thin client's version in the Desk page's user menu
+
+- **Workflow:** the person opens the user menu (the user icon, top right of the Desk page) and sees which desk this is
+  (on a PC running two or more desks) and the thin client's short version (for example "v1.13"). The "D1" / "D2" label
+  over the page is gone. The host's own pages keep "This PC".
+- **Logic** (owner, 20 December 2026: "pl move that to within user menu. Also add TS ver. in user menu"): two values
+  reach the Desk page, `tc_desk` (the desk's number, "1" to "9", only when the PC runs two or more desks, else "") and
+  `tc_version` (the short number as the start menu shows it: "v1.13", or "v1.14 test" for a build not published;
+  "" when not known). The page decides the words and the place in its user menu (the Desk page's part, built in the
+  ERP app).
+- **How they reach the page** (the same way as P219's Web app token, through the kiosk's own extension; not the
+  `?thinclient=1` mark in the address, which the sign-in drops and the page stores): the consent extension's content
+  script asks its background for `tc-info`; the background answers only a page of the Desk's own origin (as for the
+  token) and asks the helper `thinclient-consent-host` over native messaging; the helper reads `tc_desk` and `tc_desks`
+  from the kernel line and the short number with `tcshort.running` (in a desk VM the host's, which the host puts on the
+  desk's kernel line as `tc_short=`, for example `tc_short=v1.14-test`; on a PC the running slot's signed list, then
+  versions.txt, then `short-version`). `web-token.js`, in the page's own world, sets
+  `window.thinclientInfo = {tc_desk, tc_version}` (frozen) and fires the event `thinclient-info` on `window`. The page
+  reads `window.thinclientInfo` if set, else waits for the event. The values are display text only, never a
+  permission.
+- **Code:** `rootfs/usr/local/sbin/thinclient-consent-host` (`tc_info`), `rootfs/usr/local/lib/thinclient/tcshort.py`
+  (`running`, `kernel_form`), `tchost.py` (`desk_cmdline` `short`, `HOST_ONLY_KEYS`), `thinclient-host`,
+  `thinclient-desk` (`label_text`), `rootfs/usr/share/thinclient/consent-extension/` (`background.js`, `content.js`,
+  `web-token.js`), `sway/config`; tests `tests/test_thinclient_desk_screens.py` (`DeskLabel`),
+  `tests/test_thinclient_host.py` (`Screen`).
 
 Written with AI assistance (Claude Code).

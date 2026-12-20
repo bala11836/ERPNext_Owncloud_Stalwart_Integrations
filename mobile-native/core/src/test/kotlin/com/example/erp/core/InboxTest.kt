@@ -308,7 +308,22 @@ class ApprovalsTest {
         val saved = SaveResult(Outcome.SAVED, "Saved.", Trace("t", "a", 0L, emptyList()))
         assertEquals("Rejected. The problem is closed.", Approvals.said(Verdict.REJECT, saved, null, "Supervisor").sentence)
         assertEquals(Approvals.REJECTED, Approvals.said(Verdict.REJECT, saved, null).sentence)
+        // #460 review: a repeat Reject keeps the first answer; the sentence follows the server's `exception_state`.
+        val kept = saved.copy(fields = mapOf("exception_state" to "Closed"))
+        assertEquals("Rejected. The problem is closed.", Approvals.said(Verdict.REJECT, kept, null, "Technical").sentence)
+        assertEquals(Approvals.REJECTED, Approvals.said(Verdict.REJECT, saved.copy(fields = mapOf("exception_state" to "Open")), null, "Supervisor").sentence)
         assertFalse(Approvals.said(Verdict.REJECT, SaveResult(Outcome.REFUSED, "No.", Trace("t", "a", 0L, emptyList())), "cause_not_for_approve").done)
+    }
+
+    /** #460 review: the fingerprint question's remark is cut at a whole character, never inside an emoji. */
+    @Test
+    fun aShownRemarkIsCutAtAWholeCharacter() {
+        val cut = Approvals.shownRemark("a".repeat(59) + "\uD83D\uDE00" + "bbb")
+        assertEquals("a".repeat(59) + "...", cut)
+        assertFalse(cut.any { Character.isSurrogate(it) })
+        // A cut right after a joiner leaves no joiner at the end.
+        assertEquals("a".repeat(57) + "\uD83D\uDC69...", Approvals.shownRemark("a".repeat(57) + "\uD83D\uDC69\u200D\uD83D\uDC67" + "bb"))
+        assertEquals("short", Approvals.shownRemark("short"))
     }
 
     @Test

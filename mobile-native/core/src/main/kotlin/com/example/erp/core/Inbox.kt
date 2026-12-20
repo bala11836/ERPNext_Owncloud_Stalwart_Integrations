@@ -197,9 +197,13 @@ object Inbox {
             marks = 0
             out.appendCodePoint(cp)
         }
-        // Cut at a whole character: never half of a pair that makes one, never a joiner left at the end.
-        if (out.length <= MAX_TITLE) return out.toString()
-        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
+        return cut(out.toString(), MAX_TITLE)
+    }
+
+    /** [text] at most [max] UTF-16 units, cut at a whole character: never half of a pair that makes one, never a joiner left at the end. */
+    fun cut(text: String, max: Int): String {
+        if (text.length <= max) return text
+        return text.substring(0, if (Character.isHighSurrogate(text[max - 1])) max - 1 else max).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
     }
 
     private const val ZWJ = 0x200D
@@ -413,7 +417,7 @@ object Approvals {
     private const val REMARK_SHOWN = 60
 
     /** A remark as the fingerprint question shows it: made safe ([Inbox.short]) and cut at [REMARK_SHOWN] characters. */
-    fun shownRemark(remark: String): String = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+    fun shownRemark(remark: String): String = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) Inbox.cut(it, REMARK_SHOWN).trimEnd() + "..." else it }
 
     /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
     const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
@@ -689,7 +693,7 @@ object Approvals {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             when (verdict) {
                 Verdict.APPROVE -> "Approved."
-                Verdict.REJECT -> cause?.let(Exceptions::rejectedWith) ?: REJECTED
+                Verdict.REJECT -> Exceptions.rejectedSaid(result.fields["exception_state"], cause) ?: REJECTED
                 Verdict.VERIFY -> "Verified. It goes on to the project manager."
                 Verdict.FLAG -> "Flagged. The project manager is told to look at it."
                 // H3: `checkout_confirmed` comes only for a day already approved (`checkout_only`).

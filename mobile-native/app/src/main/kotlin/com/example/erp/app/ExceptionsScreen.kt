@@ -378,7 +378,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                         ExceptionIds.forget(what.key)
                         kept = null
                         answeredElsewhere = code == "changed" && what.method == Exceptions.REVIEW
-                        if (what.method == Exceptions.REVIEW && code in setOf("changed", "exception_closed")) lostNote = what.args["action_taken"]?.takeIf(String::isNotBlank)
+                        if (what.method == Exceptions.REVIEW && code in setOf("changed", "exception_closed")) lostNote = what.args["action_taken"]?.takeUnless(Exceptions::blank)
                         answer = if (answeredElsewhere) null else StatusKind.BAD to ((if (what.method == Exceptions.RECORD_DAY) Exceptions.dayRefusal(code) else Exceptions.refusal(code)) ?: result.sentence)
                         if (Exceptions.stale(code)) { onSaved(); version++ }
                     }

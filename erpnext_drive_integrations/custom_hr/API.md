@@ -899,7 +899,8 @@ confirmation is not listed here (see `hr_confirm`). Each row also carries `captu
 `review` takes `name`, `decision` (`Approve` or `Reject`), `remarks` (optional, also for `Reject`; at most 2,000
 characters), and optionally `revision`, `request_id` and `cause` (P316, below). It answers `name`, `state` (`Approved` or `Rejected`),
 `attendance` (the HR Attendance made by the approval; `null` for a rejection), `revision` (the new one), and for
-`Reject` also `exception` (the name of the attendance exception the rejection opened).
+`Reject` also `exception` (the name of the attendance exception the rejection opened) and `exception_state` (its state
+now, also on a repeat, which keeps the first answer: #460 review).
 
 - **`Reject` is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be captured or
   corrected again, and the person who recorded it is told that the day is not counted. **It needs no reason**
@@ -1325,6 +1326,8 @@ with (refused otherwise: `action_choice_unknown`). It is stored apart from the t
 `action_choice_by` and `action_choice_at` (who tapped it and when), so a report tells a choice from a typed note.
 With no `action_taken` typed, the choice's words are also the action taken (closing still needs one). The Desk form
 never changes these three fields. The exception's rows carry them (`action_choice_by` with `_name` and `_role_word`).
+A later review that changes the cause clears them (#460 review). A note of only spaces or zero-width characters is no
+note (`action_needed` where one is needed).
 
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,

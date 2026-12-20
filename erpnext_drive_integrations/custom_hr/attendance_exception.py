@@ -205,6 +205,11 @@ def exception_of(entry):
     return frappe.db.get_value(DOCTYPE, {'entry': entry}, 'name')
 
 
+def state_of(name):
+    """The exception's state, for the rejection's answer (`exception_state`); None without one."""
+    return frappe.db.get_value(DOCTYPE, name, 'state') if name else None
+
+
 def _insert(values):
     doc = frappe.get_doc({'doctype': DOCTYPE, 'state': rules.OPEN, 'revision': 1, **values})
     doc.flags.field_service = True
@@ -495,17 +500,20 @@ def review(name, cause=None, action_taken=None, state=None, revision=None, atten
     action_in = doc.action_taken if action_taken is None else action_taken
     # P316: a tapped choice of what was done, for the cause it is sent with; with nothing typed it is the action taken.
     choice = service.fail_rule(rules.action_choice, str(given_cause or '').strip() or None, action_choice)
-    if choice and not str(action_in or '').strip():
+    if choice and not rules.visible(action_in):
         action_in = choice
     new_state, new_cause, action = service.fail_rule(rules.review_change, doc.state, state, given_cause, action_in)
     record, reason = service.fail_rule(
         checked_correction, doc, doc.get('attendance_record') if attendance_record is None else attendance_record,
         doc.get('correction_reason') if correction_reason is None else correction_reason)
+    cause_changed = new_cause != doc.get('cause')
     doc.state, doc.cause, doc.action_taken = new_state, new_cause, action
     doc.attendance_record, doc.correction_reason = record, reason
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
     if choice:
         doc.action_choice, doc.action_choice_by, doc.action_choice_at = choice, user, doc.reviewed_at
+    elif cause_changed:  # #460 review: a choice tapped for the earlier cause is not left beside the new one
+        _clear_choice(doc)
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)
@@ -658,6 +666,10 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
 
 # ---------- the Desk form and Frappe's permission hooks ----------
 
+def _clear_choice(doc):
+    doc.action_choice = doc.action_choice_by = doc.action_choice_at = None
+
+
 def desk_review(doc):
     """The doctype's validate() for a save that did not come from this module: only a reviewer, only the review,
     under the same rules as `review`."""
@@ -677,6 +689,8 @@ def desk_review(doc):
                                                                           doc.get('correction_reason'))
     except domain.RuleError as error:
         frappe.throw(str(error))
+    if doc.cause != before.get('cause'):
+        _clear_choice(doc)
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
     doc.revision = (before.revision or 0) + 1
 

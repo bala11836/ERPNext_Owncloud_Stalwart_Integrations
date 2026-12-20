@@ -1309,8 +1309,10 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
         stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
+        name=attendance_exception.exception_of(doc.name)
+        # #460 review: the state the exception has, so the app says what happened and not what this repeat asked for.
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
-                'exception':attendance_exception.exception_of(doc.name)}
+                'exception':name,'exception_state':attendance_exception.state_of(name)}
     if not ready_for_approval(doc):
         stop('This record is not ready for final approval.', 'not_ready')
     # Approve, or Reject: final, no reason needed, and it opens an attendance exception for HR and the admin. There
@@ -1327,4 +1329,5 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     answer={'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
     if doc.state=='Rejected':
         answer['exception']=attendance_exception.open_for(doc,user,cause)  # in the rejection's transaction, once per entry
+        answer['exception_state']=attendance_exception.state_of(answer['exception'])
     return answer

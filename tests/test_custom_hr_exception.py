@@ -205,6 +205,8 @@ class Base(unittest.TestCase):
                 return Row(name=row['name'], status=row.get('status')) if row else None
             if doctype == EXCEPTION and isinstance(filters, dict):
                 return next((n for n, d in self.exceptions.items() if matches(d, filters)), None)
+            if doctype == EXCEPTION and isinstance(filters, str) and isinstance(fields, str):
+                return (self.exceptions.get(filters) or {}).get(fields)
             if doctype == 'Attendance':
                 return self.attendance.get(filters)
             if doctype == 'Field Site':
@@ -554,6 +556,25 @@ class OneTapClose(Base):
         self.m.exc.review(name, 'Technical', 'Phone replaced', 'Closed')
         self.assertIsNone(self.exceptions[name].get('action_choice'))
 
+    def test_an_invisible_note_is_no_note(self):
+        r = self.m.rules
+        for note in ('\u200b', '\u200b\u200c\u200d\ufeff', ' \u2060 ', '\u00ad'):
+            with self.assertRaises(self.m.domain.RuleError) as error:
+                r.review_change('Open', 'Closed', 'Technical', note)
+            self.assertEqual(error.exception.code, 'action_needed', repr(note))
+        self.assertEqual(r.review_change('Open', 'Closed', 'Technical', '\u200bOk')[2], '\u200bOk')
+        name = self.rejected()['exception']
+        self.assertEqual(self.code(lambda: self.m.exc.review(name, 'Other', '\u200b\u200b', 'Closed')), 'action_needed')
+
+    def test_a_later_cause_clears_the_choice_of_the_earlier_one(self):
+        name = self.rejected()['exception']
+        x = self.m.exc
+        x.review(name, 'Technical', None, 'Under review', action_choice='Phone replaced')
+        self.assertEqual(self.exceptions[name].action_choice, 'Phone replaced')
+        x.review(name, 'Process', 'Told the site', 'Under review', revision=self.exceptions[name].revision)
+        exc = self.exceptions[name]
+        self.assertEqual((exc.cause, exc.action_choice, exc.action_choice_by, exc.action_choice_at), ('Process', None, None, None))
+
     def test_the_desk_form_never_sets_a_choice(self):
         r = self.m.rules
         with self.assertRaises(self.m.domain.RuleError):
@@ -571,6 +592,17 @@ class OneTapClose(Base):
         self.assertEqual(self.m.exc.open_for(self.entries['FAE-1'], 'pm@x', 'Technical'), name)
         exc = self.exceptions[name]
         self.assertEqual((len(self.exceptions), exc.state, exc.cause), (1, 'Closed', 'Supervisor'))
+
+    def test_the_answer_names_the_problems_state_also_on_a_repeat(self):
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        first = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        self.assertEqual(first['exception_state'], 'Closed')
+        again = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Technical')
+        self.assertEqual((again['exception'], again['exception_state']), (first['exception'], 'Closed'),
+                         'what the server has, not what the repeat asked for')
+        self.entry('FAE-2')
+        self.assertEqual(self.m.service.review_entry('FAE-2', 'Reject', '', cause='Other')['exception_state'], 'Under review')
 
     def log_code(self, log, call):
         log.response.clear()
@@ -1500,3 +1532,51 @@ class FirstRegistration(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PayrollAtSubmit(Base):
+    """#460 review: a field worker's day saved as a draft before payroll and submitted after a salary slip covers it is
+    refused at the submit (guards.before_submit_attendance, hooked on Attendance before_submit)."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        document = types.ModuleType('frappe.model.document')
+        document.Document = object
+        utils = sys.modules['frappe.utils']
+        stubs = {'frappe.model': types.ModuleType('frappe.model'), 'frappe.model.document': document}
+        patcher = mock.patch.dict(sys.modules, stubs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ('nowdate', 'add_days'):
+            if not hasattr(utils, name):
+                self.patch(utils, name, lambda *a: None)
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
+        self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.guards', None)
+        from erpnext_drive_integrations.custom_hr import guards, hr_writes
+        self.guards = guards
+        self.paid = False
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: self.paid)
+        base = self.frappe.db.exists
+        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k:
+                   True if doctype == 'Field Worker Assignment' else base(doctype, filters, *a, **k))
+
+    def draft(self, **more):
+        doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=date(2026, 11, 30), status='Present'), **more)
+        doc['flags'] = types.SimpleNamespace(field_service=False)
+        return doc
+
+    def test_a_draft_saved_before_payroll_and_submitted_after_is_refused(self):
+        doc = self.draft()
+        self.guards.before_submit_attendance(doc)  # before payroll: submitted
+        self.paid = True
+        self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
+
+    def test_leave_days_and_approved_field_entries_keep_their_own_paths(self):
+        self.paid = True
+        self.guards.before_submit_attendance(self.draft(status='On Leave', leave_type='Casual Leave'))
+        self.guards.before_submit_attendance(self.draft(custom_field_entry='FAE-1'))
+
+    def test_it_is_hooked_on_submit(self):
+        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
+        self.assertIn('"before_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance"', hooks)

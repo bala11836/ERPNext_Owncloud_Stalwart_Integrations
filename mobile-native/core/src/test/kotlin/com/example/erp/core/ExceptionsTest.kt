@@ -332,12 +332,34 @@ class ExceptionsTest {
         assertTrue(Exceptions.refusal("action_choice_unknown")!!.isNotBlank())
     }
 
+    /** #460 review: a note of only spaces or zero-width characters is no note: it neither closes nor goes. */
+    @Test
+    fun anInvisibleNote_isBlank() {
+        val open = page(rejection())
+        for (note in listOf("\u200B", "\u200B\u200C\u200D", " \u2060 ", "\uFEFF")) {
+            assertTrue(note, Exceptions.blank(note))
+            assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(open, "Technical", note))
+            assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(open, Review.CLOSE, "Technical", note))
+        }
+        assertFalse(Exceptions.blank("\u200BOk"))
+        assertEquals("", Exceptions.args(open, Review.KEEP_OPEN, "Technical", "\u200B", "r")!!["action_taken"])
+    }
+
     /** X18 (P316): the Why at Reject goes only to a server that takes it; the answer says closed or open. */
     @Test
     fun x18WhyAtReject() {
         assertTrue(Exceptions.takesCause("cd5d3d2ab7ee"))
         assertFalse(Exceptions.takesCause("d594da4ad1f9"))
         assertFalse(Exceptions.takesCause(null))
+        // #460 review: like every contract set, a newer server the app does not know yet keeps the Why (a renewal never drops it).
+        assertTrue(Exceptions.takesCause("0123456789ab"))
+        assertTrue(Exceptions.CAUSE_CONTRACTS.all { it in SignIn.KNOWN_CONTRACTS })
+        // The answer follows the problem's state the server sends, also on a repeat that kept the first answer.
+        assertEquals("Rejected. The problem is closed.", Exceptions.rejectedSaid("Closed", "Technical"))
+        assertEquals("Rejected. The problem stays open until someone writes what was done.", Exceptions.rejectedSaid("Under review", "Supervisor"))
+        assertNull(Exceptions.rejectedSaid("Open", "Supervisor"))
+        assertEquals("Rejected. The problem is closed.", Exceptions.rejectedSaid(null, "Supervisor"))
+        assertNull(Exceptions.rejectedSaid(null, null))
         assertTrue("every app contract set knows it", "cd5d3d2ab7ee" in SignIn.KNOWN_CONTRACTS)
         assertEquals("Rejected. The problem is closed.", Exceptions.rejectedWith("Supervisor"))
         assertEquals("Rejected. The problem stays open until someone writes what was done.", Exceptions.rejectedWith("Technical"))

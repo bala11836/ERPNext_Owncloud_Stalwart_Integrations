@@ -211,18 +211,35 @@ object Exceptions {
     /** X18: the servers that take `cause` with Reject (P316); any other refuses an unknown argument. */
     val CAUSE_CONTRACTS = setOf("cd5d3d2ab7ee", "8e95269e8bd6")
 
-    fun takesCause(contract: String?): Boolean = contract in CAUSE_CONTRACTS
+    fun takesCause(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CAUSE_CONTRACTS
 
     /** X18: what the approver reads after a rejection sent with [cause]. */
-    fun rejectedWith(cause: String): String =
-        if (cause == NO_FOLLOW_UP) "Rejected. The problem is closed." else "Rejected. The problem stays open until someone writes what was done."
+    fun rejectedWith(cause: String): String = if (cause == NO_FOLLOW_UP) REJECTED_CLOSED else REJECTED_OPEN
+
+    private const val REJECTED_CLOSED = "Rejected. The problem is closed."
+    private const val REJECTED_OPEN = "Rejected. The problem stays open until someone writes what was done."
+
+    /**
+     * X18 (#460 review): what the approver reads after a rejection, from the problem's state the server answers
+     * (`exception_state`, also on a repeat that keeps the first answer); from an older server, by the cause sent; null:
+     * plain "Rejected.".
+     */
+    fun rejectedSaid(state: String?, cause: String?): String? = when (state) {
+        ExceptionState.CLOSED.server -> REJECTED_CLOSED
+        ExceptionState.UNDER_REVIEW.server -> REJECTED_OPEN
+        null, "" -> cause?.let(::rejectedWith)
+        else -> null
+    }
 
     /** X17: whether [cause] needs what was done before it closes. */
     fun followUp(page: ExceptionPage, cause: String?): Boolean = cause != null && cause in page.followUpCauses
 
     /** X17: Save (kept open) only for a cause someone must fix while nothing was written or tapped; else Done (nothing chosen: Done, inactive). */
     fun reviewFor(page: ExceptionPage, cause: String?, action: String, choice: String? = null): Review =
-        if (followUp(page, cause) && action.isBlank() && choice(page, cause, choice) == null) Review.KEEP_OPEN else Review.CLOSE
+        if (followUp(page, cause) && blank(action) && choice(page, cause, choice) == null) Review.KEEP_OPEN else Review.CLOSE
+
+    /** #460 review: a note with nothing a person can see (spaces, zero-width characters) is no note, as on the server. */
+    fun blank(action: String): Boolean = Inbox.short(action).isBlank()
 
     /** X19: the tap choices of what was done for [cause]; none for a cause without follow-up. */
     fun choices(page: ExceptionPage, cause: String?): List<String> = if (followUp(page, cause)) page.actionChoices[cause].orEmpty() else emptyList()
@@ -436,7 +453,7 @@ object Exceptions {
         cause != null && cause !in page.causes -> refusal("cause_unknown")
         length(action.trim()) > ACTION_MAX -> ACTION_TOO_LONG
         review == Review.CLOSE && cause == null -> CAUSE_NEEDED
-        review == Review.CLOSE && action.isBlank() && followUp(page, cause) && choice(page, cause, choice) == null -> ACTION_NEEDED
+        review == Review.CLOSE && blank(action) && followUp(page, cause) && choice(page, cause, choice) == null -> ACTION_NEEDED
         else -> null
     }
 
@@ -447,7 +464,7 @@ object Exceptions {
             put("name", page.exception.name)
             put("state", review.state.server)
             if (cause != null) put("cause", cause)
-            put("action_taken", action.trim())
+            put("action_taken", if (blank(action)) "" else action.trim())
             choice(page, cause, choice)?.let { put("action_choice", it) }
             put("revision", page.exception.revision.toString())
             put("request_id", requestId)

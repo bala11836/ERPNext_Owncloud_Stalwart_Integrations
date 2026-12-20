@@ -20,6 +20,7 @@ place; checked when **Field Attendance Exception Settings** is saved), who may r
 may change, when a reminder is due, and the alert texts, which carry no person's name.
 """
 import math
+import unicodedata
 from datetime import timedelta
 
 from erpnext_drive_integrations.custom_hr.domain import RuleError
@@ -228,6 +229,12 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
     return record, reason
 
 
+def visible(text):
+    """Whether `text` has a character a person can see (#460 review): spaces, zero-width and other format or control
+    characters alone are no note."""
+    return any(unicodedata.category(ch)[0] not in ('C', 'Z') for ch in str(text or ''))
+
+
 def review_change(current_state, state, cause, action_taken):
     """(state, cause, action_taken) after a review, or a refusal.
 
@@ -244,6 +251,8 @@ def review_change(current_state, state, cause, action_taken):
     if cause is not None and cause not in CAUSES:
         raise RuleError('The cause is Supervisor, Process, Technical or Other.', 'cause_unknown')
     action_taken = str(action_taken or '').strip()
+    if not visible(action_taken):
+        action_taken = ''
     if len(action_taken) > ACTION_LIMIT:
         raise RuleError('Keep the action taken under 2,000 characters.', 'action_too_long')
     if state == CLOSED:

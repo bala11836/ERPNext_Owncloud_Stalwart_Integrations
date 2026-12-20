@@ -29,7 +29,7 @@ package com.example.erp.core
  * | SW8  | Stuck with retry and `quick` (no answer or a 5xx, also   | plans the next try (SW5); nothing else plans one             |
  * |      | past the offline hours)                                  |                                                              |
  * | SW9  | Stuck with retry, not `quick` (unreadable start, a       | counts the try, plans none: Recovery's passes keep their     |
- * |      | gateway's 403, a refused safe connection)                | pace (5 s, 15 s, 60 s, then every 5 minutes)                 |
+ * |      | gateway's 403, a refused safe connection, a paused app)  | pace (5 s, 15 s, 60 s, then every 5 minutes)                 |
  * | SW10 | the screen: one try counted per door change; planned only| [StartTimer]                                                 |
  * |      | while in front; leaving the front or any answer cancels; |                                                              |
  * |      | a due try runs only while the app is unlocked            |                                                              |
@@ -71,8 +71,9 @@ class StartWait(private val spread: Spread = Spread.NONE) {
 }
 
 /**
- * SW10 (P308): the screen's one planned try, kept apart from Android so it is tested here. [post] plans the try after a
- * wait (replacing any planned one), [cancel] drops it, [open] says whether the app is unlocked.
+ * SW10 (P308): the screen's one planned try, kept apart from Android so it is tested here. [post] adds a try after a
+ * wait and does not replace a planned one, so every [post] here follows a [cancel]; [cancel] drops any planned try;
+ * [open] says whether the app is unlocked.
  */
 class StartTimer(private val wait: StartWait, private val post: (Long) -> Unit, private val cancel: () -> Unit, private val open: () -> Boolean) {
     private var last: Door? = null

@@ -118,11 +118,15 @@ class StartWaitTest {
         val t = Timer()
         t.timer.moved(stuckRetry)
         assertEquals("not in front: nothing planned", emptyList<Long>(), t.planned)
+        var cancels = t.cancels
         t.timer.front()
         assertEquals("in front: tried at once", listOf(0L), t.planned)
+        assertEquals("the front drops any planned try first", cancels + 1, t.cancels)
         t.timer.moved(Door.Stuck("s", retry = true, quick = true))
         assertEquals(listOf(0L, 4_000L), t.planned)
+        cancels = t.cancels
         t.timer.front()
+        assertEquals("again at the next front", cancels + 1, t.cancels)
         t.timer.moved(stuckSlow)
         assertEquals("a slow kind plans nothing", listOf(0L, 4_000L, 0L), t.planned)
         t.timer.front()

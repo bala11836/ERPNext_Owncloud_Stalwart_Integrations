@@ -417,8 +417,14 @@ object SignIn {
         "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
         // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
         "16a549d1e82a",
-        // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5.
-        "e48a71ca195e",
+        // P291 (#419), the approver's role, on #391: 0fa4b2bb04ff (18 Dec 2026); 2f58301064fe (19 Dec 2026, on #391 at e03bffd5).
+        // 20 Dec 2026 (additive): c6c9bc675119, P291 (#419) on #391 at faacd011 (the owner's main 6621fdd9); both sides kept.
+        "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
+        // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
+        "020a21ee72f5",
+        // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
+        // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
+        "e48a71ca195e", "43c4b34fe2cb",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

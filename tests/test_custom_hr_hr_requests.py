@@ -145,7 +145,7 @@ class Shape(unittest.TestCase):
             self.assertNotRegex(line[doctype], rf'"validate": \[[^\]]*maker_has_employee')
         self.assertNotIn('maker_has_employee', line[SHIFT])
         for doctype in (COMP, ATT):
-            self.assertIn(f'"before_cancel": "{h}decider_only_cancels"', line[doctype])
+            self.assertRegex(line[doctype], rf'"before_cancel": \[?"{h}decider_only_cancels"')
         self.assertNotIn('before_cancel', line[SHIFT])
         self.assertIn(f'"before_validate": "{h}shift_sent"', line[ATT])  # before HRMS fills an empty shift
 
@@ -848,6 +848,37 @@ class Calls(unittest.TestCase):
         self.assertEqual(self.refused(self.r.cancel, COMP, name, modified, 'Not needed'), 'not_allowed')
         self.as_user('pm@x')
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_p291_a_role_holder_decides_reads_and_cancels_only_their_own_people(self):
+        # P291 (the approver's role): pm@x, no HR role, holds Request Approver and is EMP-1's leave approver only.
+        self.roles['pm@x'] = ['Request Approver', 'Employee']
+        self.site.put(doctype='Employee', name='EMP-2', company='Co', status='Active', user_id='worker2@x')
+        self.site.put(doctype='Employee', name='EMP-PM', company='Co', status='Active', user_id='pm@x')
+        self.on_record = {('EMP-1', 'leave_approver'): ['pm@x'], ('EMP-2', 'leave_approver'): ['lead@x'],
+                          ('EMP-PM', 'leave_approver'): ['lead@x']}
+        mine, other, own = (self.made(COMP, None, e)['name'] for e in ('EMP-1', 'EMP-2', 'EMP-PM'))
+        self.on_record[('EMP-PM', 'leave_approver')] = ['pm@x']  # never so on a site (approvers_on_record): own_record holds anyway
+        self.as_user('pm@x')
+        self.assertTrue(self.r.outcome(COMP, mine)['you_decide'])  # the role lets the phone read the outcome
+        self.assertEqual(self.r.outcome(COMP, other)['why_not'], 'not_allowed')
+        self.assertEqual(self.refused(self.r.decide, COMP, other, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'not_allowed')
+        self.assertEqual(self.refused(self.r.decide, COMP, own, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'own_record')
+        modified = self.r.decide(COMP, mine, 'approve', '2026-12-14 09:00:00', 'Checked it')['modified']
+        self.as_user('hr2@x')  # HR is still refused while an approver is on record
+        self.assertEqual(self.refused(self.r.cancel, COMP, mine, modified, 'Not needed'), 'not_their_approver')
+        self.on_record[('EMP-1', 'leave_approver')] = ['lead@x']  # pm@x is no longer the approver
+        self.as_user('pm@x')
+        self.assertEqual(self.refused(self.r.cancel, COMP, mine, modified, 'Not needed'), 'not_allowed')
+        self.on_record[('EMP-1', 'leave_approver')] = ['pm@x']
+        self.assertEqual(self.r.cancel(COMP, mine, modified, 'Not needed')['outcome'], 'cancelled')
+
+    def test_p291_without_hr_or_the_role_the_outcome_is_refused(self):
+        name = self.made(COMP)['name']
+        self.as_user('lead@x')
+        self.roles['lead@x'] = ['Employee']
+        self.assertEqual(self.refused(self.r.outcome, COMP, name), 'not_allowed')
 
     def test_the_approvers_own_submit_does_not_count_as_changing_the_request(self):
         # #419 review: Frappe's submit sets modified_by and writes a Version row (docstatus 0 -> 1); the one who

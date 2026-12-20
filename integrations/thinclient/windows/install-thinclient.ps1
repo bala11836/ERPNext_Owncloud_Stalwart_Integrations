@@ -148,14 +148,15 @@ function Log-Failure($err, $where) {
   } catch { }
 }
 function Show-Failure {
+  # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not start
+  # until install.cmd is run again, so it is not said (owner's text, 18 December 2026). Also when this run stopped
+  # before its upgrade began (the checks, the desks' question): "Nothing was changed" would be false to the person.
+  if ($phase -in @('check', 'upgrade')) {
+    $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
+    if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish. Run install.cmd again, or tell IT.'; return }
+  }
   switch ($phase) {
-    'upgrade' {
-      # A larger TC_DATA being made (P222) that stopped after the old one was deleted: the version before does not
-      # start until install.cmd is run again, so it is not said (owner's text, 18 December 2026).
-      $stage = try { [string](([IO.File]::ReadAllText($state)) | ConvertFrom-Json).stage } catch { '' }
-      if ($stage -in @('regrow-deleted', 'regrow-made')) { Say 'The update did not finish. Run install.cmd again, or tell IT.' }
-      else { Say $updateFailText; Say $hint }
-    }
+    'upgrade' { Say $updateFailText; Say $hint }
     'remove' { if ($global:ThinClientRemoveChanged) { Say $removeFailText } else { Say $failText; Say $hint } }
     default { if ($undoFailed) { Say $removeFailText } else { Say $failText; Say $hint } }
   }

@@ -1354,7 +1354,8 @@ class LinuxPartWayAndFailures(unittest.TestCase):
         import subprocess
         path = self.tmp / 'run.sh'
         path.write_text(script, encoding='utf-8', newline='\n')
-        return subprocess.run([self.bash, path.as_posix(), *args], capture_output=True, text=True, env=env, timeout=60)
+        return subprocess.run([self.bash, path.as_posix(), *args], capture_output=True, text=True, encoding='utf-8',
+                              env=env, timeout=60)
 
     def record(self, **fields):
         path = self.tmp / 'state' / 'install.json'

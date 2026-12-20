@@ -229,17 +229,53 @@ Desk follows Frappe. **Known limit:** this is checked at the moment of deciding,
 for the first two kinds: changes made while a history was off leave no trace, and a Leave Application's approvers (shared with
 #383 and P174) are not refused while it is off (checking there would change who decides leave; not done here).
 
-**An approver on record without an HR role** may approve, reject and cancel in the app (the server asks only that
-they decide it); Frappe's own Submit and Cancel permission still decides on the site (see "Open" below).
+**An approver on record without an HR role** may approve, reject and cancel in the app and on the computer: the server
+asks only that they decide it, and Frappe's own Submit and Cancel permission comes from the role below (P291).
 
 On the phone a waiting request's page first reads who decides it (`hr_request_outcome`'s `you_decide`); HR who does
 not decide it sees why, with no buttons, so nobody is asked for a fingerprint the server then refuses.
 
-**Open (owner's decision):** Frappe HR gives only HR Manager and HR User the right to submit these two kinds of
-request. An approver on record without an HR role (for example a project manager who is someone's leave approver)
-is therefore refused by Frappe on the phone and on the Desk, and "Requests waiting for a decision" is on HR's home
-only. Until the owner decides how such approvers get that right, a request whose only approver on record has no HR
-role cannot be decided. Section 6's rules are unchanged.
+**The approver's role (P291; the owner's option 1, 17 December 2026; `custom_hr/approver_role.py`).** Frappe HR
+v16.60.1 gives Submit on these two kinds only to HR Manager and HR User (and System Manager on Attendance Request),
+and Cancel on Compensatory Leave Request to HR Manager only, **not to HR User** (the owner's review of 5d234fad, 1;
+this corrects "HR has the rights already", as first written). So the app gives a small role, **Request Approver**, by
+itself to everyone who is somebody's approver on record (`hr_requests.approvers`: never the person, never one who
+shaped who approves) and does not hold HR Manager; never to Administrator or Guest, never to a disabled user. **An HR
+User approver holds it too, with no User Permission rows** (rows would narrow their HR view of the two kinds), so they
+can cancel what they decide; every Cancel still asks `may_decide`.
+
+- **Rights:** read, write, submit and cancel on Compensatory Leave Request and Attendance Request only; no create,
+  delete, amend, import, export, share or print. Write is there only because Frappe asks for it at every Submit and
+  Cancel and at the Discard that rejects; only a draft's owner changes what it asks for (section 6), and no request is
+  deleted.
+- **Their own people only:** User Permission rows on Employee, for these two doctypes only, one per person they
+  approve on record and one per Employee record of their own (they see their own requests, never decide them:
+  `own_record`). Every such row carries the read-only tick "Given with the role Request Approver"; rows anyone else
+  made are never touched. Because Frappe narrows by such rows only where some exist, and adds rows that apply to every
+  doctype, the limit itself is our own: for a holder without HR Manager, HR User or System Manager, a list condition and
+  a permission check (`approver_role.comp_off_query`, `attendance_request_query`, `has_permission`) allow only the
+  employees of their marked rows and their own records, and nothing when there are none. This holds on the list, the
+  form, REST, reports and the phone alike. On their people's requests a holder may only read, write, submit and
+  cancel, even with the role Employee, whose HRMS rights (create, share, email, print, export, report) would
+  otherwise join in; on their own requests Frappe's rules apply as before (`approver_role.ON_PEOPLE`).
+- **Given and taken away by itself:** at every migrate, every day, and in the background (one job at a time, after the
+  save; a change during a running sync makes it run again) whenever an Employee is saved or a Department (its approver
+  rows) or a User is saved or deleted. The approvers of an employee who left keep it for that person's requests. A role
+  named "Request Approver" given by hand is taken away at the next sync: the server alone gives it. Someone who stops being an
+  approver on record, is given an HR role or is disabled loses the role and the rows at the next sync. One Activity
+  Log line per grant or removal (`approver role given: <user>`, `approver role taken away: <user>`).
+- **The role decides nothing by itself:** every Submit, Cancel and Discard still asks `may_decide`, so a role or a row
+  left for a moment before the background sync is refused (`not_allowed`). HR stays refused while someone is on record.
+- **An approved Attendance Request cancelled by a role holder:** Frappe HR's cancel also cancels the attendance it
+  made, which needs Attendance's Cancel; the role has none, so `approver_role.cancel_own_attendance` cancels exactly
+  those records first (as Frappe HR made them), after the decider check. Attendance linked to field evidence is still
+  refused.
+- **The phone:** `hr_request_outcome` also answers a role holder, for their own people (Frappe's read permission).
+- **Known limits:** a User Permission on Department or Company that a role holder has (apply to all) still narrows
+  what they see, as Frappe does; adding the role's permission makes Frappe keep these two doctypes' permissions in
+  Custom DocPerm, so a later HRMS change to their standard permissions is not taken over by itself (upgrade check); a role holder's "Requests waiting for a decision" list on the phone's home is not
+  built yet (they open a request from its alert or the Desk). Before deploying, merge this together with #391 or
+  first (#391 alone leaves such requests undecidable).
 
 ## 5. In the code
 
@@ -249,7 +285,8 @@ role cannot be decided. Section 6's rules are unchanged.
 | The rules | `custom_hr/hr_requests.py`; the helpers it shares with #383 (reason, own and owner's record, payroll, field worker, save, Activity Log, read permission) are `custom_hr/hr_writes.py`'s |
 | Hooks | `custom_hr/hooks.py` (section 6) |
 | The phone | `mobile-native/core/.../HrRequests.kt`, `mobile-native/app/.../HrRequestsScreen.kt`, the people screen in `DocListPage.kt` |
-| Tests | `tests/test_custom_hr_hr_requests.py`; phone: `HrRequestsTest.kt` |
+| The approver's role (P291) | `custom_hr/approver_role.py` (`install`, `sync`, `changed`, `cancel_own_attendance`) |
+| Tests | `tests/test_custom_hr_hr_requests.py`, `tests/test_custom_hr_approver_role.py`; phone: `HrRequestsTest.kt` |
 | Upstream register | HRMS-10 in `docs/upstream-customizations.md` |
 
 ## 6. On the computer: the hooks ("the MD's rules", decided by the owner, 16 December 2026)

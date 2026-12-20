@@ -1303,6 +1303,37 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-11 The approver's role on the two request doctypes (P291; #391, 17 December 2026)
+
+- **What and why:** an approver on record without an HR role decides and cancels their own people's Compensatory Leave
+  Requests and Attendance Requests (P283); HRMS gives Submit and Cancel there only to HR. Our role `Request Approver`
+  gets read, write, submit and cancel on both (Custom DocPerm), scoped by User Permission rows on Employee
+  (`applicable_for` each doctype, our read-only Check `custom_hr_approver_sync` on User Permission), kept in step with
+  who is on record. No change to ERPNext or HRMS.
+- **Relies on:** Frappe v16 `add_permission` / `update_permission_property` (Custom DocPerm copies the standard rows
+  first); `Document._save` checking write and then submit or cancel, `Document.discard` checking write; User
+  Permissions on a link field with `applicable_for` narrowing only that doctype and adding up with an "apply to all"
+  row (`has_user_permission`, `get_allowed_docs_for_doctype`); the `Has Role` child of User; `frappe.enqueue` with
+  `job_id` and `deduplicate`; HRMS v16.60.1 `AttendanceRequest.on_cancel` cancelling `Attendance` rows with
+  `attendance_request` = the request and `docstatus` 1 (our `cancel_own_attendance` cancels them first for a role
+  holder); `CompensatoryLeaveRequest.on_cancel` and both `on_submit`s writing with no permission check of the caller
+  (`db_set`, `insert(ignore_permissions=True)`).
+- **How:** `custom_hr/approver_role.py` (`install` at migrate, `sync` daily too, `changed` on Employee `on_update` and
+  Department and User `on_update` / `on_trash` with `run` in the background, `cancel_own_attendance` on the Attendance
+  Request's `before_cancel` after `decider_only_cancels`); `permission_query_conditions` and `has_permission` for the
+  two doctypes limit a holder without HR or System Manager to their marked rows and own records (Frappe narrows by
+  `applicable_for` rows only where some exist, and unions them with apply-to-all rows); on their people's requests
+  `has_permission` allows only read, select, write, submit and cancel (`ON_PEOPLE`), whatever HRMS gives the role
+  Employee there.
+- **Upgrade:** **re-check** on test: a project manager who is someone's leave approver, without an HR role, sees only
+  their people's and their own requests in the list, approves, rejects and cancels their people's ones (an Attendance
+  Request's attendance cancelled too), and is refused their own; set someone else as approver and they lose the role
+  and the rows. Compare HRMS's standard DocPerm rows of the two doctypes with their Custom DocPerm rows (made at the
+  first `add_permission`, which Frappe then uses alone) and carry over any HRMS change. **Loud** if HRMS adds a permission check to its submit or cancel side effects (a role holder's
+  approve or cancel is then refused). Our list condition and permission check limit the role whatever Frappe's User
+  Permissions do; **silent** if Frappe stops calling `permission_query_conditions` or `has_permission` for them.
+- **Tests:** `tests/test_custom_hr_approver_role.py`, the P291 tests in `tests/test_custom_hr_hr_requests.py`.
+
 ### HRMS-10 HR's requests for other people from the phone (P283; Q6 on #383, 15 December 2026)
 
 - **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another

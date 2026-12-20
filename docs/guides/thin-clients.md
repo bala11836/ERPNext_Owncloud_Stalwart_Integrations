@@ -3547,7 +3547,7 @@ signature keys (usb) work".
 | Keyboard, mouse | yes |
 | Printer | yes |
 | Wi-Fi / Bluetooth dongle, network adapter | yes |
-| USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked) |
+| USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked); pcscd, libccid and OpenSC's PKCS#11 module are in the image for Chromium's certificate store |
 | USB stick, USB disk, phone as storage, camera, anything else | blocked, in the session and on every desk |
 
 Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start
@@ -3594,12 +3594,22 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   policy language), and the exceptions (the system stick by its device, the new-stick window, network drivers by
   modalias, usb_modeswitch's devices) are ours, in Python, and tested. usbguard's "keep the devices present at start"
   would also have kept any stick plugged in at start.
-- **Signing with a token:** the token is reachable (in the session, and on the desk it is passed to), but the image
-  carries no smart-card service (pcscd, libccid) and no token middleware, so signing in the browser is **not checked**
-  and most likely needs that middleware (a separate question for the owner).
-- **Known limits:** a token or headset with a storage part works on the PC but is not passed to a desk (QEMU passes a
-  device whole, and its blocked part cannot be claimed). A device that pretends to be a switch-mode adapter (one of
-  usb_modeswitch's IDs) has its storage interface authorized, though never given a driver by us.
+- **The smart-card software** (owner, 20 December 2026: "all go"): the image carries pcscd (the smart-card service,
+  started by its socket; polkit gives access to the active session only, which the kiosk's session is), libccid (its
+  driver for CCID tokens and readers) and OpenSC's PKCS#11 module (`opensc-pkcs11`, not the OpenSC tools). At every
+  kiosk start the launcher makes Chromium's certificate store fresh (`~/.pki/nssdb`, NSS) from
+  `/usr/share/thinclient/nssdb/pkcs11.txt`, which lists the OpenSC module beside NSS's own; NSS makes its databases
+  beside it (tried with Debian 13's NSS on the build VM: the module is listed and loaded). So a token's certificates
+  are offered where a site uses the browser's own certificate store: client-certificate sign-in (TLS) and signing
+  through it. A desk is a thin client of its own: the same software runs in the desk VM for a token passed to it.
+- **Not covered:** tokens OpenSC has no driver for (they need the maker's own middleware, a separate question), and
+  sites that sign through their own local signing program rather than the browser's store. **Signing on a real
+  government site is not checked.**
+- **Known limits:** a token or headset with a storage part works on the PC but is not passed to a desk: QEMU (10.2,
+  `usb_host_claim_interfaces`) must claim every interface of a device, and the kernel refuses a claim on an
+  unauthorized one, so such a device would fail to start in the desk (read from QEMU's source, not tried). A device
+  that pretends to be a switch-mode adapter (one of usb_modeswitch's IDs) has its storage interface authorized,
+  though never given a driver by us.
 
 ### Code
 
@@ -3608,7 +3618,9 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   `open`, `close`, `report`; never fails a start); `rootfs/etc/udev/rules.d/70-thinclient-usb.rules`;
   `thinclient-usb.service` (early in every start, the menu and tool modes included, before `sysinit.target`, the
   install screens, the kiosk and the host) and `thinclient-usb-session.service` (before the session); enabled in
-  `customize.sh`.
+  `customize.sh`. Smart cards: `CORE_PACKAGES` in `thinclient.py` (`pcscd`, `libccid`, `opensc-pkcs11`),
+  `pcscd.socket` enabled in `customize.sh`, `rootfs/usr/share/thinclient/nssdb/pkcs11.txt` and the kiosk launcher
+  (`templates/thinclient-browser.template`).
 - `thinclient-make-stick` (`usb_window`), `tchost.usb_devices` (kind `token`, `tcusb.desk_may_take`),
   `thinclient-support-report` (section "USB devices (P309)"), `tc-diag` (section `usb`), `thinclient-settings`
   (`usb` group: `thinclient-usb apply`, nothing restarts).

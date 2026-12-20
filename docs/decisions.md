@@ -20,8 +20,12 @@ discussion that led to a decision is not repeated here.
 - **How, and the alternative:** the kernel's own USB interface authorization (each bus leaves new interfaces
   unauthorized; a udev rule authorizes what is allowed; the start sets the devices already there). usbguard was the
   alternative, set aside: it blocks whole devices, adds a daemon and its policy language, and keeps every device
-  present at start (a stick too). The image has no smart-card service or token middleware: whether signing works with a
-  token is not checked (a separate question).
+  present at start (a stick too).
+- **Smart-card software (owner, 20 December 2026: "all go"):** pcscd, libccid and OpenSC's PKCS#11 module are in the
+  image (about 5 MB installed with polkitd), and the kiosk launcher lists the OpenSC module in Chromium's NSS store at
+  every start, so a token serves client-certificate sign-in and signing through the browser's store. Alternative on
+  record: p11-kit-proxy as the NSS module. Not the OpenSC tools, not libnss3-tools (the list is written as a file).
+  Tokens that need their maker's middleware are not covered; signing on a real government site is not checked.
 - **Where:** guide [thin clients](guides/thin-clients.md) (section 19, and section 14's desk devices);
   `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcusb.py`, `thinclient-usb`, `70-thinclient-usb.rules`,
   `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;

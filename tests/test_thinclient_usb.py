@@ -462,5 +462,44 @@ class Wiring(unittest.TestCase):
             self.assertEqual(mod.main(['thinclient-usb', 'open', '12']), 1)
 
 
+
+class SmartCards(unittest.TestCase):
+    """The smart-card software for signature tokens (owner, 20 December 2026: "all go"): the packages, pcscd's socket,
+    and OpenSC's PKCS#11 module listed in the kiosk's NSS store at every start."""
+
+    def test_packages_and_service(self):
+        for package in ('pcscd', 'libccid', 'opensc-pkcs11'):
+            self.assertIn(package, tc.CORE_PACKAGES)
+        for package in ('opensc', 'libnss3-tools'):
+            self.assertNotIn(package, tc.CORE_PACKAGES, 'the module only, no tools')
+        self.assertIn('in_root systemctl enable pcscd.socket', (MODULE / 'customize.sh').read_text(encoding='utf-8'))
+
+    def test_the_module_list(self):
+        text = (RFS / 'usr/share/thinclient/nssdb/pkcs11.txt').read_text(encoding='utf-8')
+        blocks = [b.splitlines() for b in text.strip().split('\n\n')]
+        self.assertEqual(blocks[0][:2], ['library=', 'name=NSS Internal PKCS #11 Module'])
+        self.assertIn("configdir='sql:@NSSDB@'", blocks[0][2])
+        self.assertTrue(blocks[0][3].startswith('NSS=Flags=internal,critical'))
+        self.assertEqual(blocks[1], ['library=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so', 'name=OpenSC'])
+
+    def test_the_launcher_makes_it_fresh_at_every_start(self):
+        launcher = tc.kiosk_launcher(tc.check_profile({}))
+        steps = launcher[launcher.index('nssdb="$HOME/.pki/nssdb"'):launcher.index('pkcs11.txt"\n') + len('pkcs11.txt"')]
+        self.assertLess(launcher.index('nssdb='), launcher.index('exec /usr/bin/chromium'))
+        if os.name != 'posix' or not shutil.which('sh') or not shutil.which('sed'):
+            self.skipTest('needs a POSIX shell')
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        write(os.path.join(home, '.pki', 'nssdb', 'cert9.db'), 'left from before')
+        script = steps.replace('/usr/share/thinclient/nssdb/pkcs11.txt',
+                               str(RFS / 'usr/share/thinclient/nssdb/pkcs11.txt'))
+        import subprocess
+        subprocess.run(['sh', '-eu', '-c', script], check=True, env={'HOME': home, 'PATH': os.environ['PATH']})
+        made = Path(home, '.pki', 'nssdb')
+        self.assertEqual(sorted(os.listdir(made)), ['pkcs11.txt'], 'nothing is kept from an earlier start')
+        self.assertIn(f"configdir='sql:{made}'", (made / 'pkcs11.txt').read_text(encoding='utf-8'))
+        self.assertEqual(oct(made.stat().st_mode & 0o777), '0o700')
+
+
 if __name__ == '__main__':
     unittest.main()

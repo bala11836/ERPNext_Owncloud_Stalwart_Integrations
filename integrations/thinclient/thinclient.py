@@ -201,6 +201,11 @@ CORE_PACKAGES = [
     # virtualization, each desk is a thin client in a VM. QEMU for x86 (also the build VM's, P279) and its screen
     # module (GTK and SDL displays, virgl); Recommends are never installed.
     'qemu-system-x86', 'qemu-system-gui',
+    # P309 (owner, 20 December 2026: "let digital signature keys (usb) work", then "all go" for the smart-card software):
+    # the smart-card service and its USB CCID driver, and OpenSC's PKCS#11 module, which the kiosk's Chromium loads from
+    # its NSS database (the launcher writes it), so a token's certificate can sign in and sign where a site uses the
+    # browser's own certificate store. pcscd brings polkitd (access for the active session only). Not the OpenSC tools.
+    'pcscd', 'libccid', 'opensc-pkcs11',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).

@@ -7,7 +7,21 @@
 // Bluetooth free: nothing new. The text goes away when the sign-in goes on or ends.
 // P310 (20 December 2026): the same file runs in the Web app's extension and in every frame; a frame inside the page
 // does not draw the text itself: its extension's background sends it to the page's top frame ("bluetooth-show").
+// P310 review (20 December 2026): asks come only from bluetooth-main.js, by events on a private element the two scripts
+// share before any script of the page runs (see there); window.postMessage is no longer listened to, so a page cannot
+// ask for the Bluetooth without a real passkey call. An element still on the page (bluetooth-main.js never took it)
+// could be reached by the page: then nothing is asked.
 (() => {
+  const root = document.documentElement;
+  if (!root) return;
+  const TAG = 'thinclient-bt-link';
+  let link = null;
+  for (const child of root.children) {
+    if (child.localName === TAG) { link = child; break; }
+  }
+  if (link) link.remove();
+  else { link = document.createElement(TAG); root.append(link); }
+
   const TEXTS = {
     busy: 'Phone sign-in is in use on another desk. It will be free in a moment.',
     unavailable: 'Phone sign-in is not available on this PC right now. Ask your administrator.',
@@ -46,15 +60,17 @@
     });
   }
 
-  window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.type !== 'thinclient-bt-ask') return;
-    const {ask, id} = e.data;
+  link.addEventListener('thinclient-bt-ask', (e) => {
+    if (link.isConnected) return;
+    let msg = null;
+    try { msg = JSON.parse(e.detail); } catch (err) { return; }
+    const {ask, id} = msg || {};
     if ((ask !== 'want' && ask !== 'done') || typeof id !== 'string') return;
     chrome.runtime.sendMessage({type: 'bluetooth', ask}, (reply) => {
       void chrome.runtime.lastError;
       const state = reply && typeof reply.state === 'string' ? reply.state : 'none';
       if (topFrame) show(ask === 'done' ? '' : state);
-      window.postMessage({type: 'thinclient-bt-answer', id, state}, '/');
+      link.dispatchEvent(new CustomEvent('thinclient-bt-answer', {detail: JSON.stringify({id, state})}));
     });
   });
 })();

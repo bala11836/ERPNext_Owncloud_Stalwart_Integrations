@@ -183,35 +183,58 @@ def controller_up(index):
 # ---------- who holds the controller (the host) ----------
 
 GRANTED, BUSY, UNAVAILABLE = 'granted', 'busy', 'unavailable'
+WAIT_FRESH = 10.0     # a desk turned away keeps its place in the queue while it asked again within this (it asks every 2-3 s)
+COOLDOWN = 30.0       # a desk whose hold ran out lets every desk that asked meanwhile go first, for this long
 
 
 class Broker:
     """One desk at a time. want(desk) gives the controller to that desk when no other desk holds it (or the holder's
     time ran out), else BUSY; UNAVAILABLE when the PC has no controller it can share. done(desk) and the hold time
-    (hold_seconds, from the grant) give it back. Pure rules, no sockets (the tests drive it with their own clock)."""
+    (hold_seconds, from the grant) give it back. Pure rules, no sockets (the tests drive it with their own clock).
+    Fairness (P310 review, 20 December 2026): the desks turned away wait in the order they were first turned away, and
+    the controller goes to the first of them that asks again; a desk whose hold ran out (a page that kept it the whole
+    time) gives way to every desk that asked within COOLDOWN, so a page asking again and again cannot keep the others
+    out."""
 
     def __init__(self, hold_seconds=HOLD_SECONDS, clock=time.monotonic):
         self.hold_seconds = hold_seconds
         self.clock = clock
         self.holder = None
         self.since = 0.0
+        self.waiting = {}       # desk turned away -> [first turned away, last asked]; first come, first served
+        self.cooling = {}       # desk whose hold ran out -> until when it gives way
 
     def expired(self):
         """The holder whose time ran out (then nobody holds it), or None."""
         if self.holder is not None and self.clock() - self.since >= self.hold_seconds:
             gone, self.holder = self.holder, None
+            self.cooling[gone] = self.clock() + COOLDOWN
             return gone
         return None
+
+    def _first_waiting(self, desk, now):
+        """The desk that should get it next, other than desk, or None."""
+        fresh = COOLDOWN if self.cooling.get(desk, 0) > now else WAIT_FRESH
+        others = [(t[0], d) for d, t in self.waiting.items() if d != desk and now - t[1] < fresh]
+        mine = self.waiting.get(desk)
+        ahead = [d for first, d in sorted(others) if mine is None or first < mine[0]]
+        return ahead[0] if ahead else None
 
     def want(self, desk, available=True):
         self.expired()
         if not available:
             return UNAVAILABLE
-        if self.holder in (None, desk):
-            if self.holder is None:
-                self.since = self.clock()
-            self.holder = desk
+        now = self.clock()
+        self.waiting = {d: t for d, t in self.waiting.items() if now - t[1] < COOLDOWN}
+        self.cooling = {d: t for d, t in self.cooling.items() if t > now}
+        if self.holder == desk:
             return GRANTED
+        if self.holder is None and self._first_waiting(desk, now) is None:
+            self.since = now
+            self.holder = desk
+            self.waiting.pop(desk, None)
+            return GRANTED
+        self.waiting.setdefault(desk, [now, now])[1] = now
         return BUSY
 
     def done(self, desk):

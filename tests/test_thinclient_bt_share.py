@@ -115,6 +115,47 @@ class Rules(unittest.TestCase):
         self.assertEqual(broker.want(1, available=False), tcbt.UNAVAILABLE)
         self.assertIsNone(broker.holder)
 
+    def test_a_desk_turned_away_goes_first_and_the_last_holder_waits(self):
+        # P310 review (20 December 2026): a page asking again and again cannot keep the other desks out.
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        self.assertEqual(broker.want(1), tcbt.GRANTED)
+        clock.now += 1
+        self.assertEqual(broker.want(2), tcbt.BUSY)
+        clock.now += 1
+        self.assertEqual(broker.want(3), tcbt.BUSY)
+        for _ in range(39):                                     # desks 2 and 3 keep asking every 3 seconds
+            clock.now += 3
+            broker.want(2)
+            broker.want(3)
+        self.assertEqual(broker.holder, 1)
+        clock.now = 1000.0 + 120
+        self.assertEqual(broker.expired(), 1)
+        self.assertEqual(broker.want(1), tcbt.BUSY)              # its hold ran out: the others go first
+        self.assertEqual(broker.want(3), tcbt.BUSY)              # desk 2 was turned away first
+        self.assertEqual(broker.want(2), tcbt.GRANTED)
+        self.assertTrue(broker.done(2))
+        self.assertEqual(broker.want(1), tcbt.BUSY)              # desk 3 waits, and desk 1 is cooling
+        self.assertEqual(broker.want(3), tcbt.GRANTED)
+        self.assertTrue(broker.done(3))
+        self.assertEqual(broker.want(1), tcbt.GRANTED)
+
+    def test_a_desk_that_stopped_asking_loses_its_place(self):
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        broker.want(1)
+        self.assertEqual(broker.want(2), tcbt.BUSY)
+        broker.done(1)
+        clock.now += tcbt.WAIT_FRESH
+        self.assertEqual(broker.want(3), tcbt.GRANTED)          # desk 2's page went away
+
+    def test_nobody_waiting_no_cooldown(self):
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        broker.want(1)
+        clock.now += 120
+        self.assertEqual(broker.want(1), tcbt.GRANTED)          # no other desk asked: a long sign-in may go on
+
     def test_texts_are_the_agreed_ones(self):
         self.assertEqual(tcbt.TEXT_BUSY, 'Phone sign-in is in use on another desk. It will be free in a moment.')
         self.assertEqual(tcbt.TEXT_UNAVAILABLE,
@@ -500,41 +541,63 @@ class WebHelper(unittest.TestCase):
 PAGE = r"""
 const fs = require('fs'); const vm = require('vm');
 const [mainScript, contentScript, answers, how] = process.argv.slice(1);
-const inFrame = how === 'frame', useCreate = how === 'create';
+const inFrame = how === 'frame', useCreate = how === 'create', mainFirst = how === 'main-first';
+const attack = how === 'attack', alone = how === 'alone', noChallenge = how === 'no-challenge';
 const queue = JSON.parse(answers);
-const listeners = [], asked = [], calls = [];
-const body = {children: [], append(...c) { this.children.push(...c); }};
-function el(tag) { const e = {tag, children: [], style: {}, textContent: '', className: '', setAttribute() {},
-  append(...c) { e.children.push(...c); }, remove() { body.children = body.children.filter((x) => x !== e); },
-  attachShadow() { const r = el('#shadow'); e.shadow = r; return r; }}; return e; }
-const document = {body, documentElement: body, createElement: el};
-const window = {addEventListener: (t, f) => listeners.push(f), removeEventListener: (t, f) => {
-    const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); },
-  postMessage: (data, target) => { if (target !== '/') throw new Error('target ' + target);
-    setImmediate(() => listeners.slice().forEach((f) => f({source: window, data}))); }};
+const asked = [], calls = [];
+class Target { constructor() { this.handlers = {}; }
+  addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
+  removeEventListener(t, f) { const a = this.handlers[t] || []; const i = a.indexOf(f); if (i >= 0) a.splice(i, 1); }
+  dispatchEvent(e) { (this.handlers[e.type] || []).slice().forEach((f) => f(e)); return true; } }
+class Custom { constructor(type, init) { this.type = type; this.d = init && init.detail; } get detail() { return this.d; } }
+let root = null;
+class El extends Target {
+  constructor(tag) { super(); this.tag = tag; this.localName = tag; this.children = []; this.parent = null;
+    this.style = {}; this.textContent = ''; this.className = ''; }
+  setAttribute() {}
+  append(...c) { c.forEach((x) => { x.remove(); x.parent = this; this.children.push(x); }); }
+  remove() { if (this.parent) { this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; } }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return n === root; }
+  attachShadow() { const r = new El('#shadow'); this.shadow = r; return r; } }
+root = new El('html');
+const body = new El('body');
+root.append(body);
+const document = {documentElement: root, body, createElement: (t) => new El(t)};
+const window = {postMessage: () => {}, addEventListener: () => {}};
 window.top = inFrame ? {} : window;
-const shownInTop = [];
 const navigator = {credentials: {get: (o) => { calls.push(o.mediation || 'modal'); return Promise.resolve('cred'); },
   create: (o) => { calls.push('create-' + (o.mediation || 'modal')); return Promise.resolve('made'); }}};
 const chrome = {runtime: {lastError: undefined, onMessage: {addListener: () => {}}, sendMessage: (m, cb) => { asked.push(m.ask);
   const state = m.ask === 'done' ? 'done' : (queue.shift() || 'ready'); setImmediate(() => cb({type: 'bluetooth', state})); }}};
 const text = () => { const find = (n) => { if (n.tag === 'style') return ''; if (n.textContent) return n.textContent;
   for (const c of (n.children || []).concat(n.shadow ? [n.shadow] : [])) { const f = find(c); if (f) return f; } return ''; };
-  return find(body); };
+  return find(root); };
 const shown = [];
-const ctx = {window, document, navigator, chrome, location: {origin: 'https://sign-in.example.com'},
-  setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)), clearTimeout, Promise, Date, JSON};
+const ctx = {window, document, navigator, chrome, EventTarget: Target, CustomEvent: Custom,
+  location: {origin: 'https://sign-in.example.com'}, clearTimeout, Promise, Date, JSON};
 ctx.setTimeout = (f, ms) => setTimeout(() => { shown.push(text()); f(); }, Math.min(ms, 5));
-vm.runInNewContext(fs.readFileSync(contentScript, 'utf-8'), ctx);
-vm.runInNewContext(fs.readFileSync(mainScript, 'utf-8'), ctx);
+const scripts = mainFirst ? [mainScript, contentScript] : (alone ? [contentScript] : [contentScript, mainScript]);
+for (const s of scripts) vm.runInNewContext(fs.readFileSync(s, 'utf-8'), ctx);
+const left = root.children.filter((c) => c.localName === 'thinclient-bt-link');
 (async () => {
+  if (attack || alone) {
+    // A page's own tries: the old message, an event on the page's elements, and the element if it was left behind.
+    window.postMessage({type: 'thinclient-bt-ask', ask: 'want', id: 'x'}, '/');
+    const ev = new Custom('thinclient-bt-ask', {detail: JSON.stringify({ask: 'want', id: 'x'})});
+    root.dispatchEvent(ev); body.dispatchEvent(ev);
+    left.forEach((l) => l.dispatchEvent(ev));
+    await new Promise((res) => setTimeout(res, 20));
+    process.stdout.write(JSON.stringify({asked, left: left.length}));
+    return;
+  }
   const name = useCreate ? 'create' : 'get';
-  await navigator.credentials[name]({publicKey: {}, mediation: 'conditional'});
-  const r = await navigator.credentials[name]({publicKey: {}});
+  const key = noChallenge ? {} : (useCreate ? {challenge: 1, rp: {}, user: {}} : {challenge: 1});
+  await navigator.credentials[name]({publicKey: key, mediation: 'conditional'});
+  const r = await navigator.credentials[name]({publicKey: key});
   calls.push(navigator.credentials.get.name, navigator.credentials.create.name);
   const during = text();
   await new Promise((res) => setTimeout(res, 20));
-  process.stdout.write(JSON.stringify({r, asked, calls, shown, during, after: text()}));
+  process.stdout.write(JSON.stringify({r, asked, calls, shown, during, after: text(), left: left.length}));
 })();
 """
 
@@ -583,6 +646,27 @@ class Page(unittest.TestCase):
         self.assertEqual(out['asked'], ['want', 'want', 'done'])
         self.assertNotIn(tcbt.TEXT_BUSY, out['shown'])
 
+    def test_either_script_may_run_first(self):
+        out = self.run_page(['ready'], 'main-first')
+        self.assertEqual(out['asked'], ['want', 'done'])
+        self.assertEqual(out['left'], 0)                   # the private element is off the page before its scripts
+
+    def test_a_page_cannot_ask_by_itself(self):
+        # P310 review (20 December 2026): no message or event of the page's own borrows the Bluetooth; only the
+        # wrapper during a real passkey call does.
+        out = self.run_page([], 'attack')
+        self.assertEqual(out, {'asked': [], 'left': 0})
+
+    def test_an_element_left_on_the_page_is_never_obeyed(self):
+        # bluetooth-main.js never took the element (it did not run): the page could reach it, so it is not listened to.
+        out = self.run_page([], 'alone')
+        self.assertEqual(out, {'asked': [], 'left': 1})
+
+    def test_a_request_without_a_challenge_does_not_borrow_it(self):
+        out = self.run_page(['ready'], 'no-challenge')
+        self.assertEqual(out['asked'], [])
+        self.assertEqual(out['calls'], ['conditional', 'modal', 'get', 'create'])
+
     def test_manifest(self):
         for extension in (EXTENSION, WEB_EXTENSION):
             manifest = json.loads((extension / 'manifest.json').read_text(encoding='utf-8'))
@@ -609,6 +693,15 @@ class Page(unittest.TestCase):
             self.assertIn('{frameId: 0}', background)
         web = (WEB_EXTENSION / 'background.js').read_text(encoding='utf-8')
         self.assertIn("sendNativeMessage('in.unformat.thinclient_webbt'", web)
+
+
+class Policies(unittest.TestCase):
+    def test_no_page_uses_web_bluetooth(self):
+        # P310 review (20 December 2026): the system bus is visible for passkeys by phone; Web Bluetooth stays off in
+        # the Desk and the Web app (Chromium's phone passkeys ask the adapter directly, not through Web Bluetooth).
+        s = tcsettings.check({'desk_url': 'https://desk.example.com/app'})
+        self.assertEqual(tcsettings.chromium_policy(s)['DefaultWebBluetoothGuardSetting'], 2)
+        self.assertEqual(tcsettings.web_policy(s)['DefaultWebBluetoothGuardSetting'], 2)
 
 
 class Documented(unittest.TestCase):

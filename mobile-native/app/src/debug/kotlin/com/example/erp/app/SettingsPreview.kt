@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Decimal
 import com.example.erp.core.OneOf
 import com.example.erp.core.ParsedSettings
 import com.example.erp.core.Setting
@@ -66,6 +67,10 @@ private fun SettingRow(setting: Setting<*>, settings: AppSettings, onChange: (Ap
         is Whole -> {
             val n = value as Int
             Stepper(setting.limits, setting.show(n), "1 less", "1 more", { settings.with(setting, n - 1)?.let(onChange) }, { settings.with(setting, n + 1)?.let(onChange) })
+        }
+        is Decimal -> {
+            val d = value as Double
+            Stepper(setting.limits, setting.show(d), "0.01 less", "0.01 more", { settings.with(setting, Math.round((d - 0.01) * 100) / 100.0)?.let(onChange) }, { settings.with(setting, Math.round((d + 0.01) * 100) / 100.0)?.let(onChange) })
         }
         is OneOf -> for (option in setting.options) Choice(option, value == option, { settings.with(setting, option)?.let(onChange) })
         is Texts -> {

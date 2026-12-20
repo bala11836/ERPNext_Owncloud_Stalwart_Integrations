@@ -27,6 +27,16 @@ class DecisionWindowsTest {
     }
 
     @Test
+    fun sd14_aCallOfAFixedKindTakesTheFewerHoursOfTheDocumentItNamesAsTheServerDoes() {
+        val leave2 = DecisionWindows.parse(server + ("hours" to mapOf("attendance" to 24, "leave" to 2, "purchases" to 4, "other" to 24)))
+        assertEquals(2, leave2.hours(Approvals.REVIEW, mapOf("doctype" to "Leave Application")))
+        assertEquals(4, leave2.hours(Approvals.REVIEW, mapOf("doctype" to "Purchase Order")))
+        assertEquals("a document of no kind adds nothing", 24, leave2.hours(Approvals.REVIEW, mapOf("doctype" to "Shift Assignment")))
+        assertEquals(24, leave2.hours(Approvals.REVIEW, emptyMap()))
+        assertEquals("a known document whose kind has no hours: the fewest", 2, leave2.hours(Approvals.REVIEW, mapOf("doctype" to "Payment Entry")))
+    }
+
+    @Test
     fun sd14_aCallOrDocumentOfNoKindTakesTheFewestHours() {
         assertEquals(0, windows.strictest)
         assertEquals(0, windows.hours(decide, mapOf("doctype" to "Sales Order")))

@@ -102,7 +102,7 @@ class Shape(unittest.TestCase):
         found = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         for name in self.WRITES:
             body = [ast.unparse(s) for s in found[name].body]
-            self.assertIn("presence.guard('approve')", body[:4], name)
+            self.assertIn("presence.guard('approve')", body[:5], name)  # P311: make names its request's kind first
             self.assertTrue(body[2].startswith('presence.decides('), name)
             self.assertLess(body.index("presence.guard('approve')"),
                             next(i for i, s in enumerate(body) if 'require_hr' in s or 'require_user' in s), name)
@@ -408,6 +408,7 @@ class Calls(unittest.TestCase):
         presence = types.SimpleNamespace(
             guard=lambda action: self.decided.append(action),
             decides=lambda doctype, name, field=None, protective=False: self.decided.append((doctype, name, protective)),
+            window_document=lambda doctype: None,  # P311: the hours only (tests/test_presence_gates.py)
             same_value=lambda sent, current, moment=False: sent is not None and str(sent) == str(current),
             made_offline_at=lambda: self.offline, setting=lambda key: list(self.trusted) if key == 'hr_link_trusted_users' else self.app.get(key))
         modules = {

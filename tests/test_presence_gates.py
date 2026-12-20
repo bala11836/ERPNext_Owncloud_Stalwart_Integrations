@@ -1252,7 +1252,7 @@ class SignedDecisions(Site):
             fake.local.form_dict['version'] = version
         fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
         for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.SIGNED_AGE_LOCAL, presence.NO_RELEASE_LOCAL,
-                     presence.NEW_ENTRIES_LOCAL, presence.DECIDES_LOCAL):
+                     presence.NEW_ENTRIES_LOCAL, presence.DECIDES_LOCAL, presence.WINDOW_DOCTYPE_LOCAL):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
 
@@ -1456,6 +1456,35 @@ class SignedDecisions(Site):
         # A document of no kind takes the fewest hours of any kind (payments' 0): only with signal (fail closed).
         self.refused('signature_expired', sent_after(0.05, 'approve', 'Sales Order'))
         sent_after(60 / 3600, 'approve', 'Sales Order')()
+
+    def test_hr_makes_a_request_within_the_requests_own_kind_P311(self):
+        # P311 (Opus review of b69e89b5a): hr_requests.make decides the Employee (no kind) and makes a request of its
+        # own kind; a Compensatory Leave Request takes the fewer hours of attendance and leave.
+        from erpnext_drive_integrations.custom_hr import hr_requests
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        for key, value in (('decision_resend_hours_leave', 2), ('decision_resend_hours_attendance', 24)):
+            self.addCleanup(SETTINGS.__setitem__, key, SETTINGS[key])
+            SETTINGS[key] = value
+        method = 'erpnext_drive_integrations.custom_hr.api.hr_request_make'
+        body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
+
+        class Passed(Exception):
+            pass
+
+        def made_after(hours, doctype):
+            NOW[0] = datetime.datetime(2026, 12, 2, 10, 59, 30) + datetime.timedelta(hours=hours)
+            self.app_request(body=body, path='/api/method/' + method,
+                             header=self.header(body=body, method=method))
+
+            def make():
+                with mock.patch.object(hr_requests, '_fresh', side_effect=Passed):  # past the guard
+                    hr_requests.make('EMP-2', doctype, '{}', 'r')
+            return make
+
+        error = self.refused('signature_expired', made_after(3, 'Compensatory Leave Request'))
+        self.assertIn('too long ago', str(error))
+        self.assertRaises(Passed, made_after(3, 'Attendance Request'))
+        self.assertRaises(Passed, made_after(1.9, 'Compensatory Leave Request'))
 
     def test_a_late_decision_never_carries_a_stricter_kind_along_in_the_same_request_P311(self):
         # P311 (fail closed): the signature is checked once per request; a later guard of the same request (a bulk

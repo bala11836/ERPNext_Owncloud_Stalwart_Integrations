@@ -502,7 +502,7 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
     # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
     # `decision_resend_hours`, a document of no kind takes the fewest hours (fail closed).
-    resend = rules.decision_hours(sent['method'], action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting) * 3600
+    resend = _hours(sent['method'], action, doctype) * 3600
     now = frappe.utils.now_datetime()
     problem = rules.decision_problem(document, sent, now, window, late_save._zone(), resend)
     late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
@@ -524,6 +524,24 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
 
 
 SIGNED_AGE_LOCAL = 'p311_signed_age'
+WINDOW_DOCTYPE_LOCAL = 'p311_window_doctype'
+
+
+def window_document(doctype):
+    """P311: a document type this request makes or decides besides the guard's (HR's request for another person:
+    `decides` names the Employee, the request is made of `doctype`), for the hours only: its kind can only make the
+    window shorter. Never used to route a computer's request to the phone (the guard's own document does that)."""
+    _set_local(WINDOW_DOCTYPE_LOCAL, doctype)
+
+
+def _hours(method, action, doctype):
+    """The hours of this signed decision (`rules.decision_hours`), and never more than those of the document type
+    `window_document` named."""
+    hours = rules.decision_hours(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting)
+    extra = _local(WINDOW_DOCTYPE_LOCAL)
+    if isinstance(extra, str) and extra in rules.DOCUMENT_KINDS:
+        hours = min(hours, rules.window_hours(rules.DOCUMENT_KINDS[extra], setting))
+    return hours
 
 
 def _expired_sentence(resend_seconds, age=None):
@@ -549,7 +567,7 @@ def recheck_window(action, doctype=None):
     if not found or action not in rules.PHONE_ONLY_ACTIONS:
         return
     age, method = found
-    hours = rules.decision_hours(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting)
+    hours = _hours(method, action, doctype)
     if age > rules.window_seconds(hours, setting):
         refuse(_expired_sentence(hours * 3600), 'signature_expired', frappe.ValidationError)
 

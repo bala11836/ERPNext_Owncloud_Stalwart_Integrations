@@ -12645,7 +12645,10 @@ check themselves in keep their existing workflows.
     belongs to, for HR's requests) is `signal_only`: 0 hours, fixed in code, no setting (`hours` carries
     `signal_only: 0`); `hr_request_make`, `hr_request_decide` and `hr_request_cancel` (a Compensatory Leave Request,
     an Attendance Request or a Shift Assignment for another person) are `attendance`, with the fewer hours of the
-    document's own kind when it has one (`leave` for a Compensatory Leave Request).
+    document's own kind when it has one (`leave` for a Compensatory Leave Request; for `hr_request_make`, which
+    decides the Employee, the request's type is named for the hours only, `presence.window_document`, never for
+    routing a computer's request to the phone); the phone, too, takes the fewer hours of a fixed-kind call and the
+    known document type it names.
 - **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
   payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
   `decision_resend_hours`.

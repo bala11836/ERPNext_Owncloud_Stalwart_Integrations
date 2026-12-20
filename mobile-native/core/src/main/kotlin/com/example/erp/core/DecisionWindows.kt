@@ -19,11 +19,18 @@ class DecisionWindows private constructor(
     /** The fewest hours of any kind; 0 without a table. */
     val strictest: Int = hours.values.minOrNull() ?: 0
 
-    /** The hours of the decision [method] with its arguments [args] (`doctype` for a call that decides any document). */
+    /**
+     * The hours of the decision [method] with its arguments [args] (`doctype` for a call that decides any document).
+     * A call of a fixed kind that names a document type of a known kind takes the fewer hours of the two, as the
+     * server does.
+     */
     fun hours(method: String, args: Map<String, String?>): Int {
-        if (args["doctype"] in mayPay) return strictest
-        val kind = methods[method]?.let { if (it == byDocument) documents[args["doctype"]] else it }
-        return kind?.let(hours::get) ?: strictest
+        val doctype = args["doctype"]
+        if (doctype in mayPay) return strictest
+        val kind = methods[method]?.let { if (it == byDocument) documents[doctype] else it }
+        val own = kind?.let(hours::get) ?: return strictest
+        val ofDocument = documents[doctype]?.let { hours[it] ?: strictest }
+        return if (ofDocument == null) own else minOf(own, ofDocument)
     }
 
     companion object {

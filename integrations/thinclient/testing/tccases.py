@@ -1356,6 +1356,8 @@ def _external(run, case, key, resource=None, need_mb=0, mem_wait=None):
         raise tclib.NotRun('; '.join(problems))
     env = dict(os.environ, TC_VERSION_DIR=run.version_dir, TC_VERSION=run.version, TC_RESULTS_FILE=run.results,
                TC_RUN_WORK=run.work)
+    # the Windows test PC's settings for windows-case.sh (its folder, owner, snapshot, machine-wide lock)
+    env.update({k: str(v) for k, v in run.cfg.items() if k.startswith('TC_WINVM_')})
     lockfd = None
     try:
         if resource:

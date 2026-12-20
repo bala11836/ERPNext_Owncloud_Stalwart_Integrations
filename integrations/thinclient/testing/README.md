@@ -26,6 +26,7 @@ read.
 | `qemu-image.Dockerfile` | The virtual-PC tools image (QEMU, OVMF, swtpm, tesseract, disk tools, virt-fw-vars, Debian's signed GRUB) |
 | `thinclient-testing.env.example` | The settings, with neutral placeholders |
 | `tc-delete-check` | Run before deleting any folder on the build machine: what still depends on it (read-only) |
+| `windows-case.sh`, `winvm/` | The Windows 11 PC with BitLocker: the harness's command and the tools that make and drive the PC (see "The Windows test PC") |
 
 Unit tests: `tests/test_thinclient_testing.py` (`python3 -m unittest tests.test_thinclient_testing`; the lock and case
 tests need Linux).
@@ -214,6 +215,29 @@ the run's `run.log` is in `TC_WORK/runs/VERSION-TIME/`.
   the memory is already grown and the cases run beside it. A build that starts while the holder has the lock waits
   for the running cases (minutes), not the other way round. `TC_MEMORY_HOLD=never` turns the holder off (cases then
   wait for memory and are "not run" when it does not come).
+
+## The Windows test PC
+
+The `windows` case runs `windows-case.sh` (`TC_WINDOWS_CMD`), which drives a Windows 11 virtual PC with Secure Boot, a
+TPM 2.0 and BitLocker through the tools in `winvm/`. Everything it keeps lives in one folder, `TC_WINVM_HOME`
+(snapshots `snap/<name>`, working PCs `run/<name>`, logs `log/`, the host's ssh key `keys/`), owned by `TC_WINVM_USER`
+(the TPM emulator drops to that user and must read the snapshot's TPM state). The guest has no internet.
+
+| File | What it does |
+|---|---|
+| `winvm/winvm` | The PC itself: `new` (a PC from a snapshot), `start`, `stop`, `snap`, `ps`/`ssh`/`put`, `keys`, `shot`, `usb-add`/`usb-del` (a stick plugged in while it runs) |
+| `winvm/make-config-iso.sh` | Once: the setup disc for the unattended install (a throwaway administrator password, made and kept in `keys/`, never printed; the host's ssh key) |
+| `winvm/install.sh` | Once, under the build lock: the unattended Windows install, then the snapshot `fresh-bl-off` (needs the Windows 11 evaluation ISO in `iso/`) |
+| `winvm/make-bl-on.sh` | Once: BitLocker on C: with the TPM, a restart to prove it starts alone, then the snapshot `bl-on-tpm` |
+| `winvm/tc.sh`, `case-a.sh`, `case-g.sh`, `state.ps1`, `killer.ps1` | The case: install from the stick's TC_INSTALL drive, restart into Windows, BitLocker on TC_DATA, Remove, Windows back; the PC's state (partitions, BitLocker, boot entries) after each step |
+| `windows-case.sh` | The harness's command: copies this version's test stick to `TC_WINVM_HOME/run/tmp` (6.7 GB: not to a `/tmp` in memory), takes `TC_WINVM_LOCK`, runs `case-g.sh` from `TC_WINVM_SNAPSHOT` as `TC_WINVM_USER`, then checks the disk part of the state files: TC_DATA there and BitLocker-encrypted after the install, gone after Remove, Windows back |
+
+Settings (`thinclient-testing.env.example`): `TC_WINVM_HOME`, `TC_WINVM_USER` (default root), `TC_WINVM_SNAPSHOT`
+(default `bl-on-tpm`), `TC_WINVM_LOCK` (default `/run/thinclient-testing/windows-pc.lock`, the one lock every Windows
+round on the machine takes, besides the harness's own `TC_LOCK_DIR/windows-pc.lock`). The harness hands every
+`TC_WINVM_*` setting to the command. The PC takes at most 4 GB and 4 processors and does not start when less than
+1.5 GB would be left free (a shared machine). Setting up from scratch: `make-config-iso.sh`, then `install.sh` (about
+an hour), then `make-bl-on.sh`.
 
 ## The test add-on (build once)
 

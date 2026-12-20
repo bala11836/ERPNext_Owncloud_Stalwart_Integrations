@@ -338,7 +338,8 @@ class ResourcesAndResultsTest(unittest.TestCase):
         self.assertEqual(cfg['TC_PLACES'], '2')
         for key, value in cfg.items():
             if key.startswith('TC_') and key != 'TC_CONFIG' and value.startswith('/srv/'):   # TC_CONFIG: the file itself
-                self.assertTrue(value.startswith('/srv/example/') or key in ('TC_BUILD_LOCK',), (key, value))
+                self.assertTrue(value.startswith('/srv/example/') or value == '/srv/example'
+                                or key in ('TC_BUILD_LOCK',), (key, value))
         self.assertNotRegex(text, r'\d+\.\d+\.\d+\.\d+')
 
     def test_no_private_names_in_the_harness(self):

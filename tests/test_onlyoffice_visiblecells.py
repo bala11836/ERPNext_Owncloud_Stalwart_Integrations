@@ -85,7 +85,7 @@ class VisibleCellsPlugin(unittest.TestCase):
         code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
         self.assertIn('VisibleCellsFilterKeys.attach(editor)', code)
         self.assertIn('watchFrozenView(editor)', code)
-        # P275: Alt+Up / Alt+Down between sheets, Alt+PageUp / Alt+PageDown to the page
+        # P275: Alt+Home / Alt+End between sheets; Ctrl+PageUp / Ctrl+PageDown to the page (P277, 20 December 2026)
         self.assertIn('VisibleCellsSheetKeys.attach(editor', code)
 
     def test_register_entry(self):

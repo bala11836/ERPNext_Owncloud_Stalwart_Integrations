@@ -3,14 +3,16 @@
  *
  *   Alt+Home / Alt+End
  *               the previous / next sheet (hidden sheets skipped; nothing at the first or last sheet)
+ *   Ctrl+PageUp / Ctrl+PageDown
+ *               (owner, 20 December 2026, P277: "these both will change with my present request Ctrl+Pg.up/down")
+ *               the tab switch wins over ONLYOFFICE's own sheet keys: the editor does nothing but tell the page it
+ *               sits in (window.top) with {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}, for the
+ *               Desk's tabs on a thin client (on a PC Chrome keeps these keys for its own tabs)
  *   Alt+PageUp / Alt+PageDown
- *               no longer switch sheets; the editor does nothing but tell the page it sits in (window.top) with
- *               {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}, for the file tabs of P277
+ *               ONLYOFFICE's own again (they were the file keys from 16 to 20 December 2026)
  *   Alt+Up / Alt+Down
  *               ONLYOFFICE's own, untouched (drop-down list, pick from list, a column's filter on its heading); only
  *               the release of Alt that follows is kept from the editor, so its key tips do not cover what opened
- *   Ctrl+PageUp / Ctrl+PageDown
- *               unchanged (ONLYOFFICE's own sheet keys; in Chrome the browser keeps them for its tabs)
  *
  * While a cell is being typed in, or another window of the editor has the keyboard, Alt+Home and Alt+End are left to
  * ONLYOFFICE. Chrome's own Alt+Home (its home page) does not happen: the key is stopped in the editor's page (checked
@@ -58,15 +60,21 @@
      * state: { editing: a cell is being typed in or another editor window has the keyboard }
      */
     function decide(event, state) {
+        var key = keyOf(event);
+        if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+            if (key === 'PageUp') {
+                return 'previousFile';
+            }
+            if (key === 'PageDown') {
+                return 'nextFile';
+            }
+            return null;
+        }
         if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
             return null;
         }
-        var key = keyOf(event);
-        if (key === 'PageUp') {
-            return 'previousFile';
-        }
-        if (key === 'PageDown') {
-            return 'nextFile';
+        if (key === 'PageUp' || key === 'PageDown') {
+            return null;
         }
         if (!key || (state && state.editing)) {
             return null;
@@ -146,7 +154,7 @@
      */
     function attach(editor, isEditing) {
         var onKey = function (event) {
-            if (!event.altKey) {
+            if (!event.altKey && !event.ctrlKey) {
                 return;
             }
             var name = decide(event, {
@@ -155,7 +163,9 @@
             if (!name) {
                 return;
             }
-            markAltHandled(editor);
+            if (event.altKey) {
+                markAltHandled(editor);
+            }
             if (name === 'quiet') {
                 return; // the key itself goes on to ONLYOFFICE
             }

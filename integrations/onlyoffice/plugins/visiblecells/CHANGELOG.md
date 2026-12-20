@@ -1,5 +1,11 @@
 # Change log
 
+## 1.3.0
+
+- Ctrl+PageUp / Ctrl+PageDown move between the Desk's tabs (Drive and its files) instead of switching sheets: the editor
+  posts the `file-tab` message to the top page; Alt+PageUp / Alt+PageDown switch sheets again, as ONLYOFFICE does
+  (P277, owner, 20 December 2026).
+
 ## 1.2.0
 
 - Alt+Home / Alt+End go to the previous / next sheet (hidden sheets skipped). Alt+PageUp / Alt+PageDown no longer

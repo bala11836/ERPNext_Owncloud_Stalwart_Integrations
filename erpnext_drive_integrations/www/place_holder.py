@@ -18,11 +18,27 @@ def chat_address(value):
     return 'https://' + found.group(1).lower() + '/' if found else None
 
 
+THIN_CLIENT_DETAILS = {'tc_desk': r'[1-9][0-9]?', 'tc_version': r'v[0-9]{1,4}(\.[0-9]{1,4}){0,3}'}
+
+
+def thin_client_details(form):
+    """P277: "&tc_desk=..&tc_version=.." for the address after sign-in, only values in their form (as the page reads them)."""
+    out = ''
+    for key, pattern in THIN_CLIENT_DETAILS.items():
+        value = form.get(key)
+        if isinstance(value, str) and re.fullmatch(pattern, value):
+            out += f'&{key}={value}'
+    return out
+
+
 def get_context(context):
     if frappe.session.user == 'Guest':
         frappe.local.response['type'] = 'redirect'
         # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start.
         back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'
+        # P277 (owner, 20 December 2026): the desk number and the thin client's version ride along the same way.
+        if back.endswith('thinclient=1'):
+            back += thin_client_details(frappe.form_dict)
         frappe.local.response['location'] = get_oauth2_authorize_url('authentik', back)
         raise frappe.Redirect
     fullname = frappe.utils.get_fullname() or frappe.session.user

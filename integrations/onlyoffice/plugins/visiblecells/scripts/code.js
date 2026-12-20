@@ -428,7 +428,7 @@
         editor.addEventListener('paste', onPaste, true);
         // P272: Tab, arrows, Enter and C in the filter window (scripts/filterkeys.js)
         var filterKeys = window.VisibleCellsFilterKeys ? window.VisibleCellsFilterKeys.attach(editor) : null;
-        // P275: Alt+Home / Alt+End between sheets; Alt+PageUp / Alt+PageDown told to the page (scripts/sheetkeys.js)
+        // P275: Alt+Home / Alt+End between sheets; Ctrl+PageUp / Ctrl+PageDown told to the page (P277; scripts/sheetkeys.js)
         var sheetKeys = window.VisibleCellsSheetKeys ?
             window.VisibleCellsSheetKeys.attach(editor, function () { return editingCell; }) : null;
         // P272: frozen panes that leave rows above them out of reach (scripts/frozenview.js)

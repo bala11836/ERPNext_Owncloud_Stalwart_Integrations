@@ -203,17 +203,21 @@ test('sheet keys: Alt+Up and Alt+Down are ONLYOFFICE\'s (lists, pick from list, 
     assert.equal(sheets.decide(alt('ArrowDown'), { editing: true }), null);
 });
 
-test('sheet keys: Alt+PageUp and Alt+PageDown never switch sheets, they go to the page', () => {
-    assert.equal(sheets.decide(alt('PageUp'), plain), 'previousFile');
-    assert.equal(sheets.decide(alt('PageDown'), plain), 'nextFile');
-    // also while a cell is typed in: the sheet never switches with these keys
-    assert.equal(sheets.decide(alt('PageDown'), { editing: true }), 'nextFile');
+test('sheet keys: Ctrl+PageUp and Ctrl+PageDown go to the page; the tab switch wins over the sheets (P277, 20 Dec)', () => {
+    const ctrl = (key, extra) => Object.assign({ key, altKey: false, ctrlKey: true, metaKey: false, shiftKey: false }, extra);
+    assert.equal(sheets.decide(ctrl('PageUp'), plain), 'previousFile');
+    assert.equal(sheets.decide(ctrl('PageDown'), plain), 'nextFile');
+    assert.equal(sheets.decide(ctrl('', { keyCode: 34 }), plain), 'nextFile');
+    // also while a cell is typed in
+    assert.equal(sheets.decide(ctrl('PageDown'), { editing: true }), 'nextFile');
+    assert.equal(sheets.decide(ctrl('Home'), plain), null);
+    assert.equal(sheets.decide(ctrl('PageDown', { shiftKey: true }), plain), null);
 });
 
 test('sheet keys: other keys are left to ONLYOFFICE', () => {
-    // Ctrl+PageUp / Ctrl+PageDown unchanged
-    assert.equal(sheets.decide({ key: 'PageUp', ctrlKey: true }, plain), null);
-    assert.equal(sheets.decide({ key: 'PageDown', ctrlKey: true }, plain), null);
+    // Alt+PageUp / Alt+PageDown are ONLYOFFICE's own again (they were the file keys from 16 to 20 December 2026)
+    assert.equal(sheets.decide(alt('PageUp'), plain), null);
+    assert.equal(sheets.decide(alt('PageDown'), plain), null);
     assert.equal(sheets.decide(alt('PageDown', { ctrlKey: true }), plain), null);
     assert.equal(sheets.decide(alt('PageDown', { shiftKey: true }), plain), null);
     assert.equal(sheets.decide(alt('End', { shiftKey: true }), plain), null);
@@ -256,7 +260,7 @@ function fakeEditor(posted, sheetState) {
     return { editor, fire };
 }
 
-test('sheet keys: in the editor, Alt+End and Alt+Home switch sheets past a hidden one; Alt+PageDown posts', () => {
+test('sheet keys: in the editor, Alt+End and Alt+Home switch sheets past a hidden one; Ctrl+PageDown posts', () => {
     const posted = [];
     const state = { active: 0 };
     const { editor, fire } = fakeEditor(posted, state);
@@ -267,9 +271,11 @@ test('sheet keys: in the editor, Alt+End and Alt+Home switch sheets past a hidde
     assert.equal(state.active, 2);
     assert.equal(fire('keydown', alt('Home')), true);
     assert.equal(state.active, 0);
-    assert.equal(fire('keydown', alt('PageDown')), true);
+    assert.equal(fire('keydown', { key: 'PageDown', ctrlKey: true }), true);
     assert.deepEqual(posted, [[{ source: 'cloud-editor-keys', type: 'file-tab', step: 1 }, '*']]);
     assert.equal(state.active, 0);
+    // Alt+PageDown goes on to ONLYOFFICE
+    assert.equal(fire('keydown', alt('PageDown')), false);
     // Alt+Down goes on to ONLYOFFICE
     assert.equal(fire('keydown', alt('ArrowDown')), false);
 });
@@ -277,9 +283,9 @@ test('sheet keys: in the editor, Alt+End and Alt+Home switch sheets past a hidde
 test('sheet keys: the release of Alt after a key of ours is kept from the editor (no key tips)', () => {
     const { editor, fire } = fakeEditor([], { active: 0 });
     sheets.attach(editor, () => false);
-    // Alt, Alt+PageDown (ours), release Alt: the release is swallowed
+    // Alt, Alt+End (ours), release Alt: the release is swallowed
     fire('keydown', { key: 'Alt', altKey: true });
-    assert.equal(fire('keydown', alt('PageDown')), true);
+    assert.equal(fire('keydown', alt('End')), true);
     assert.equal(fire('keyup', { key: 'Alt' }), true);
     // Alt pressed and released alone: the editor sees the release (its own key tips)
     fire('keydown', { key: 'Alt', altKey: true });

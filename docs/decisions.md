@@ -12269,3 +12269,43 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+
+### The Desk on a thin client: Drive as the fixed first tab, 8 files, no ▦, Ctrl+PageUp/PageDown, Alt+Tab, desk and version in the menu — P277 (owner, 20 December 2026)
+
+- **Decision (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY ... FULL SPEED"; thin clients only, a PC keeps each
+  file in a new browser tab as decided on 18 December 2026):**
+  1. **Drive is a fixed first tab** in the Desk's tab row: always there while Drive is in front, cannot be closed. A file
+     opened from Drive opens in a new tab after it; another file opens another tab. Drive's own page never becomes a
+     file's page any more.
+  2. **`files_open_max` defaults to 8** (was 4; range 2 to 12 unchanged); Drive's tab does not count. The refusal text
+     is unchanged except its number, which comes from the setting. A value an admin already saved stays.
+  3. **The ▦ button and its tiles are removed.**
+  4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). In spreadsheets the tab switch wins over
+     ONLYOFFICE's own sheet keys ("Visible cells" 1.3.0). Alt+PageUp / Alt+PageDown are no longer handled by the Desk
+     or the editor's start page; in spreadsheets they are ONLYOFFICE's sheet keys again.
+  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+     screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
+     a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). On a PC the computer keeps Alt+Tab.
+  6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
+     more desks, the version only when known). The values ride on the Desk's start address like P219's mark:
+     `?thinclient=1&tc_desk=2&tc_version=v1.13` (`tc_desk` sent by the thin client only with two or more desks), kept
+     in the browser like the mark and carried through the sign-in.
+- **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
+  tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
+  "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again. P281's desk
+  label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
+  menu says "Desk N" is for the image side and the owner.
+- **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
+- **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown and Alt+Tab to the
+  page (an ordinary Chrome window keeps Ctrl+PageUp / Ctrl+PageDown for its tabs); nothing was tried in a browser or on
+  the test site yet.
+- **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
+  menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
+  `appSwitchModel`, `TC_KEYS`), `www/place_holder.py` (`thin_client_details`), `portal/file_tabs.py`, Desk File Tab
+  Settings; `integrations/drive/workspace.js` (renamed `workspace-20261220-p277c.js`), `integrations/onlyoffice/editor-wopi.ejs`,
+  `plugins/visiblecells/scripts/sheetkeys.js`, Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
+  `tests/test_desk_app_switch.py`, `tests/onlyoffice_visiblecells.test.js`. AI-assisted by Claude Code.

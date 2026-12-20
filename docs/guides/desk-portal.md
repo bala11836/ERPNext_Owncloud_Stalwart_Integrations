@@ -235,22 +235,44 @@ There is no full-screen button, no bell and no search box. Each application keep
 **Why:** a second file opened in the editor covered the first one, and the only way back was to close it (owner,
 16 December 2026).
 
+**Changed by the owner, 20 December 2026** ("ALL GOES INTO THIS BUILD. I NEED IT TODAY"; thin clients only, as
+before). This replaces, from the 16 December 2026 agreement below: "one file open: no tab row", the ▦ tab and its
+tiles, the limit's default of 4, and Alt+PageUp / Alt+PageDown ("these both will change with my present request
+Ctrl+Pg.up/down"):
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Drive in front | Tab row under the Desk bar: **Drive** (always first, cannot be closed) · file name · file name… | Click a tab to switch; × closes that file |
+| A file opened from Drive | A new tab after Drive (and after the files already open); Drive's tab stays Drive | — |
+| Another file opened | Another tab | — |
+| Closing a file with changes still saving | "Saving… the file closes when it's saved." (unchanged) | Wait |
+| One file more than the limit (default **8**; Drive's tab does not count) | "Close a file first: up to 8 files can be open at once." (only the number changed; it is the setting's) | Close a tab |
+| Ctrl+PageUp / Ctrl+PageDown | The previous / next tab: Drive, then the files, round the end; from the Desk, from Drive and from the editor (in spreadsheets the tab switch wins over ONLYOFFICE's own sheet keys) | — |
+
+Alt+PageUp / Alt+PageDown no longer do anything in the Desk or the editor's start page; in spreadsheets they are
+ONLYOFFICE's own sheet keys again. The row now shows whenever Drive is the application in front, even with no file
+open (Drive's tab alone): "always there" (the owner's words). Drive's own page is never turned into a file's page any
+more: a file opened from it always gets a page of its own.
+**Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown to the page (in an
+ordinary Chrome window they switch the browser's tabs and never reach a page); to be checked on a thin client.
+
+
 **Where:** on thin clients only (owner, 18 December 2026, answer "A": "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser dont need it"). ~~The same on a PC and on a thin
 client.~~ (16 December 2026; *replaced* 18 December 2026 by the owner's correction: the file tabs were meant for the
 thin client only.) A thin client is the browser the Desk knows by its mark (P219: opened once with `?thinclient=1`,
 kept in that browser), the same mark the Web button uses; no new mark. Everything below, from the table to the
 keys, is the thin client's.
 
-**On a PC** (any other browser): no tab row, no ▦ tiles, no new text. Each file Drive opens from its page in the
+**On a PC** (any other browser): no tab row, no new text. Each file Drive opens from its page in the
 Desk goes to a new browser tab, at Drive's own address for that file; Drive's page in the Desk stays where it was,
-and the browser's own tabs do the switching. Alt+PageUp / Alt+PageDown do nothing in the Desk. A file Drive asks to
+and the browser's own tabs do the switching. Ctrl+PageUp / Ctrl+PageDown do nothing in the Desk. A file Drive asks to
 open in a new window (the editor's Open dialog, its "Files changed recently", a link) opens in a new browser tab, as
 before P277. If the browser blocks the new tab anyway, the file opens in Drive's page in the Desk, as before P277.
 How: when Drive's page says it is ready, the Desk tells it once "new-tabs"; Drive then opens the new tab itself, in
 the router's check that runs on the person's click, so a pop-up blocker lets it through (a tab opened by the Desk
 after a round of messages could be blocked). Nothing waits: Drive asks the Desk nothing.
 
-**What a person sees on a thin client** (the agreed table, owner: "agreed, go", 16 December 2026; no other text on the screen):
+**What a person sees on a thin client** (the agreed table, owner: "agreed, go", 16 December 2026; *replaced in part* on 20 December 2026, see above):
 
 | Situation | What shows | Choices |
 | --- | --- | --- |
@@ -299,7 +321,7 @@ Screen readers also hear two labels that are not shown: "Open files" (the ▦ ta
 - The tab row exists only while Drive is the application in front.
 - Sign-out asks every open file's page for unsaved work and signs each one out, as for every application.
 - Drive's notifications reach the Inbox as before: while no page is left for browsing, the first file's page answers.
-- At most `files_open_max` files are open at once (default 4, range 2 to 12). One more, from anywhere (inside a file,
+- At most `files_open_max` files are open at once (default 8 since 20 December 2026, was 4; range 2 to 12; Drive's own tab does not count). One more, from anywhere (inside a file,
   the Open dialog, a Desk link, Drive's list), is refused: the file does not open and the row shows the agreed text
   until a file is closed or another tab is chosen. A file already open is still shown. Counted: every open file,
   also one asked for by a link that Drive is still opening.
@@ -319,10 +341,11 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
   After "new-tabs" (a PC) the same `beforeEach` opens the file in a new browser tab (`newTab`: `window.open` to
   Drive's address for the file, then the new tab's `opener` is cut) and keeps the page where it was; if the browser
   gives no tab back (blocked), the file opens in place. The keys are left alone. The script's file name changes with
-  it (`workspace-20261218-p277b.js`).
+  it (`workspace-20261220-p277c.js`).
 - Editor: `integrations/onlyoffice/editor-wopi.ejs` (`onDocumentStateChange`, always on) tells Drive when changes are
-  saving; `cloudFileTabKeys` sends Alt+PageUp / Alt+PageDown to the Desk from text documents, presentations, PDFs and
-  diagrams (spreadsheets: the "Visible cells" add-on, P275, `scripts/sheetkeys.js`).
+  saving; `cloudFileTabKeys` sends Ctrl+PageUp / Ctrl+PageDown (Alt+PageUp / Alt+PageDown until 20 December 2026) to
+  the Desk from text documents, presentations, PDFs and diagrams (spreadsheets: the "Visible cells" add-on, P275,
+  `scripts/sheetkeys.js`), and Alt+Tab from every editor (see "Alt+Tab between the Desk's applications").
 - Messages (all `postMessage`, each side checks the other's origin and that the sender is one of its own frames):
 
 | From → to | Message | Meaning |
@@ -335,7 +358,7 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 | Desk → Drive | `{source:'cloud-desk', type:'new-tabs'}` | a PC: open each file in a new browser tab (sent when Drive's page for browsing says it is ready); ignored after `file-tabs` |
 | Desk → Drive | `{source:'cloud-desk', type:'leave-file'}` / `'save-now'` | go back from a file already open elsewhere / save the text editor before closing |
 | Editor → Drive | `{source:'cloud-editor-ui', type:'saving', value}` | changes are saving (true) or saved (false) |
-| Editor → Desk (to `window.top`; spreadsheets: P275's add-on; other editors: the start page) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Alt+PageUp (-1) / Alt+PageDown (1) pressed in the editor; the Desk takes it only from a window inside the Drive page that is shown |
+| Editor → Desk (to `window.top`; spreadsheets: P275's add-on; other editors: the start page) | `{source:'cloud-editor-keys', type:'file-tab', step: -1 \| 1}` | Ctrl+PageUp (-1) / Ctrl+PageDown (1) pressed in the editor (Alt+PageUp / Alt+PageDown until 20 December 2026); the Desk takes it only from a window inside the Drive page that is shown |
 | Drive → Desk | `{source:'cloud-session', type:'file-tab', step}` | the same keys pressed in Drive's own page |
 
 - **Setting** (Single doctype **Desk File Tab Settings**, System Manager, changes kept in the record's versions: who,
@@ -345,14 +368,60 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
-| Files open at once (at most) (`files_open_max`) | 4 | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
+| Files open at once (at most) (`files_open_max`) | 8 (owner, 20 December 2026; was 4) | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
 
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
   text).
 
-**Setup checklist:** nothing to set up (`bench migrate` creates **Desk File Tab Settings**; 4 files unless the admin
-changes it). Deploy the Desk (ERP image), Drive's script (its new file name in
+**Setup checklist:** nothing to set up (`bench migrate` creates **Desk File Tab Settings**; 8 files unless the admin
+changes it; a value an admin already saved stays as saved). Deploy the Desk (ERP image), Drive's script (its new file name in
 `web-with-picker.json`) and the editor's start page together; any of them alone behaves as before.
+
+## Alt+Tab between the Desk's applications (P277; owner, 20 December 2026; thin clients only)
+
+**Why:** on a thin client the Desk is the whole screen, and the person moves between Mail, Chat, Drive, the business
+system and the other applications of the Desk bar many times a day.
+
+| Situation | What shows | Choices |
+| --- | --- | --- |
+| Alt held, Tab pressed | A strip in the middle of the screen: each application's icon and name, most recently used first, the chosen one marked | Tab: next; Shift+Tab: back (round the ends); let go of Alt: switch to the chosen one; Escape: close without switching |
+| A quick Alt+Tab (Alt let go at once) | No strip (it shows only after 150 ms) | Swaps the two most recent applications |
+| From Home | The first Tab picks the most recent application | — |
+| On a PC | Nothing: the computer's own Alt+Tab | — |
+
+- The list holds every application of the Desk bar that opens inside the Desk (Mail and Chat included), most recently
+  shown first; applications not used yet follow in the bar's order. The Web browser is a window of its own on the
+  thin client and is handled by the thin client; Alt+Tab arriving while it is in front breaks nothing in the page.
+- An application in a frame has the keyboard, so its page passes Alt+Tab, Alt+Shift+Tab and the release of Alt to the
+  Desk: `{source:'cloud-desk-keys', type:'app-switch', key:'tab' | 'alt-up', back}` to `window.top`. Sent by Drive
+  (`integrations/drive/workspace.js`, after the Desk's "file-tabs", so thin clients only), Mail
+  (`overlay/components/cloud-session-guard.tsx`), Chat (`web-module/index.js`), Documents (`cloud_session/session.js`),
+  the business system (`public/session.js`) and the editor (`editor-wopi.ejs`, every editor; the release of Alt is kept
+  from ONLYOFFICE so its key tips do not come up). The Desk takes it only from a window inside one of its own frames.
+  Once the strip shows it takes the keyboard, so the next keys reach the Desk itself.
+- Code: `www/place_holder.html`, the model `appSwitchModel()` (between `P277-SWITCH-BEGIN` and `-END`) and its glue
+  (`stepSwitch`, `finishSwitch`, `#ph-switcher`), run only when `thinClient` is set. Tests:
+  `tests/test_desk_app_switch.py`. No setting.
+
+## The person's menu on a thin client: desk and version (P277; owner, 20 December 2026)
+
+| Situation | What shows (one line at the top of the person's menu) |
+| --- | --- |
+| Thin client, two or more desks, version known | "Desk 2 · Thin client v1.13" |
+| Thin client, one desk, version known | "Thin client v1.13" |
+| Thin client, version not known | "Desk 2 · Thin client" or "Thin client" |
+| A PC | no line |
+
+- **How the values reach the page:** the same way as P219's thin-client mark, on the Desk's start address as URL query
+  parameters: `?thinclient=1&tc_desk=2&tc_version=v1.13`. `tc_desk` is the desk's number (a whole number 1 to 99),
+  sent by the thin client **only when the computer runs two or more desks**; `tc_version` is "v" and numbers with dots
+  (`v1.13`), sent when known. Anything else is ignored. The page keeps them like the mark (localStorage `tc_desk` /
+  `tc_version`, and the cookies `cloud_tc_desk` / `cloud_tc_version`, a year, so they survive a sign-out), takes them
+  out of the address, and replaces both whenever an address with `thinclient=1` arrives (one missing is removed);
+  `thinclient=0` removes them. The sign-in keeps them: `www/place_holder.py` (`thin_client_details`) adds them to the
+  address after sign-in, as it does the mark.
+- Code: `www/place_holder.html` (`TC_KEYS`, `tcInfo`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py`
+  (`ThinClientLine`).
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

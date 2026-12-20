@@ -740,11 +740,12 @@ def closed(doc, outcome, user, why, discard=True):
 
 
 def outcome(doctype, name):
-    """Where a request stands, read as HR: `waiting`, `approved`, or for a closed one `rejected`, `withdrawn`,
-    `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone: request <outcome>
-    <name>`), never from a Comment anyone can add or edit; else `closed`."""
+    """Where a request stands, read by HR or by an approver on record holding the role Request Approver (P291; their
+    own people's only: Frappe's read permission, `found`): `waiting`, `approved`, or for a closed one `rejected`,
+    `withdrawn`, `cancelled` with its `reason`, from the server's own newest closing Activity Log line (`hr-phone:
+    request <outcome> <name>`), never from a Comment anyone can add or edit; else `closed`."""
     _fresh()
-    user = require_hr()
+    user = hr_or_approver()
     doc = found(doctype, name)
     status = doc.get('docstatus')
     out = {'name': doc.name, 'doctype': doctype, 'docstatus': status, 'modified': str(doc.get('modified')),
@@ -767,6 +768,16 @@ def outcome(doctype, name):
             if subject.startswith(f'{ACTIVITY}: {what}') and (subject.endswith(f' {doc.name}') or len(subject) >= 140) and found_head:
                 return dict(out, state=state, reason=content[found_head.end():])
     return out
+
+
+def hr_or_approver():
+    """The signed-in HR person, or a holder of the role Request Approver (P291, `approver_role.ROLE`), else
+    `not_allowed`."""
+    from erpnext_drive_integrations.custom_hr.access import holds_role, is_hr, require_user
+    user = require_user()
+    if not (is_hr(user) or holds_role(user, 'Request Approver')):
+        stop(ONLY_HR, frappe.PermissionError)
+    return user
 
 
 def why_not_yours(doc, user):

@@ -801,7 +801,9 @@ def desk_windows(run, case='desk-windows'):
         if re.search(r'^host=yes', out, re.M):
             t0 = time.monotonic()
             up, state = desks_up(p, case)
-            p.shot('desks')
+            p.shot('desks')                       # the first monitor: desk 1
+            with contextlib.suppress(Exception):
+                p.shot('desks-2', head=1)         # the second monitor: desk 2
             state += f'\nwaited {round(time.monotonic() - t0)} s'
             out += '\n--- desks after the stand-in for the PC\'s own set-up\n' + state
             if not up:   # what each desk's own console said (a virtual PC's test image keeps it in a file)
@@ -833,7 +835,7 @@ def desk_windows(run, case='desk-windows'):
         lines = '; '.join(ln.strip() for ln in state.splitlines() if ln.strip())
         run.result(f'{case} desks up', PASS if up else FAIL,
                    f"{'both desks running' if up else 'desks not running'} after the stand-in for the PC's own "
-                   f"set-up: {lines[:300]} (shots/{case}-desks.png)")
+                   f"set-up: {lines[:300]} (shots/{case}-desks.png, shots/{case}-desks-2.png)")
 
 
 def reset_old(run, case='reset-old'):

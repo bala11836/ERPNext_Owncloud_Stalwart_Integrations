@@ -343,11 +343,11 @@ object Zones {
      * The contracts that send the zone fields (S8, P215): `dc161e3d7a9a`, then `5e492f859333`, then `89bdaff6678a` (S8
      * owner review: zone decisions on the key phone with a `reason`, `phone_only`, `reason_needed`; 11 Dec 2026), and the S4-S9
      * joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef` (b96), and S10 on the owner's main 7bb79a40 `2fcbbe845df8` (b100), and the owner's main
-     * after #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`; 14 Dec 2026), and #383 on that main (`ca1b57b0b8a3`, 15 Dec 2026). A server
+     * after #364, #360, #362 (`3d64c8d6d057`, `29d3a1b6e527`, `215c6c8cbc7d`; 14 Dec 2026), and #383 on that main (`ca1b57b0b8a3`, 15 Dec 2026), and P299 (`4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec), 17 Dec 2026). A server
      * whose contract is known and not one of these has no zones, so a missing `outside_zones` there means "not outside";
      * an unknown or missing contract may be newer and stays strict.
      */
-    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "04853b047267", "fedeecfdd66f", "4eb884e227ec", "ca564738c547", "84283ae39460") // Q6 (15 Dec): on that main
+    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496")
 
     fun zonesServer(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ZONE_CONTRACTS
 

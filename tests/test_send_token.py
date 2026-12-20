@@ -434,6 +434,9 @@ class WhatItMayDo(SendToken):
             self.assertEqual(presence.request_device(), 'phone')
         self.assertIn('number_check_receive', send_token.call_names())
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_test')
+        # P297: the locked phone reads what waits (count and marks only, notifications/api.py), never the app home.
+        self.assertEqual(self.send(raw, 'notifications.api.waiting'), 'pm@x')
+        self.refused_send('send_only', raw, 'phone_app.api.app_home')
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_add')
         # Option A: the receiver phone's device key is registered with the full session only.
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_key_challenge')

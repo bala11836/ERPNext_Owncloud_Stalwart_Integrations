@@ -39,4 +39,16 @@ class KeyFlowLineTest {
         assertEquals("unknown step: branch=unreadable status=200 body=yes component=ak-stage-authenticator-webauthn why=$why",
             KeyFlow.unknownLine("unreadable", Page(200, null, mapOf("component" to "ak-stage-authenticator-webauthn")), why))
     }
+
+    /** b121: the line of each step sent after the fingerprint: its fixed name and the answer's shape, never a value. */
+    @Test
+    fun aSentStepSaysItsNameAndTheAnswersShapeOnly() {
+        assertEquals("sent: key status=200 body=yes component=ak-stage-prompt",
+            KeyFlow.sentLine("key", Page(200, null, mapOf("component" to "ak-stage-prompt", "token" to secret))))
+        val redirect = KeyFlow.sentLine("prompt", Page(302, "/if/flow/x/?$secret", null))
+        assertEquals("sent: prompt status=302 body=no", redirect)
+        assertFalse(redirect.contains(secret))
+        assertEquals("sent: prompt status=none body=no", KeyFlow.sentLine("prompt", null))
+        assertEquals("sent: key status=200 body=yes component=other", KeyFlow.sentLine("key", Page(200, null, mapOf("component" to secret))))
+    }
 }

@@ -1110,7 +1110,8 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
     draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
     own_record, owner_record, not_found, you_are_their_approver, no_one_else_decides (nobody but the caller could ever
     decide it: no approver on record and no other HR person who did not shape who approves), history_off (the change
-    history of employees, users or departments is off, so who approves cannot be checked), no_employee (the caller's
+    history of employees, users, departments or that kind of request is off, so who approves or who changed it cannot
+    be checked), no_employee (the caller's
     user has no employee record: a day off or attendance request), link_untrusted (the caller's employee record was linked
     by someone other than the HR Head or the admin), leave_type_needed, shift_type_needed, dates_needed,
     dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,

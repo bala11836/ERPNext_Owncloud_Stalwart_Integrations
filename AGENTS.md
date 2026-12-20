@@ -179,7 +179,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (c1d8091 2026-12-16); do not edit. -->
+<!-- Generated from the owner's working agreements (0c5a52f 2026-12-20); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -256,6 +256,14 @@ the owner's private operations. A project's own rules above add what is specific
   where, and wait for "go". A "go" covers that list only. The owner, after an agent recorded
   a choice and opened a pull request on its own: "assume we're always in planning until i
   say 'go'".
+  - **Go means go** (owner, 18 December 2026: "go means go. anything else is not a go"). Only
+    the word "go" starts work. "Agreed", "ok", "yes", "fine", "as recommended", "add it to the
+    next update", a picked option or an answer to my question are not a go, however they read.
+    "Agreed, add it to the next update" means: record it on the next-build list and stop. No
+    helpers, branches, builds or test rounds start for it; everything on that list is built
+    together, in one build, when the owner says "go" for that build. The owner, after an agent
+    started building on "agreed, add it to next update": "hold your building. i didn't ask you
+    to build ... lets add all issues into one build".
 - **The "go" is for the strategy, not for each command** (owner, 25 November 2026). The
   owner approves the approach, the decisions and the scope before work starts. After the
   "go", carry out the agreed work, including the commands, connections and pushes it needs,
@@ -292,6 +300,32 @@ the owner's private operations. A project's own rules above add what is specific
     log or the support report.
   - A failure never leaves the screen in an unclear state: it says it did not work, that nothing
     was changed (or what was), and the one safe next step.
+- **Facts are looked up, proposals are labelled** (owner, 20 December 2026, in every project and every kind of
+  work: "i can't be reading your every line and see where you're getting each line"; "you can save tons of time if you
+  lookup facts before talking"). Every answer to the owner is sorted into two kinds, and the owner never has to tell
+  them apart:
+  - **Facts:** what exists, was built, tested, released or deployed, what a system runs, what a screen or menu shows,
+    what was decided, agreed or postponed, and why something happened (a cause shows its evidence or is called
+    "my guess, not checked"). I look each one up before I answer: in the code of the branch that
+    matters (main, or the branch the next build uses), the records (decision log, work lists, next-build lists,
+    release records, handovers) or the live system itself. Never from memory, never from what an earlier message of
+    mine said. What I could not check, I say is "not checked", and I do not fill the gap.
+  - **Proposals:** my ideas. Labelled "Proposal", built on top of the looked-up facts (an existing screen is copied
+    from its code, then each change is marked "(new)").
+  - **Earlier agreements are checked before any proposal.** I read the records of what the owner already agreed on
+    that subject. If my proposal changes any of it, I say so on its own line before the owner answers: "This changes
+    what you agreed on <date>: <old> -> <new>". A proposal that silently differs from an earlier agreement is a
+    mistake, even if the owner then says "go": the "go" covers what was shown, and the earlier agreement stands
+    until the owner changes it knowingly.
+  - **I never say "you agreed" or "you decided"** without the owner's recorded words and the date.
+  - **Each project keeps a map of where its facts live** (which file, branch, record or system answers which kind of
+    question), in its private records, read at session start, so a look-up is one step.
+  - A Claude Code hook (`claude/hooks/facts-first`) repeats this rule with every message the owner sends.
+- **A second check before what is hard to undo** (owner, 20 December 2026: "go, the cheaper version. make it
+  working-agreement rule"). Before a delete, a merge or a production change, a separate helper agent gets the facts
+  (not my conclusion) and is asked what I missed: what else depends on it, what it changes, what was not checked. Its
+  findings go into my question to the owner. Every report to the owner says what I checked and what I did not. At each
+  daily close the handover lists the day's mistakes and, for each, the check or tool that now catches it.
 - **Report honestly.** Say what was done, what was tested and what was not; own mistakes and
   correct earlier wrong statements in the records.
 - **Never print secret values.** Do not cat or print profiles, env files, secret JSON or
@@ -595,6 +629,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Cameras and recording | Frigate (trial on TrueNAS) | — |
 | Phone app | native Android (Kotlin, Jetpack Compose) | Expo and React Native (first version, being replaced) |
 | Team tasks and follow-up | our own module on Frappe and ERPNext: Assignment Rules, Auto Repeat, maintenance schedules (chosen 28 November 2026, being built) | Vikunja, Frappe Gameplan (considered, set aside for now) |
+| Personal finance (Flyp) | Sure, one instance inside each person's locked space (chosen 18 December 2026, being built) | Ghostfolio (alternative for investments); Firefly III and Actual (considered 16 December 2026, set aside) |
 | Face attendance | OpenCV with the SFace and YuNet models | MediaPipe, UniFace, Silent-Face-Anti-Spoofing (being evaluated) |
 | Computer certificates | smallstep step-ca (chosen, being set up) | — |
 | Thin clients (diskless) | Debian 13, cut down and built by us, with Chromium in the `cage` kiosk; started from a USB stick, or from a UEFI boot entry on an existing Windows PC, with no boot server (changed 7 December 2026) | Network boot with iPXE (built and tried out, then retired 7 December 2026: it needs a boot server on every branch network); Alpine Linux in diskless mode (the alternative); LTSP, ThinStation, Porteus Kiosk (considered and set aside) |

@@ -28,7 +28,7 @@
     },
     {
       "name": "Synapse",
-      "version": "1.166.0",
+      "version": "1.167.1",
       "repository": "https://github.com/element-hq/synapse"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "name": "Matrix Authentication Service",
-      "version": "1.30.0",
+      "version": "1.31.1",
       "repository": "https://github.com/element-hq/matrix-authentication-service"
     },
     {

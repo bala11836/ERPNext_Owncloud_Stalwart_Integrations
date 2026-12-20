@@ -1118,12 +1118,20 @@ def grub(run, case):
             ok = 'tc_route=desktop' in cl and 'tc_menu=1' not in cl and bool(no)
             screen = p.screen_check('started', [], [t['HEAD_STICK'], t['MAKESTICK']])[0] if sh else False
             run.result(case, tclib.judge(ok, screen), f'command line: {tclib.one_line(cl)[:160]}')
-        elif case in ('grub-space', 'grub-enter'):
-            if case == 'grub-space':
-                p.say(f"Space from the firmware line: {p.press_from_marker('spc', until=marker('menu_opens'))}")
-            else:
-                p.wait_screen('Started from', 90, 'grub')
-                p.keys('ret')
+        elif case == 'grub-enter':
+            # a shown wait (menu_wait=30): GRUB's lines are "Thin client" and "Windows"; Enter on "Thin client" starts
+            # the thin client without our menu (the 5-second screen, owner's texts of 20 December 2026; replaces
+            # P296's "Enter on a shown line opens our menu" for any wait)
+            shown = p.wait_screen(t['THIN'], 90, 'grub')
+            p.keys('ret')
+            k = p.wait(marker('kiosk'), 300)
+            menu_opened = p.console.find(marker('menu_opens'), p.mark)
+            run.result(case, PASS if shown and k and not menu_opened else FAIL,
+                       f"{'Thin client line read' if shown else 'no Thin client line in 90 s'}; "
+                       f"{'kiosk started' if k else 'no kiosk in 300 s'}; "
+                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'} (shots/{case}-grub.png)")
+        elif case == 'grub-space':
+            p.say(f"Space from the firmware line: {p.press_from_marker('spc', until=marker('menu_opens'))}")
             opened = p.wait(marker('menu_opens'), 240)
             ok = bool(opened) and p.wait_screen(t['HEAD_DISK'], 120, 'menu') and \
                 p.screen_check('menu', [t['HEAD_DISK'], t['THIN'], 'Windows', t['RESET_HERE'], t['MAKESTICK']],

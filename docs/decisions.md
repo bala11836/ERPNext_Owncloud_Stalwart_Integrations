@@ -12420,8 +12420,8 @@ check themselves in keep their existing workflows.
   2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
      whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Received**
      (made when missing), then the service is told.
-  3. **The texts** are the owner's table: "Saved to Drive › Received: <file>", "No one found. They need LocalSend open
-     on the same network.", "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+  3. **The texts** are the owner's table: "Saved to Drive › Received: <file>", "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
      file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
      send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
   4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on

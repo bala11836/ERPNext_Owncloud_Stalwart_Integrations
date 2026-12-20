@@ -450,7 +450,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Accepted, the file had a virus (added: "go, both into this build") | "This file had a virus and was not saved." | — |
 | Accepted, Drive could not save it | "Could not save the file. Nothing was saved." | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
-| No match | "No one found. They need LocalSend open on the same network." | — |
+| No match | "No one found with that name." (owner, 20 December 2026; replaces "No one found. They need LocalSend open on the same network.") | — |
 | Waiting | "Waiting for LS_<name> to accept…" | Cancel |
 | Sent | "Sent to LS_<name>." | — |
 | Declined | "LS_<name> declined the file." | — |
@@ -461,6 +461,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 - The box closes by itself 5 seconds after "Sent", "Declined" and "Too large"; Escape closes it at any step (a
   transfer still waiting is cancelled). The Accept / Decline question stays until it is answered or the sender's
   offer ends (60 seconds); one question at a time, oldest first.
+- A thin client is in the list only while someone is signed in on it (the thin client's design).
 - Names are always shown as "LS_<name>": a thin client already calls itself so; another device's own name gets
   "LS_" in front.
 - **The lookup:** every word typed must be part of the name (any case, accents ignored, "LS_" not needed); names that

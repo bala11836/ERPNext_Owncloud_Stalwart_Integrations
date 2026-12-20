@@ -8,7 +8,7 @@ The owner's table:
 | Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
 | Accepted | "Saved to Drive › Received: <file>" | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
-| No match | "No one found. They need LocalSend open on the same network." | — |
+| No match | "No one found with that name." | — |
 | Waiting | "Waiting for LS_<name> to accept…" | Cancel |
 | Sent | "Sent to LS_<name>." | — |
 | Declined | "LS_<name> declined the file." | — |
@@ -83,7 +83,7 @@ class Lookup(unittest.TestCase):
     def test_no_match_shows_the_agreed_text(self):
         self.assertEqual(self.names('zz'), [])
         view = model("m.sendView({step:'pick',matches:[]})")
-        self.assertEqual(view['text'], 'No one found. They need LocalSend open on the same network.')
+        self.assertEqual(view['text'], 'No one found with that name.')
         self.assertTrue(view['find'])
 
     def test_the_pick_carries_the_fingerprint(self):

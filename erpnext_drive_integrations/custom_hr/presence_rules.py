@@ -449,17 +449,22 @@ DECISION_KINDS = ('attendance', 'team_marks', 'leave', 'tasks', 'machinery_hours
 PAYMENTS = 'payments'
 OTHER = 'other'
 UNKNOWN = 'unknown'
+# A call that must always arrive with signal, with no setting at all (0 hours, fixed in code): linking a staff
+# record to its account decides who the person is for HR's requests (P311 after #391).
+SIGNAL_ONLY = 'signal_only'
 BY_DOCUMENT = 'by_document'  # a call that decides any document: the kind of that document (DOCUMENT_KINDS)
 
 
 def window_setting(kind):
-    """The setting that holds a kind's hours (not for UNKNOWN: `window_hours`)."""
+    """The setting that holds a kind's hours (not for UNKNOWN or SIGNAL_ONLY: `window_hours`)."""
     return 'decision_resend_hours' if kind == OTHER else 'decision_resend_hours_' + kind
 
 
 def window_hours(kind, read):
     """The hours a decision of `kind` may arrive late; `read(key)` gives a setting's value. UNKNOWN: the fewest of any
-    kind (payments' 0 by default: only with signal)."""
+    kind (payments' 0 by default: only with signal); SIGNAL_ONLY: always 0."""
+    if kind == SIGNAL_ONLY:
+        return 0
     if kind == UNKNOWN:
         return min(int(read(window_setting(k))) for k in DECISION_KINDS)
     return int(read(window_setting(kind)))
@@ -500,6 +505,12 @@ METHOD_KINDS = {
     'custom_hr.api.verify': 'team_marks',
     'custom_hr.api.face_queue_resolve': 'team_marks',
     'custom_hr.api.face_queue_reject': 'team_marks',
+    # HR's requests for another person (#391: Compensatory Leave Request, Attendance Request, Shift Assignment):
+    # attendance, and the fewer hours of the document's own kind when it has one (leave for a Compensatory Leave
+    # Request)
+    'custom_hr.api.hr_request_make': 'attendance',
+    'custom_hr.api.hr_request_decide': 'attendance',
+    'custom_hr.api.hr_request_cancel': 'attendance',
     # leave
     'custom_hr.api.hr_leave_apply': 'leave',
     'custom_hr.api.hr_leave_cancel': 'leave',
@@ -528,6 +539,7 @@ METHOD_KINDS = {
     'custom_hr.api.save_site': OTHER,
     'custom_hr.api.face_registration_decide': OTHER,
     'custom_hr.api.hr_employee_contact_save': OTHER,
+    'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
     'custom_hr.api.person_block': OTHER,
     'custom_hr.api.pn_join': OTHER,
     'custom_hr.api.presence_incident_decide': OTHER,
@@ -600,6 +612,7 @@ def decision_windows(values):
     before the fingerprint and keep a decision no longer than its kind allows. A call or document type the phone finds
     in neither table takes the fewest hours (UNKNOWN). The server decides again at arrival."""
     kinds = {kind: int(values[window_setting(kind)]) for kind in DECISION_KINDS + (OTHER,)}
+    kinds[SIGNAL_ONLY] = 0
     return {'hours': kinds, 'signal_seconds': int(values['decision_signature_seconds']), 'pay_kind': PAYMENTS,
             'methods': {PACKAGE + m: k for m, k in sorted(METHOD_KINDS.items())},
             'documents': dict(sorted(DOCUMENT_KINDS.items())), 'other': OTHER, 'by_document': BY_DOCUMENT,

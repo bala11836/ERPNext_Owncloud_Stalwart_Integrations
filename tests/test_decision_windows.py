@@ -108,7 +108,7 @@ class EveryCallHasAKind(unittest.TestCase):
         self.assertEqual(sorted(set(r.METHOD_KINDS) - found), [], 'METHOD_KINDS names a call that no longer signs')
 
     def test_every_kind_in_the_tables_is_a_kind(self):
-        allowed = set(r.DECISION_KINDS) | {r.OTHER, r.BY_DOCUMENT}
+        allowed = set(r.DECISION_KINDS) | {r.OTHER, r.BY_DOCUMENT, r.SIGNAL_ONLY}
         self.assertNotIn(r.UNKNOWN, set(r.METHOD_KINDS.values()) | set(r.DOCUMENT_KINDS.values()))
         self.assertLessEqual(set(r.METHOD_KINDS.values()), allowed)
         self.assertLessEqual(set(r.DOCUMENT_KINDS.values()), set(r.DECISION_KINDS))
@@ -125,6 +125,21 @@ class WhichKind(unittest.TestCase):
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.review', r.APPROVE), 'attendance')
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.hr_leave_apply', r.APPROVE, 'Employee'), 'leave')
         self.assertEqual(r.decision_kind(r.PACKAGE + 'custom_hr.api.person_block', r.APPROVE), r.OTHER)
+
+    def test_the_calls_of_hr_requests_and_the_relink_P311_after_391(self):
+        most = a.resolve({**{'decision_resend_hours_' + k: m for k, _, m, _ in a.DECISION_WINDOWS},
+                          'decision_resend_hours': 72}).get  # every setting at its most: the relink stays 0
+        relink = r.PACKAGE + 'custom_hr.api.hr_employee_relink'
+        self.assertEqual(r.decision_kind(relink, r.APPROVE), r.SIGNAL_ONLY)
+        self.assertEqual(r.decision_hours(relink, r.APPROVE, None, most), 0)
+        self.assertEqual(r.decision_hours(relink, r.APPROVE, 'Employee', most), 0)
+        read = a.resolve({'decision_resend_hours_attendance': 24, 'decision_resend_hours_leave': 6}).get
+        for call in ('make', 'decide', 'cancel'):
+            method = r.PACKAGE + 'custom_hr.api.hr_request_' + call
+            self.assertEqual(r.decision_kind(method, r.APPROVE), 'attendance')
+            self.assertEqual(r.decision_hours(method, r.APPROVE, 'Attendance Request', read), 24)
+            self.assertEqual(r.decision_hours(method, r.APPROVE, 'Shift Assignment', read), 24)
+            self.assertEqual(r.decision_hours(method, r.APPROVE, 'Compensatory Leave Request', read), 6, 'leave, fewer')
 
     def test_a_call_that_decides_any_document_takes_the_documents_kind(self):
         decide = r.PACKAGE + 'notifications.api.approval_decide'
@@ -358,7 +373,8 @@ class TheStartAnswer(unittest.TestCase):
         self.assertEqual(out['hours']['payments'], 2)
         self.assertEqual(out['hours']['purchases'], 4)
         self.assertEqual(out['hours'][r.OTHER], 24)
-        self.assertEqual(set(out['hours']), set(r.DECISION_KINDS) | {r.OTHER})
+        self.assertEqual(set(out['hours']), set(r.DECISION_KINDS) | {r.OTHER, r.SIGNAL_ONLY})
+        self.assertEqual(out['hours'][r.SIGNAL_ONLY], 0)
         self.assertEqual(out['signal_seconds'], 120)
         self.assertEqual(out['pay_kind'], 'payments')
         self.assertEqual(out['methods'][r.PACKAGE + 'custom_hr.api.verify'], 'team_marks')

@@ -12599,7 +12599,12 @@ check themselves in keep their existing workflows.
   - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
     hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
     nothing (the strictest); a document whose approval may pay at once (`may_pay`: a Purchase Invoice paid at once)
-    takes the fewest hours on the phone, since the page cannot tell.
+    takes the fewest hours on the phone, since the page cannot tell;
+  - the four signed calls of #391 (merged into P311 on 21 December 2026): `hr_employee_relink` (who a staff record
+    belongs to, for HR's requests) is `signal_only`: 0 hours, fixed in code, no setting (`hours` carries
+    `signal_only: 0`); `hr_request_make`, `hr_request_decide` and `hr_request_cancel` (a Compensatory Leave Request,
+    an Attendance Request or a Shift Assignment for another person) are `attendance`, with the fewer hours of the
+    document's own kind when it has one (`leave` for a Compensatory Leave Request).
 - **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
   payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
   `decision_resend_hours`.

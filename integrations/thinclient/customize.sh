@@ -123,7 +123,7 @@ in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
 # P309: the smart-card service for signature tokens, started when a program asks (its socket)
 in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
-in_root systemctl enable thinclient-start-key.service   # P312: a stick's "Press Space for the start menu"
+in_root systemctl enable thinclient-start-key.service   # P313: a stick's "Press Space for the start menu"
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

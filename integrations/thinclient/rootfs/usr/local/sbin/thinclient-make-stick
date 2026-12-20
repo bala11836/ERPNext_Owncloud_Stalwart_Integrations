@@ -560,7 +560,7 @@ def efi_files(info, case='stick'):
     """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick. case (P296): 'disk' for
     a PC's own disk (thinclient-erase-install, or this program on a fixed disk), so its very first start's boot screen
     already reads as the PC's own (the running system wrote it only at its first good start before, found on the
-    virtual PC, 19 December 2026); since P312 (owner, 20 December 2026) that is the whole list ("Thin client", "Reset
+    virtual PC, 19 December 2026); since P313 (owner, 20 December 2026) that is the whole list ("Thin client", "Reset
     this thin client", "Make a new stick") for the admin's wait."""
     boot, version = info['boot'], info['version']
     out = {
@@ -572,7 +572,7 @@ def efi_files(info, case='stick'):
         'EFI/thinclient/boot/current/menu.cfg': boot['menu.cfg'],
         'EFI/thinclient/boot/current/version': boot['version'],
         'EFI/thinclient/boot/current/SHA256SUMS': boot['SHA256SUMS'],
-        # P312: a PC's own disk shows its whole list for the admin's wait from its first start; a stick stays hidden
+        # P313: a PC's own disk shows its whole list for the admin's wait from its first start; a stick stays hidden
         tcsdboot.LOADER_CONF: (tcsdboot.loader_conf(ts.menu_settings()['seconds']) if case == 'disk'
                                else tcsdboot.loader_conf(0, menu=False)).encode(),
     }

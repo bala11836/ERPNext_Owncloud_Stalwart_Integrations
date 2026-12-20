@@ -191,7 +191,7 @@ class SystemdBootMenu(unittest.TestCase):
             self.assertEqual(sorted(entries), ['tc-z1-good-A'])
 
     def test_the_pcs_own_disk_shows_the_whole_list(self):
-        # P312 (owner, 20 December 2026: "go, add it to this build"); replaces P296's one line for the PC's own disk.
+        # P313 (owner, 20 December 2026: "go, add it to this build"); replaces P296's one line for the PC's own disk.
         # The other systems' lines come from other_entries (the EFI partition), between these.
         entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk', shorts={'A': 'v1.13'})
         self.assertEqual(self.titles(entries), ['Thin client (v1.13)', 'Reset this thin client', 'Make a new stick'])
@@ -205,7 +205,7 @@ class SystemdBootMenu(unittest.TestCase):
             self.assertIn('\ntitle Started from: USB stick\n', entries[name][1], name)
         self.assertIn('version v2', entries['tc-z2-trial-B'][1], 'systemd-boot tells the two apart by version')
         boot = SD.desktop_entries({'slot': 'A', 'boot_trial': '1'}, {}, SD.BOOT_NAME, 'ABCD-1234', {'A': 'v1'})
-        self.assertIn('\ntitle Thin client\n', boot['tc-z3-boot-A'][1], 'P312: the list\'s words')
+        self.assertIn('\ntitle Thin client\n', boot['tc-z3-boot-A'][1], 'P313: the list\'s words')
         self.assertNotIn('version v1', boot['tc-z3-boot-A'][1], 'the good line beside it shows its version')
 
     def test_no_tool_line_and_no_old_words_are_left(self):
@@ -213,7 +213,7 @@ class SystemdBootMenu(unittest.TestCase):
         for old in ('Erase this PC', 'Install on this PC', 'Make a new stick', 'Reset this', 'Remove', 'Check PC',
                     'tc_mode='):
             self.assertNotIn(old, text)
-        # P312: the PC's own disk has "Reset this thin client" and "Make a new stick" again, nothing else of the old
+        # P313: the PC's own disk has "Reset this thin client" and "Make a new stick" again, nothing else of the old
         text = ''.join(t for _, t in SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234').values())
         text += ''.join(t for _, t in SD.stick_entries({'slot': 'A'}, {}, 'x', case='disk').values())
         for old in ('Erase this PC', 'Install on this PC', 'Remove', 'Check PC', 'Thin client menu', 'tc_menu=',
@@ -279,7 +279,7 @@ class RunningSystem(unittest.TestCase):
             self.assertEqual(state.get('tc_case'), 'disk')
             _slots, entries, _ = mod.sd_wanted(state, 'stick', wait=5)
             conf = mod.sd_conf(state, 'stick', {})
-        # P312: the PC's own disk with the thin client only shows the whole list for the admin's wait
+        # P313: the PC's own disk with the thin client only shows the whole list for the admin's wait
         self.assertEqual(sorted(entries), ['tc-m0-makestick', 'tc-m1-reset', 'tc-z1-good-A'])
         self.assertIn('\ntitle Thin client', entries['tc-z1-good-A'][1])
         self.assertIn(' tc_list=1 tc_wait=5', entries['tc-z1-good-A'][1])

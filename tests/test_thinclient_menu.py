@@ -741,9 +741,9 @@ class TheWiring(unittest.TestCase):
         self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', build, 'the folder is still made')
         lib = (LIB / 'tcsdboot.py').read_text(encoding='utf-8')
         main = lib[lib.index('def main(argv):'):]
-        # P312 (owner, 20 December 2026): the PC's own list shows "Windows" from the first start, so the bundle carries
+        # P313 (owner, 20 December 2026): the PC's own list shows "Windows" from the first start, so the bundle carries
         # Windows' own line again (replaces the 19 December "no Windows line in a new bundle")
-        self.assertIn('windows_entry()', main, 'Windows\' line in a new bundle (P312)')
+        self.assertIn('windows_entry()', main, 'Windows\' line in a new bundle (P313)')
 
     def test_the_desktops_grub_menu_has_the_one_line_and_its_other_systems(self):
         cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
@@ -757,7 +757,7 @@ class TheWiring(unittest.TestCase):
         self.assertIn('menuentry "Windows" --id tc-other', code, 'the admin\'s "other" default still needs it')
 
     def test_the_bios_menu_a_stick_starts_at_once_the_pcs_disk_lists_all(self):
-        # P312 (owner, 20 December 2026): a stick's GRUB shows no screen (the thin client's own "Press Space for the
+        # P313 (owner, 20 December 2026): a stick's GRUB shows no screen (the thin client's own "Press Space for the
         # start menu", tc_keywait=); the PC's own disk on an old BIOS PC shows the whole list (no Space submenu, no
         # tc_menu=1 any more). Replaces P296's one line.
         cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
@@ -787,7 +787,7 @@ class TheWiring(unittest.TestCase):
         self.assertEqual(code[:2], ['set timeout_style=hidden', 'set timeout=1'], 'hidden, the thin client after 1 s')
         waits = [line for line in code if line.startswith('set timeout')]
         self.assertEqual(waits, ['set timeout_style=hidden', 'set timeout=1', 'set timeout=0'],
-                         'P312: a stick\'s 0 (no screen); the PC\'s own disk sets its list\'s wait from menu_wait')
+                         'P313: a stick\'s 0 (no screen); the PC\'s own disk sets its list\'s wait from menu_wait')
         self.assertNotIn('countdown', '\n'.join(code))
         build = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
         early = build[build.index("cat > \"$work/early.cfg\" <<'EARLY'"):build.index('\nEARLY\n')]
@@ -837,7 +837,7 @@ class TheGenerator(unittest.TestCase):
                          'how=menu-line\n')
 
     def test_a_line_of_the_pcs_own_list_never_opens_it(self):
-        # P312 (owner, 20 December 2026): the PC's own disk shows the whole list (the tools are its lines); its thin
+        # P313 (owner, 20 December 2026): the PC's own disk shows the whole list (the tools are its lines); its thin
         # client lines carry tc_list=1, whether the list timed out, was chosen on, or was opened by Space (a wait of 0)
         for line in ('boot=live tc_slot=A tc_loader=sdboot tc_list=1 tc_wait=5',
                      'boot=live tc_slot=A tc_loader=sdboot tc_list=1'):

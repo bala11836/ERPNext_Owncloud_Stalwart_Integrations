@@ -12,7 +12,7 @@
 # linux/ and SHA256SUMS. No key and no secret: the first join of each desktop is approved by an administrator with the
 # code it shows (approve-thinclient.sh).
 # --menu-seconds: how long the menu waits before the thin client starts (0 to 30) when the signed settings do not say
-# (boot_menu.seconds); every other system the PC has gets a line in the menu. P312 (owner, 20 December 2026): 5, the
+# (boot_menu.seconds); every other system the PC has gets a line in the menu. P313 (owner, 20 December 2026): 5, the
 # default (as the signed setting's), so the PC's list shows from its first start; 0 keeps it hidden until Space.
 # Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (stick_in_container.sh runs it, through
 # build_stick.sh, in a pinned Debian container).
@@ -55,7 +55,7 @@ sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_nam
 grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
 # P223: systemd-boot's menu for the desktop: efi/loader.conf (to the EFI partition's \loader\) and efi/entries/ (to
 # TC_DATA's \loader\entries\, systemd-boot's XBOOTLDR partition); the installers put in this PC's TC_DATA ID.
-# P249: efi/esp-entries/ (lines for the EFI partition's \loader\entries\): since P312 Windows' own line again
+# P249: efi/esp-entries/ (lines for the EFI partition's \loader\entries\): since P313 Windows' own line again
 # (tc-ow-windows; systemd-boot leaves it out where Windows is not there), so the first start's list shows "Windows".
 printf '%s\n' "$cmdline" > "$dest/efi/cmdline"
 TC_MENU_SECONDS=$seconds python3 "$here/rootfs/usr/local/lib/thinclient/tcsdboot.py" desktop "$dest/efi/sd" "$version" "$boot_name" "$dest/efi/cmdline"

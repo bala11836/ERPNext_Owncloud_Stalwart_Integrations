@@ -100,7 +100,7 @@ class Menu(unittest.TestCase):
         self.assertIn('linux /live-b/vmlinuz', text)
         self.assertIn('toram panic=10 live-media=/dev/disk/by-uuid/1A2B-3C4D live-media-path=/live-b tc_route=desktop '
                       'tc_slot=B tc_data=1A2B-3C4D tc_boot=current tc_loader=sdboot', text)
-        # P312: the tools are lines of the PC's own list again, "Reset this thin client" and "Make a new stick"
+        # P313: the tools are lines of the PC's own list again, "Reset this thin client" and "Make a new stick"
         self.assertEqual(sorted(entries), ['tc-m0-makestick', 'tc-m1-reset', 'tc-z1-good-A', 'tc-z2-trial-B'])
         self.assertIn(' tc_list=1', text)
 
@@ -112,12 +112,12 @@ class Menu(unittest.TestCase):
         self.assertIn('\ntitle Thin client (v1.11)\n', entries['tc-z1-good-A'][1])
         self.assertIn('\ntitle Thin client (v1.12 test)\n', entries['tc-z2-trial-B'][1])
         self.assertIn('\ntitle Thin client\n', SD.desktop_entries(state, {}, 'x', 'u', {}, wait=5)['tc-z1-good-A'][1])
-        # P312: the same words with a wait of 0 (Space shows the same list)
+        # P313: the same words with a wait of 0 (Space shows the same list)
         hidden = SD.desktop_entries(state, {}, 'x', 'u', {}, wait=0, shorts={'A': 'v1.11'})
         self.assertIn('\ntitle Thin client (v1.11)\n', hidden['tc-z1-good-A'][1])
 
     def test_the_pcs_own_list_has_the_tools_in_the_agreed_order(self):
-        # P312 (owner, 20 December 2026: "go, add it to this build"): Thin client (v1.N), Windows, Linux, Reset this thin
+        # P313 (owner, 20 December 2026: "go, add it to this build"): Thin client (v1.N), Windows, Linux, Reset this thin
         # client, Make a new stick; no "Thin client menu" (tc-n-menu) any more
         import fnmatch
         state = {'slot': 'B'}
@@ -150,7 +150,7 @@ class Menu(unittest.TestCase):
         self.assertEqual(SD.base_cmdline('boot=live tc_list=1 quiet'), 'boot=live quiet')
 
     def test_the_stick_layout_on_the_pcs_disk_has_the_same_list(self):
-        # P312: the PC's own disk with the thin client only; a stick keeps P296's one line
+        # P313: the PC's own disk with the thin client only; a stick keeps P296's one line
         state = {'slot': 'A', 'trial': 'B'}
         entries = SD.stick_entries(state, {'A': 'boot=live', 'B': 'boot=live'}, 'x', {'A': 'b-1', 'B': 'b-2'},
                                    case='disk', wait=5, shorts={'A': 'v1.12', 'B': 'v1.13'})
@@ -272,11 +272,11 @@ class Counting(unittest.TestCase):
         out = self.folder / 'efi'
         self.assertEqual(SD.main(['tcsdboot.py', 'stick', str(out), 'v9', 'Unformat', str(line)]), 0)
         self.assertEqual(sorted(os.listdir(out / 'loader/entries')),
-                         ['tc-z1-good-A.conf'], 'a stick: P296\'s one line (P312 does not change sticks)')
-        self.assertIn('timeout menu-disabled', (out / 'loader/loader.conf').read_text(encoding='utf-8'), 'P312')
+                         ['tc-z1-good-A.conf'], 'a stick: P296\'s one line (P313 does not change sticks)')
+        self.assertIn('timeout menu-disabled', (out / 'loader/loader.conf').read_text(encoding='utf-8'), 'P313')
         self.assertEqual(SD.main(['tcsdboot.py', 'desktop', str(out / 'd0'), 'v9', 'Unformat', str(line)]), 0)
         self.assertIn('\ntimeout 0\n', (out / 'd0/loader/loader.conf').read_text(encoding='utf-8'), 'no TC_MENU_SECONDS')
-        # P312: the list shows "Windows" from the very first start: the bundle carries Windows' own line for the EFI
+        # P313: the list shows "Windows" from the very first start: the bundle carries Windows' own line for the EFI
         # partition (systemd-boot leaves it out where Windows is not there); the tools are on TC_DATA's list
         self.assertEqual(os.listdir(out / 'd0/esp-entries'), ['tc-ow-windows.conf'])
         self.assertEqual((out / 'd0/esp-entries/tc-ow-windows.conf').read_text(encoding='utf-8'), SD.windows_entry())
@@ -322,7 +322,7 @@ class StickMove(unittest.TestCase):
         # P265: the stick's "Remove the thin client from this PC" line follows the PC's firmware entries; never this
         # machine's own in a test.
         installed = lambda: True  # noqa: E731
-        # P312: a stick (on a build machine the disk check would see this machine's fixed disk: the PC's own list)
+        # P313: a stick (on a build machine the disk check would see this machine's fixed disk: the PC's own list)
         case = lambda: 'stick'  # noqa: E731
         for name, fake in (('mounted', mounted), ('boot_esp', boot_esp), ('installed_here', installed),
                            ('boot_case', case)):

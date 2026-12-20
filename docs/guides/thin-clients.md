@@ -2717,7 +2717,7 @@ Tests: `tests/test_thinclient_journal.py`.
 
 ### 15.2 The start menu (P296)
 
-**Replaced in part (P312, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
+**Replaced in part (P313, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
 GRUB's on a stick, are gone; see section 18.12.7. The menu's lines below are unchanged.
 
 Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
@@ -3333,7 +3333,7 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
 
 ### 18.8 The 5-second start screen next to another system
 
-**Replaced in part (P312, 20 December 2026):** the list now shows on every PC's own disk, with or without another
+**Replaced in part (P313, 20 December 2026):** the list now shows on every PC's own disk, with or without another
 system, and holds "Reset this thin client" and "Make a new stick"; see section 18.12.7.
 
 - **Workflow:** a PC with the thin client next to Windows or Linux shows systemd-boot's screen for 5 seconds at every
@@ -3519,7 +3519,7 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
 
 #### 18.12.4 "Thin client menu" on the 5-second screen next to another system
 
-**Replaced (P312, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
+**Replaced (P313, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
 
 - **Workflow:** on a PC with the thin client next to Windows or Linux, systemd-boot's screen shown for the wait (section
   18.8) now has three kinds of line: "Thin client" (the default, as before), "Windows" or "Linux", and last "Thin
@@ -3594,7 +3594,7 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
   (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
 
-#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P312)
+#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P313)
 
 Owner, 20 December 2026: "go, add it to this build" (the PC's own disk) and "go with B, add it to this build" (sticks).
 **Replaces**, for the PC's own disk, P296's one line on systemd-boot's screen ("Started from: this PC (installed thin

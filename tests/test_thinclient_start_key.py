@@ -1,4 +1,4 @@
-"""A stick's start screen, "Starting the thin client… Press Space for the start menu" (P312; owner, 20 December 2026:
+"""A stick's start screen, "Starting the thin client… Press Space for the start menu" (P313; owner, 20 December 2026:
 "go with B, add it to this build"): thinclient-start-key, its unit, and the stick's start lines that carry its wait.
 
 Written with AI assistance (Claude Code).

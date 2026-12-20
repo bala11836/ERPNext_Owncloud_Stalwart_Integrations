@@ -126,7 +126,7 @@ enum class SignInFailure(val sentence: String) {
     /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
     TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect to the internet. The app tries again by itself."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -266,8 +266,12 @@ sealed interface Door {
 
     data class Update(val have: String, val need: String) : Door
 
-    /** Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's time limit). */
-    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false) : Door
+    /**
+     * Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's
+     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): past the offline hours, no answer, or a
+     * server failure (5xx); any other stuck start keeps Recovery's pace.
+     */
+    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false, val quick: Boolean = false) : Door
 }
 
 object SignIn {

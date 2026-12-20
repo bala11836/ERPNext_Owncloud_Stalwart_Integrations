@@ -152,11 +152,12 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         return
     }
     val openHelp = { help = true }
-    // b133: the seconds at the gate, counted while it is on screen (the count survives the switch between Working and Stuck).
+    // b133: the seconds at the gate, counted while it is on screen (the count survives the switch between Working and Stuck,
+    // and, P308, a turn of the phone); it starts again from nothing only when the gate is over.
     val gate = facts.gate
-    var waitedMs by remember { mutableLongStateOf(0L) }
+    var waitedMs by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(gate != null) {
-        waitedMs = 0L
+        if (gate == null) waitedMs = 0L
         while (gate != null) {
             delay(1_000L)
             waitedMs += 1_000L

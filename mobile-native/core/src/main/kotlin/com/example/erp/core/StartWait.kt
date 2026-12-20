@@ -26,7 +26,13 @@ package com.example.erp.core
  * | SW6  | an answer at any try: In, Out, Update, or Stuck without  | the gate is over: no wait, the count starts again at the     |
  * |      | retry (the person or the admin acts)                     | next gate                                                    |
  * | SW7  | a try is running (Busy)                                  | no wait is set (the try's own time limit ends it: CallLimits)|
- * | SW8  | Stuck with retry                                         | plans the next try (SW5); nothing else plans one             |
+ * | SW8  | Stuck with retry and `quick` (past the offline hours, no | plans the next try (SW5); nothing else plans one             |
+ * |      | answer, a 5xx)                                           |                                                              |
+ * | SW9  | Stuck with retry, not `quick` (unreadable start, a       | counts the try, plans none: Recovery's passes keep their     |
+ * |      | gateway's 403, a refused safe connection)                | pace (5 s, 15 s, 60 s, then every 5 minutes)                 |
+ * | SW10 | the screen: one try counted per door change; planned only| [StartTimer]                                                 |
+ * |      | while in front; leaving the front or any answer cancels; |                                                              |
+ * |      | a due try runs only while the app is unlocked            |                                                              |
  */
 class StartWait(private val spread: Spread = Spread.NONE) {
     /** How many tries failed since the gate was entered. */
@@ -35,7 +41,10 @@ class StartWait(private val spread: Spread = Spread.NONE) {
 
     /** SW5 to SW8: the wait before the next automatic try after the door moved to [door], or null when none is due. */
     fun next(door: Door): Long? = when {
-        door is Door.Stuck && door.retry -> spread.wait(WAITS_MS[minOf(failed++, WAITS_MS.size - 1)], LOW, HIGH)
+        door is Door.Stuck && door.retry -> {
+            val tried = failed++
+            if (door.quick) spread.wait(WAITS_MS[minOf(tried, WAITS_MS.size - 1)], LOW, HIGH) else null
+        }
         door is Door.Busy -> null
         else -> { failed = 0; null }
     }
@@ -59,4 +68,37 @@ class StartWait(private val spread: Spread = Spread.NONE) {
         const val HIGH = 1.2
         const val NO_SIGNAL = "No signal. It tries again by itself as soon as the phone is connected."
     }
+}
+
+/**
+ * SW10 (P308): the screen's one planned try, kept apart from Android so it is tested here. [post] plans the try after a
+ * wait (replacing any planned one), [cancel] drops it, [open] says whether the app is unlocked.
+ */
+class StartTimer(private val wait: StartWait, private val post: (Long) -> Unit, private val cancel: () -> Unit, private val open: () -> Boolean) {
+    private var last: Door? = null
+    private var inFront = false
+
+    /** The door that caused a change; the same door told twice counts one try. */
+    fun moved(door: Door) {
+        if (door === last) return
+        last = door
+        cancel()
+        val ms = wait.next(door) ?: return
+        if (inFront) post(ms)
+    }
+
+    /** The screen came to the front: a quick stuck start left from before is tried at once. */
+    fun front() {
+        inFront = true
+        if ((last as? Door.Stuck)?.let { it.retry && it.quick } == true) post(0)
+    }
+
+    /** The screen left the front: nothing stays planned. */
+    fun stop() {
+        inFront = false
+        cancel()
+    }
+
+    /** A planned try is due: it runs on [door] only while the app is unlocked and the start is still stuck. */
+    fun due(door: Door): Boolean = open() && (door as? Door.Stuck)?.retry == true
 }

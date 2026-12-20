@@ -790,11 +790,14 @@ class Account(
             else -> {
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
-                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION))
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = true))
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION))
+                // P308: StartWait's quick tries only for no answer or a server failure (5xx); a gateway's 403, a refused
+                // safe connection and a paused app keep Recovery's pace.
+                val quick = !result.unsafe && !result.paused && (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION, quick = quick))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,

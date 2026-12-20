@@ -54,6 +54,7 @@ import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
+import com.example.erp.core.StartTimer
 import com.example.erp.core.StartWait
 import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
@@ -318,22 +319,21 @@ class MainActivity : FragmentActivity() {
     private val starting by lazy { OneAtATime(::work) }
 
     /**
-     * b133 (core `StartWait`): the gate after a long time closed. A stuck start (no answer, a server failure) is tried
-     * again by itself after 2, 4, 8, 15, 30 s, then every 30 s while this screen is in front; the Welcome screen reads
-     * the count and the line. The recovery passes ([onPass]) and "Try again" still try too; [starting] keeps it to one.
+     * b133 (core `StartWait`): the gate after a long time closed. A quick stuck start (past the offline hours, no answer,
+     * a 5xx) is tried again by itself after 2, 4, 8, 15, 30 s, then every 30 s while this screen is in front; the Welcome
+     * screen reads the count and the line. The recovery passes ([onPass]) and "Try again" still try too; [starting]
+     * keeps it to one. What is planned, cancelled and run is decided in core `StartTimer` (SW10).
      */
     private val startWait = StartWait(Spread.SHARED)
     private var startWaitFailed by mutableIntStateOf(0)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val startAgain = Runnable { if (Session.isOpen && (account.door as? Door.Stuck)?.retry == true) starting { account.retry() } }
-    private var inFront = false
+    private val startAgain: Runnable = Runnable { if (startTimer.due(account.door)) starting { account.retry() } }
+    private val startTimer = StartTimer(startWait, { mainHandler.postDelayed(startAgain, it) }, { mainHandler.removeCallbacks(startAgain) }, { Session.isOpen })
 
-    /** The door moved: core `StartWait` says whether a try is planned and after how long; the gate is over on any answer. On the main thread. */
+    /** The door that caused a change moved the gate: on the main thread. */
     private fun planStartAgain(door: Door) {
-        val wait = startWait.next(door)
+        startTimer.moved(door)
         startWaitFailed = startWait.failed
-        mainHandler.removeCallbacks(startAgain)
-        if (wait != null && inFront) mainHandler.postDelayed(startAgain, wait)
     }
 
     /** The last start answer the outbox saw (OB10). */
@@ -341,10 +341,12 @@ class MainActivity : FragmentActivity() {
 
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
+        // P308: the door that caused this change, so two changes read late never count one try twice.
+        val changed = account.door
         runOnUiThread {
             door = account.door
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
-            planStartAgain(door)
+            planStartAgain(changed)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             // OB10 (b56): a new start answer sends what was refused without a lasting code again, once.
@@ -684,9 +686,8 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
-        // b133: a stuck start left from before is tried again now that the screen is in front.
-        inFront = true
-        if ((door as? Door.Stuck)?.retry == true) mainHandler.post(startAgain)
+        // b133: a quick stuck start left from before is tried again now that the screen is in front (StartTimer).
+        startTimer.front()
         outbox.sendIn = sendInHook
         // b90 (Opus): a kept hand mark counts for K15 when the outbox has it saved, whichever screen is open.
         outbox.saved = phoneHandMarks(applicationContext)
@@ -724,8 +725,7 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inAppMail === inAppMail) AlertCenter.inAppMail = null
         line = null
         watch.stop()
-        inFront = false
-        mainHandler.removeCallbacks(startAgain)
+        startTimer.stop()
         Recover.unlisten(onPass)
         Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
@@ -751,6 +751,7 @@ class MainActivity : FragmentActivity() {
         PrivateLink.signedIn = { account.signedIn }
         companyNetwork = PrivateLink.shown()
         door = account.door
+        planStartAgain(door) // P308: a stuck start from before this screen is tried at its front (StartTimer)
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         AlertCenter.sendWake = sendWake
         val settings = getSharedPreferences("display", Context.MODE_PRIVATE)

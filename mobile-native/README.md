@@ -75,6 +75,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     "Try again" stays as an extra, never the only way. A try the server answered (try later, unreadable) gets the
     neutral "Trying again by itself… 23 s"; only a try without any answer says "No answer from the company system yet".
     Unchanged: "Open" on a ringing approval leads into MainActivity's gate, so it shows the same screen and line.
+    P308 review: the quick tries only past the offline hours, for no answer or a 5xx (`Door.Stuck.quick`); an unreadable
+    start, a gateway's 403 or a refused safe connection keep Recovery's pace. The screen's timer is core `StartTimer`
+    (one try counted per door change, planned only in front, nothing runs while locked).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

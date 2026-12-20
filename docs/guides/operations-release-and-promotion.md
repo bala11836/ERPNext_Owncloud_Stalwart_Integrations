@@ -19,7 +19,8 @@ tested.
 2. **The pull request template** (`.github/pull_request_template.md`) with its "tested commit and result" line and the
    "Promotion plan" section.
 3. **"Offline checks"** (`.github/workflows/check.yml`) on every push and pull request: the client-identity check, the
-   outside-work check, the repository checks and the unit tests.
+   outside-work check, the repository checks and the unit tests. The phone app's build (`native-app`) runs once per
+   push and only when an app file changed (P312).
 4. **`deployment/promotion-map.json`** covering every tracked file (a test fails when a file matches no rule).
 5. **The drift check on production:** a read-only clone of `main`, its settings from
    `deployment/drift-check.example.json`, the nightly timer, reporting to the alert inbox (`docs/production-moves.md`).

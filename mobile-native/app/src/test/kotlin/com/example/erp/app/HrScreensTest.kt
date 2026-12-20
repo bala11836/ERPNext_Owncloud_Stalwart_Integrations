@@ -187,6 +187,20 @@ class HrScreensTest {
     }
 
     @Test
+    fun aNewRangeLeavesTheHalfDayAloneAndItsSentenceSpeaks() {
+        show()
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        compose.pickDays(today, today, today.plusDays(1))
+        tap("Half day")
+        absent("Choose which day is the half day.")
+        // The half day stays where it was (the first day), now outside the leave: never moved without a word.
+        compose.pickDays(today, today.plusDays(2), today.plusDays(3))
+        shown("Choose which day is the half day. It must be one of the leave days.")
+        absent("Send with your fingerprint")
+    }
+
+    @Test
     fun aRefusalByTheServerSaysItsSentenceAndNothingShowsAsSent() {
         show()
         tap("Ask for leave")

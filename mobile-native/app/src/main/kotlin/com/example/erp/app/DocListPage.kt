@@ -330,8 +330,8 @@ private fun HrJobPage(
                 val to = form.to ?: today
                 // P314: HR also records leave that has already started, so no day is blocked here.
                 DaysPick(from, to, today, DayWords.dueChips(today).take(2), { true }, null, emptyList(), { a, b ->
-                    form = form.copy(from = a, to = b, halfDayDate = form.halfDayDate?.takeIf { !it.isBefore(a) && !it.isAfter(b) } ?: if (form.halfDay) a else null)
-                })
+                    form = form.copy(from = a, to = b)
+                }, "First day" to "Last day")
                 SwitchRow("Half day", "One of the days is half a day.", form.halfDay, { form = form.copy(halfDay = it, halfDayDate = if (it) from else null) })
                 if (form.halfDay && from != to) HalfDayPick(from, to, form.halfDayDate ?: from, today, { form = form.copy(halfDayDate = it) })
                 ReasonField(form.reason, { form = form.copy(reason = it.take(MyHr.MAX_REASON)) }, "The leave's reason (optional)")
@@ -385,7 +385,7 @@ private fun HrJobPage(
                 }
                 val from = form.from ?: today
                 val to = form.to ?: today
-                DaysPick(from, to, today, emptyList(), { true }, null, emptyList(), { a, b -> form = form.copy(from = a, to = b) }, line = DayWords.period(from, to, today))
+                DaysPick(from, to, today, emptyList(), { true }, null, emptyList(), { a, b -> form = form.copy(from = a, to = b) }, "Period from" to "Period to")
                 Field("Days to give (whole or half days)", form.days, { form = form.copy(days = it.take(6)) })
                 Text("The company system checks the kind's own limits and any days already given for this period.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 HrReason(reason) { reason = it }

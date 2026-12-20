@@ -100,20 +100,23 @@ internal fun DayPick(
 }
 
 /**
- * A range (D2): the chips (CH7), "Pick a day", and the range line ([line], default DT7) with the leave days count of
- * [countFor] (LC), which the calendar's summary shows too.
+ * A range (D2): the chips (CH7), "Pick a day", and our two existing labels ([labels], e.g. "First day" / "Last day"),
+ * each with its weekday + date, then the leave days count of [countFor] (LC), which the calendar's summary shows too.
  */
 @Composable
 internal fun DaysPick(
     from: LocalDate, to: LocalDate, today: LocalDate, chips: List<Pair<String, LocalDate>>, allowed: (LocalDate) -> Boolean, blockedWhy: String?,
-    notes: List<DayNote>, onPick: (LocalDate, LocalDate) -> Unit, line: String = DayWords.range(from, to, today), countFor: ((LocalDate, LocalDate) -> String?)? = null,
+    notes: List<DayNote>, onPick: (LocalDate, LocalDate) -> Unit, labels: Pair<String, String>, countFor: ((LocalDate, LocalDate) -> String?)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((words, chip) in chips) ChoiceChip(words, from == chip && to == chip, { onPick(chip, chip) })
         ChoiceChip(DayWords.PICK_A_DAY, chips.none { from == it.second && to == it.second }, { open = true }, icon = R.drawable.ic_calendar_grid)
     }
-    Text(line, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+    for ((label, day) in listOf(labels.first to from, labels.second to to)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        Text(DayWords.dayLine(day, today), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+    }
     countFor?.invoke(from, to)?.let { Status(StatusKind.INFO, it, style = MaterialTheme.typography.bodyMedium) }
     if (open) CalendarSheet(DayWords.PICK_A_DAY, true, from, to, today, allowed, blockedWhy, notes, countFor, { a, b -> open = false; onPick(a, b) }, { open = false })
 }

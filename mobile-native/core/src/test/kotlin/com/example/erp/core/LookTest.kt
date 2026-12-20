@@ -26,6 +26,9 @@ class PaletteTest {
             val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
             assertTrue("${look.name}: a chosen day's number", Contrast.ratio(look.onAccent, look.accent) >= strong)
             assertTrue("${look.name}: a chosen day on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
+            assertTrue("${look.name}: accent words (Today, the month title) on the card", Contrast.ratio(look.accent, look.surface) >= strong)
+            assertTrue("${look.name}: accent words in the summary block", Contrast.ratio(look.accent, look.soft) >= strong)
+            assertTrue("${look.name}: muted words in the summary block", Contrast.ratio(look.muted, look.soft) >= strong)
             assertTrue("${look.name}: today's ring on the card", Contrast.ratio(look.accent, look.surface) >= 3.0)
             assertTrue("${look.name}: today's ring inside a range", Contrast.ratio(look.accent, look.soft) >= 3.0)
             assertTrue("${look.name}: a day inside a range", Contrast.ratio(look.text, look.soft) >= strong)

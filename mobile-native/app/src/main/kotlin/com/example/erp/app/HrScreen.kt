@@ -368,7 +368,7 @@ internal fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
         facts.requests.orEmpty().filter { it.employee == facts.me && (it.state == LeaveState.OPEN || it.state == LeaveState.APPROVED) }.map { DayNote(it.from, it.to, DayWords.asked(it, today), NoteKind.ASKED) }
     DaysPick(
         from, to, today, DayWords.dueChips(today).take(2), { facts.pastAllowed || !it.isBefore(today) }, DayWords.LEAVE_NOT_BEFORE_TODAY.takeUnless { facts.pastAllowed },
-        notes, { a, b -> onForm(form.copy(from = a, to = b, halfDayDate = form.halfDayDate?.takeIf { !it.isBefore(a) && !it.isAfter(b) } ?: if (form.halfDay) a else null)) },
+        notes, { a, b -> onForm(form.copy(from = a, to = b)) }, "First day" to "Last day",
         countFor = { a, b -> DayWords.leaveCount(form.copy(from = a, to = b), facts.types.orEmpty().firstOrNull { it.name == form.type }, holidays.map { it.date }.toSet(), today) },
     )
     SwitchRow("Half day", "One of the days is half a day.", form.halfDay, { onForm(form.copy(halfDay = it, halfDayDate = if (it) from else null)) })

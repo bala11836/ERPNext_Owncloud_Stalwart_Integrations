@@ -71,15 +71,12 @@ object DayWords {
         else -> range(from, to, today)
     }
 
-    /** DT8: "Period from Thu 1 Jan to Thu 31 Dec". */
-    fun period(from: LocalDate, to: LocalDate, today: LocalDate): String = "Period from ${day(from, today)} to ${day(to, today)}"
-
     /** NP4: the delegation's end stays inside the approved leave. */
     fun insideLeave(from: LocalDate, to: LocalDate, today: LocalDate): String =
         "The delegation can only end inside your approved leave (${range(from, to, today)})."
 
     /**
-     * LC1 to LC5: the leave days count after DT7, counted as [MyHr.count] counts. Null while a day is missing or the
+     * LC1 to LC5: the leave days count after the two dates, counted as [MyHr.count] counts. Null while a day is missing or the
      * last is before the first (the form's refusal says that); LC6 is the refusal `ONLY_HOLIDAYS` and stays there.
      */
     fun leaveCount(form: LeaveForm, type: LeaveType?, holidays: Set<LocalDate>, today: LocalDate): String? {

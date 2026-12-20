@@ -54,7 +54,7 @@ class DatePickTest {
             Column {
                 DaysPick(a, b, today, DayWords.dueChips(today).take(2), { !it.isBefore(today) }, DayWords.LEAVE_NOT_BEFORE_TODAY, notes, { x, y ->
                     a = x; b = y; from = x; to = y
-                })
+                }, "First day" to "Last day")
             }
         }
     }
@@ -120,6 +120,8 @@ class DatePickTest {
         compose.onNode(hasText(DayWords.DONE) and hasClickAction()).performClick()
         compose.waitForIdle()
         assertEquals(LocalDate.of(2026, 12, 22) to LocalDate.of(2027, 1, 4), from to to)
+        // The form keeps our two labels, each with its day.
+        for (words in listOf("First day", "Tue 22 Dec", "Last day", "Mon 4 Jan 2027")) compose.onNodeWithText(words).assertExists()
         // A chip sets both days at once.
         compose.onNode(hasText(DayWords.TOMORROW) and hasClickAction()).performClick()
         assertEquals(today.plusDays(1) to today.plusDays(1), from to to)

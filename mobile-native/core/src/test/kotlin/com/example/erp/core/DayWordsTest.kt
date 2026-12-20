@@ -33,7 +33,6 @@ class DayWordsTest {
         assertEquals("First day Tue 22 Dec. Now tap the last day, or Done for one day.", DayWords.rangeStep(tue22, null, today))
         assertEquals("Tue 22 Dec to Thu 24 Dec", DayWords.rangeStep(tue22, thu24, today))
         assertEquals("Tue 22 Dec", DayWords.range(tue22, tue22, today))
-        assertEquals("Period from Fri 1 Jan 2027 to Fri 31 Dec 2027", DayWords.period(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 12, 31), today))
     }
 
     @Test

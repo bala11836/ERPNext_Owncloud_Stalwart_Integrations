@@ -169,6 +169,13 @@ class ServerHrTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(chip)
         compose.onNode(chip).performSemanticsAction(SemanticsActions.OnClick)
     }
+    /** P314: scrolls the month chips to their very end: the last chip is [oldest], and nothing [older] is offered. */
+    private fun oldestMonth(oldest: String, older: String) {
+        compose.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(100_000f, 0f) }
+        compose.waitForIdle()
+        compose.onNode(hasText(oldest) and hasClickAction()).assertExists()
+        assertEquals(0, compose.onAllNodes(hasText(older) and hasClickAction()).fetchSemanticsNodes().size)
+    }
     private fun shown(text: String) {
         waitFor(text)
         reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
@@ -206,7 +213,7 @@ class ServerHrTest {
         shown("Approved: 1")
         shown("In 08:55, out 18:02.")
         // P314: month chips; only the months that exist are offered.
-        assertEquals(0, compose.onAllNodes(hasText("Oct") and hasClickAction()).fetchSemanticsNodes().size)
+        oldestMonth("Nov", "Oct")
         month("Dec")
         shown("December 2026")
 
@@ -333,7 +340,7 @@ class ServerHrTest {
         shown("4.5 days left of 12 days.")
         month("Aug")
         shown(OLDER_NOT_SENT)
-        assertEquals(0, compose.onAllNodes(hasText("Jul") and hasClickAction()).fetchSemanticsNodes().size)
+        oldestMonth("Aug", "Jul")
         assertTrue(sent.none { it.first == ServerAttendance.MY_ATTENDANCE && it.second["month"] != null })
         absent("web")
     }

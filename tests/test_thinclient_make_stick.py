@@ -1,6 +1,7 @@
 """P226 (owner, 12 December 2026: "go for it"): "Make a new stick" from a thin client. A stick or an office desktop
 writes a fresh stick onto a second, removable disk from its own good version, laid out as build_stick.sh makes one,
 without its identity; the disk it started from, a fixed disk and a disk too small are refused."""
+import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -245,6 +246,16 @@ class TheNewStick(unittest.TestCase):
         self.assertIn("with mounted_dev(parts[3], rw=True) as slot_b:", body)
         self.assertIn("write_blob(os.path.join(drive, 'live', ts.RELEASE_MARK), mark)", body)
 
+    def test_the_new_slot_gets_the_short_number_its_install_drive_lists(self):
+        # 20 December 2026: the bundle's SHA256SUMS names live/short-version; the new stick's slot A carries it, as
+        # build_stick.sh's does, so its own TC_INSTALL refresh finds it (fill_install copies it from the slot)
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        body = text[text.index('def write_stick'):text.index('# ---------- the note')]
+        self.assertIn("short_file = os.path.join(src['dir'], ts.tcshort.FILE)", body)
+        self.assertIn("copy(short_file, os.path.join(slot, ts.tcshort.FILE))", body)
+        self.assertLess(body.index('copy(short_file'), body.index('ts.fill_install('))
+        self.assertIn('"$work/a/short-version"', (MODULE / 'build_stick.sh').read_text(encoding='utf-8'))
+
     def test_its_state_is_a_fresh_stick_s(self):
         self.assertEqual(self.mod.fresh_state('v9'),
                          {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': 'v9', 'version_b': '',
@@ -348,6 +359,78 @@ class TheSource(unittest.TestCase):
         (self.slot / 'boot.tar').unlink()
         with self.assertRaisesRegex(self.mod.Refused, 'no set of boot files'):
             self.check(10, 'unverified')
+
+
+    def updated_slot(self):
+        """The slot as an online update leaves it (20 December 2026): the system, boot.tar, install.tar and the signed
+        list with "short"; no short-version file. The bundle's SHA256SUMS never lists live/short-version."""
+        live = {'vmlinuz': b'vmlinuz', 'initrd.img': b'initrd.img', 'filesystem.squashfs': b'sq' * 100}
+        sums = ''.join(f'{hashlib.sha256(d).hexdigest()}  live/{n}\n' for n, d in sorted(live.items()))
+        members = {'SHA256SUMS': sums.encode(), 'install.cmd': b'@echo off\r\n', 'version': b'v9\n',
+                   'linux/install-thinclient.sh': b'#!/bin/bash\n'}
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w') as archive:
+            for name, blob in members.items():
+                entry = tarfile.TarInfo(name)
+                entry.size = len(blob)
+                archive.addfile(entry, io.BytesIO(blob))
+        (self.slot / 'install.tar').write_bytes(buf.getvalue())
+        (self.slot / 'latest.json').write_text(json.dumps({'version': 'v9', 'short': 'v1.13', 'boot': {
+            'sha256': hashlib.sha256(boot_set('v9')).hexdigest()}}), encoding='utf-8')
+        (self.slot / 'latest.json.sig').write_bytes(b'sig')
+        self.assertFalse((self.slot / 'short-version').exists())
+
+    def write(self, info):
+        """write_stick onto folders standing in for the new stick's partitions (no disk, no mount)."""
+        parts = {}
+        for number in range(1, 8):
+            path = self.tmp / f'part{number}'
+            if number in (5, 7):
+                path.write_bytes(b'\0' * (65536 if number == 7 else 0))
+            else:
+                path.mkdir()
+            parts[number] = str(path)
+
+        @contextlib.contextmanager
+        def mounted_dev(device, rw=False):
+            yield device
+
+        done = mock.Mock(returncode=0, stdout='verified v9\n', stderr='')
+        with mock.patch.object(self.mod, 'release'), mock.patch.object(self.mod, 'step'), \
+                mock.patch.object(self.mod, 'block_devices', return_value=[{'children': []}]), \
+                mock.patch.object(self.mod, 'run'), mock.patch.object(self.mod, 'reread', return_value=parts), \
+                mock.patch.object(self.mod, 'wait_nodes'), mock.patch.object(self.mod, 'mounted_dev', mounted_dev), \
+                mock.patch.object(self.mod.subprocess, 'run', return_value=done):
+            line = self.mod.write_stick('/dev/sdb', info, self.src, None, case='disk')
+        return line, Path(parts[2]), Path(parts[6])
+
+    def test_a_slot_an_online_update_wrote_makes_a_stick_and_shows_the_signed_short(self):
+        # 20 December 2026: an online update brings no short-version file; Make a new stick and Erase (write_stick)
+        # and the install drive (fill_install) never require it, and the titles read the signed list's "short"
+        self.updated_slot()
+        info = self.check(0, 'verified v9')
+        self.assertEqual(info['short'], 'v1.13', 'from the signed list')
+        files = self.mod.efi_files(info, 'disk')
+        good = next(v for k, v in files.items() if k.startswith(f'{tcsdboot.ENTRIES}/tc-z1-good-A'))
+        self.assertIn(b'\ntitle Thin client (v1.13)\n', good)
+        self.assertIn('short_a=v1.13', ''.join(f'{k}={v}' for k, v in self.mod.fresh_state('v9', 'disk', 'v1.13')
+                                                 .items()))
+        line, slot, drive = self.write(info)
+        self.assertEqual(line, 'verified v9')
+        self.assertFalse((slot / 'short-version').exists())
+        self.assertFalse((drive / 'live' / 'short-version').exists())
+        self.assertTrue((drive / 'install.cmd').exists(), 'the install drive is whole')
+        self.assertEqual((drive / 'live' / 'vmlinuz').read_bytes(), b'vmlinuz')
+
+    def test_a_slot_with_the_short_number_file_passes_it_on(self):
+        self.updated_slot()
+        (self.slot / 'short-version').write_text('v1.13 test\n', encoding='utf-8')
+        info = self.check(0, 'verified v9')
+        self.assertEqual(info['short'], 'v1.13', 'the signed list comes first')
+        line, slot, drive = self.write(info)
+        self.assertEqual((slot / 'short-version').read_text(encoding='utf-8'), 'v1.13 test\n')
+        self.assertEqual((drive / 'live' / 'short-version').read_text(encoding='utf-8'), 'v1.13 test\n')
+        self.assertTrue((drive / 'install.cmd').exists())
 
 
 class TheMenus(unittest.TestCase):

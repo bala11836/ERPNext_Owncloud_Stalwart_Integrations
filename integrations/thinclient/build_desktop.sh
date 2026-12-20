@@ -70,7 +70,9 @@ cp "$here/windows/boot-guard.ps1" "$here/windows/tcdisk.cs" "$dest/"   # P305: t
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"
 printf '%s\n' "$boot_name" > "$dest/boot-name"   # the installers name the PC's boot entry with it (P206)
-( cd "$dest" && find efi live version boot-name -type f | sort | xargs sha256sum > SHA256SUMS )
+# live/short-version is not listed (20 December 2026): an online update brings no such file into a slot, and a stick
+# fills TC_INSTALL's live/ from its slot; the screens take the number from the signed list first (tcshort.of_folder).
+( cd "$dest" && find efi live version boot-name -type f ! -path live/short-version | sort | xargs sha256sum > SHA256SUMS )
 # One click on Windows (owner, 8 December 2026): install.cmd runs the installer as administrator with this build's
 # fingerprint (the SHA-256 of SHA256SUMS). It is not in SHA256SUMS itself; the fingerprint is also printed here and
 # goes into the release record and the message to the administrator, the copy that proves a bundle unchanged.

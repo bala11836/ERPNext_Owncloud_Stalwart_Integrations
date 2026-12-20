@@ -699,6 +699,12 @@ def write_stick(disk, info, src, code, case=None):
             copy(info['files'][name], os.path.join(slot, name))
         copy(info['files']['filesystem.squashfs'], os.path.join(slot, 'live', 'filesystem.squashfs'))
         write_blob(os.path.join(slot, 'version'), (info['version'] + '\n').encode())
+        # the build's short number (v1.N) beside version when the source slot has it, as build_stick.sh writes slot A
+        # (20 December 2026); never required: a slot an online update wrote has none, and the screens read the signed
+        # list's "short" first (tcshort.of_folder)
+        short_file = os.path.join(src['dir'], ts.tcshort.FILE)
+        if os.path.isfile(short_file):
+            copy(short_file, os.path.join(slot, ts.tcshort.FILE))
         copy(info['boot_tar'], os.path.join(slot, ts.BOOT_TAR))
         if info['install_tar']:
             copy(info['install_tar'], os.path.join(slot, ts.INSTALL_TAR))

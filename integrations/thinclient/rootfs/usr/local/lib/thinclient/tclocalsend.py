@@ -178,7 +178,14 @@ def clean_info(data):
     protocol = data.get('protocol') if data.get('protocol') in ('http', 'https') else 'https'
     dtype = data.get('deviceType') if data.get('deviceType') in DEVICE_TYPES else 'desktop'
     return {'alias': alias, 'fingerprint': fp, 'port': port, 'protocol': protocol, 'device_type': dtype,
-            'device_model': _text(data.get('deviceModel'), 64), 'version': _text(data.get('version'), 8)}
+            'device_model': _text(data.get('deviceModel'), 64), 'version': _text(data.get('version'), 8),
+            'full_name': clean_full_name(data.get('fullName'))}
+
+
+def clean_full_name(value):
+    """A person's full name (our own thin clients' extra field, fullName): never a mail address."""
+    name = _text(value, 80)
+    return '' if '@' in name else name
 
 
 def parse_prepare(body, max_bytes, allowed):
@@ -323,8 +330,10 @@ class Core:
         self.lock = threading.Condition()
         self.alias = ''
         self.settings = {}
-        self.tailnet = set()
-        self.peers = {}             # fingerprint -> peer dict (with 'seen' as clock time)
+        self.tailnet = set()        # every address in the private network's peer list
+        self.thin_clients = set()   # the addresses of the private network's thin clients (<prefix>-*)
+        self.full_name = ''         # the signed-in person's full name, from the Desk (POST /localsend/me)
+        self.peers = {}             # (fingerprint, address) -> peer dict (with 'seen' as clock time)
         self.offer = None           # the incoming transfer waiting for Accept or Decline
         self.session = None         # the accepted incoming transfer
         self.held = {}              # id -> received file waiting for the Desk
@@ -375,20 +384,42 @@ class Core:
             return
         source = source or ('private-network' if in_tailnet(address) else 'lan')
         with self.lock:
-            self.peers[info['fingerprint']] = dict(info, address=address, source=source, seen=self.clock())
+            self.peers[(info['fingerprint'], address)] = dict(info, address=address, source=source,
+                                                               seen=self.clock())
             if len(self.peers) > 500:
                 oldest = sorted(self.peers.values(), key=lambda p: p['seen'])[:len(self.peers) - 500]
                 for p in oldest:
-                    self.peers.pop(p['fingerprint'], None)
+                    self.peers.pop((p['fingerprint'], p['address']), None)
+
+    def verified(self, address):
+        """One of our thin clients, reached over the private network: its address is a thin client's in the private
+        network's peer list (owner, 20 December 2026: a green tick only for a colleague on one of our thin clients)."""
+        return in_tailnet(address) and address in self.thin_clients
+
+    def private_caller(self, address):
+        return in_tailnet(address) and address in self.tailnet
 
     def peer_list(self):
         now = self.clock()
         with self.lock:
             out = [p for p in self.peers.values() if self.allowed_address(p['address'])]
         out.sort(key=lambda p: -p['seen'])
-        return [{'alias': p['alias'], 'fingerprint': p['fingerprint'], 'address': p['address'], 'port': p['port'],
-                 'protocol': p['protocol'], 'device_type': p['device_type'], 'device_model': p['device_model'],
-                 'source': p['source'], 'seen': int(now - p['seen'])} for p in out]
+        listed = []
+        for p in out:
+            verified = p['source'] == 'private-network' and self.verified(p['address'])
+            listed.append({'to': p['fingerprint'] + '@' + p['address'], 'alias': p['alias'],
+                           'fingerprint': p['fingerprint'], 'address': p['address'], 'port': p['port'],
+                           'protocol': p['protocol'], 'device_type': p['device_type'],
+                           'device_model': p['device_model'], 'source': p['source'], 'verified': verified,
+                           'full_name': p.get('full_name', '') if verified else '', 'seen': int(now - p['seen'])})
+        return listed
+
+    def info_for(self, address):
+        """Our info for a caller; a private-network caller also gets the signed-in person's full name (fullName)."""
+        info = {k: v for k, v in self.info().items() if k not in ('port', 'protocol')}
+        if self.full_name and self.private_caller(address):
+            info['fullName'] = self.full_name
+        return info
 
     # ----- the office network's side (the protocol) -----
 
@@ -402,7 +433,7 @@ class Core:
         if info is None:
             raise Refusal(400, 'bad-request')
         self.note_peer(info, address)
-        return {k: v for k, v in self.info().items() if k not in ('port', 'protocol')}
+        return self.info_for(address)
 
     def prepare_upload(self, body, address):
         """POST /prepare-upload: checked, then the Desk asks the person; held open until Accept, Decline or 60 s."""
@@ -513,6 +544,7 @@ class Core:
         return {'available': True, 'signed_in': bool(self.alias), 'alias': self.alias, 'fingerprint': self.fp,
                 'receive': bool(s.get('receive')), 'send': bool(s.get('send')), 'max_mb': s.get('max_mb', 10),
                 'allowed_types': list(self.allowed_types()), 'peers': s.get('peers', 'all'),
+                'full_name': self.full_name,
                 'incoming': incoming, 'received': received, 'sending': sending, 'save_failed': failed}
 
     def decide(self, offer_id, accept):
@@ -546,6 +578,17 @@ class Core:
                                      'time': int(self.wall()), 'kept': self.clock()}
         return {'id': hid, 'failed': True}
 
+    def set_full_name(self, value):
+        """The Desk gives the signed-in person's full name, shown to our other thin clients only (never on the office
+        network, never a mail address)."""
+        if not self.alias:
+            raise Refusal(409, 'not-signed-in', 'nobody is signed in')
+        if not isinstance(value, str) or '@' in value or not clean_full_name(value):
+            raise Refusal(400, 'bad-request', 'a full name, not a mail address')
+        with self.lock:
+            self.full_name = clean_full_name(value)
+        return {'full_name': self.full_name}
+
     def end(self):
         """Sign-out or nobody signed in: everything held goes, what is going out stops."""
         with self.lock:
@@ -554,6 +597,7 @@ class Core:
             self.offer = self.session = None
             self.held.clear()
             self.save_failed.clear()
+            self.full_name = ''
             for t in self.sends.values():
                 if t['state'] in ('waiting', 'accepted'):
                     t['state'], t['message'] = 'cancelled', 'signed out'
@@ -570,8 +614,8 @@ class Core:
                 del self.held[hid]
             for hid in [h for h, v in self.save_failed.items() if now - v['kept'] > HELD_SECONDS]:
                 del self.save_failed[hid]
-            for fp in [f for f, p in self.peers.items() if now - p['seen'] > PEER_SECONDS]:
-                del self.peers[fp]
+            for key in [k for k, p in self.peers.items() if now - p['seen'] > PEER_SECONDS]:
+                del self.peers[key]
             for tid in [t for t, v in self.sends.items() if v['state'] not in ('waiting', 'accepted')
                         and now - v['changed'] > HELD_SECONDS]:
                 del self.sends[tid]
@@ -591,9 +635,17 @@ class Core:
             return self._transfer(self.sends[tid])
 
     def resolve(self, to):
-        """The device for `to`: a fingerprint from the list, or an IPv4 address with an optional port."""
+        """The device for `to`: a row's `to` from the list (fingerprint@address), a fingerprint (the newest row with it),
+        or an IPv4 address with an optional port."""
+        fp, _, address = (to or '').partition('@')
         with self.lock:
-            p = self.peers.get(to)
+            if address:
+                p = self.peers.get((fp, address))
+            else:
+                rows = sorted((v for (f, _a), v in self.peers.items() if f == to), key=lambda v: -v['seen'])
+                p = rows[0] if rows else None
+        if address and p is None:
+            raise Refusal(404, 'unknown-peer', 'no such device')
         if p is not None and self.allowed_address(p['address']):
             return Peer(p['address'], p['port'], p['protocol'], p['fingerprint']), p['alias']
         host, _, port = (to or '').partition(':')
@@ -817,7 +869,7 @@ def lan_handler(core):
                 if method == 'GET' and path == BASE + 'info':
                     if not core.active() or not core.allowed_address(address):
                         raise Refusal(403, 'off')
-                    return self._send(200, {k: v for k, v in core.info().items() if k not in ('port', 'protocol')})
+                    return self._send(200, core.info_for(address))
                 if method != 'POST':
                     raise Refusal(404, 'unknown')
                 query = parse_qs(split.query)
@@ -987,6 +1039,8 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                     return self._json(200, core.start_send(to, name, bytes(data)))
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'received'] and parts[4] == 'failed':
                     return self._json(200, core.failed(parts[3], self._body().get('reason', '')))
+                if parts == ['', 'localsend', 'me']:
+                    return self._json(200, core.set_full_name(self._body().get('full_name')))
                 self._drop_body()
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'incoming'] and parts[4] in ('accept',
                                                                                                     'decline'):

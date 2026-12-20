@@ -12409,6 +12409,12 @@ check themselves in keep their existing workflows.
   devices; the name uses the sign-in up to "@" so the office network does not learn mail addresses; one incoming
   transfer at a time, received files in memory only; no PIN (the Desk's Accept stands in for it); the PC's own
   certificate kept in the vault; the port open only while someone is signed in.
+- **Verified recipients** (owner, 20 December 2026: the recipient list must show whether a person is really ours): a
+  device reached over the private network whose address is one of our thin clients in the private network's peer
+  list is verified (green tick, hover "verified") and shows the person's full name, which the Desk gives the thin
+  client (`POST /localsend/me`) and our thin clients pass only to private-network callers; every office-network
+  device is unverified (yellow question mark, hover "unverified"), also when the same alias is verified elsewhere;
+  both rows are listed. No extra confirmation step.
 - **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
   window and file storage on disk, outside the Desk and Drive).
 - **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied

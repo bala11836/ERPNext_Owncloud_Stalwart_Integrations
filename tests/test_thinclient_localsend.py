@@ -246,6 +246,44 @@ class Discovery(unittest.TestCase):
         self.assertEqual([p['source'] for p in core.peer_list()], ['private-network'])
         self.assertFalse(core.allowed_address('100.64.0.8'), 'not in this private network\'s list')
 
+    def test_verified_only_for_our_thin_clients_over_the_private_network(self):
+        core = self.core()
+        core.tailnet, core.thin_clients = {'100.64.0.5', '100.64.0.9'}, {'100.64.0.5'}
+        colleague = {'alias': 'LS_asha', 'fingerprint': 'd' * 64, 'fullName': 'Asha Rao'}
+        core.note_peer(ls.clean_info(colleague), '100.64.0.5', 'private-network')
+        core.note_peer(ls.clean_info(colleague), '192.168.1.30', 'lan')      # the same alias on the office network
+        core.note_peer(ls.clean_info({'alias': 'LS_asha', 'fingerprint': 'e' * 64, 'fullName': 'Asha Rao'}),
+                       '100.64.0.9', 'private-network')                       # on the private network, not a thin client
+        rows = {p['address']: p for p in core.peer_list()}
+        self.assertEqual(set(rows), {'100.64.0.5', '192.168.1.30', '100.64.0.9'}, 'listed separately')
+        self.assertEqual((rows['100.64.0.5']['verified'], rows['100.64.0.5']['full_name']), (True, 'Asha Rao'))
+        for address in ('192.168.1.30', '100.64.0.9'):
+            self.assertEqual((rows[address]['verified'], rows[address]['full_name']), (False, ''), address)
+        self.assertEqual(rows['100.64.0.5']['to'], 'd' * 64 + '@100.64.0.5')
+        peer, _alias = core.resolve(rows['192.168.1.30']['to'])
+        self.assertEqual(peer.address, '192.168.1.30', 'the row the person picked')
+        with self.assertRaises(ls.Refusal):
+            core.resolve('d' * 64 + '@10.9.9.9')
+
+    def test_the_full_name_goes_to_the_private_network_only(self):
+        core = self.core()
+        core.tailnet = {'100.64.0.5'}
+        self.assertNotIn('fullName', core.info_for('100.64.0.5'), 'none given yet')
+        with self.assertRaises(ls.Refusal):
+            core.set_full_name('asha.rao@example.com')
+        self.assertEqual(core.set_full_name('Asha Rao'), {'full_name': 'Asha Rao'})
+        self.assertEqual(core.info_for('100.64.0.5')['fullName'], 'Asha Rao')
+        for caller in ('192.168.1.30', '100.64.0.6'):
+            self.assertNotIn('fullName', core.info_for(caller), caller)
+        self.assertNotIn('fullName', core.register({'alias': 'X', 'fingerprint': 'c' * 64}, '192.168.1.30'))
+        self.assertEqual(core.register({'alias': 'X', 'fingerprint': 'c' * 64}, '100.64.0.5')['fullName'], 'Asha Rao')
+        self.assertEqual(ls.clean_info({'alias': 'a', 'fingerprint': 'f', 'fullName': 'x@y.z'})['full_name'], '')
+        core.end()
+        self.assertEqual(core.full_name, '', 'forgotten at sign-out')
+        core.alias = ''
+        with self.assertRaises(ls.Refusal):
+            core.set_full_name('Asha Rao')
+
     def test_the_private_networks_thin_clients(self):
         status = {'Self': {'HostName': 'thinclient-aaaaaa'}, 'Peer': {
             'k1': {'HostName': 'thinclient-1a2b3c', 'Online': True, 'TailscaleIPs': ['100.64.0.5', 'fd7a:115c:a1e0::5']},
@@ -531,7 +569,7 @@ class LocalApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(resp.getheader('Access-Control-Allow-Origin'), ORIGIN)
         for key in ('available', 'signed_in', 'alias', 'fingerprint', 'receive', 'send', 'max_mb', 'allowed_types',
-                    'peers', 'incoming', 'received', 'sending', 'save_failed'):
+                    'peers', 'full_name', 'incoming', 'received', 'sending', 'save_failed'):
             self.assertIn(key, data)
             self.assertIn(f'"{key}"', GUIDE)
         status, _, resp = self.ask('OPTIONS', '/localsend/status', token=None)
@@ -556,6 +594,16 @@ class LocalApi(unittest.TestCase):
         self.assertEqual((status, json.loads(raw)['error']), (404, 'unknown'))
         self.assertEqual(self.ask('GET', '/localsend/received/nope')[0], 404)
         self.assertEqual(json.loads(self.ask('POST', '/localsend/end')[1]), {'ended': True})
+
+    def test_the_desk_gives_the_full_name(self):
+        status, raw, _ = self.ask('POST', '/localsend/me', json.dumps({'full_name': 'Asha Rao'}))
+        self.assertEqual((status, json.loads(raw)), (200, {'full_name': 'Asha Rao'}))
+        self.assertEqual(json.loads(self.ask('GET', '/localsend/status')[1])['full_name'], 'Asha Rao')
+        status, raw, _ = self.ask('POST', '/localsend/me', json.dumps({'full_name': 'asha@example.com'}))
+        self.assertEqual((status, json.loads(raw)['error']), (400, 'bad-request'))
+        for key in ('verified', 'full_name', 'to'):
+            self.assertIn(f'"{key}"', GUIDE)
+        self.assertIn('/localsend/me', GUIDE)
 
     def test_a_file_drive_did_not_save_is_forgotten_and_reported(self):
         self.core.held['h1'] = {'id': 'h1', 'name': 'report.pdf', 'size': 3, 'type': 'application/pdf',

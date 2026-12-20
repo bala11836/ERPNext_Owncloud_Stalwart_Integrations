@@ -51,6 +51,7 @@ sends to them.
 | Defaults: receive on, send on, 10 MB, documents and images, from everyone on the office network. | Owner, 20 December 2026: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization / both this will be an admin setting". | same |
 | Any file the person can open in Drive may be sent; there is no setting for the folders it comes from. | Owner, 20 December 2026: the restriction to remove is "send only from Downloads" (an earlier draft had `localsend.send_folders`, default Downloads; never released). | same |
 | Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
+| The recipient list marks our own: a colleague on one of our thin clients, reached over the private network, is verified (green tick, hover "verified"); anyone else is unverified (yellow question mark, hover "unverified"); no extra confirmation step. A verified row shows the person's full name. | Owner, 20 December 2026: the recipient list must show whether a person is really ours. | same |
 | `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
 | The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
 | Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
@@ -123,15 +124,16 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 | Call | Answer |
 |:--|:--|
-| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed]}`. The Desk asks every 2 seconds while signed in. |
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed]}`. The Desk asks every 2 seconds while signed in. |
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
 | `POST /localsend/received/<file_id>/saved` | `{"id": file_id, "saved": true}`: Drive stored it; the bytes are dropped |
 | `POST /localsend/received/<file_id>/failed` `{"reason": text}` | `{"id": file_id, "failed": true}`: Drive did not store it; the bytes are forgotten at once (nothing stays held) and the file is listed in `save_failed`, so the Desk shows "Could not save the file. Nothing was saved." `reason` (up to 200 characters) is for the log, never shown |
+| `POST /localsend/me` `{"full_name": text}` | `{"full_name": text}`: the signed-in person's full name, which the Desk knows (never a mail address: one with "@" is refused, `bad-request`); sent once after sign-in, forgotten at sign-out. Our other thin clients see it, never the office network |
 | `GET /localsend/peers` | `{"peers": [peer]}`, newest first, only those `localsend.peers` allows; the Desk filters for its search box |
 | `POST /localsend/peers/refresh` | `{"started": true}`: announce again and ask the private network's thin clients |
-| `POST /localsend/send?to=<fingerprint or address>&name=<file name>`, body: the file's bytes | `{"id": id, "state": "waiting"}`. `to`: a peer's `fingerprint` from `/localsend/peers`, or an address `host` or `host:port` (IPv4) |
+| `POST /localsend/send?to=<to>&name=<file name>`, body: the file's bytes | `{"id": id, "state": "waiting"}`. `to`: the picked row's `to` from `/localsend/peers` (`fingerprint@address`; a bare fingerprint takes the newest row with it), or an address `host` or `host:port` (IPv4) |
 | `GET /localsend/send/<id>` | one `transfer` |
 | `POST /localsend/send/<id>/cancel` | `{"id": id, "state": "cancelled"}` |
 | `POST /localsend/end` | `{"ended": true}`: the Desk's sign-out; everything held is wiped and sending stops |
@@ -141,8 +143,15 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 - **file:** `{"id", "name", "size", "type", "from_alias", "time"}`: accepted and fully received, waiting for Drive.
 - **failed:** `{"id", "name", "reason", "time"}`: a received file the Desk could not save; forgotten, listed for 10
   minutes and gone at sign-out.
-- **peer:** `{"alias", "fingerprint", "address", "port", "protocol", "device_type", "device_model", "source": "lan" or
-  "private-network", "seen": seconds ago}`.
+- **peer:** `{"to", "alias", "fingerprint", "address", "port", "protocol", "device_type", "device_model", "source":
+  "lan" or "private-network", "verified": bool, "full_name": text, "seen": seconds ago}`. One row per device and
+  address: the same alias (even the same device) seen over the private network and on the office network is two
+  rows. `"verified": true` only when the device was reached over the private network and its address is one of our
+  thin clients in the private network's peer list (`tailscale status`, peers named `<hostname_prefix>-*`); every
+  office-network (multicast) row is `false`. The Desk shows a green tick (hover "verified") or a yellow question mark
+  (hover "unverified"); no extra confirmation step (owner, 20 December 2026). `"full_name"`: only on verified rows
+  (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers for private-network callers
+  only.
 - **transfer:** `{"id", "to": {"alias", "address"}, "name", "size", "state", "sent": bytes, "message"}`; `state`:
   `waiting` (the other device is asking its person), `accepted` (bytes going), `declined`, `done`, `failed` (`message`
   says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.

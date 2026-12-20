@@ -163,8 +163,10 @@ object BoundaryWalk {
          */
         data class Redo(val session: String, val count: Int, val redo: List<Pair<Int, String>>) : Next
 
-        /** W34: the close was refused for too few corners stood on ([sentence]); the walk goes on, to be signed again. */
-        data class MoreCorners(val session: String, val sentence: String) : Next
+        /** W34: the close was refused: fewer than [least] corners stood on (the server's number); the walk goes on, to be signed again. */
+        data class MoreCorners(val session: String, val least: Int) : Next {
+            val sentence: String get() = stoodTooFew(least)
+        }
 
         /** W17: no point is held yet; nothing is sent or closed until the walk has points. */
         data class WaitForPoints(val session: String) : Next
@@ -371,7 +373,7 @@ object BoundaryWalk {
         return when {
             code == "busy" -> Next.Again
             // W34: the server's own number of corners to stand on, said in the app's words.
-            code == "too_few_stood" -> Next.MoreCorners(session, stoodTooFew(answer.fields["least"]?.toIntOrNull() ?: 3))
+            code == "too_few_stood" -> Next.MoreCorners(session, answer.fields["least"]?.toIntOrNull() ?: 3)
             // W20: kept open only when the server says so; otherwise it is told.
             code in NAME_CODES && answer.fields["walk_open"] == "true" -> Next.NewName(session, sentence(code))
             // W19 (3.53 a): any close sent again may have been accepted the first time; the app cannot tell.

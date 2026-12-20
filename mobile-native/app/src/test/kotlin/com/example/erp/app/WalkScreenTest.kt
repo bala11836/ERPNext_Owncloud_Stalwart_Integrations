@@ -877,4 +877,30 @@ class WalkScreenTest {
         assertEquals("signed again over the 4 corners", 2, signedDocs.size)
         assertEquals(4, JSONObject(String(java.util.Base64.getUrlDecoder().decode(signedDocs.last()), Charsets.UTF_8)).getJSONArray("points").length())
     }
+
+    @Test
+    fun theServersHigherNumberHoldsTheFinishUntilEnoughCornersAreStoodOn() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10), fix(15))
+        repeat(4) { tap("This is a corner") }
+        shown("All points are sent.")
+        tap("All corners are done")
+        // The admin raised the number from 3 to 5 meanwhile: 4 stood on is not enough.
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_few_stood", "least" to "5"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.stoodTooFew(5))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+        assertEquals("no second signature before a 5th corner", 1, signedDocs.size)
+        fixes += fix(20)
+        tap("This is a corner")
+        shown("Corner 5 recorded")
+        shown("All points are sent.")
+        tap("All corners are done")
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.CLOSED)
+        assertEquals(2, signedDocs.size)
+    }
 }

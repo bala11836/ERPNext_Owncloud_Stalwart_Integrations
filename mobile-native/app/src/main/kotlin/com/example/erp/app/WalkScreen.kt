@@ -168,6 +168,9 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
      * (taken off the phone); nothing is sent while one is left, so the server keeps the corners in walking order.
      */
     var redo by mutableStateOf<List<Pair<Int, String>>>(emptyList())
+
+    /** W34: the server's own fewest corners stood on, once a close was refused for it (the admin may have raised it meanwhile). */
+    var leastStood by mutableStateOf(0)
         private set
 
     /** P302: a corner tap waits for the phone's place. */
@@ -419,6 +422,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                     closing = null
                     signedClose = false
                     finishing = false
+                    leastStood = 0
                     reason = ""
                     told = WALK_NEW
                 } else {
@@ -515,6 +519,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 closing = null
                 signedClose = false
                 finishing = false
+                leastStood = maxOf(leastStood, n.least)
                 note = StatusKind.WARN to n.sentence
                 go(Next.Close(n.session))
             }
@@ -553,6 +558,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         failing = false
         corners = false
         redo = emptyList()
+        leastStood = 0
         kept = 0
     }
 
@@ -918,8 +924,9 @@ private fun CornerPart(
         MainButton("This is a corner", { tap(null, null, null) }, enabled = run.recording && !run.reading)
         OutlineButton("This corner cannot be reached", { if (run.recording && !run.reading) onTyping(true) })
         // W34: typed corners do not count towards the admin's fewest corners stood on.
-        val stood = BoundaryWalk.enoughStood(run.points, limits.minStood)
-        if (!stood) Text(BoundaryWalk.stoodTooFew(limits.minStood), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        val least = maxOf(limits.minStood, run.leastStood)
+        val stood = BoundaryWalk.enoughStood(run.points, least)
+        if (!stood) Text(BoundaryWalk.stoodTooFew(least), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         MainButton("All corners are done", run::finish, enabled = stood && run.points.size >= 3 && !run.reading && run.redo.isEmpty())
         return
     }

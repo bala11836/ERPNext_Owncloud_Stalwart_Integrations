@@ -477,7 +477,7 @@ class BoundaryWalkTest {
         assertEquals(true, BoundaryWalk.enoughStood(listOf(stood, stood, stood, typed), 3))
         assertEquals(false, BoundaryWalk.enoughStood(listOf(typed, typed, typed, typed), 3))
         assertEquals("Stand on at least 4 corners. Type a corner only when you cannot reach it.", BoundaryWalk.stoodTooFew(4))
-        assertEquals(Next.MoreCorners("FSBS-1", BoundaryWalk.stoodTooFew(5)), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
+        assertEquals(Next.MoreCorners("FSBS-1", 5), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
         assertEquals(4, BoundaryWalk.cornerWay(BoundaryWalk.CORNER_CONTRACTS.first(), AppSettings.parse(mapOf("boundary_corner_min_stood" to 4)).settings)?.minStood)
     }
 }

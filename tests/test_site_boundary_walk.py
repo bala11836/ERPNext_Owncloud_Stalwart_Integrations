@@ -600,6 +600,18 @@ class Walk(unittest.TestCase):
         self.assertEqual(answer['message'], 'Stand on at least 3 corners. Type a corner only when you cannot reach it.')
         self.assertEqual(Walk.sessions[session].status, 'Open', 'the walk stays open to tap more corners')
 
+    def test_too_few_corners_stood_on_is_said_before_any_signature_is_asked_for(self):
+        self.corners_on()
+        session = self.s.start('SITE-1', way='corners')['session']
+        points = [dict(latitude=a, longitude=b, accuracy_m=5.0, device_captured_at=f'2026-12-10T09:0{i}:00Z')
+                  for i, (a, b) in enumerate([(17.4, 78.4), (17.4, 78.401), (17.401, 78.401), (17.401, 78.4)])]
+        for i in (1, 2):
+            points[i].update(offset_m=1, offset_bearing=90, offset_by='compass')
+        self.add(session, points, seq=1)
+        answer = self.s.close(session, None, None)
+        self.assertEqual(answer['code'], 'too_few_stood', 'checked before the signature (not signature_needed)')
+        self.assertEqual(Walk.sessions[session].status, 'Open')
+
     def test_exactly_the_fewest_corners_stood_on_finishes(self):
         self.assertTrue(self.corner_walk(typed=[1])[1]['ok'])  # 3 stood on, 3 needed
 

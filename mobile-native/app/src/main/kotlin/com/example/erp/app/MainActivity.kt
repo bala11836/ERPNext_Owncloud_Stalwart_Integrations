@@ -892,7 +892,7 @@ class MainActivity : FragmentActivity() {
                     onAddSample = { addSample(); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
-                    onTextSize = { textSize = it; settings.edit { putString("text-size", it.name) } },
+                    onTextSize = { textSize = it; settings.edit { putString(TEXT_SIZE_KEY, it.name) } },
                     onSettings = { SettingsInUse.now = it },
                     // Q8 (`approve_off`): the start answer read again, as when the app comes to the front.
                     onSettingsStale = { starting { account.start() } },
@@ -988,8 +988,11 @@ internal fun batteryPages(packageName: String): List<Intent> = listOf(
     Intent(Settings.ACTION_SETTINGS),
 )
 
-/** P317: the text size picked on Display, kept in the phone's display settings next to the Outdoor switches. */
-internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySettings(context).getString("text-size", null))
+/** P317: where the text size picked on Display is kept, in the phone's display settings next to the Outdoor switches. */
+internal const val TEXT_SIZE_KEY = "text-size"
+
+/** P317: the text size picked on Display; Follow the phone when nothing is kept. */
+internal fun keptTextSize(context: Context): TextSize = TextSize.from(displaySettings(context).getString(TEXT_SIZE_KEY, null))
 
 /** The phone's display settings: the two Outdoor switches and the text size; nothing about a person, kept at sign-out. */
 private fun displaySettings(context: Context) = context.getSharedPreferences("display", Context.MODE_PRIVATE)

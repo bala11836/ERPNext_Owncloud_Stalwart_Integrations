@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -19,6 +20,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 
@@ -145,6 +148,29 @@ enum class TextSize(val label: String, val scale: Float?) {
 fun textScale(choice: TextSize, phone: Float, outdoor: Boolean): Float =
     minOf(choice.scale ?: phone, if (outdoor) MOST_TEXT_SCALE * SMALLEST_SP / (SMALLEST_SP + OUTDOOR_STEP_SP) else MOST_TEXT_SCALE)
 
+/** P317: the density the app draws with (the chosen text size), for the dialogs and sheets below. */
+private val LocalAppDensity = staticCompositionLocalOf<Density?> { null }
+
+/**
+ * P317: a dialog or sheet draws in a window of its own, which takes the phone's own density again; this gives its
+ * content the app's text size back. Outside [ErpTheme] it changes nothing.
+ */
+@Composable
+fun KeepTextSize(content: @Composable () -> Unit) {
+    val app = LocalAppDensity.current ?: return content()
+    CompositionLocalProvider(LocalDensity provides app, content = content)
+}
+
+/** A full dialog at the app's text size ([KeepTextSize]); everything else as Compose's own `Dialog`. */
+@Composable
+fun AppDialog(onDismissRequest: () -> Unit, properties: DialogProperties = DialogProperties(), content: @Composable () -> Unit) =
+    Dialog(onDismissRequest, properties) { KeepTextSize(content) }
+
+/** A question dialog at the app's text size ([KeepTextSize]); everything else as Material's own `AlertDialog`. */
+@Composable
+fun AppAlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, dismissButton: @Composable () -> Unit, text: @Composable () -> Unit) =
+    AlertDialog(onDismissRequest, { KeepTextSize(confirmButton) }, dismissButton = { KeepTextSize(dismissButton) }, text = { KeepTextSize(text) })
+
 /** Every screen now takes the design's 24 and 17 from the theme itself; this wrapper does nothing (its 6 uses go in S9). */
 @Composable
 fun CockpitType(content: @Composable () -> Unit) = content()
@@ -194,7 +220,7 @@ fun ErpTheme(palette: Palette, textSize: TextSize = TextSize.PHONE, content: @Co
     val phone = LocalDensity.current
     val scale = textScale(textSize, phone.fontScale, outdoor = palette == Palettes.OUTDOOR)
     val density = if (scale == phone.fontScale) phone else Density(phone.density, scale)
-    CompositionLocalProvider(LocalPalette provides palette, LocalDensity provides density) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalDensity provides density, LocalAppDensity provides density) {
         MaterialTheme(colorScheme = scheme, typography = type(palette == Palettes.OUTDOOR), shapes = shapes, content = content)
     }
 }

@@ -1801,6 +1801,23 @@ class ScreensTest {
         }
     }
 
+    /**
+     * P317: a dialog is a window of its own and would take the phone's size again; the QR button's notice is drawn at
+     * Larger (1.6), and its own switch at 1.5 (Close as wide as the card) follows it.
+     */
+    @Test
+    fun aDialogIsDrawnAtTheChosenTextSize() {
+        show(Palettes.LIGHT, startSize = TextSize.LARGER)
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
+        val why = com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())!!
+        val note = compose.onNodeWithText(why, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        note.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(1.6f, layouts.single().layoutInput.density.fontScale)
+        val close = compose.onNode(hasText("Close") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("Close is as wide as the card at 1.6", close.width >= note.boundsInRoot.width - 1f)
+    }
+
     /** P317: Larger with Outdoor is drawn at under double in total. */
     @Test
     fun largerOutdoorsStaysUnderDouble() {

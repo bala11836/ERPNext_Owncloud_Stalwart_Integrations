@@ -383,7 +383,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
  */
 @Composable
 fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
+    AppDialog(
         onDismissRequest = onBack,
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,

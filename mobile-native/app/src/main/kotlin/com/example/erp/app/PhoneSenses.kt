@@ -23,7 +23,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
@@ -60,7 +59,7 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         val answer = { shot: FaceShot? -> answerOnce(asking, ask, shot) }
         val context = LocalContext.current
         // SecureOn: a worker's live face never shows in a screenshot or in the phone's list of recent apps (MD, 30 Nov).
-        Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        AppDialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // Without them the F-1 camera, which also takes the photo by itself with no button (cleanup 2.47).
             if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue)

@@ -202,6 +202,7 @@
         "tests/test_desk_pane_menus.py",
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
@@ -223,6 +224,7 @@
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
         "tests/test_narrow_layout.py",
         "tests/test_loading_cover.py",
         "tests/test_slash_search.py",

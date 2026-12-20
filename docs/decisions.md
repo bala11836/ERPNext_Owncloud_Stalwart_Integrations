@@ -12492,7 +12492,7 @@ check themselves in keep their existing workflows.
 - **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
   `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
   `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
-  `docs/guides/desk-portal.md`, `docs/guides/thin-client-localsend.md` (thin client side, branch
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
   `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
   (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
 - **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.

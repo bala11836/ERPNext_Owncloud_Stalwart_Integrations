@@ -329,6 +329,7 @@ class Core:
         self.session = None         # the accepted incoming transfer
         self.held = {}              # id -> received file waiting for the Desk
         self.sends = {}             # id -> transfer going out
+        self.save_failed = {}       # id -> a received file the Desk could not save (forgotten; only its name is kept)
         self.rate = {}              # address -> request times in the last minute
         self.refresh = threading.Event()
 
@@ -506,11 +507,13 @@ class Core:
             received = [{k: h[k] for k in ('id', 'name', 'size', 'type', 'from_alias', 'time')}
                         for h in sorted(self.held.values(), key=lambda h: h['time'])]
             sending = [self._transfer(t) for t in self.sends.values()]
+            failed = [{k: f[k] for k in ('id', 'name', 'reason', 'time')}
+                      for f in sorted(self.save_failed.values(), key=lambda f: f['time'])]
         s = self.settings
         return {'available': True, 'signed_in': bool(self.alias), 'alias': self.alias, 'fingerprint': self.fp,
                 'receive': bool(s.get('receive')), 'send': bool(s.get('send')), 'max_mb': s.get('max_mb', 10),
                 'allowed_types': list(self.allowed_types()), 'peers': s.get('peers', 'all'),
-                'incoming': incoming, 'received': received, 'sending': sending}
+                'incoming': incoming, 'received': received, 'sending': sending, 'save_failed': failed}
 
     def decide(self, offer_id, accept):
         with self.lock:
@@ -532,6 +535,17 @@ class Core:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
         return {'id': hid, 'saved': True}
 
+    def failed(self, hid, reason):
+        """The Desk could not save a received file in Drive: its bytes are forgotten at once (nothing stays held), and
+        the status lists it under save_failed for 10 minutes, so the Desk can say nothing was saved."""
+        with self.lock:
+            held = self.held.pop(hid, None)
+            if held is None:
+                raise Refusal(404, 'unknown', 'this file is no longer here')
+            self.save_failed[hid] = {'id': hid, 'name': held['name'], 'reason': _text(reason, 200),
+                                     'time': int(self.wall()), 'kept': self.clock()}
+        return {'id': hid, 'failed': True}
+
     def end(self):
         """Sign-out or nobody signed in: everything held goes, what is going out stops."""
         with self.lock:
@@ -539,6 +553,7 @@ class Core:
                 self.offer['decision'] = 'decline'
             self.offer = self.session = None
             self.held.clear()
+            self.save_failed.clear()
             for t in self.sends.values():
                 if t['state'] in ('waiting', 'accepted'):
                     t['state'], t['message'] = 'cancelled', 'signed out'
@@ -553,6 +568,8 @@ class Core:
                 self.session = None
             for hid in [h for h, v in self.held.items() if now - v['kept'] > HELD_SECONDS]:
                 del self.held[hid]
+            for hid in [h for h, v in self.save_failed.items() if now - v['kept'] > HELD_SECONDS]:
+                del self.save_failed[hid]
             for fp in [f for f, p in self.peers.items() if now - p['seen'] > PEER_SECONDS]:
                 del self.peers[fp]
             for tid in [t for t, v in self.sends.items() if v['state'] not in ('waiting', 'accepted')
@@ -901,6 +918,21 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                 raise Refusal(400, 'bad-request', 'Content-Length is not a number')
             return length
 
+        def _body(self):
+            length = self._length()
+            if length > 4096:
+                raise Refusal(400, 'bad-request', 'the request is too large')
+            raw = self.rfile.read(length) if length else b''
+            if not raw.strip():
+                return {}
+            try:
+                data = json.loads(raw.decode('utf-8'))
+            except (UnicodeDecodeError, ValueError):
+                raise Refusal(400, 'bad-request', 'the request is not JSON') from None
+            if not isinstance(data, dict):
+                raise Refusal(400, 'bad-request', 'the request is not an object')
+            return data
+
         def _drop_body(self):
             length = self._length()
             if length > 4096:
@@ -953,6 +985,8 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                         data += chunk
                         left -= len(chunk)
                     return self._json(200, core.start_send(to, name, bytes(data)))
+                if len(parts) == 5 and parts[:3] == ['', 'localsend', 'received'] and parts[4] == 'failed':
+                    return self._json(200, core.failed(parts[3], self._body().get('reason', '')))
                 self._drop_body()
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'incoming'] and parts[4] in ('accept',
                                                                                                     'decline'):

@@ -123,11 +123,12 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 | Call | Answer |
 |:--|:--|
-| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "incoming": [offer], "received": [file], "sending": [transfer]}`. The Desk asks every 2 seconds while signed in. |
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed]}`. The Desk asks every 2 seconds while signed in. |
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
 | `POST /localsend/received/<file_id>/saved` | `{"id": file_id, "saved": true}`: Drive stored it; the bytes are dropped |
+| `POST /localsend/received/<file_id>/failed` `{"reason": text}` | `{"id": file_id, "failed": true}`: Drive did not store it; the bytes are forgotten at once (nothing stays held) and the file is listed in `save_failed`, so the Desk shows "Could not save the file. Nothing was saved." `reason` (up to 200 characters) is for the log, never shown |
 | `GET /localsend/peers` | `{"peers": [peer]}`, newest first, only those `localsend.peers` allows; the Desk filters for its search box |
 | `POST /localsend/peers/refresh` | `{"started": true}`: announce again and ask the private network's thin clients |
 | `POST /localsend/send?to=<fingerprint or address>&name=<file name>`, body: the file's bytes | `{"id": id, "state": "waiting"}`. `to`: a peer's `fingerprint` from `/localsend/peers`, or an address `host` or `host:port` (IPv4) |
@@ -138,6 +139,8 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 - **offer:** `{"id", "from": {"alias", "fingerprint", "address", "device_type"}, "files": [{"name", "size", "type"}],
   "total": bytes, "expires_in": seconds}`: waiting for Accept or Decline (gone after 60 s).
 - **file:** `{"id", "name", "size", "type", "from_alias", "time"}`: accepted and fully received, waiting for Drive.
+- **failed:** `{"id", "name", "reason", "time"}`: a received file the Desk could not save; forgotten, listed for 10
+  minutes and gone at sign-out.
 - **peer:** `{"alias", "fingerprint", "address", "port", "protocol", "device_type", "device_model", "source": "lan" or
   "private-network", "seen": seconds ago}`.
 - **transfer:** `{"id", "to": {"alias", "address"}, "name", "size", "state", "sent": bytes, "message"}`; `state`:
@@ -145,7 +148,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
   says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.
 
 The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive
-"Received", then `POST .../saved`; the search box and the send dialog. The thin client never talks to Drive.
+"Received", then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
 
 **Settings** (in the signed settings, group `localsend`; checked when signed and again when applied, written to
 `/etc/thinclient/localsend.json`, which the service reads every few seconds: nothing restarts. Left out of the signed

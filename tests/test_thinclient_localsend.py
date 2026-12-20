@@ -531,7 +531,7 @@ class LocalApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(resp.getheader('Access-Control-Allow-Origin'), ORIGIN)
         for key in ('available', 'signed_in', 'alias', 'fingerprint', 'receive', 'send', 'max_mb', 'allowed_types',
-                    'peers', 'incoming', 'received', 'sending'):
+                    'peers', 'incoming', 'received', 'sending', 'save_failed'):
             self.assertIn(key, data)
             self.assertIn(f'"{key}"', GUIDE)
         status, _, resp = self.ask('OPTIONS', '/localsend/status', token=None)
@@ -556,6 +556,25 @@ class LocalApi(unittest.TestCase):
         self.assertEqual((status, json.loads(raw)['error']), (404, 'unknown'))
         self.assertEqual(self.ask('GET', '/localsend/received/nope')[0], 404)
         self.assertEqual(json.loads(self.ask('POST', '/localsend/end')[1]), {'ended': True})
+
+    def test_a_file_drive_did_not_save_is_forgotten_and_reported(self):
+        self.core.held['h1'] = {'id': 'h1', 'name': 'report.pdf', 'size': 3, 'type': 'application/pdf',
+                                'from_alias': 'Phone', 'time': 1, 'data': b'abc', 'kept': self.core.clock()}
+        status, raw, _ = self.ask('POST', '/localsend/received/h1/failed', json.dumps({'reason': 'upload-507\x00'}))
+        self.assertEqual((status, json.loads(raw)), (200, {'id': 'h1', 'failed': True}))
+        self.assertNotIn('h1', self.core.held, 'nothing stays held')
+        self.assertEqual(self.ask('GET', '/localsend/received/h1')[0], 404)
+        data = json.loads(self.ask('GET', '/localsend/status')[1])
+        self.assertEqual(data['received'], [])
+        self.assertEqual([(f['id'], f['name'], f['reason']) for f in data['save_failed']],
+                         [('h1', 'report.pdf', 'upload-507')])
+        status, raw, _ = self.ask('POST', '/localsend/received/h1/failed', '{}')
+        self.assertEqual((status, json.loads(raw)['error']), (404, 'unknown'))
+        self.assertEqual(self.ask('POST', '/localsend/received/h1/failed', 'not json')[0], 400)
+        self.core.end()
+        self.assertEqual(self.core.status()['save_failed'], [], 'gone at sign-out')
+        self.assertIn('/localsend/received/<file_id>/failed', GUIDE)
+        self.assertIn('"save_failed"', GUIDE)
         for code in ('not-allowed', 'not-signed-in', 'off', 'busy', 'too-large', 'type-not-allowed', 'bad-name',
                      'bad-request', 'unknown-peer', 'unknown'):
             self.assertIn(f'`{code}`', GUIDE, code)

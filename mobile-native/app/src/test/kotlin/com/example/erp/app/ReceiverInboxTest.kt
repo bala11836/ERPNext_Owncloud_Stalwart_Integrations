@@ -99,6 +99,18 @@ class ReceiverInboxTest {
         assertEquals(0, ReceiverInbox.all().size)
     }
 
+    /** P310: after a restart the sealed keeping time is used as it is, also when shorter than 24 hours. */
+    @Test
+    fun aShorterSealedKeepingTimeIsUsedAfterARestart() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        ReceiverInbox.answered(2 * 3_600_000L)
+        ReceiverInbox.answeredKeep = null // a restart
+        ReceiverInbox.now = { 1_000_000L + 3 * 3_600_000L }
+        assertEquals(0, ReceiverInbox.all().size) // 3 hours old: dropped at the sealed 2, not kept for 24
+    }
+
     /** P310: a sealed keeping time above the server's 72 hours is read as 72 hours. */
     @Test
     fun aSealedKeepingTimeIsNeverReadAsMoreThan72Hours() {

@@ -28,6 +28,7 @@ on 30 November 2026). The services (`face_phone.py`, `face_sync.py`) apply them;
 import math
 from datetime import timedelta
 
+from erpnext_drive_integrations.custom_hr import face_settings
 from erpnext_drive_integrations.custom_hr.domain import CLOCK_TOLERANCE, GPS_FRESHNESS, OFFLINE_LIMIT, RuleError
 
 # The codes every face refusal carries (P135, like attendance's `service.stop` codes), so the app can tell them apart
@@ -67,7 +68,7 @@ MATCH = 'match'                 # an online face check the server matched to a w
 PICK = 'pick'                   # a picked name (each one is also counted for the pick block)
 HAND = 'hand'                   # a team mark by hand, or by a picked name (P155)
 PICK_OUTCOMES = ('match', 'resembles', 'no_match', 'other_worker')
-WEEK_DAYS = 7                   # the default of `face_count_window_days` (P310): a rolling window, never a calendar week
+WEEK_DAYS = face_settings.DEFAULTS['face_count_window_days']  # P310: the one setting's default; a rolling window, never a calendar week
 
 
 def deletion_reason(value):

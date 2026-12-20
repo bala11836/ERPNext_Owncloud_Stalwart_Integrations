@@ -10,6 +10,8 @@ A person is a dict: user, level, projects (set), departments (set), team (set of
 """
 import datetime
 
+from erpnext_drive_integrations.custom_hr import app_settings
+
 TOP, HEAD, PM, SUPERVISOR, MEMBER, NO_LOGIN = 'top', 'head', 'pm', 'supervisor', 'member', 'none'
 # The pre-defined levels of the escalation matrix, highest first. Every designation maps to one of them.
 LEVELS = (TOP, HEAD, PM, SUPERVISOR, MEMBER, NO_LOGIN)
@@ -36,7 +38,7 @@ ACTIONS = {
     'move_due': (PENDING, None),
 }
 NEEDS_REASON = ('wait', 'reopen', 'cancel', 'move_due')
-SOON_DAYS = 7  # the default; the admin setting `tasks_soon_days` (Phone App Settings, 1 to 30) decides (P310)
+SOON_DAYS = app_settings.DEFAULTS['tasks_soon_days']  # P310: the one setting's default; the saved setting decides
 
 
 class RuleError(Exception):

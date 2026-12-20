@@ -59,7 +59,7 @@ SETTINGS = (
     # P310 (proposal 9, phase 1): the rolling "week" of the P155 rules, held twice before (server and phone, 7 each).
     Setting('face_count_window_days', 7, 7, 30, 'Days hand marks are counted over', 'a rolling window, never a '
             'calendar week: the hand marks that open re-registration (on the phone too) and the supervisor review '
-            'below'),
+            'below', owner_only=True),
     # The older picks watch (`supervisor_watch_percent`) is replaced by this review (owner, 1 December 2026: one
     # supervisor review, not two); a value a site stored for it is no field any more and is never read.
     Setting('hand_mark_review_percent', 10, 5, 15, 'Supervisor review: hand marks, % of the team marks in the counting days',

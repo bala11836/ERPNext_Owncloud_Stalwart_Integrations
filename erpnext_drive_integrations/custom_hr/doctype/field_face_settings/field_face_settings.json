@@ -146,9 +146,10 @@
       "fieldname": "face_count_window_days",
       "label": "Days hand marks are counted over",
       "fieldtype": "Int",
+      "permlevel": 1,
       "reqd": 1,
       "default": "7",
-      "description": "Default 7; allowed 7 to 30. A rolling window, never a calendar week: the hand marks that open re-registration (on the phone too) and the supervisor review below."
+      "description": "Owner only. Default 7; allowed 7 to 30. A rolling window, never a calendar week: the hand marks that open re-registration (on the phone too) and the supervisor review below."
     },
     {
       "fieldname": "section_3",

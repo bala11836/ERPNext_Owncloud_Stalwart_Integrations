@@ -130,7 +130,7 @@ object Rules {
         val own = merged(people).firstOrNull { key(it.label) == key(label) } ?: return "$label is not registered"
         if (!usable(own)) return "$label's record is not one face"
         val s = score(aura, own)
-        return if (s < REREG_FLOOR) "this face is not $label's (AuraFace %.3f; the same person scores %.2f or more)".format(s, REREG_FLOOR) else null
+        return if (s < SAME_PERSON_FLOOR) "this face is not $label's (AuraFace %.3f; the same person scores %.2f or more)".format(s, SAME_PERSON_FLOOR) else null
     }
 
     /** Counts towards re-registration: a live face that passed every step (good light and position) and was not
@@ -235,9 +235,9 @@ object Rules {
         )
         val earlier = own ?: earlierFace(k, removed)
         val ownScore = earlier?.let { score(a, it) }
-        if (ownScore != null && ownScore < REREG_FLOOR) return Reg.Refuse(
+        if (ownScore != null && ownScore < SAME_PERSON_FLOOR) return Reg.Refuse(
             "This is not the same person as $label. Not saved.",
-            listOf("AuraFace %.3f against $label's ${if (own == null) "deleted" else "current"} face (the same person scores %.2f or more)".format(ownScore, REREG_FLOOR),
+            listOf("AuraFace %.3f against $label's ${if (own == null) "deleted" else "current"} face (the same person scores %.2f or more)".format(ownScore, SAME_PERSON_FLOOR),
                 "Re-registration is only for the same person whose face changed (a beard, a shaved head).",
                 "If it really is $label after a very big change, HR checks $label's identity document and registers $label afresh."),
             "Not the same person as $label", mapOf("own_score" to ownScore),
@@ -320,7 +320,7 @@ object Rules {
         wrongFaceAgain(r.aura, k, removed)?.let { return "This is the face that was found wrong for ${it.label}: reject it." }
         if (earlier != null) {
             val s = score(r.aura, earlier)
-            if (s < REREG_FLOOR) return "NOT the same person as ${r.label} (%.3f): reject it.".format(s)
+            if (s < SAME_PERSON_FLOOR) return "NOT the same person as ${r.label} (%.3f): reject it.".format(s)
         }
         val near = closest(r.aura, k, people, removed, pending)
         if (near != null && near.score >= SAME_FACE_AURA) return "This face is ${near.label}'s (${near.where}, %.3f): reject it.".format(near.score)

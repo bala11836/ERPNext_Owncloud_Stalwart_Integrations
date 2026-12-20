@@ -63,10 +63,10 @@ class FaceNumbersTest {
     }
 
     @Test
-    fun resemblesFloorOnlyHigherAndNotAboveTheMatchLine() {
+    fun resemblesFloorOnlyHigherAndNeverBelowTheServers() {
         assertEquals(0.30, with(base.copy(resemblesFloor = 0.25)) { FaceNumbers.resemblesFloor }, 0.0) // lower: looser, ignored
         assertEquals(0.40, with(base.copy(resemblesFloor = 0.40)) { FaceNumbers.resemblesFloor }, 0.0) // higher: stricter, used
-        assertEquals(0.45, with(base.copy(matchLine = 0.38, resemblesFloor = 0.60)) { FaceNumbers.resemblesFloor }, 0.0) // capped at the match line
+        assertEquals(0.60, with(base.copy(matchLine = 0.38, resemblesFloor = 0.60)) { FaceNumbers.resemblesFloor }, 0.0) // never lower than sent, even above the line
     }
 
     @Test

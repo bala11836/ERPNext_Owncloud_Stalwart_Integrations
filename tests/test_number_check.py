@@ -277,12 +277,18 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.may_verify_in_person('pm', False, ['pm'], True)[1], 'own_request')
         self.assertEqual(rules.may_verify_in_person('admin', True, [], True)[1], 'own_request')
 
+    def test_only_the_owner_changes_the_late_hours_p310(self):
+        previous = {'number_check_late_hours': 24}
+        self.assertEqual(signup_rules.owner_only_changed({'number_check_late_hours': 48}, previous), ['number_check_late_hours'])
+        self.assertEqual(signup_rules.owner_only_changed({'number_check_late_hours': 24}, previous), [])
+        self.assertIn('number_check_late_hours', signup_rules.OWNER_ONLY)
+
     def test_every_setting_has_its_default_and_range_and_a_field(self):
         wanted = {'number_check_code_minutes': (10, 5, 30, False), 'number_check_tries_day': (5, 3, 10, True),
                   'number_check_inbound_per_sender_hour': (10, 3, 60, False),
                   'number_check_receiver_beat_minutes': (5, 1, 30, False),
                   'number_check_receivers_max': (5, 1, 10, False),
-                  'number_check_late_hours': (24, 1, 72, False)}  # P310
+                  'number_check_late_hours': (24, 1, 72, True)}  # P310: a security number, owner-only
         path = (ROOT / 'erpnext_drive_integrations' / 'phone_app' / 'doctype' / 'phone_sign_up_settings' /
                 'phone_sign_up_settings.json')
         fields = {f['fieldname']: f for f in json.loads(path.read_text(encoding='utf-8'))['fields']}

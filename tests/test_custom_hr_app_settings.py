@@ -62,7 +62,11 @@ class Ranges(unittest.TestCase):
             with self.subTest(raw=raw), self.assertRaises(a.SettingError):
                 a.check(a.BY_KEY['tasks_soon_days'], raw)
         window = face_settings.BY_KEY['face_count_window_days']
-        self.assertEqual((window.default, window.low, window.high, window.owner_only), (7, 7, 30, False))
+        self.assertEqual((window.default, window.low, window.high, window.owner_only), (7, 7, 30, True))
+        previous = dict(face_settings.DEFAULTS)
+        with self.assertRaisesRegex(face_settings.SettingError, 'only the owner'):
+            face_settings.validate(dict(previous, face_count_window_days=14), previous, owner=False)
+        self.assertEqual(face_settings.validate(dict(previous, face_count_window_days=14), previous, owner=True)['face_count_window_days'], 14)
         self.assertEqual(face_settings.resolve({})['face_count_window_days'], 7)
         for raw in (6, 31):
             with self.subTest(raw=raw), self.assertRaises(face_settings.SettingError):

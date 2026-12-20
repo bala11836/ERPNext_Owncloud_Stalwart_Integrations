@@ -83,14 +83,14 @@ object ReceiverInbox : HeardQueue {
 
     /**
      * P310: how long a message may wait: the last check-in's `keep_s` in this process; until one answers (after a
-     * restart), the larger of the one sealed with the waiting messages and 24 hours, so a restart never drops what the
-     * server still matches. Sealed in the same safe file (readable only while the app is open, as the messages are).
+     * restart), the one sealed with the waiting messages (at most 72 hours, the server's limit), else 24 hours, so a
+     * restart keeps what the server still matches and no longer. Sealed in the same safe file (readable only while the app is open, as the messages are).
      */
     @Volatile
     internal var answeredKeep: Long? = null // null: no check-in answered in this process (tests set it back)
     private const val KEEP = "keep_ms"
     internal var keepMs: (Context) -> Long = { c ->
-        answeredKeep ?: maxOf((Safe(c, FILE).get(KEEP)?.toLongOrNull() ?: 0L).coerceAtMost(72 * 3_600_000L), NumberReceiver.KEEP_MS)
+        answeredKeep ?: Safe(c, FILE).get(KEEP)?.toLongOrNull()?.coerceIn(1L, 72 * 3_600_000L) ?: NumberReceiver.KEEP_MS
     }
 
     override fun answered(keepMs: Long) {

@@ -54,6 +54,11 @@ const val SAME_SESSION = 0.6
 // A re-registration must still look like the person (30 Nov): different people scored at most 0.44 and mostly under
 // 0.30; below this it is another person and is refused; from here to the match line the PM checks in person.
 const val REREG_FLOOR = 0.30
+
+// P310: "not the same person" (a re-registration's face against the earlier one) refuses below the stored
+// `resembles_floor`, never below 0.30 (a higher floor refuses more). The look-alike flag keeps 0.30: there a higher
+// floor would flag fewer faces to the PM.
+val SAME_PERSON_FLOOR: Double get() = com.example.erp.core.FaceNumbers.resemblesFloor
 const val DIM = 90.0 // below this average brightness the face finder gets a brightened copy of the picture
 const val FLAT_MIN = 0.02 // below this the movement fits one flat picture (PC self-check: photo 0.009, head 0.039)
 const val SHARP_MIN = 25.0 // Laplacian variance of the face at 160 px; below it the picture is blurred

@@ -67,6 +67,22 @@ class RulesTest {
         }
     }
 
+    /** P310: a stored resembles_floor of 0.40 refuses a re-registration's face at 0.35 as "not the same person"; 0.30 does not. */
+    @Test fun aHigherStoredFloorRefusesMoreAsNotTheSamePerson() {
+        val ravi = unit(FloatArray(AURA_SIZE) { kotlin.random.Random(9).nextFloat() - 0.5f })
+        val face = RulesCheck.at(ravi, 0.35, 13)
+        val people = listOf(Person("ravi", listOf(ravi), DoubleArray(0), 0))
+        val request = Request("ravi", face, DoubleArray(0), 0, 0.35)
+        try {
+            FaceNumbers.stored = null
+            assertFalse(Rules.approvalProblem(request, people, emptyList(), emptyList()).orEmpty().startsWith("NOT the same person"))
+            FaceNumbers.stored = FaceLimits(0.45, 0.05, 0.40, 0.8, 0.3, 3, 7, 1, 10, 5, 5, 3, 2, 7, 120, 120)
+            assertTrue(Rules.approvalProblem(request, people, emptyList(), emptyList()).orEmpty().startsWith("NOT the same person"))
+        } finally {
+            FaceNumbers.stored = null
+        }
+    }
+
     @Test fun everyPath() {
         val cases = RulesCheck.run(strangers())
         for (c in cases) println((if (c.ok) "ok    " else "FAIL  ") + c.name + (if (c.ok) "" else ": " + c.detail))

@@ -829,7 +829,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
 | `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and a picked name); P155 |
 | `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker within `face_count_window_days` that open re-registration; P155 |
-| `face_count_window_days` | 7 | 7 to 30 | the rolling days hand marks are counted over (re-registration, on the phone too, and the supervisor review); P310 |
+| `face_count_window_days` | 7 | 7 to 30 | **Owner only.** The rolling days hand marks are counted over (re-registration, on the phone too, and the supervisor review); P310 |
 | `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) within `face_count_window_days`, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone hides and locks its face data (no wipe for days alone; owner, 6 December 2026) |

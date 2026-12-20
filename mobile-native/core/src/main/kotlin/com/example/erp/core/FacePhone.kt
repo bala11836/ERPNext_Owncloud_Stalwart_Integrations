@@ -134,8 +134,8 @@ object FaceNumbers {
     fun sameFaceLine(l: FaceLimits?): Double = minOf(MATCH_LINE, l?.matchLine ?: MATCH_LINE)
     fun matchMargin(l: FaceLimits?): Double = maxOf(MATCH_MARGIN, l?.matchMargin ?: MATCH_MARGIN)
 
-    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed; never above the match line. */
-    fun resemblesFloor(l: FaceLimits?): Double = minOf(maxOf(RESEMBLES_FLOOR, l?.resemblesFloor ?: RESEMBLES_FLOOR), matchLine(l))
+    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed, never capped below it. */
+    fun resemblesFloor(l: FaceLimits?): Double = maxOf(RESEMBLES_FLOOR, l?.resemblesFloor ?: RESEMBLES_FLOOR)
 
     val matchLine: Double get() = matchLine(limits)
     val sameFaceLine: Double get() = sameFaceLine(limits)

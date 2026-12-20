@@ -229,7 +229,7 @@
    "label": "Number check: hours a late message from the receiver phone still counts",
    "default": "24",
    "reqd": 1,
-   "description": "1 to 72; default 24. A message the receiver phone hands over late (it had no data) is still matched this long after its code ended; the receiver phone keeps it waiting as long."
+   "description": "Owner only. 1 to 72; default 24. A message the receiver phone hands over late (it had no data) is still matched this long after its code ended; the receiver phone keeps it waiting as long."
   },
   {
    "fieldname": "number_check_receivers_max",

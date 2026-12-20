@@ -444,7 +444,8 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 
 | Situation | Text | Next |
 | --- | --- | --- |
-| Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
+| Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." with a yellow question mark after the name (hover "unverified") | Accept / Decline |
+| Someone sends you a file, a verified colleague (added: owner, 20 December 2026, "go, both as recommended") | "<full name> ✓ wants to send you <file> (<size>).", e.g. "Ravi Kumar ✓ wants to send you report.xlsx (2.1 MB).": the green tick, hover "verified", as in the list (the offer's `verified` and `full_name` from the thin client's status) | Accept / Decline |
 | Accepted | "Saved to Drive → Downloads: <file>" (shown once Drive's virus scan passed; owner, 20 December 2026, replaces "Saved to Drive › Received: <file>") | — |
 | Accepted, scan not finished after about 30 s (added: "go, both into this build") | "Saved to Drive → Downloads: <file> (still being checked for viruses)" | — |
 | Accepted, the file had a virus (added: "go, both into this build") | "This file had a virus and was not saved." | — |

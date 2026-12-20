@@ -89,6 +89,7 @@ class ReceiverInboxTest {
     @Test
     fun theServersKeepingTimeOutlivesARestart() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 }) // a check-in answers only while the app is open
         ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
         ReceiverInbox.answered(72 * 3_600_000L)
         ReceiverInbox.answeredKeep = null // a restart: nothing answered in this process yet

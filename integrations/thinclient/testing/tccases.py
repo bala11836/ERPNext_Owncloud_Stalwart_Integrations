@@ -119,11 +119,13 @@ def menu_case(name, t):
                                                         t['MAKESTICK']], [t['THIN_INSTALLED'], W, t['UPDATE']]),
         'stick-windows': ('uefi', 'stick', 'win', '-', [H_S, t['THIN_STICK'], W, t['CHECK'], t['INSTALL_LINE'],
                                                         t['MAKESTICK']], [t['THIN_INSTALLED'], t['UPDATE']]),
-        # an older install that never started with the staged unit: no Update line (P296, 19 December 2026: the line
-        # shows only when the installed thin client noted staged_ok at a good start)
+        # an older install that never started with the staged unit: the Update line shows (P296 follow-up, owner,
+        # 20 December 2026: such a version gets the stick's version with a one-time start of its own; earlier, from
+        # 19 December 2026, the line showed only when the installed thin client noted staged_ok at a good start)
         'stick-tc-newer': ('uefi', 'stick', 'tc-old', '-', [H_S, t['THIN_STICK'], t['THIN_INSTALLED'], t['CHECK'],
-                                                            t['RESET_INSTALLED'], t['REMOVE_TC'], t['MAKESTICK']],
-                           [t['INSTALL_LINE'], t['UPDATE']]),
+                                                            t['UPDATE'], t['RESET_INSTALLED'], t['REMOVE_TC'],
+                                                            t['MAKESTICK']],
+                           [t['INSTALL_LINE']]),
         'stick-tc-same': ('uefi', 'stick', 'tc-new', '-', [H_S, t['THIN_STICK'], t['THIN_INSTALLED'], t['CHECK'],
                                                            t['RESET_INSTALLED'], t['REMOVE_TC'], t['MAKESTICK']],
                           [t['UPDATE']]),

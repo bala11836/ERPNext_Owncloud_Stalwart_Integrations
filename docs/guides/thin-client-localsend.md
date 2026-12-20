@@ -1,7 +1,7 @@
 # Sharing files with LocalSend on thin clients (P308)
 
-**State:** the thin client's side is being built on branch `p308/localsend` (20 December 2026), not yet in an image and
-not yet tried on the test site. The Desk page's side (the questions, the search box, the Drive uploads) is built
+**State:** the thin client's side is built on branch `p308/localsend` (20 December 2026) and tested against a fake
+peer on one machine; not yet in an image, not yet tried with real LocalSend apps or on the test site. The Desk page's side (the questions, the search box, the Drive uploads) is built
 separately and must match the local API in section 5 exactly. Written with AI assistance (Claude).
 
 ## 1. What it is for, and who uses it
@@ -53,7 +53,7 @@ sends to them.
 | Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
 | `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
 | The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
-| Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; LocalSend's own apps also take one transfer at a time. | same |
+| Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
 | A PIN (LocalSend's optional "PIN required") is not offered: the Desk's Accept question stands in for it. Sending to a device that asks for a PIN fails with a message. | Design (P308): keeps the first version small. | same |
 
 ## 5. In the code
@@ -69,7 +69,7 @@ with `POST /api/localsend/v2/register`, else a multicast reply with `announce: f
 `/api/localsend/v2/register`, `/info`, `/prepare-upload`, `/upload`, `/cancel`. The certificate is the PC's own: made
 at its first start (RSA 2048, self-signed, 10 years) and kept in the vault (`/run/thinclient-vault/localsend`, sealed
 to the PC); with no vault open, one is made for this start only. The fingerprint is the SHA-256 of the certificate
-(64 upper-case hex digits). When the thin client sends, it checks that the receiver's certificate has the fingerprint
+(64 lower-case hex digits; a device's announced fingerprint is compared without regard to case). When the thin client sends, it checks that the receiver's certificate has the fingerprint
 it announced. The private network's other thin clients (peers named `<hostname_prefix>-*` in `tailscale status
 --json`) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network.
 

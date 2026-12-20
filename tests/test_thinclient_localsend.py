@@ -1,0 +1,570 @@
+"""LocalSend on the thin client (P308; owner, 20 December 2026): the protocol against a fake peer (a second copy of our
+own service, and raw protocol requests over HTTPS on this machine), the settings and their ranges, the firewall rule,
+file names and types, discovery and the Desk page's local API. The image's own files are imported for real; nft,
+tailscale and thinclient-profile-ctl are not run. What needs a real network and a real LocalSend app (multicast across
+the office network, Android and Windows apps) is checked on the test site. Written with AI assistance (Claude)."""
+import hashlib
+import http.client
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = ROOT / 'integrations' / 'thinclient'
+RFS = MODULE / 'rootfs'
+LIB = RFS / 'usr/local/lib/thinclient'
+sys.path.insert(0, str(MODULE))
+sys.path.insert(0, str(LIB))
+sys.dont_write_bytecode = True
+import thinclient as tc  # noqa: E402
+import tclocalsend as ls  # noqa: E402
+import tcsettings  # noqa: E402
+
+GUIDE = (ROOT / 'docs/guides/thin-client-localsend.md').read_text(encoding='utf-8')
+README = (MODULE / 'README.md').read_text(encoding='utf-8')
+SERVICE = RFS / 'usr/local/sbin/thinclient-localsend'
+OPENSSL = shutil.which('openssl')
+ORIGIN = 'https://desk.example.com'
+
+
+def load_service():
+    os.environ['THINCLIENT_LIB'] = str(LIB)
+    loader = importlib.machinery.SourceFileLoader('thinclient_localsend', str(SERVICE))
+    spec = importlib.util.spec_from_loader('thinclient_localsend', loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def settings(**changes):
+    s = dict(tcsettings.DEFAULTS['localsend'])
+    s.update(changes)
+    return s
+
+
+class NamesAndTypes(unittest.TestCase):
+    def test_a_senders_name_is_never_a_path(self):
+        cases = {
+            '../../etc/passwd': 'passwd', '..\\..\\boot.ini': 'boot.ini', '/abs/report.pdf': 'report.pdf',
+            '.hidden.pdf': 'hidden.pdf', '..': 'file', '': 'file', '   ': 'file', 'a\x00b\x1f.pdf': 'ab.pdf',
+            'folder/': 'file', 'Bill 2026 (copy).pdf': 'Bill 2026 (copy).pdf', None: 'file', 42: 'file',
+        }
+        for given, want in cases.items():
+            self.assertEqual(ls.safe_file_name(given), want, repr(given))
+        long = ls.safe_file_name('é' * 300 + '.pdf')
+        self.assertLessEqual(len(long.encode('utf-8')), 255)
+        long.encode('utf-8').decode('utf-8')     # never cut inside a character
+
+    def test_the_alias_is_ls_and_the_name_before_the_at(self):
+        self.assertEqual(ls.alias_for('asha.rao@example.com'), 'LS_asha.rao')
+        self.assertEqual(ls.alias_for('Administrator'), 'LS_Administrator')
+        self.assertEqual(ls.alias_for('x"; rm -rf /@a'), 'LS_xrm-rf')
+        for nobody in ('', None, '@example.com'):
+            self.assertEqual(ls.alias_for(nobody), '')
+
+    def test_file_types(self):
+        default = tcsettings.DEFAULTS['localsend']['allowed_types']
+        self.assertEqual(default, ['documents', 'images'])
+        ok = [('a.pdf', 'application/pdf'), ('a.PDF', ''), ('b.docx',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), ('c.jpg', 'image/jpeg'),
+              ('d.png', 'application/octet-stream'), ('e.xlsx', None)]
+        for name, mime in ok:
+            self.assertTrue(ls.type_allowed(name, mime, default), name)
+        refused = [('a.exe', ''), ('a.svg', 'image/svg+xml'), ('noext', ''), ('a.pdf', 'application/x-msdownload'),
+                   ('a.mp4', 'video/mp4'), ('a.zip', 'application/zip'), ('a.jpg', 'text/html')]
+        for name, mime in refused:
+            self.assertFalse(ls.type_allowed(name, mime, default), name)
+        self.assertTrue(ls.type_allowed('a.mp4', 'video/mp4', ['video']))
+        self.assertTrue(ls.type_allowed('a.zip', '', ['archives']))
+        self.assertTrue(ls.type_allowed('noext', '', ['any']))
+        self.assertEqual(set(ls.TYPES), set(tcsettings.LOCALSEND_TYPES))
+
+    def test_every_type_is_in_the_guide(self):
+        for category, (exts, _mimes) in ls.TYPES.items():
+            self.assertIn(f'`{category}`', GUIDE)
+            row = next(line for line in GUIDE.splitlines() if line.startswith(f'| `{category}`'))
+            for ext in exts:
+                self.assertIn(ext, row, f'{ext} of {category} is missing from the guide')
+
+
+class Settings(unittest.TestCase):
+    def check(self, **changes):
+        return tcsettings.check({'localsend': changes})
+
+    def bad(self, **changes):
+        with self.assertRaises(tcsettings.SettingsError):
+            self.check(**changes)
+
+    def test_defaults_are_the_owners(self):
+        self.assertEqual(self.check()['localsend'], {'receive': True, 'send': True, 'max_mb': 10,
+                                                     'allowed_types': ['documents', 'images'], 'peers': 'all'})
+        self.assertNotIn('send_folders', tcsettings.DEFAULTS['localsend'], 'owner: not only from Downloads')
+
+    def test_ranges(self):
+        for value in (0, 101, '10', True, 1.5):
+            self.bad(max_mb=value)
+        self.assertEqual(self.check(max_mb=1)['localsend']['max_mb'], 1)
+        self.assertEqual(self.check(max_mb=100)['localsend']['max_mb'], 100)
+        for value in ('yes', 1, None):
+            self.bad(receive=value)
+            self.bad(send=value)
+        for value in ('everyone', '', None):
+            self.bad(peers=value)
+        self.check(peers='organization')
+        for value in ([], ['documents', 'documents'], ['exe'], ['any', 'images'], 'documents', [None]):
+            self.bad(allowed_types=value)
+        self.check(allowed_types=['any'])
+        self.check(allowed_types=list(tcsettings.LOCALSEND_TYPES))
+        with self.assertRaises(tcsettings.SettingsError):
+            tcsettings.check({'localsend': {'send_folders': ['Downloads']}})
+
+    def test_the_file_and_the_signed_file(self):
+        files = tcsettings.files(self.check(max_mb=20))
+        text, group = files['etc/thinclient/localsend.json']
+        self.assertEqual(group, 'localsend')
+        self.assertEqual(json.loads(text)['max_mb'], 20)
+        self.assertNotIn('localsend', tc.settings_file(tc.check_profile({}), 3), 'images before P308 still take it')
+        signed = tc.settings_file(tc.check_profile({'localsend': {'peers': 'organization'}}), 3)
+        self.assertEqual(signed['localsend'], {'peers': 'organization'})
+        older = []
+        tcsettings.check({'localsend': {'max_mb': 5, 'later': 1}}, older)
+        self.assertEqual(older, ['localsend.later'])
+
+    def test_every_setting_is_in_the_readme_and_the_guide(self):
+        for key in tcsettings.DEFAULTS['localsend']:
+            self.assertIn(f'`localsend.{key}`', README)
+            self.assertIn(f'`localsend.{key}`', GUIDE)
+
+    def test_nothing_restarts(self):
+        text = (RFS / 'usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
+        self.assertIn("'localsend': [],", text)
+
+
+class Firewall(unittest.TestCase):
+    def test_modes(self):
+        on = settings()
+        self.assertEqual(ls.firewall_mode(on, signed_in=False), 'closed')
+        self.assertEqual(ls.firewall_mode(on, signed_in=True, running=False), 'closed')
+        self.assertEqual(ls.firewall_mode(on, signed_in=True), 'open')
+        self.assertEqual(ls.firewall_mode(settings(receive=False), True), 'udp')
+        self.assertEqual(ls.firewall_mode(settings(receive=False, send=False), True), 'closed')
+        self.assertEqual(ls.firewall_mode(settings(peers='organization'), True), 'org-open')
+        self.assertEqual(ls.firewall_mode(settings(peers='organization', receive=False), True), 'org-udp')
+
+    def test_rules(self):
+        closed = ls.firewall_rules('closed')
+        self.assertNotIn('accept\n', closed.replace('policy accept;', ''))
+        self.assertIn('tcp dport 53317 drop', closed)
+        self.assertIn('udp dport 53317 drop', closed)
+        opened = ls.firewall_rules('open')
+        for iface in ('en*', 'eth*', 'wl*', 'tailscale0'):
+            self.assertIn(f'iifname "{iface}" tcp dport 53317 accept', opened)
+            self.assertIn(f'iifname "{iface}" udp dport 53317 accept', opened)
+        self.assertLess(opened.index('accept', opened.index('policy accept;') + 14), opened.index('tcp dport 53317 drop'))
+        udp = ls.firewall_rules('udp')
+        self.assertNotIn('tcp dport 53317 accept', udp)
+        self.assertIn('iifname "wl*" udp dport 53317 accept', udp)
+        org = ls.firewall_rules('org-open')
+        self.assertIn('iifname "tailscale0" tcp dport 53317 accept', org)
+        self.assertNotIn('en*', org)
+        for mode in ('closed', 'udp', 'open', 'org-udp', 'org-open'):
+            rules = ls.firewall_rules(mode)
+            self.assertTrue(rules.startswith('table inet thinclient_localsend\ndelete table inet thinclient_localsend'))
+
+    def test_the_unit_closes_the_port_when_it_stops(self):
+        unit = (RFS / 'etc/systemd/system/thinclient-localsend.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStopPost=/usr/local/sbin/thinclient-localsend close', unit)
+        self.assertIn('CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH', unit)
+        self.assertIn('ProtectSystem=strict', unit)
+        self.assertIn('MemoryMax=400M', unit)
+        customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        self.assertIn('chmod 755 "$root/usr/local/sbin/thinclient-localsend"', customize)
+        self.assertIn('in_root systemctl enable thinclient-localsend.service', customize)
+        self.assertIn('openssl', tc.CORE_PACKAGES)
+
+
+class Discovery(unittest.TestCase):
+    def core(self, **changes):
+        core = ls.Core('ab' * 32, port=53317)
+        core.alias, core.settings = 'LS_me', settings(**changes)
+        return core
+
+    def announcement(self, **changes):
+        data = {'alias': 'Nice Orange', 'version': '2.0', 'deviceModel': 'Samsung', 'deviceType': 'mobile',
+                'fingerprint': 'f' * 64, 'port': 53317, 'protocol': 'https', 'download': False, 'announce': True}
+        data.update(changes)
+        return json.dumps(data).encode()
+
+    def test_an_announcement_is_answered_by_register_else_by_multicast(self):
+        core, calls, replies = self.core(), [], []
+        core.on_datagram(self.announcement(), '192.168.1.20', calls.append, replies.append)
+        self.assertEqual([(p.address, p.port, p.protocol, p.fp) for p in calls],
+                         [('192.168.1.20', 53317, 'https', 'f' * 64)])
+        self.assertEqual(replies, [])
+        peers = core.peer_list()
+        self.assertEqual((peers[0]['alias'], peers[0]['source'], peers[0]['device_type']),
+                         ('Nice Orange', 'lan', 'mobile'))
+
+        def fails(_peer):
+            raise OSError('refused')
+        core.on_datagram(self.announcement(fingerprint='e' * 64), '192.168.1.21', fails, replies.append)
+        answer = json.loads(replies[0])
+        self.assertIs(answer['announce'], False)
+        self.assertEqual((answer['alias'], answer['fingerprint'], answer['port'], answer['protocol']),
+                         ('LS_me', 'ab' * 32, 53317, 'https'))
+
+    def test_a_reply_and_our_own_echo_are_not_answered(self):
+        core, calls = self.core(), []
+        core.on_datagram(self.announcement(announce=False), '192.168.1.20', calls.append, calls.append)
+        core.on_datagram(self.announcement(fingerprint='ab' * 32), '192.168.1.9', calls.append, calls.append)
+        core.on_datagram(b'not json', '192.168.1.9', calls.append, calls.append)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(core.peer_list()), 1)
+
+    def test_silent_while_nobody_is_signed_in(self):
+        core, calls = self.core(), []
+        core.alias = ''
+        core.on_datagram(self.announcement(), '192.168.1.20', calls.append, calls.append)
+        self.assertEqual((calls, core.peer_list()), ([], []))
+
+    def test_organization_means_the_private_network_only(self):
+        core, calls = self.core(peers='organization'), []
+        core.on_datagram(self.announcement(alias='LS_colleague'), '192.168.1.20', calls.append, calls.append)
+        self.assertEqual(core.peer_list(), [], 'a LAN name proves nothing')
+        core.tailnet = {'100.64.0.7'}
+        core.on_datagram(self.announcement(fingerprint='d' * 64), '100.64.0.7', calls.append, calls.append)
+        self.assertEqual([p['source'] for p in core.peer_list()], ['private-network'])
+        self.assertFalse(core.allowed_address('100.64.0.8'), 'not in this private network\'s list')
+
+    def test_the_private_networks_thin_clients(self):
+        status = {'Self': {'HostName': 'thinclient-aaaaaa'}, 'Peer': {
+            'k1': {'HostName': 'thinclient-1a2b3c', 'Online': True, 'TailscaleIPs': ['100.64.0.5', 'fd7a:115c:a1e0::5']},
+            'k2': {'HostName': 'thinclient-9f9f9f', 'Online': False, 'TailscaleIPs': ['100.64.0.6']},
+            'k3': {'HostName': 'laptop', 'Online': True, 'TailscaleIPs': ['100.64.0.9']},
+            'k4': {'HostName': 'thinclients-x', 'Online': True, 'TailscaleIPs': ['100.64.0.10']}}}
+        addresses, thin = ls.tailnet_peers(status, 'thinclient')
+        self.assertEqual(thin, [{'name': 'thinclient-1a2b3c', 'address': '100.64.0.5'}])
+        self.assertIn('100.64.0.9', addresses)
+        self.assertEqual(ls.tailnet_peers({}, 'thinclient'), (set(), []))
+
+
+@unittest.skipUnless(OPENSSL, 'needs openssl for the certificates')
+class Protocol(unittest.TestCase):
+    """A thin client against a fake peer over real HTTPS on this machine."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.service = load_service()
+        cls.tmp = tempfile.mkdtemp()
+        cls.certs = {}
+        for name in ('a', 'b'):
+            cert, key = os.path.join(cls.tmp, name + '.pem'), os.path.join(cls.tmp, name + '.key')
+            subprocess.run([OPENSSL, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj',
+                            '/CN=LocalSend User', '-keyout', key, '-out', cert], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(cert, encoding='ascii') as handle:
+                fp = ls.fingerprint(ls.ssl.PEM_cert_to_DER_cert(handle.read()))
+            cls.certs[name] = (cert, key, fp)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.offer_seconds = ls.OFFER_SECONDS
+        self.servers = []
+
+    def tearDown(self):
+        ls.OFFER_SECONDS = self.offer_seconds
+        for server in self.servers:
+            server.shutdown()
+            server.server_close()
+
+    def start(self, name, **changes):
+        cert, key, fp = self.certs[name]
+        server_ctx = ls.ssl.SSLContext(ls.ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.load_cert_chain(cert, key)
+        core = ls.Core(fp, ctx=ls.client_context(cert, key))
+        core.alias, core.settings = 'LS_' + name, settings(**changes)
+        server_class = type('Server', (self.service.TLSServer,), {'tls': server_ctx})
+        server = server_class(('127.0.0.1', 0), ls.lan_handler(core))
+        core.port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.servers.append(server)
+        return core
+
+    def peer(self, core, fp=None):
+        return ls.Peer('127.0.0.1', core.port, 'https', core.fp if fp is None else fp)
+
+    def desk(self, core, answer, wait=5):
+        """The Desk page: answers the first offer that shows up."""
+        def run():
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                offers = core.status()['incoming']
+                if offers:
+                    if answer is not None:
+                        core.decide(offers[0]['id'], answer)
+                    return
+                time.sleep(0.05)
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    def prepare(self, core, files, info=None):
+        body = {'info': info or {'alias': 'Phone', 'version': '2.0', 'deviceModel': None, 'deviceType': 'mobile',
+                                 'fingerprint': 'c' * 64, 'port': 53317, 'protocol': 'https', 'download': False},
+                'files': files}
+        status, raw, _ = ls.call(self.peer(core), 'POST', ls.BASE + 'prepare-upload', body, timeout=10)
+        return status, (json.loads(raw) if raw else None)
+
+    @staticmethod
+    def one(name='report.pdf', data=b'%PDF-1.4 hello', mime='application/pdf', sha=True):
+        return {'f1': {'id': 'f1', 'fileName': name, 'size': len(data), 'fileType': mime,
+                       'sha256': hashlib.sha256(data).hexdigest() if sha else None, 'preview': None}}
+
+    def upload(self, core, sid, fid, token, data):
+        path = f'{ls.BASE}upload?sessionId={quote(sid)}&fileId={quote(fid)}&token={quote(token)}'
+        status, _, _ = ls.call(self.peer(core), 'POST', path, data, ctype='application/octet-stream')
+        return status
+
+    def test_info_and_register(self):
+        a = self.start('a')
+        status, raw, seen = ls.call(self.peer(a), 'GET', ls.BASE + 'info')
+        info = json.loads(raw)
+        self.assertEqual(status, 200)
+        self.assertEqual(seen, a.fp, 'the fingerprint is the certificate\'s SHA-256')
+        self.assertEqual((info['alias'], info['version'], info['deviceType'], info['fingerprint']),
+                         ('LS_a', '2.0', 'desktop', a.fp))
+        status, raw, _ = ls.call(self.peer(a), 'POST', ls.BASE + 'register',
+                                 {'alias': 'Laptop', 'version': '2.0', 'deviceModel': 'Windows', 'deviceType': 'desktop',
+                                  'fingerprint': 'c' * 64, 'port': 53317, 'protocol': 'https', 'download': False})
+        self.assertEqual(status, 200)
+        self.assertNotIn('port', json.loads(raw))
+        self.assertEqual([p['alias'] for p in a.peer_list()], ['Laptop'])
+
+    def test_receive_after_accept(self):
+        a = self.start('a')
+        data = b'%PDF-1.4 hello'
+        self.desk(a, True)
+        status, answer = self.prepare(a, self.one(name='../../etc/report.pdf', data=data))
+        self.assertEqual(status, 200)
+        self.assertEqual(set(answer['files']), {'f1'})
+        self.assertEqual(self.upload(a, answer['sessionId'], 'f1', 'wrong', data), 403)
+        self.assertEqual(self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], data), 200)
+        received = a.status()['received']
+        self.assertEqual([(r['name'], r['size'], r['from_alias']) for r in received], [('report.pdf', len(data), 'Phone')])
+        self.assertEqual(a.held_file(received[0]['id']), data)
+        self.assertEqual(a.saved(received[0]['id']), {'id': received[0]['id'], 'saved': True})
+        self.assertEqual(a.status()['received'], [])
+        self.assertEqual(self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], data), 403, 'once only')
+
+    def test_checksum_mismatch(self):
+        a = self.start('a')
+        self.desk(a, True)
+        status, answer = self.prepare(a, self.one(data=b'%PDF-1.4 hello'))
+        self.assertEqual(self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], b'%PDF-1.4 HELLO'), 422)
+        self.assertEqual(a.status()['received'], [])
+
+    def test_refusals(self):
+        a = self.start('a', max_mb=1)
+        self.desk(a, False)
+        self.assertEqual(self.prepare(a, self.one())[0], 403, 'declined')
+        ls.OFFER_SECONDS = 1
+        self.assertEqual(self.prepare(a, self.one())[0], 403, 'no answer in time')
+        self.assertEqual(a.status()['incoming'], [])
+        big = {'f1': {'id': 'f1', 'fileName': 'big.pdf', 'size': 1024 * 1024 + 1, 'fileType': 'application/pdf'}}
+        self.assertEqual(self.prepare(a, big)[0], 403, 'over max_mb, refused before the person is asked')
+        self.assertEqual(self.prepare(a, self.one(name='setup.exe', mime='application/x-msdownload'))[0], 403)
+        self.assertEqual(self.prepare(a, {})[0], 400)
+        status, _ = self.prepare(a, self.one(), info={'alias': ''})
+        self.assertEqual(status, 400)
+        a.alias = ''
+        self.assertEqual(self.prepare(a, self.one())[0], 403, 'nobody signed in')
+        a.alias, a.settings = 'LS_a', settings(receive=False)
+        self.assertEqual(self.prepare(a, self.one())[0], 403, 'receive off')
+        a.settings = settings(peers='organization')
+        self.assertEqual(self.prepare(a, self.one())[0], 403, 'not on the private network')
+
+    def test_one_transfer_at_a_time(self):
+        a = self.start('a')
+        results = []
+        first = threading.Thread(target=lambda: results.append(self.prepare(a, self.one())[0]), daemon=True)
+        first.start()
+        end = time.monotonic() + 5
+        while not a.status()['incoming'] and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.prepare(a, self.one())[0], 409)
+        a.decide(a.status()['incoming'][0]['id'], False)
+        first.join(5)
+        self.assertEqual(results, [403])
+
+    def test_too_many_requests(self):
+        a = self.start('a')
+        body = {'alias': 'X', 'fingerprint': 'c' * 64}
+        codes = [ls.call(self.peer(a), 'POST', ls.BASE + 'register', body)[0] for _ in range(ls.RATE_PER_MINUTE + 1)]
+        self.assertEqual(codes[-1], 429)
+
+    def wait(self, core, tid, states=('done', 'declined', 'failed', 'cancelled')):
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            t = core.transfer(tid)
+            if t['state'] in states:
+                return t
+            time.sleep(0.05)
+        self.fail('the transfer did not finish')
+
+    def test_send_to_another_thin_client(self):
+        a, b = self.start('a'), self.start('b')
+        self.desk(a, True)
+        data = b'\x89PNG' + os.urandom(5000)
+        started = b.start_send(f'127.0.0.1:{a.port}', 'photo.png', data)
+        self.assertEqual(started['state'], 'waiting')
+        t = self.wait(b, started['id'])
+        self.assertEqual((t['state'], t['sent'], t['to']['alias']), ('done', len(data), 'LS_a'))
+        self.assertEqual(a.held_file(a.status()['received'][0]['id']), data)
+        self.assertIn(a.fp, [p['fingerprint'] for p in b.peer_list()], 'the address was asked and noted')
+
+    def test_send_declined_and_wrong_certificate(self):
+        a, b = self.start('a'), self.start('b')
+        b.note_peer(ls.clean_info({'alias': 'LS_a', 'fingerprint': a.fp, 'port': a.port}), '127.0.0.1')
+        self.desk(a, False)
+        t = self.wait(b, b.start_send(a.fp, 'notes.txt', b'hello')['id'])
+        self.assertEqual((t['state'], t['message']), ('declined', 'the other person declined'))
+        b.note_peer(ls.clean_info({'alias': 'LS_fake', 'fingerprint': '0' * 64, 'port': a.port}), '127.0.0.1')
+        t = self.wait(b, b.start_send('0' * 64, 'notes.txt', b'hello')['id'])
+        self.assertEqual(t['state'], 'failed')
+        self.assertIn('different certificate', t['message'])
+        self.assertEqual(a.status()['incoming'], [], 'nothing was sent to a device with another certificate')
+
+    def test_send_refusals(self):
+        b = self.start('b', max_mb=1)
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('127.0.0.1:1', 'tool.exe', b'MZ')
+        self.assertEqual((exc.exception.status, exc.exception.code), (415, 'type-not-allowed'))
+        for name in ('../x.pdf', '', '.x.pdf', 'a/b.pdf'):
+            with self.assertRaises(ls.Refusal) as exc:
+                b.start_send('127.0.0.1:1', name, b'x')
+            self.assertEqual(exc.exception.code, 'bad-name')
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('127.0.0.1:1', 'a.pdf', b'x' * (1024 * 1024 + 1))
+        self.assertEqual(exc.exception.code, 'too-large')
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('somewhere', 'a.pdf', b'x')
+        self.assertEqual(exc.exception.code, 'unknown-peer')
+        b.settings = settings(peers='organization')
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('192.168.1.5', 'a.pdf', b'x')
+        self.assertEqual(exc.exception.code, 'unknown-peer')
+        b.settings = settings(send=False)
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('127.0.0.1:1', 'a.pdf', b'x')
+        self.assertEqual(exc.exception.code, 'off')
+        b.alias = ''
+        with self.assertRaises(ls.Refusal) as exc:
+            b.start_send('127.0.0.1:1', 'a.pdf', b'x')
+        self.assertEqual(exc.exception.code, 'not-signed-in')
+
+    def test_sign_out_wipes(self):
+        a = self.start('a')
+        self.desk(a, True)
+        data = b'%PDF-1.4'
+        _status, answer = self.prepare(a, self.one(data=data))
+        self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], data)
+        self.assertEqual(len(a.status()['received']), 1)
+        a.end()
+        self.assertEqual((a.status()['received'], a.status()['incoming'], a.status()['sending']), ([], [], []))
+
+
+class LocalApi(unittest.TestCase):
+    """The Desk page's calls on 127.0.0.1 (the guide's "The local API for the Desk page")."""
+
+    def setUp(self):
+        from http.server import ThreadingHTTPServer
+        self.core = ls.Core('ab' * 32)
+        self.core.alias, self.core.settings = 'LS_me', settings()
+        self.uid = 1000
+        handler = ls.api_handler(self.core, lambda: ORIGIN, lambda: 1000, lambda client, port: self.uid,
+                                 lambda: 'tok')
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def ask(self, method, path, body=None, origin=ORIGIN, token='tok', host=None):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        headers = {'Host': host or f'127.0.0.1:{self.port}'}
+        if origin:
+            headers['Origin'] = origin
+        if token:
+            headers['X-Thinclient-Web-Token'] = token
+        conn.request(method, path, body=body, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, raw, resp
+
+    def test_only_the_desk_may_ask(self):
+        for kwargs in ({'origin': 'https://evil.example.org'}, {'origin': None}, {'token': 'old'}, {'token': None},
+                       {'host': 'localhost:8770'}):
+            status, raw, _ = self.ask('GET', '/localsend/status', **kwargs)
+            self.assertEqual((status, json.loads(raw)['error']), (403, 'not-allowed'), kwargs)
+        self.uid = 0
+        self.assertEqual(self.ask('GET', '/localsend/status')[0], 403, 'not the kiosk user')
+
+    def test_status_and_cors(self):
+        status, raw, resp = self.ask('GET', '/localsend/status')
+        data = json.loads(raw)
+        self.assertEqual(status, 200)
+        self.assertEqual(resp.getheader('Access-Control-Allow-Origin'), ORIGIN)
+        for key in ('available', 'signed_in', 'alias', 'fingerprint', 'receive', 'send', 'max_mb', 'allowed_types',
+                    'peers', 'incoming', 'received', 'sending'):
+            self.assertIn(key, data)
+            self.assertIn(f'"{key}"', GUIDE)
+        status, _, resp = self.ask('OPTIONS', '/localsend/status', token=None)
+        self.assertEqual((status, resp.getheader('Access-Control-Allow-Private-Network')), (204, 'true'))
+
+    def test_calls_and_refusal_codes(self):
+        self.assertEqual(json.loads(self.ask('GET', '/localsend/peers')[1]), {'peers': []})
+        self.assertEqual(json.loads(self.ask('POST', '/localsend/peers/refresh')[1]), {'started': True})
+        self.assertTrue(self.core.refresh.is_set())
+        status, raw, _ = self.ask('POST', '/localsend/send?to=127.0.0.1&name=' + quote('tool.exe'), b'MZ')
+        self.assertEqual((status, json.loads(raw)['error']), (415, 'type-not-allowed'))
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)    # refused before the bytes are read
+        conn.putrequest('POST', '/localsend/send?to=127.0.0.1&name=a.pdf', skip_host=True)
+        for key, value in (('Host', f'127.0.0.1:{self.port}'), ('Origin', ORIGIN), ('X-Thinclient-Web-Token', 'tok'),
+                           ('Content-Length', str(10 * 1024 * 1024 + 1))):
+            conn.putheader(key, value)
+        conn.endheaders()
+        resp = conn.getresponse()
+        self.assertEqual((resp.status, json.loads(resp.read())['error']), (413, 'too-large'))
+        conn.close()
+        status, raw, _ = self.ask('POST', '/localsend/incoming/nope/accept')
+        self.assertEqual((status, json.loads(raw)['error']), (404, 'unknown'))
+        self.assertEqual(self.ask('GET', '/localsend/received/nope')[0], 404)
+        self.assertEqual(json.loads(self.ask('POST', '/localsend/end')[1]), {'ended': True})
+        for code in ('not-allowed', 'not-signed-in', 'off', 'busy', 'too-large', 'type-not-allowed', 'bad-name',
+                     'bad-request', 'unknown-peer', 'unknown'):
+            self.assertIn(f'`{code}`', GUIDE, code)
+        for call in ('/localsend/status', '/localsend/incoming/<id>/accept', '/localsend/incoming/<id>/decline',
+                     '/localsend/received/<file_id>', '/localsend/received/<file_id>/saved', '/localsend/peers',
+                     '/localsend/peers/refresh', '/localsend/send?to=', '/localsend/send/<id>',
+                     '/localsend/send/<id>/cancel', '/localsend/end'):
+            self.assertIn(call, GUIDE, call)
+
+
+if __name__ == '__main__':
+    unittest.main()

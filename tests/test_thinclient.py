@@ -64,6 +64,8 @@ def leaks(text):
             addr = ipaddress.IPv4Address(ip)
         except ValueError:
             continue
+        if addr.is_multicast:     # P308: a multicast group (LocalSend's 224.0.0.167) names no machine
+            continue
         if not any(addr in net for net in DOC_NETS):
             found.append(ip)
     for host in URL_HOST.findall(text):

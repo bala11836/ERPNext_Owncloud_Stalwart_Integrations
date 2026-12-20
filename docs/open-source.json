@@ -1744,6 +1744,19 @@
       "status": "adopted",
       "note": "the thin clients' build VM (P279, 17 December 2026): rootless containers for the build user, with podman-docker so `docker run` works (mobile-native/pn/build-aar.sh). Alternative on record: Docker Engine (rootless), which we run on the servers; Podman is in Debian 13 and needs no daemon or root in the VM",
       "not_watched": "a Debian 13 package from the build VM's pinned snapshot (builder-lock.json); its Debian security tracker and OSV entries are read whenever the snapshot moves"
+    },
+    {
+      "name": "LocalSend protocol (v2)",
+      "repo": "https://github.com/localsend/protocol",
+      "licence": "no licence file in the repository (read 20 December 2026); the LocalSend app is Apache-2.0 (https://github.com/localsend/localsend, v1.19.1 of 12 December 2026)",
+      "used_in": [
+        "P308",
+        "thinclient"
+      ],
+      "status": "adopted",
+      "note": "thin clients (P308, owner 20 December 2026): our own implementation of the published protocol description (README, version 2: multicast discovery, register, info, prepare-upload, upload, cancel), in tclocalsend.py and thinclient-localsend, so ordinary LocalSend apps exchange files with a thin client. It is a protocol, not copied code: no LocalSend source or text is in this repository",
+      "not_watched": "a protocol description, not something we run or pin; re-read at a new protocol version (its CHANGELOG.md) or when a LocalSend app release stops working with the thin client on the test site",
+      "credit": "LocalSend (its open file-sharing protocol)"
     }
   ]
 }

@@ -60,6 +60,10 @@ in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --
 chmod 644 "$root/etc/thinclient-web/hosts"
 in_root systemctl enable thinclient-web-ctl.service thinclient-web-helper.service
 
+echo "== LocalSend (P308): files to and from LocalSend apps while a person is signed in (its port closed otherwise)"
+chmod 755 "$root/usr/local/sbin/thinclient-localsend"
+in_root systemctl enable thinclient-localsend.service
+
 echo "== Work and Personal (P236): the personal profile's user (no home on disk, no shell), its services"
 chmod 755 "$root/usr/local/sbin/thinclient-profile-ctl" "$root/usr/local/sbin/thinclient-personal-dns" \
   "$root/usr/local/bin/thinclient-personal-browser" "$root/usr/local/lib/thinclient/tcpersonal-bar"

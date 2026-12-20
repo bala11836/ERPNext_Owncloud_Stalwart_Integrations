@@ -41,6 +41,16 @@ DEFAULTS = {
     'TC_KEEP_SHOTS': '1',
     'TC_KEEP_DISKS': '0',
     'TC_DEADLINE_FACTOR': '1.5',
+    # P306: a full round runs on TC_RUNNERS runners (each its own work folder, tools container and disks; one virtual
+    # PC at a time each), waits up to TC_DISK_WAIT s for the disk to fall under TC_DISK_LIMIT before a case, and
+    # says at the end whether it kept its promise of TC_TARGET_MIN minutes. TC_OPT_OUT: the cases or groups the owner
+    # agreed are not run on this machine, by name (anything else whose setting is missing is a FAIL).
+    'TC_RUNNERS': '2',
+    'TC_DISK_WAIT': '1800',
+    'TC_TARGET_MIN': '50',
+    'TC_OPT_OUT': '',
+    'TC_RESOURCE_WAIT': '3600',
+    'TC_DESK_MEMORY_MB': '4096',
 }
 REQUIRED = ('TC_WORK',)
 _VAR = re.compile(r'\$(?:\{(\w+)\}|(\w+))')
@@ -87,7 +97,13 @@ STATUSES = (PASS, FAIL, LOOK, NOT_RUN)
 
 
 class NotRun(Exception):
-    """A case that could not start (no /dev/kvm, memory, disk, a missing file or setting): "not run", never a FAIL."""
+    """A case that could not start for want of a resource (no /dev/kvm, memory, disk, no free place in time): "not
+    run", never a FAIL. A missing setting or file is not this: see Missing."""
+
+
+class Missing(Exception):
+    """A case whose setting or file is missing (P306, owner, 20 December 2026: no silent skips): a FAIL that names
+    what is missing, unless the case is opted out by name in TC_OPT_OUT."""
 
 
 class Look(Exception):

@@ -25,6 +25,7 @@ read.
 | `tc-nightly.sh`, `systemd/` | The nightly full round and its service and timer (installed, not enabled) |
 | `qemu-image.Dockerfile` | The virtual-PC tools image (QEMU, OVMF, swtpm, tesseract, disk tools, virt-fw-vars, Debian's signed GRUB) |
 | `thinclient-testing.env.example` | The settings, with neutral placeholders |
+| `tc-delete-check` | Run before deleting any folder on the build machine: what still depends on it (read-only) |
 
 Unit tests: `tests/test_thinclient_testing.py` (`python3 -m unittest tests.test_thinclient_testing`; the lock and case
 tests need Linux).
@@ -46,9 +47,9 @@ tests need Linux).
 ## Running it
 
     sudo ./tc-round.sh build REF [--fresh-base]          # build once from a commit or branch: prints both folders
-    sudo ./tc-round.sh quick VERSION_DIR [--base REF --head REF]
-    sudo ./tc-round.sh full VERSION_DIR [--skip windows,hpc]
-    sudo ./tc-round.sh run VERSION_DIR menu-stick-blank journal   # single cases or groups
+    sudo ./tc-round.sh quick VERSION_DIR [--base REF --head REF] [--runners N]
+    sudo ./tc-round.sh full VERSION_DIR [--skip windows,hpc] [--runners N]
+    sudo ./tc-round.sh run VERSION_DIR [--runners N] menu-stick-blank journal   # single cases or groups
     sudo ./tc-round.sh results VERSION
     ./tc-round.sh list                                    # every case, by group
     sudo ./tc-round.sh addon status|remove|apply DISK [ADDON]   # the test add-on on a raw stick or disk image
@@ -97,9 +98,74 @@ to Windows (`desk-windows`: a UEFI PC with 8 GB (`TC_DESKWIN_MEMORY_MB`), 4 proc
 install next to stand-in Windows, then start the installed thin client from its own disk through systemd-boot with
 TC_DATA as XBOOTLDR; result lines for the start and for what `thinclient-host` decided about desks, host or native and
 why), the desk cases, the multi-desk PC (8 GB) and the Windows 11 PC with BitLocker. The desk cases, the multi-desk PC
-and the Windows PC run commands from the settings; without them they are "not run".
+and the Windows PC run commands from the settings; without them they FAIL, naming the setting (see "No silent skips").
 
 The nightly runner (`tc-nightly.sh`) builds `TC_NIGHTLY_REF` with a fresh base and runs the full round on it.
+
+### The round keeps its promise (P306)
+
+The full round's promise is about 50 minutes (`TC_TARGET_MIN`). On 20 December 2026 it took 2 h 7 min: it ran one
+virtual PC at a time, waited half an hour for the disk, four cases spent most of their time waiting for deadlines,
+and three groups were "not run" for want of a setting and looked like passes in the totals. Since P306:
+
+- **Runners.** `quick`, `full` and `run` split their cases over `TC_RUNNERS` runners (default 2; `--runners N` for one
+  run). Each runner has its own work folder (`TC_WORK/runs/VERSION-TIME/rN`: `shots/`, `logs/`, `disks/`), its own
+  tools container and its own disks, and runs its cases one after the other, each on a virtual-PC place of the
+  machine's pool (`TC_PLACES`; a runner without a free place waits for one). The units are the groups of the full
+  round (a group stays on one runner: the menu cases share their primed disk) or the names given to `run`; they are
+  split by recorded time, longest first, each to the runner with the least so far. The times are each case's last
+  run in this work folder (`TC_WORK/case-times.json`), or the 20 December figures (`DEFAULT_SECS` in `tccases.py`).
+  The run's log (`run.log` in the run folder) prints each runner's share and its estimate.
+- **The disk guard stays.** Before every case the work folder's disk must be under `TC_DISK_LIMIT`; when it is not,
+  the case waits up to `TC_DISK_WAIT` seconds (default 1800; another runner's disks go when its case ends), then it is
+  "not run" as before.
+- **No silent skips.** A case whose setting or file is missing (`TC_DESKCASE`, `TC_HPC_CMD`, `TC_WINDOWS_CMD`,
+  `TC_OLD_VERSION_DIR`, `TC_OLD_P296_VERSION_DIR`, the test add-on in the version folder) is a **FAIL** that names it.
+  Only a case or group listed by name in `TC_OPT_OUT` (agreed with the owner; the agreement in the private records) is
+  "not run", with "opted out by name in TC_OPT_OUT". "Not run" stays only for a resource that is not there in time
+  (`/dev/kvm`, memory, disk, a free place, the Windows PC).
+- **The end of a run** prints this run's own counts (the results file also holds earlier runs of the version) and the
+  cases that failed or were not run, by name. At the end of a **full** round it prints its total time against the
+  target; when the time is within `TC_TARGET_MIN` and nothing failed or was not run (an opt-out counts as not run), it
+  adds the line `Target met: P306 step 3 is due (working-agreements rule).` Otherwise `Target not met: ...` says why.
+- **Less waiting in the slow cases**, the checks unchanged:
+
+| Case (20 December) | Where it waited | Now |
+|---|---|---|
+| `desk-windows` (997 s) | 720 s (480 s x the factor) polling for desks that cannot start in a virtual PC (a third level of virtualisation), then the third-level try (2 x 45 s) | The third-level try runs first, each try ends at its first bytes, and the "without KVM" try only when KVM printed nothing. When KVM gives nothing, the desks' wait is skipped and the result is "not run, checked on a real PC", as before; when KVM works, the wait is as before |
+| `early-disk-bios` (945 s, FAIL) | "End, Enter" pressed blind left the menu open; then 360 s and 540 s of deadlines for screens that could not come | "Make a new stick" picked by its number with its screen checked (3 tries, as the other menu cases); "No new USB stick found", "too small" and "could not be made" are final screens: the case ends there, naming what was shown |
+| `bootscreen-windows` (499-576 s) | 180 s for the Windows line at the first start after the install, which that start never shows; 135 s after Down and Enter although the firmware had already stopped | The first start waits for the Windows line or the image check (whichever comes first); after Down and Enter the wait ends 10 s after the firmware's "No bootable option or device was found". A fixed 30 s sleep was replaced by the line it stood for (the good mark, which writes the menu files) |
+| `grub-enter` (471-512 s, FAIL) | 450 s for the kiosk after Enter while GRUB showed its submenu (no start began) | The kiosk wait ends when no Linux start begins within 120 s (no kernel line, no image check); a start that began keeps the full deadline. The same for the kiosk waits in `bootscreen-windows` |
+
+  Not done: reusing one install next to Windows for `bootscreen-windows` and `desk-windows`. The install also writes
+  the PC's firmware boot entries and its TPM state, which belong to the virtual PC, not the disk; copying them is a
+  change to check on the build machine first.
+- **Expected time:** about 80 minutes of cases one after the other with these cuts (from the 20 December times), so
+  about 40 to 48 minutes on two runners, with two virtual PCs sharing the machine's processors, provided the disk is
+  under its limit at the start.
+
+### Locks of the outside cases
+
+The build lock is for builds only. The outside cases take a lock only for what they really share with other runs on
+the machine: the **Windows case** the one Windows 11 PC (`TC_LOCK_DIR/windows-pc.lock`, waited for up to
+`TC_RESOURCE_WAIT` s); the **desk cases** and the **multi-desk PC** only memory (a virtual-PC place with the memory
+check, `TC_DESK_MEMORY_MB` or `TC_BIG_PC_MEMORY_MB`; when memory is short the memory holder grows it, see "Locks").
+The desk chroot works in the run's own folder (it used one fixed folder under `TC_WORK`, shared by two runs at once).
+Every other case shares only the virtual-PC places.
+
+## Before deleting a folder on the build machine
+
+    sudo ./tc-delete-check [--config FILE] [--root DIR ...] FOLDER ...
+
+It lists what still depends on the folders, and deletes nothing: (a) processes that run in them or hold a file open
+there, and mounts inside them; (b) git repositories whose `objects/info/alternates` borrows objects from them; (c)
+settings, scripts and records that name them (`tc*.conf`, `*.conf`, `*.env`, `*.sh`, `*.json`, `*.service`,
+`*.timer`, `*.cfg`, `*.txt`, `release-dir`, `last-build`) and symbolic links into them; (d) the same in the harness's
+own work and out folders. It searches every `--root`, the settings' `TC_DELETE_CHECK_ROOTS` (the machine's working
+folders, in the private records), `TC_WORK`, `TC_OUT` and the folder above `TC_REPO`, and the settings file. Exit 0:
+nothing depends on them; exit 1: the list. It prints file names, line numbers and setting names, never a line's
+content. Why: on 20 December 2026 a folder was deleted after a check of open files and processes only; a checkout
+borrowed its git objects and a setting pointed an older version into it.
 
 ## Results
 
@@ -110,9 +176,10 @@ One file per version, `TC_RESULTS/VERSION.txt`, one line per check, tab-separate
 | `PASS` | The console (and the screen, where it is checked) showed what was expected |
 | `FAIL` | The console showed the step did not happen, or the disk afterwards is wrong |
 | `needs a look` | The console says the step passed but the screen reading differs, or the harness itself failed (the detail says which): a person looks at the screenshot or the trace in the run folder before it counts either way |
-| `not run` | The case could not start: no `/dev/kvm`, not enough memory, the disk at its limit, no free virtual-PC place in time, or a setting or older version missing. Never a FAIL, never counted as passed |
+| `not run` | The case could not start: no `/dev/kvm`, not enough memory, the disk at its limit, no free virtual-PC place in time, the Windows PC busy; or it is opted out by name in `TC_OPT_OUT`. Never counted as passed. A missing setting or older version is a FAIL (P306) |
 
-Screenshots, consoles and traces are in `TC_WORK/runs/VERSION-TIME/` (`shots/`, `logs/`, `*.trace`, `run.log`).
+Screenshots, consoles and traces are in `TC_WORK/runs/VERSION-TIME/rN/` (each runner's `shots/`, `logs/`, `*.trace`);
+the run's `run.log` is in `TC_WORK/runs/VERSION-TIME/`.
 
 ## How the harness waits and checks
 
@@ -136,9 +203,11 @@ Screenshots, consoles and traces are in `TC_WORK/runs/VERSION-TIME/` (`shots/`, 
 
 ## Locks
 
-- **The build lock** (`TC_BUILD_LOCK`) is for builds, the desk cases, the multi-desk PC and the Windows PC (as
-  before). The build machine grows its memory only while that lock is held: its host asks every ~15 s, through the
-  guest agent, whether the lock is free (`flock -n -s`).
+- **The build lock** (`TC_BUILD_LOCK`) is for builds only (since P306; before, the desk cases, the multi-desk PC and
+  the Windows PC took it too, and two rounds at once waited on each other there). Of the cases only the memory holder
+  takes it, to grow the memory. The build machine grows its memory only while that lock is held: its host asks every
+  ~15 s, through the guest agent, whether the lock is free (`flock -n -s`).
+- **The Windows PC** (`TC_LOCK_DIR/windows-pc.lock`): the Windows case, one run at a time.
 - **Virtual-PC places** (`TC_PLACES`, default 2: flock files `TC_LOCK_DIR/place.N.lock`): every other case takes one, so
   a quick check never waits behind a build. When memory is short for its PC (2 GB plus a margin), one *memory holder*
   takes the build lock as soon as it is free and keeps it while any place is busy, then gives it back; during a build

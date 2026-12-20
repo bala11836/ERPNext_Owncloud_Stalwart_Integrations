@@ -889,6 +889,9 @@ Answers the entries ready for approval, oldest first, at most 200: `name`, `site
 `responsible_supervisor_name`, `responsible_supervisor_role_word`) (to flag them as a hand mark is), and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified). A project manager's check-in that needs HR's
 confirmation is not listed here (see `hr_confirm`). Each row also carries `captured_by_name` (3.5; as `entry`).
+Since P313 (owner, 20 December 2026) each row also carries `checkout_outside_fence` (see `self_check_out`), with
+`location_missing`, `outside_fence` and `outside_zones` the last of the warning fields the entry page reads, so the
+app knows every warning of a row and can offer "Approve all" for the rows without one.
 
 ### `review` and `review_many` (POST)
 
@@ -924,6 +927,10 @@ one refusal does not stop the rest. It answers a list, one per entry:
   - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
     `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
     older app reads it as before.
+
+  - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
+    outside every zone of its site (P215) or with `checkout_outside_fence` (P313). Nothing of it changes; it is
+    approved with `review` on its own.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 

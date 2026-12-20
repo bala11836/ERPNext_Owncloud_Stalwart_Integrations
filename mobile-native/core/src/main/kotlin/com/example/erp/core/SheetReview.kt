@@ -36,8 +36,8 @@ object SheetReview {
     const val MOST = 200
 
     /**
-     * The fields the entry page's warnings ([Approvals.cautions]) are read from. `approvals` does not send all of
-     * them today (cleanup row 3.52): an entry without one has warnings that are not known.
+     * The fields the entry page's warnings ([Approvals.cautions]) are read from. `approvals` sends all of them since
+     * P313 (20 Dec 2026); from an older server an entry without one has warnings that are not known.
      */
     val WARNING_FIELDS = listOf(
         "verification_flagged", "location_missing", "face_chosen_by", "hand_photo_check", "captured_by_removed",

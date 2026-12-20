@@ -400,6 +400,8 @@ object SignIn {
         // without "check in first" for a first registration while the deciding project manager has no confirmed face;
         // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
         "d594da4ad1f9",
+        // 20 Dec 2026 (additive): 9f84a10cbdc6, P313 on the owner's main: `approvals` also sends `checkout_outside_fence`.
+        "9f84a10cbdc6",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

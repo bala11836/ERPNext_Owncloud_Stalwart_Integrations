@@ -413,6 +413,30 @@ class DecisionCodes(Base):
         self.assertEqual([(r['ok'], r['code'], r.get('skipped')) for r in s.review_many(['FAE-1'], 'Approve')],
                          [(True, 'done', None)], 'a repeat still gets the repeat answer')
 
+    def test_a_check_out_away_from_the_site_is_not_approved_in_a_batch(self):
+        # P313 (owner, 20 Dec 2026): `checkout_outside_fence` is skipped like `outside_zones` and approved on its own.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', checkout_outside_fence=1)
+        self.entry('FAE-2')
+        results = s.review_many(['FAE-1', 'FAE-2'], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['code'], r.get('rule'), r.get('skipped')) for r in results],
+                         [('FAE-1', False, 'review_one_by_one', 'review_one_by_one', True), ('FAE-2', True, 'done', None, None)])
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+        self.assertEqual(s.review_many(['FAE-1'], 'Reject')[0]['code'], 'done', 'a batch rejection is not held back')
+        self.entry('FAE-3', checkout_outside_fence=1)
+        self.assertEqual(s.review_entry('FAE-3', 'Approve')['state'], 'Approved', 'on its own it is approved')
+
+    def test_approvals_sends_every_warning_field_the_app_reads(self):
+        # P313: the app's WARNING_FIELDS (SheetReview.kt) are all in `approvals`, so its warnings are known.
+        import pathlib, re
+        root = pathlib.Path(__file__).parents[1]
+        app = (root / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
+        api = (root / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
+        source = re.sub(r'#.*', '', api[api.index('def approvals('):][:3000].split('\n@frappe')[0])
+        self.assertEqual([f for f in fields if f"'{f}'" not in source], [])
+
     def test_a_non_approver_in_a_batch_is_refused_not_skipped(self):
         s = self.m.service
         self.frappe.session.user = 'sup2@x'

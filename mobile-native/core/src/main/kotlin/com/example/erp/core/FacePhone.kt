@@ -124,11 +124,23 @@ object FaceNumbers {
         }
     }
 
-    val matchLine: Double get() = maxOf(MATCH_LINE, limits?.matchLine ?: MATCH_LINE)
-    val matchMargin: Double get() = maxOf(MATCH_MARGIN, limits?.matchMargin ?: MATCH_MARGIN)
+    /** Recognition: a higher line is stricter (fewer faces pass), so only a higher one is followed. */
+    fun matchLine(l: FaceLimits?): Double = maxOf(MATCH_LINE, l?.matchLine ?: MATCH_LINE)
 
-    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed; never above [matchLine]. */
-    val resemblesFloor: Double get() = minOf(maxOf(RESEMBLES_FLOOR, limits?.resemblesFloor ?: RESEMBLES_FLOOR), matchLine)
+    /**
+     * "This face is someone else's" refusals (already registered, the wrong face again, the approval problem): there a
+     * lower line is stricter (more faces refused), so only a lower one is followed.
+     */
+    fun sameFaceLine(l: FaceLimits?): Double = minOf(MATCH_LINE, l?.matchLine ?: MATCH_LINE)
+    fun matchMargin(l: FaceLimits?): Double = maxOf(MATCH_MARGIN, l?.matchMargin ?: MATCH_MARGIN)
+
+    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed; never above the match line. */
+    fun resemblesFloor(l: FaceLimits?): Double = minOf(maxOf(RESEMBLES_FLOOR, l?.resemblesFloor ?: RESEMBLES_FLOOR), matchLine(l))
+
+    val matchLine: Double get() = matchLine(limits)
+    val sameFaceLine: Double get() = sameFaceLine(limits)
+    val matchMargin: Double get() = matchMargin(limits)
+    val resemblesFloor: Double get() = resemblesFloor(limits)
     val reregistrationAttempts: Int get() = maxOf(REREGISTRATION_ATTEMPTS, limits?.reregistrationAttempts ?: REREGISTRATION_ATTEMPTS)
 
     /** Fewer days count fewer failed attempts: only a shorter window is followed. */

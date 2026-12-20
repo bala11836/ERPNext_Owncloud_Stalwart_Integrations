@@ -296,6 +296,7 @@ object PhoneFaces {
     }
 
     /** This phone as the server last answered it; null when it is not registered (or the app is locked). */
+    @Synchronized // the same lock as keep and wipe: never a half-written answer, never numbers stored after a wipe
     fun held(context: Context): HeldPhone? {
         val o = read(context, PHONE)?.let { JSONObject(it) } ?: return null
         val fields = mapOf("phone_state" to o.optString("phone_state"), "limits" to o.optString("limits"))

@@ -43,6 +43,9 @@ const val POINTS = 468 // MediaPipe's face points without the iris
 // 30 Nov (ravi reached 0.44 against asha's face; no two different people reached 0.45).
 // P310: the stored face download's `match_line`, never below 0.45 (core FaceNumbers).
 val MATCH_AURA: Double get() = com.example.erp.core.FaceNumbers.matchLine
+
+// P310: "this face is someone else's" refusals use the stored `match_line` only when lower (stricter there), never above 0.45.
+val SAME_FACE_AURA: Double get() = com.example.erp.core.FaceNumbers.sameFaceLine
 // As the server (custom_hr/face.py `margin`): a match also needs this gap over the next person or stranger, so two
 // look-alikes are never decided by the phone. Without it: "Not sure", and a person decides (30 Nov).
 val MARGIN: Double get() = com.example.erp.core.FaceNumbers.matchMargin // P310: the stored `match_margin`, never below 0.05

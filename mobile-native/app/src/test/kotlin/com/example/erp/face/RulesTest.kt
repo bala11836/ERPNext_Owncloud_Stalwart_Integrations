@@ -49,6 +49,24 @@ class RulesTest {
         }
     }
 
+    /** P310: a stored match line of 0.55 makes recognition stricter but never lets a 0.50 look-alike of someone else through. */
+    @Test fun aHigherStoredMatchLineStillRefusesTheSameFace() {
+        val asha = unit(FloatArray(AURA_SIZE) { kotlin.random.Random(7).nextFloat() - 0.5f })
+        val face = RulesCheck.at(asha, 0.50, 11)
+        fun p(label: String, aura: FloatArray, deleted: String? = null) = Person(label, listOf(aura), DoubleArray(0), 0, deleted)
+        try {
+            FaceNumbers.stored = FaceLimits(0.55, 0.05, 0.30, 0.8, 0.3, 3, 7, 1, 10, 5, 5, 3, 2, 7, 120, 120)
+            assertEquals(listOf(0.55, 0.45), listOf(MATCH_AURA, SAME_FACE_AURA))
+            val reg = Rules.register("ravi", listOf(face, face), 0, DoubleArray(0), listOf(p("asha", asha)), emptyList(), emptyList())
+            assertEquals("Already registered as asha. Not saved.", (reg as Rules.Reg.Refuse).title)
+            assertTrue(Rules.wrongFaceAgain(face, Rules.key("ravi"), listOf(p("ravi", asha, WRONG_FACE))) != null)
+            val problem = Rules.approvalProblem(Request("ravi", face, DoubleArray(0), 0, null), listOf(p("asha", asha)), emptyList(), emptyList())
+            assertTrue(problem.orEmpty(), problem.orEmpty().startsWith("This face is asha's"))
+        } finally {
+            FaceNumbers.stored = null
+        }
+    }
+
     @Test fun everyPath() {
         val cases = RulesCheck.run(strangers())
         for (c in cases) println((if (c.ok) "ok    " else "FAIL  ") + c.name + (if (c.ok) "" else ": " + c.detail))

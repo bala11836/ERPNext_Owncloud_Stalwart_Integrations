@@ -34,6 +34,28 @@ class FaceNumbersTest {
         assertEquals(0.50, with(base.copy(matchLine = 0.50)) { FaceNumbers.matchLine }, 0.0)
     }
 
+    /** The "this face is someone else's" refusals: a lower line refuses more, so only a lower one is followed. */
+    @Test
+    fun sameFaceLineOnlyLower() {
+        assertEquals(0.45, with(base.copy(matchLine = 0.55)) { FaceNumbers.sameFaceLine }, 0.0)
+        assertEquals(0.42, with(base.copy(matchLine = 0.42)) { FaceNumbers.sameFaceLine }, 0.0)
+    }
+
+    /** Offline team marking (HeldMatch) uses the same never-looser numbers as the rest of the face engine. */
+    @Test
+    fun heldMatchNeverLooserThanBefore() {
+        val w = FloatArray(512) { if (it == 0) 1f else 0f }
+        fun near(c: Double) = FloatArray(512) { when (it) { 0 -> c.toFloat(); 1 -> kotlin.math.sqrt(1 - c * c).toFloat(); else -> 0f } }
+        val stranger = FloatArray(512) { if (it == 2) 1f else 0f }
+        val loose = HeldMatch(mapOf("E1" to listOf(w)), listOf(stranger), base.copy(matchLine = 0.20, matchMargin = 0.0, resemblesFloor = 0.10), "m")
+        assertEquals(false, loose.match(near(0.40), live = true).recognised) // 0.40 is below 0.45: the server's 0.20 is not followed
+        assertEquals(true, loose.match(near(0.50), live = true).recognised)
+        assertEquals(Identified.Pick(accepted = false, otherWorker = false), loose.pick(near(0.20), "E1")) // floor stays 0.30
+        val strict = HeldMatch(mapOf("E1" to listOf(w)), listOf(stranger), base.copy(matchLine = 0.60, resemblesFloor = 0.40), "m")
+        assertEquals(false, strict.match(near(0.55), live = true).recognised) // a stricter server line is followed
+        assertEquals(Identified.Pick(accepted = false, otherWorker = false), strict.pick(near(0.35), "E1"))
+    }
+
     @Test
     fun matchMarginOnlyHigher() {
         assertEquals(0.05, with(base.copy(matchMargin = 0.02)) { FaceNumbers.matchMargin }, 0.0)

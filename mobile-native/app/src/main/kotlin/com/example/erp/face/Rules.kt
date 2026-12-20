@@ -97,7 +97,7 @@ object Rules {
 
     /** The face found wrong for this name, when the new face is that face again. */
     fun wrongFaceAgain(a: FloatArray, k: String, removed: List<Person>) =
-        removed.firstOrNull { key(it.label) == k && it.deleted == WRONG_FACE && usable(it) && score(a, it) >= MATCH_AURA }
+        removed.firstOrNull { key(it.label) == k && it.deleted == WRONG_FACE && usable(it) && score(a, it) >= SAME_FACE_AURA }
 
     /** When an attempt can open re-registration: "in about N minutes", or "now". */
     fun whenToTry(fails: List<Failure>, now: Long) = minutesToWait(fails, now).let { if (it > 0) "in about $it minutes" else "now" }
@@ -250,9 +250,9 @@ object Rules {
             "Not the face that failed", mapOf("fail_score" to failScore),
         )
         val near = closest(a, k, people, removed, pending)
-        if (near != null && near.score >= MATCH_AURA) return Reg.Refuse(
+        if (near != null && near.score >= SAME_FACE_AURA) return Reg.Refuse(
             "Already registered as ${near.label}. Not saved.",
-            listOf("Same face as ${near.label} (${near.where}): AuraFace %.3f (match from %.2f)".format(near.score, MATCH_AURA),
+            listOf("Same face as ${near.label} (${near.where}): AuraFace %.3f (match from %.2f)".format(near.score, SAME_FACE_AURA),
                 if (near.where == "deleted") "To register this person again, use the name ${near.label}: the PM approves it."
                 else "One person is never registered under two names."),
             "Same face as ${near.label}", mapOf("same_face_as" to near.label, "same_face_score" to near.score, "same_face_where" to near.where),
@@ -323,7 +323,7 @@ object Rules {
             if (s < REREG_FLOOR) return "NOT the same person as ${r.label} (%.3f): reject it.".format(s)
         }
         val near = closest(r.aura, k, people, removed, pending)
-        if (near != null && near.score >= MATCH_AURA) return "This face is ${near.label}'s (${near.where}, %.3f): reject it.".format(near.score)
+        if (near != null && near.score >= SAME_FACE_AURA) return "This face is ${near.label}'s (${near.where}, %.3f): reject it.".format(near.score)
         if (own != null) {
             // Recognised again since the request (the failed checks were cleared): the old face works, nothing to replace.
             val fails = recentFailures(own.label, failures, now)

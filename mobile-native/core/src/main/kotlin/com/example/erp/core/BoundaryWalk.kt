@@ -85,8 +85,9 @@ object BoundaryWalk {
      * b118 (14 Dec 2026): the owner's main after merging #364 `3d64c8d6d057`, #360 `29d3a1b6e527`, #362 `215c6c8cbc7d`: seq and zones.
      * 15 Dec 2026: #383 (HR's writes) on that main `ca1b57b0b8a3`: seq and zones.
      * 17 Dec 2026: P299 (alert retries) on the owner's main 462bbf62 `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): seq and zones.
+     * P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026): seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "9f84a10cbdc6")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "490ec160f0ec")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS

@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '9f84a10cbdc6'  # renewed 20 December 2026: P313, `approvals` also sends `checkout_outside_fence` (additive; the owner's main has 'd594da4ad1f9').
+FINGERPRINT = '490ec160f0ec'  # renewed 20 December 2026: P313, `approvals` also sends `checkout_outside_fence`, on the owner's main 83b6feab ('272004e00d84').
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

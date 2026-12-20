@@ -60,6 +60,11 @@ REPORT_API = '/api/method/erpnext_drive_integrations.thinclient_sessions.localse
 REPORTS_MAX = 2000              # reports kept while the ERP does not answer; the oldest go first
 REPORT_DAYS = 30                # a report not sent within this many days is dropped
 REPORT_SEND_SECONDS = (15, 30, 60, 120, 300)   # the wait before the next try while the ERP does not answer
+REFUSED_PER_MINUTE = 20         # refused offers recorded per sender address a minute; more are only counted
+# An offer refused before the person is asked, as the record's result (coordinator, 20 December 2026, on the owner's
+# "who sent whom and what").
+REFUSED_RESULTS = {'type-not-allowed': 'refused-type', 'too-large': 'refused-size', 'busy': 'refused-busy',
+                   'signed-out': 'refused-signed-out', 'receive-off': 'refused-off', 'outside': 'refused-outside'}
 
 # The file types (localsend.allowed_types). A file's category is decided by its name's extension; the MIME type the
 # sender gives must be empty, application/octet-stream, or one of the category's (an entry ending in / or . is a
@@ -352,6 +357,9 @@ class Core:
         self.rate = {}              # address -> request times in the last minute
         self.refresh = threading.Event()
         self.record = None          # P311: called with each finished send or receive (the daemon queues it)
+        self.refused_times = {}     # P311: address -> times refused offers were recorded in the last minute
+        self.refused_skipped = {}   # address -> refused offers not recorded (over REFUSED_PER_MINUTE), not yet told
+        self.refused_not_recorded = 0
 
     # ----- settings -----
 
@@ -406,6 +414,48 @@ class Core:
 
     def _held_peer(self, held):
         return held.get('peer') or self._peer_facts('', '', held.get('from_alias'))
+
+    def _report_refusal(self, exc, body, address):
+        """An offer refused before the person is asked (P311): each file of it is recorded with the sender's name and
+        address and the file's name and size (no fingerprint: no file arrived), at most REFUSED_PER_MINUTE a minute
+        per sender address; the rest are counted, and the count goes into that address's next record."""
+        if exc.code == 'off':
+            reason = 'signed-out' if not self.alias else 'receive-off' if not self.settings.get('receive') \
+                else 'outside'
+        elif exc.code in REFUSED_RESULTS:
+            reason = exc.code
+        else:
+            return                  # too many requests, not the protocol's body, or declined (recorded already)
+        files = body.get('files') if isinstance(body, dict) else None
+        if not isinstance(files, dict) or not files:
+            return
+        info = clean_info(body.get('info')) or {}
+        now = self.clock()
+        with self.lock:
+            times = [t for t in self.refused_times.get(address, []) if now - t < 60]
+            if len(times) >= REFUSED_PER_MINUTE:
+                self.refused_times[address] = times
+                self.refused_skipped[address] = self.refused_skipped.get(address, 0) + 1
+                self.refused_not_recorded += 1
+                return
+            times.append(now)
+            self.refused_times[address] = times
+            if len(self.refused_times) > 1000:
+                self.refused_times = {a: t for a, t in self.refused_times.items() if t and now - t[-1] < 60}
+            skipped = self.refused_skipped.pop(address, 0)
+            detail = {'type-not-allowed': 'file type not allowed', 'too-large': 'over the size limit',
+                      'busy': 'another transfer under way', 'signed-out': 'nobody signed in',
+                      'receive-off': 'receiving is switched off',
+                      'outside': 'not a device of the organization'}[reason]
+            if skipped:
+                detail += f'; {skipped} more refused from this address were not recorded'
+            peer = self._peer_facts(address, info.get('fingerprint', ''), info.get('alias', ''))
+            for f in list(files.values())[:FILES_MAX]:
+                f = f if isinstance(f, dict) else {}
+                size = f.get('size')
+                self._report('received', REFUSED_RESULTS[reason], safe_file_name(f.get('fileName')),
+                             size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else 0,
+                             '', peer, detail)
 
     def _drop_session(self, result, detail):
         """The accepted incoming transfer ends before every file arrived: the files still missing are recorded."""
@@ -489,7 +539,15 @@ class Core:
         return self.info_for(address)
 
     def prepare_upload(self, body, address):
-        """POST /prepare-upload: checked, then the Desk asks the person; held open until Accept, Decline or 60 s."""
+        """POST /prepare-upload: checked, then the Desk asks the person; held open until Accept, Decline or 60 s. P311:
+        an offer refused before the person is asked is recorded too."""
+        try:
+            return self._prepare_upload(body, address)
+        except Refusal as exc:
+            self._report_refusal(exc, body, address)
+            raise
+
+    def _prepare_upload(self, body, address):
         if not self.alias or not self.settings.get('receive') or not self.allowed_address(address):
             raise Refusal(403, 'off', 'not taking files')
         if not self.counted(address):
@@ -606,7 +664,8 @@ class Core:
                 'receive': bool(s.get('receive')), 'send': bool(s.get('send')), 'max_mb': s.get('max_mb', 10),
                 'allowed_types': list(self.allowed_types()), 'peers': s.get('peers', 'all'),
                 'full_name': self.full_name,
-                'incoming': incoming, 'received': received, 'sending': sending, 'save_failed': failed}
+                'incoming': incoming, 'received': received, 'sending': sending, 'save_failed': failed,
+                'refused_not_recorded': self.refused_not_recorded}
 
     def decide(self, offer_id, accept):
         with self.lock:

@@ -12449,4 +12449,8 @@ check themselves in keep their existing workflows.
   `docs/guides/thin-client-localsend.md` (sections 4 and 5), `integrations/thinclient/README.md`; tests
   `tests/test_thinclient_localsend.py` (`Reports`, the record in `Protocol`), `tests/test_thinclient_personal.py`.
   AI-assisted by Claude Code.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): result `refused-type`, `-size`, `-busy`, `-off`, `-outside` or `-signed-out`, with the file's
+  name and size from the offer and no fingerprint. At most 20 a minute per sender address; more are counted, and the
+  count goes into that address's next record, so a flood cannot fill the record.
 - **Not checked:** on a real thin client or against the ERP; a FAT32 TC_DATA made by Windows.

@@ -127,7 +127,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 | Call | Answer |
 |:--|:--|
-| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed]}`. The Desk asks every 2 seconds while signed in. |
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed], "refused_not_recorded": n}` (P311: refused offers over the per-sender limit, counted since the service started). The Desk asks every 2 seconds while signed in. |
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
@@ -177,13 +177,17 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
 | received | `failed` | the sender stopped sending (2 minutes), Drive did not save it (`/failed`), not saved within 10 minutes, or signed out before it was saved |
 | received | `accepted` | Drive saved it (`/saved`), with the receiver's copy in Drive |
 | received | `virus` | Drive found a virus and deleted it (`/saved` `{"result": "virus"}`) |
+| received | `refused-type`, `refused-size`, `refused-busy`, `refused-off`, `refused-outside`, `refused-signed-out` | an offer refused before the person is asked: a file type not allowed, over `max_mb`, another transfer under way, receiving switched off, a device outside the organization (`peers: organization`), nobody signed in. The file's name and size come from the offer; no fingerprint (no file arrived). At most 20 a minute per sender address are recorded; the rest are counted, and the count goes into that address's next record (and `refused_not_recorded` in the status) |
 | sent | `sent`, `declined`, `failed`, `cancelled` | the transfer's end state (`done` is reported as `sent`) |
 
   Each report: a new `id` (32 hex), `at` (the PC's time), `direction`, `result`, `file_name`, `file_size`, `sha256`
   (computed from the bytes; for a file never received, the sender's announced one or empty), `detail`, and the other
   device: `peer_alias`, `peer_address`, `peer_fingerprint`, `peer_verified` (one of our thin clients over the private
-  network), `peer_full_name` (verified only). Never the file's bytes. Files refused before the person is asked (type,
-  size, busy, rate) are not reported.
+  network), `peer_full_name` (verified only). Never the file's bytes. Not reported: requests refused for coming too
+  often (the protocol's 20 a minute) or not being the protocol's. **Nobody signed in** and **outside the
+  organization** are rare in practice: the firewall closes the port when nobody is signed in and, with `peers:
+  organization`, keeps it open on the private network only; and a report made with nobody signed in has no session
+  ticket, so it waits for one and is dropped after 30 days.
 - **Who and where:** the service asks `thinclient-profile-ctl` (verb `work-ticket`, root only) for the open Work
   session's ticket, person and thin client name every 2 seconds, and adds them to each report as it is made, so a
   report keeps the session it happened in (also across a sign-out). A report made before the Desk's ticket came

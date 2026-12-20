@@ -565,6 +565,46 @@ class Protocol(unittest.TestCase):
                          [('virus', 'virus.pdf'), ('failed', 'refused.pdf'), ('failed', 'held.pdf')])
         self.assertEqual(events[2]['detail'], 'signed out before it was saved in Drive')
 
+    def test_offers_refused_before_the_person_is_asked_are_recorded_and_capped(self):
+        """Coordinator, 20 December 2026, on the owner's "who sent whom and what": a refused offer is recorded too."""
+        a = self.start('a', max_mb=1)
+        events = self.recorded(a)
+        self.assertEqual(self.prepare(a, self.one(name='tool.exe', mime=''))[0], 403)
+        self.assertEqual(self.prepare(a, self.one(data=b'x' * (1024 * 1024 + 1)))[0], 403)
+        a.settings = settings(receive=False)
+        self.prepare(a, self.one(name='off.pdf'))
+        a.settings = settings(peers='organization')
+        self.prepare(a, self.one(name='outside.pdf'))
+        a.settings = settings()
+        a.alias = ''
+        self.prepare(a, self.one(name='nobody.pdf'))
+        a.alias = 'LS_a'
+        self.assertEqual([(e['result'], e['file_name'], e['sha256'], e['peer_alias'], e['peer_address']) for e in events],
+                         [('refused-type', 'tool.exe', '', 'Phone', '127.0.0.1'),
+                          ('refused-size', 'report.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-off', 'off.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-outside', 'outside.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-signed-out', 'nobody.pdf', '', 'Phone', '127.0.0.1')])
+        self.assertEqual(events[1]['file_size'], 1024 * 1024 + 1)
+        self.assertEqual(events[0]['detail'], 'file type not allowed')
+        events.clear()
+        body = {'info': {'alias': 'Flood', 'fingerprint': 'd' * 64}, 'files': self.one(name='x.exe', mime='')}
+        a.counted = lambda address: True                     # the protocol's own limit (also 20) set aside here
+        for _ in range(ls.REFUSED_PER_MINUTE + 5):
+            with self.assertRaises(ls.Refusal):
+                a.prepare_upload(body, '10.0.0.9')
+        self.assertEqual(len(events), ls.REFUSED_PER_MINUTE)
+        self.assertEqual(a.status()['refused_not_recorded'], 5)
+        a.refused_times['10.0.0.9'] = []                    # a minute later
+        with self.assertRaises(ls.Refusal):
+            a.prepare_upload(body, '10.0.0.9')
+        self.assertTrue(events[-1]['detail'].endswith('; 5 more refused from this address were not recorded'))
+        a.counted = lambda address: False                    # too many requests (429): not recorded
+        n = len(events)
+        with self.assertRaises(ls.Refusal) as caught:
+            a.prepare_upload(body, '10.0.0.8')
+        self.assertEqual((caught.exception.code, len(events)), ('too-many', n))
+
     def test_a_send_is_recorded_once_at_its_end(self):
         a, b = self.start('a'), self.start('b')
         events = self.recorded(b)

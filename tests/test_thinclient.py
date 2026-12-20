@@ -152,6 +152,8 @@ class RenderedFiles(unittest.TestCase):
                 found = leaks(path.read_text(encoding='utf-8'))
                 if path.name == 'builder-lock.json':   # P279: four-part JDK versions (17.0.21.1) are not addresses
                     found = [f for f in found if not IPV4.fullmatch(f)]
+                if path.name == 'install-thinclient.ps1':  # P305: the Task Scheduler XML namespace is a name, not a host
+                    found = [f for f in found if f != 'schemas.microsoft.com']
                 self.assertEqual(found, [], f'{path.name} names a real address')
 
     def test_profile_values_reach_the_image(self):

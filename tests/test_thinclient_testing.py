@@ -446,10 +446,10 @@ class CasesTest(unittest.TestCase):
         run = self.run_with()
         run.cfg['TC_OPT_OUT'] = 'windows, desk'          # a case and a group, by name
         with mock.patch.object(tclib, 'resource_problems', return_value=[]):
-            for case in ('windows', 'desk-cases', 'hpc'):
+            for case in ('windows', 'desk-cases', 'update-old'):   # update-old needs TC_OLD_P296_VERSION_DIR, unset here
                 run.run_case(case)
         rows = [ln.split('\t')[1:3] for ln in Path(run.results).read_text().splitlines()]
-        self.assertEqual(rows, [['windows', 'not run'], ['desk-cases', 'not run'], ['hpc', 'FAIL']])
+        self.assertEqual(rows, [['windows', 'not run'], ['desk-cases', 'not run'], ['update-old', 'FAIL']])
         self.assertIn('opted out by name in TC_OPT_OUT', Path(run.results).read_text())
 
     def test_the_disk_layer_reports_a_missing_older_version_as_missing(self):

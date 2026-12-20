@@ -1003,13 +1003,13 @@ class ServerInboxTest {
         absent("Open it on the web")
         // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        waitFor("No exceptions here.")
+        waitFor(com.example.erp.core.Exceptions.EMPTY)
         goTo = Place.INBOX
         waitFor("Attendance problem to answer")
         tap("Attendance problem to answer")
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
         phoneBack()
-        waitFor("No exceptions here.")
+        waitFor(com.example.erp.core.Exceptions.EMPTY)
         assertTrue(opened.isEmpty())
     }
 
@@ -1021,7 +1021,7 @@ class ServerInboxTest {
         goTo = Place.INBOX
         waitFor("Attendance problem to answer")
         tap("Attendance problem to answer")
-        waitFor("An attendance exception cannot be decided in the app yet. It stays in your list")
+        waitFor("An attendance problem cannot be decided in the app yet. It stays in your list")
         absent("web")
     }
 

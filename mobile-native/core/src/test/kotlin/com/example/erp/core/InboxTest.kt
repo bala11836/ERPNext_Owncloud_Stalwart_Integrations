@@ -177,7 +177,7 @@ class ApprovalsTest {
         }
         val stays = " cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         assertEquals("A payment approval$stays", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
-        assertEquals("An attendance exception$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("An attendance problem$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
         assertEquals("This kind of approval$stays", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
         // R9: an entry returned before 1 Dec (old test data): nothing asked of the person; no record name.
         assertEquals("Returned before 1 December", Approvals.heading(item("returned")))

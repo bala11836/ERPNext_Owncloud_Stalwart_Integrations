@@ -3204,6 +3204,32 @@ class AccountTest {
         assertEquals("no connection: no answer", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = true, quick = true), account.door)
     }
 
+    /** P308 (Opus re-review): at the B46 gate a paused app, a refused safe connection and a gateway's 403 keep Recovery's pace. */
+    @Test
+    fun b46TheGateIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 3 * 3_600_000L + 1
+        assertTrue(open(account))
+        val slow = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = false, quick = false)
+        server.bootstrapCode = SignIn.CLIENT_REVOKED
+        account.start()
+        assertEquals("a paused app", slow, account.door)
+        server.bootstrapCode = null
+        server.bootstrapStatus = 403
+        account.retry()
+        assertEquals("a gateway's 403", slow, account.door)
+        try {
+            callUnsafe = { method, _ -> method == SignIn.BOOTSTRAP }
+            account.retry()
+            assertEquals("a refused safe connection", slow, account.door)
+        } finally {
+            callUnsafe = { _, _ -> false }
+        }
+        server.bootstrapStatus = 503
+        account.retry()
+        assertEquals("a 5xx: quick", offlineStuck, account.door)
+    }
+
     /** P308: outside the B46 gate only no answer or a 5xx gets the quick tries; a gateway's 403 keeps Recovery's pace. */
     @Test
     fun aStuckStartIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->

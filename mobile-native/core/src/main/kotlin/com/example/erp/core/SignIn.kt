@@ -268,8 +268,9 @@ sealed interface Door {
 
     /**
      * Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's
-     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): past the offline hours, no answer, or a
-     * server failure (5xx); any other stuck start keeps Recovery's pace.
+     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): no answer or a server failure (5xx),
+     * also past the offline hours; any other stuck start (a gateway's 403, a refused safe connection, a paused app) keeps
+     * Recovery's pace.
      */
     data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false, val quick: Boolean = false) : Door
 }

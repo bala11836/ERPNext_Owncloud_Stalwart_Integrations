@@ -26,8 +26,8 @@ package com.example.erp.core
  * | SW6  | an answer at any try: In, Out, Update, or Stuck without  | the gate is over: no wait, the count starts again at the     |
  * |      | retry (the person or the admin acts)                     | next gate                                                    |
  * | SW7  | a try is running (Busy)                                  | no wait is set (the try's own time limit ends it: CallLimits)|
- * | SW8  | Stuck with retry and `quick` (past the offline hours, no | plans the next try (SW5); nothing else plans one             |
- * |      | answer, a 5xx)                                           |                                                              |
+ * | SW8  | Stuck with retry and `quick` (no answer or a 5xx, also   | plans the next try (SW5); nothing else plans one             |
+ * |      | past the offline hours)                                  |                                                              |
  * | SW9  | Stuck with retry, not `quick` (unreadable start, a       | counts the try, plans none: Recovery's passes keep their     |
  * |      | gateway's 403, a refused safe connection)                | pace (5 s, 15 s, 60 s, then every 5 minutes)                 |
  * | SW10 | the screen: one try counted per door change; planned only| [StartTimer]                                                 |
@@ -90,7 +90,10 @@ class StartTimer(private val wait: StartWait, private val post: (Long) -> Unit, 
     /** The screen came to the front: a quick stuck start left from before is tried at once. */
     fun front() {
         inFront = true
-        if ((last as? Door.Stuck)?.let { it.retry && it.quick } == true) post(0)
+        if ((last as? Door.Stuck)?.let { it.retry && it.quick } == true) {
+            cancel()
+            post(0)
+        }
     }
 
     /** The screen left the front: nothing stays planned. */

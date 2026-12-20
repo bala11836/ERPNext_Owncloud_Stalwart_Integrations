@@ -1101,7 +1101,7 @@ class Reset(unittest.TestCase):
         source = (SBIN / 'thinclient-reset').read_text(encoding='utf-8')
         for name in ('DONE_TWICE =', 'NOT_DONE ='):
             block = source[source.index(name):]
-            self.assertIn('# PLACEHOLDER, not agreed', block[:block.index('\n\n') if '\n\n' in block else 400][:400],
+            self.assertIn('# agreed, 20 December 2026', block[:block.index('\n\n') if '\n\n' in block else 400][:400],
                           name)
         menu = load_script('thinclient-menu', {'THINCLIENT_LIB': str(MODULE / 'rootfs/usr/local/lib/thinclient')})
         self.assertEqual(mod.UPDATING, menu.UPDATING, 'the agreed text, the same words')

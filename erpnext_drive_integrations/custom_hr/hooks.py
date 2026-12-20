@@ -34,6 +34,9 @@ doc_events = {
     "Compensatory Leave Request": {"before_insert": "erpnext_drive_integrations.custom_hr.hr_requests.maker_has_employee", "before_cancel": "erpnext_drive_integrations.custom_hr.hr_requests.decider_only_cancels", "before_discard": "erpnext_drive_integrations.custom_hr.hr_requests.decider_only_discards", "on_discard": "erpnext_drive_integrations.custom_hr.hr_requests.logged_discard", "on_trash": "erpnext_drive_integrations.custom_hr.hr_requests.never_deleted", "validate": ["erpnext_drive_integrations.custom_hr.hr_requests.owner_only_edits", "erpnext_drive_integrations.custom_hr.hr_requests.mark_kept"], "before_submit": ["erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits", "erpnext_drive_integrations.custom_hr.hr_requests.submit_rules", "erpnext_drive_integrations.custom_hr.hr_writes.comp_off_starts"], "on_submit": "erpnext_drive_integrations.custom_hr.hr_writes.comp_off_done"},
     "Shift Assignment": {"validate": ["erpnext_drive_integrations.custom_hr.hr_requests.owner_only_edits", "erpnext_drive_integrations.custom_hr.hr_requests.mark_kept"], "before_submit": "erpnext_drive_integrations.custom_hr.hr_requests.maker_never_submits"},
     "Field Attendance Entry": {"before_insert": "erpnext_drive_integrations.custom_hr.work_from_home.flag_entry", "after_insert": "erpnext_drive_integrations.custom_hr.work_from_home.tell_project_managers"},
+    # P290: a waiting first face's alert follows who may decide it (a move of the worker, a project manager joining or leaving).
+    "Field Worker Assignment": {"after_insert": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "on_update": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "after_delete": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change"},
+    "Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"},
 }
 permission_query_conditions = {
     "Field Attendance Entry": "erpnext_drive_integrations.custom_hr.permissions.entry_query",
@@ -78,5 +81,7 @@ scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr
                               "erpnext_drive_integrations.custom_hr.face_phone.sweep",
                               "erpnext_drive_integrations.custom_hr.face_phone.prune_changes",
                               "erpnext_drive_integrations.custom_hr.face_attempts.purge",
+                              # P288: site fence entry and exit times after fence_keep_days
+                              "erpnext_drive_integrations.custom_hr.fence_times.purge",
                               # P156: attendance exceptions still open after the set days
                               "erpnext_drive_integrations.custom_hr.attendance_exception.remind"]}

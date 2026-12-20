@@ -25,6 +25,7 @@ import com.example.erp.core.LeaveForm
 import com.example.erp.core.ListPage
 import com.example.erp.core.ListRow
 import com.example.erp.core.MyHr
+import com.example.erp.core.NewFaces
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
 import com.example.erp.core.Presence
@@ -115,8 +116,18 @@ class ServerHrPeople(
     /** HW18: `bootstrap` `hr_head` (HR Manager) and the signed-in user: who sees leave days waiting for a second approver. */
     val hrHead: () -> Boolean = { false },
     val me: () -> String? = { null },
+    /** P290 (core NewFaces N1): the server has HR's list of new face registrations. */
+    val newFacesOn: () -> Boolean = { false },
 ) {
     fun read(list: DocList, start: Int): Part<ListPage> = readList(reader, list, start)
+
+    /** P290: one page of `face_registrations_list` from [start], read as HR (the server decides who sees what). */
+    fun newFaces(start: Int): Part<ListPage> {
+        val reply = reader.call(NewFaces.LIST, NewFaces.args(start), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        val fields = (reply as Reply.Answer).fields
+        return NewFaces.page(ServerAttendance.nested(fields["registrations"]), fields["more"])?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
+    }
 
     /** HQ12: where a closed request stands and HR's reason, read as HR. */
     fun outcome(row: ListRow): Part<HrOutcome> {
@@ -191,6 +202,7 @@ internal fun HrPeopleScreen(
     val people = rememberPaged(asked to round) { start -> server.read(DocLists.people(asked), start) }
     var person by remember { mutableStateOf<ListRow?>(null) }
     var allocation by remember { mutableStateOf<ListRow?>(null) }
+    var newFaces by remember { mutableStateOf(false) }
     var waitingRequests by remember { mutableStateOf(false) }
     val writes = server.writes?.takeIf { server.writesOn() }
     // Q6 (core HrRequests HQ1): HR's requests only where the server has them.
@@ -198,12 +210,14 @@ internal fun HrPeopleScreen(
     val pending = rememberPaged(round to (writes != null)) { start -> if (writes != null) server.read(HrWrites.pendingAllocations(server.me()), start) else Part.Shown(ListPage(emptyList(), false)) }
     val chosen = person
     if (chosen != null) return HrPerson(server, chosen, sign, onBack = { person = null })
+    if (newFaces) return NewFacesPage(server, onBack = { newFaces = false })
     if (waitingRequests && requests != null) return WaitingRequestsScreen(server, requests, sign, onBack = { waitingRequests = false })
     val waiting = allocation
     if (waiting != null && writes != null) return AllocationDecidePage(writes, sign, waiting, onBack = { allocation = null }, onFresh = { allocation = null; round++ })
     AdminPage(onLeave, "People in HR") {
         if (onInbox != null) OutlineButton("Approvals waiting for HR: Inbox", onInbox)
         if (onExceptions != null) OutlineButton("Attendance exceptions", onExceptions)
+        if (server.newFacesOn()) OutlineButton("New face registrations", { newFaces = true })
         if (requests != null) OutlineButton("Requests waiting for a decision", { waitingRequests = true })
         val waitingRows = HrWrites.waitingFor(pending.rows, server.hrHead(), server.me())
         if (writes != null && waitingRows.isNotEmpty()) {
@@ -217,6 +231,19 @@ internal fun HrPeopleScreen(
         Field("Search by name or ID", search, { search = it.take(DocLists.SEARCH_MAX) })
         MainButton("Search", { asked = search; round++ })
         PagedRows(people, R.drawable.ic_person, "Nobody found.", onOpen = { person = it })
+    }
+}
+
+/**
+ * P290: every new face registration, newest first, read live as HR (core NewFaces): who, when, by whom, the closest
+ * score against another person's face, and its state in a mark and words. Rows are not buttons; no photos.
+ */
+@Composable
+private fun NewFacesPage(server: ServerHrPeople, onBack: () -> Unit) {
+    val rows = rememberPaged("new-faces") { start -> server.newFaces(start) }
+    AdminPage(onBack, "New face registrations") {
+        Text("Every new face waits for the project manager of the worker's site. Read live; nothing is kept on this phone.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+        PagedRows(rows, R.drawable.ic_person, "No new face registrations.")
     }
 }
 

@@ -263,6 +263,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `user`, `full_name` | The signed-in person |
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
+| `fence_times` | P288: true when this person's key phone notes site entries and exits: the owner's `fence_times` is yes, the person checks themselves in and accepted agreement version 6 or later; false otherwise |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
 | `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
@@ -367,6 +368,9 @@ each key by its type and never falls back to its own default for a value it mere
 | `face_approve_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `exception_record_day_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `hr_attendance_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `fence_times` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P288, owner only: yes: the key phones of people who check themselves in record their own site's fence entry and exit times in their shift, see "Site entry and exit times"; no: nothing is recorded) | `"no"` |
+| `fence_shift_margin_minutes` | whole number | 0 to 180 (P288: minutes before and after a shift in which entry and exit times are recorded) | `30` |
+| `fence_keep_days` | whole number | 1 to 90 (P288: days the times are kept; a missed check-in can be claimed only within them) | `45` |
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
@@ -1852,7 +1856,8 @@ is listed once, as a worker. Older apps ignore `staff` and show them as workers.
 Takes `site` (optional). Who: the project manager (approver) of the workers' sites: each sees the registrations of
 the workers of their sites, of every kind (owner, 1 December 2026: an HR manager no longer sees or decides them; a
 worker without a site is listed for nobody). Answers
-`registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
+`registrations[]`: `employee`, `employee_name`, `site` and, since P290, `site_label` (the site's name, null when it
+is gone), `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
 `reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,
@@ -1871,11 +1876,34 @@ since it was opened is not decided (`changed`, 417), and `request_id`, so a repe
 Who: only the project manager (approver) of the worker's site, as a member of its list (P159: never the admin), for every kind (`first`, `second`, `look_alike`,
 `reregistration`, `after_deletion`; owner, 1 December 2026: confirming is an approval, the project manager's job),
 never the person who registered the face nor the one who asked for the re-registration nor the worker
-(`not_allowed`). A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
+(`not_allowed`). One exception (P290, owner 17 December 2026): the **first** registration of a site's **only** project
+manager is decided by the HR Head (HR Manager), with the whole presence gate and no check-in exemption; it is listed
+for them in `face_registrations_pending`. Any other worker or kind, or a second project manager on the site: no. A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
 manager can confirm the face. Assign the worker to a site first."): nobody else decides in their place. `Confirm` puts the new templates in use, removes the old face's self-update templates and
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
 `employee`, `decision`, `record_removed`. The person who registered it is told.
+**Check in first (P172) and P290 (owner, 17 December 2026):** like every approval it needs the day's check-in
+(`no_check_in`), except for a **first** registration while the person deciding has an active employee record and no
+confirmed face of their own (a new site's project manager could otherwise confirm nobody). No exemption for a first
+registration registered as a look-alike of another employee (P125), nor for a decider whose own face was deleted as
+a wrong face or a registration of whose own face (of any kind, on any of their Employee records) was rejected; only
+the person who may decide the registration is ever exempt. The key phone, the signed
+decision and the other presence rules (`phone_only`, `away_today`, `key_suspended`, `signature_*`) always apply.
+Since P290 a decided first registration records its state, the decider and the time for `face_registrations_list`.
+
+### `face_registrations_list` (GET)
+
+P290 (owner, 17 December 2026). Takes `start` (default 0) and `limit` (1 to 50, default 20); out of range:
+`paging_invalid`. Who: HR only (HR Manager, HR User; anyone else `not_allowed`, 403): the HR Head (HR Manager) every
+site's, an HR Exec the sites of their projects. Answers `registrations[]`, every **first** face registration made
+since P290, newest first: `employee`, `employee_name`, `site` (the worker's site when registered, its ID) and
+`site_label` (that site's name, null when the site is gone), `registered_at`,
+`registered_by` with `registered_by_name` and `registered_by_role_word`, `closest_other_score` (the new face's highest
+score against any other person's confirmed face, four places; null when there was none; never whose face),
+`state` (`waiting`, `confirmed`, `rejected`, or `stopped`: it waited and its consent ended, registered again or the
+person left), and `decided_by` with `decided_by_name`, `decided_by_role_word`, and `decided_at` (null while it
+waits); and `more` (true when rows follow this page). No templates, no photographs.
 
 ### `face_agreement` (GET)
 
@@ -3033,6 +3061,61 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   `zone_limit_reached`, `zone_label_invalid`, each with `walk_open: true`; the same codes as `start` and
   `propose_circle`) and the walker closes it again with a new `zone`; a walk too far from the
   site is refused (`zone_too_far`).
+
+## Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
+
+The owner's words: "this is not tracking. ignore where he goes and what he does. only record in and out of the fence..
+only to support his missed attendance claims". The key phone of a person who checks themselves in records, with the
+phone's own geofencing, only when it enters or leaves the circle of one of the person's own `check_in_sites`
+(`latitude`, `longitude`, `radius_m`), only inside one of the site's shifts widened by `fence_shift_margin_minutes`,
+and only while the owner's setting `fence_times` is `yes` and the person accepted version 6 or later of the face and
+attendance agreement (their Active Biometric Consent). `bootstrap` answers `fence_times` (true or false) for exactly
+that: the app registers nothing while it is false. No position is sent or kept. Kept `fence_keep_days`
+(default 45, at most 90), then deleted by a daily job (`fence_times.purge`). Guide: `docs/guides/fence-times.md`.
+
+### `fence_event` (POST)
+
+| Argument | Required | Meaning |
+|---|---|---|
+| `site` | yes | one of the person's own `check_in_sites` (`not_your_site` otherwise) |
+| `kind` | yes | `entered` or `left` |
+| `at` | yes | when the phone saw it, ISO 8601 on the phone's clock (as a late save's `made_at`) |
+| `clock_offset_s` | no (0) | server minus phone, as a late save |
+| `accuracy_m` | no | the accuracy the phone reported, metres; an unusable value is kept empty, never refused |
+| `request_id` | yes | the client ID: a resend gets the first answer (`request_log.once`), a resend with other content `request_id_mismatch` |
+| `mock` | no (0) | 1 when the phone said the location was made up (a mock location app); refused `mock_location`. The phone drops such a crossing itself too |
+
+Only from the key phone: its own sign-in or the send-only token it holds (`fence_event` is in the token's calls; it is
+not signed by the phone key, because nobody is at the phone when it crosses a fence and every key signature needs a
+fingerprint, as for `phone_heartbeat`). Answers only `name`: the answer is kept with the request ID (App Request) and
+carries no time. Refusals: `fence_times_off` (403), `phone_only` (403), `mock_location`, `not_allowed` (403: no Active
+Employee, or a field worker, who is marked by the supervisor), `agreement_needed` (403: agreement version 6 not
+accepted), `not_your_site` (403), `outside_shift`, `fence_invalid`, `time_invalid`,
+`time_future`, `too_old_to_save` (older than `late_save_max_days`), `clock_invalid`. Nothing is kept on a refusal;
+the phone drops a refused event and keeps one that got no answer.
+
+### `fence_claim` (POST): "I was at the site but missed my check-in"
+
+`day` (YYYY-MM-DD, not in the future, within `fence_keep_days`), `reason` (5 to 1,000 letters), `request_id`. The
+person's own Frappe HR **Attendance Request** (`reason` On Duty, that one day, the reason as its `explanation`), saved
+as a draft as the signed-in person under Frappe HR's own permissions. It is decided where Attendance Requests are
+decided: today HR on the Desk (Frappe's Submit), on the phone by the approver on record once P283 is merged; nothing
+is accepted by itself. No copy of the times is written on the request. Answers `name`, `day` and `events` (the
+person's own fence times of that day, as `fence_day` lists them, read again for every answer: only `name` and `day`
+are kept with the request ID). The daily job also deletes the kept request IDs of `fence_event` and `fence_claim`
+older than `fence_keep_days`. Refusals: `fence_times_off`, `not_allowed`, `agreement_needed`,
+`day_invalid`, `day_too_old`, `reason_needed`, `reason_too_long`, `checked_in_that_day` (an own check-in that day that
+was not rejected), `duplicate` (an Attendance Request for that day that is not cancelled), and Frappe HR's own.
+
+### `fence_day` (GET): the times of a day under review
+
+`employee`, `day`. Only for a day the person claimed through `fence_claim` and whose Attendance Request still waits (a
+draft for exactly that one day, as the claim's kept answer names it; a draft anyone else made, or one whose dates were
+changed afterwards, does not count; `not_under_review` otherwise), and only to HR (HR Manager, HR User) and the person's shift request approver on record
+(the Employee's `shift_request_approver`, else their department's), never to the person themselves (`not_allowed`).
+Answers `employee`, `day`, `claim` (the Attendance Request) and `events`, oldest first: `site`, `site_label`, `kind`,
+`at`, `accuracy_m` (null: not reported) and `received_at` (an event that arrived long after its time is weaker
+evidence). Refusals: `not_found`, `day_invalid`, `day_too_old`, `not_allowed`, `not_under_review`.
 
 ## Not on this page
 

@@ -468,6 +468,22 @@ class Wiring(unittest.TestCase):
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('systemctl enable thinclient-usb.service thinclient-usb-session.service', customize)
 
+    def test_every_program_is_made_executable(self):
+        """customize.sh copies the rendered files as they are (cp -a) and makes each program executable by name: a
+        program left out comes out 0644 (thinclient-usb did, virtual-PC round of 20 December 2026: its service, the
+        udev rule and "Make a new stick" failed with "Permission denied")."""
+        import re
+        customize = (MODULE / 'customize.sh').read_text(encoding='utf-8').replace('\\\n', ' ')
+        named = set()
+        for line in customize.splitlines():
+            found = re.search(r'\bchmod 755 (.*)', line)
+            if found:
+                named |= set(re.findall(r'"\$root(/[^"]+)"', found.group(1)))
+        for folder in ('usr/local/sbin', 'usr/local/bin', 'usr/lib/systemd/system-generators'):
+            for program in sorted((RFS / folder).iterdir()):
+                if program.is_file():
+                    self.assertIn(f'/{folder}/{program.name}', named, f'{folder}/{program.name}: no chmod 755')
+
     def test_the_report_carries_it(self):
         report = (SBIN / 'thinclient-support-report').read_text(encoding='utf-8')
         self.assertIn("['/usr/local/sbin/thinclient-usb', 'report']", report)

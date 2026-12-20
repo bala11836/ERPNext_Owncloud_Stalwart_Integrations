@@ -304,13 +304,19 @@ class PC:
             time.sleep(0.5)
             drain()
             mark = uuid.uuid4().hex[:8]
-            s.sendall(f'{command}; echo "__{mark}__ $?"\n'.encode())
+            # the end mark is printed by printf from two halves, so the command's own echo never holds it: a shell
+            # that had not yet taken "stty -echo" (own-bios-stick, 20 December 2026: the command used right as the
+            # shell started) echoed the command, and the mark inside that echo cut the answer to the echo alone
+            s.sendall(f"{command}; printf '\\n__%s%s__ %s\\n' {mark[:4]} {mark[4:]} \"$?\"\n".encode())
             out, end = b'', time.monotonic() + timeout
             pat = f'__{mark}__ '.encode()
             while time.monotonic() < end and pat not in out:
                 out += drain()
             text = out.split(pat)[0] if pat in out else out
-            return tclib.ANSI.sub(b'', text).decode(errors='replace').replace('\r', '').strip()
+            text = tclib.ANSI.sub(b'', text).decode(errors='replace').replace('\r', '')
+            # an echoed command line (echo still on) is not part of the answer
+            lines = [line for line in text.split('\n') if "printf '\\n__%s%s__ %s" not in line]
+            return '\n'.join(lines).strip()
         finally:
             s.close()
 

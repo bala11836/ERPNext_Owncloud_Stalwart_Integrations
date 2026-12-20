@@ -79,7 +79,7 @@ build once) is used as it is: nothing is laid on.
 | Case | What it shows |
 |---|---|
 | `q1-stick-start` | The stick on a blank UEFI PC: the console says "verified VERSION" and "TEST start: test add-on loaded", the first-start page starts, no menu; the screen shows the first-start page |
-| `q2-menu-uefi` | The start-up menu on UEFI: the loader's one line ("Started from: USB stick"), then our menu with the agreed lines |
+| `q2-menu-uefi` | The start-up menu on UEFI: the stick's start screen ("Press Space for the start menu", P313), Space, then our menu with the agreed lines |
 | `q3-nokey-disk` | The installed thin client started from its disk with no key: no menu, a normal start |
 | Q4 | The cases the tier table adds for the files touched (`--base`/`--head`), e.g. the menu cases, the journal, the Windows PC |
 
@@ -189,7 +189,15 @@ the run's `run.log` is in `TC_WORK/runs/VERSION-TIME/`.
 
 ## How the harness waits and checks
 
-- **No held keys.** On UEFI the menu is opened by firmware variables written into the virtual PC's firmware file while
+- **The start menu since P313** (owner, 20 December 2026). A stick shows no loader screen: the thin client's own screen
+  "Starting the thin client… Press Space for the start menu" (`thinclient-start-key`) opens our menu on Space, so the
+  stick cases (UEFI and BIOS) press Space every 0.1 s from the console line that starts that unit until our menu opens
+  (`space_at_start_screen`). The PC's own disk shows the loader's whole list at every start ("Thin client (v1.N)",
+  "Reset this thin client", "Make a new stick"): the cases stop its countdown (UEFI: End once the list is on the
+  console; BIOS: Down from SeaBIOS's start line, GRUB's list is on the screen only), read it, and pick from it (End,
+  Enter for "Make a new stick"); our menu never opens there. The firmware variables below are left for the cases that
+  still use them.
+- **No held keys (before P313).** On UEFI the menu is opened by firmware variables written into the virtual PC's firmware file while
   it is off: `LoaderConfigTimeoutOneShot` (systemd-boot shows its one line once) and `LoaderTimeMenuUSec` (what
   systemd-boot notes when its screen was shown; in a virtual machine it reads no clock, so it is set here). They are
   deleted again, while the PC is off, before a start that must not open the menu. The office desktop's GRUB wait and

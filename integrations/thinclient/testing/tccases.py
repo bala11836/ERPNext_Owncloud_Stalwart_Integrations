@@ -54,6 +54,9 @@ MARKERS = {
                   'Description=Mark this stick slot good'),
     'journal_kept': (r'Finished thinclient-journal\.service', 'rootfs/etc/systemd/system/thinclient-journal.service',
                      'Description=Thin client: keep the log across restarts'),
+    # P313: a stick's start screen ("Starting the thin client… Press Space for the start menu") is about to show
+    'start_key': (r'Starting thinclient-start-key\.service', 'rootfs/etc/systemd/system/thinclient-start-key.service',
+                  'Description=Thin client: Press Space for the start menu'),
     'kiosk': (r'Started thinclient-kiosk\.service', 'rootfs/etc/systemd/system/thinclient-kiosk.service',
               'Description=Thin client kiosk'),
     'shell': (re.escape(tcpc.SHELL_MARK), 'test_addon.py', 'Description=Test shell on the second serial port'),
@@ -116,10 +119,13 @@ def menu_case(name, t):
     H_S, H_D = t['HEAD_STICK'], t['HEAD_DISK']
     W = t['WINDOWS']
     specs = {
-        'disk-nostick': ('uefi', 'disk', 'tc-new', '-', [H_D, t['THIN'], t['RESET_HERE'], t['MAKESTICK']],
-                         [H_S, W, t['INSTALL_LINE'], t['UPDATE'], t['PLUGGED']]),
-        'disk-stickin': ('uefi', 'disk', 'tc-new', 'newstick', [H_D, t['PLUGGED'], t['F12'], t['MAKESTICK']],
-                         [H_S, t['UPDATE']]),
+        # P313 (owner, 20 December 2026): the PC's own disk shows the loader's whole list at every start, "Thin client
+        # (v1.N)", "Reset this thin client", "Make a new stick" (Windows or Linux only when present), whether a stick is
+        # in or not; no "Started from" heading and no notice about a plugged-in stick (replaces P296's menu there)
+        'disk-nostick': ('uefi', 'disk', 'tc-new', '-', [t['THIN'], t['RESET_HERE'], t['MAKESTICK']],
+                         [H_D, H_S, W, t['INSTALL_LINE'], t['UPDATE'], t['PLUGGED']]),
+        'disk-stickin': ('uefi', 'disk', 'tc-new', 'newstick', [t['THIN'], t['RESET_HERE'], t['MAKESTICK']],
+                         [H_D, H_S, W, t['UPDATE'], t['PLUGGED']]),
         'stick-blank': ('uefi', 'stick', 'blank', '-', [H_S, t['THIN_STICK'], t['CHECK'], t['INSTALL_LINE'],
                                                         t['MAKESTICK']], [t['THIN_INSTALLED'], W, t['UPDATE']]),
         'stick-windows': ('uefi', 'stick', 'win', '-', [H_S, t['THIN_STICK'], W, t['CHECK'], t['INSTALL_LINE'],
@@ -138,8 +144,8 @@ def menu_case(name, t):
                                                              t['MAKESTICK']], [t['THIN_INSTALLED'], t['UPDATE']]),
         'bios-stick-mbrwin': ('bios', 'stick', 'mbrwin', '-', [H_S, t['THIN_STICK'], t['CHECK'], t['MAKESTICK']],
                               [t['INSTALL_LINE'], t['UPDATE']]),
-        'bios-disk': ('bios', 'disk', 'tc-new', '-', [H_D, t['THIN'], t['RESET_HERE'], t['MAKESTICK']],
-                      [H_S, t['INSTALL_LINE'], t['PLUGGED']]),
+        'bios-disk': ('bios', 'disk', 'tc-new', '-', [t['THIN'], t['RESET_HERE'], t['MAKESTICK']],
+                      [H_D, H_S, t['INSTALL_LINE'], t['PLUGGED']]),
     }
     fw, boot, disk, extra, plus, minus = specs[name]
     # "Erase this PC and install the thin client only": on a stick start when the PC's disk has something on it and no
@@ -501,14 +507,70 @@ def started_then(p, pattern, deadline, start_deadline=120):
     return p.wait(pattern, rest)
 
 
+def space_at_start_screen(p, deadline=300, window=20.0):
+    """P313 (owner, 20 December 2026): a stick shows no loader screen (systemd-boot: menu-disabled; GRUB: none); the
+    thin client's own screen "Starting the thin client… Press Space for the start menu" (thinclient-start-key, for
+    boot_menu.stick_seconds, 3 s) opens our menu on Space. Space is pressed every 0.1 s from the console's line that
+    the screen's unit starts until our menu opens (a Space pressed just before the screen reads counts too), at most
+    window seconds. {'screen': start line seen, 'pressed_s', 'opened'}."""
+    seen = p.wait(marker('start_key'), deadline)
+    if not seen:
+        return {'screen': False, 'pressed_s': 0, 'opened': False}
+    t0 = time.monotonic()
+    opened = False
+    while time.monotonic() - t0 < window * p.factor:
+        p.hmp('sendkey spc')
+        time.sleep(0.1)
+        if p.console.find(marker('menu_opens') + '|' + marker('kiosk'), p.mark):
+            opened = bool(p.console.find(marker('menu_opens'), p.mark))
+            break
+    return {'screen': True, 'pressed_s': round(time.monotonic() - t0, 1), 'opened': opened}
+
+
 def open_menu(p, one_line=0):
-    """Before power-on: the firmware variables that open our menu (UEFI); BIOS: Space from SeaBIOS's start line."""
+    """A stick (P313): Space at the thin client's start screen ("Press Space for the start menu"), UEFI and BIOS alike;
+    the loader shows no screen on a stick any more. The PC's own disk, as before P313: UEFI, the firmware variables
+    written before power-on; BIOS, Space from SeaBIOS's start line. Returns the stick's press report (None on a disk)."""
+    if p.boot == 'stick':
+        p.start()
+        got = space_at_start_screen(p)
+        p.say(f'Space at the start screen: {got}')
+        return got
     if p.fw == 'uefi':
         p.set_fw_vars(tclib.menu_vars(one_line))
     p.start()
     if p.fw == 'bios':
         got = p.press_from_marker('spc', until=r'Image check|' + marker('menu_opens') + '|' + marker('kiosk'))
         p.say(f'Space from the firmware line: {got}')
+    return None
+
+
+# P313: the thin client's line on the PC's own list, with its short number ("Thin client (v1.13)", "v1.13 test")
+LIST_THIN = r'Thin client \(v1\.\d+'
+
+
+def start_list(p, label, deadline=240):
+    """P313 (owner, 20 December 2026): the PC's own disk shows the loader's whole list at every start for
+    boot_menu.seconds (5 s). The countdown is stopped (any key) and the list read: UEFI, systemd-boot's list is on the
+    serial console as well (End, at its last line); BIOS, GRUB's list is on the screen only: Down from SeaBIOS's start
+    line. (console line or '', screen reading or '')."""
+    if p.fw == 'uefi':
+        line = p.wait(re.escape(p.run.texts['MAKESTICK']), deadline) or ''
+        if line:
+            p.keys('end', gap=0.1)
+    else:
+        got = p.press_from_marker('down', until=r'Image check|' + marker('menu_opens'), window=15.0)
+        p.say(f'Down from the firmware line: {got}')
+        line = '' if got['until_seen'] or not got['marker'] else 'GRUB'
+    if not line or not p.wait_screen(p.run.texts['MAKESTICK'], 60, label):
+        return line, ''
+    return line, p.read_screen(label, shoot=False)
+
+
+def pick_last_of_list(p, label):
+    """"Make a new stick", the list's last line (P313), from the stopped list: End, Enter. True when its screen came."""
+    p.keys('end', 'ret')
+    return p.wait_screen(SCREEN['ms_look'][0], 240, f'{label}-picked')
 
 
 MENU_LINE_KEYS = ('THIN', 'THIN_STICK', 'THIN_INSTALLED', 'CHECK', 'INSTALL_LINE', 'ERASE', 'UPDATE', 'RESET_HERE',
@@ -614,16 +676,25 @@ def addon_off(run, case='addon-off'):
 
 
 def menu(run, case):
-    """A start-up menu case: UEFI opened by firmware variables written while the PC is off (the loader's one line
-    for 3 s, then our menu); BIOS by Space from SeaBIOS's start line. Console decides, the screen is checked."""
+    """A start-up menu case. A stick (P313): Space at the thin client's start screen, UEFI and BIOS; its result line
+    "<case> start screen" says whether that screen's unit started. The PC's own disk (P313): the loader's whole list,
+    read with its countdown stopped (_start_list_case); our menu never opens there. Console decides, the screen is
+    checked."""
     name = case[len('menu-'):] if case.startswith('menu-') else case
     t = run.texts
     fw, boot, disk, extra, plus, minus = menu_case(name, t)
     p = _pc(run, case, fw, boot, disk, 'newstick' if extra == 'newstick' else '-')
     head = t['HEAD_STICK'] if boot == 'stick' else t['HEAD_DISK']
-    open_menu(p, one_line=3)
+    if boot == 'disk':
+        _start_list_case(run, case, p, fw, plus, minus)
+        return
+    pressed = open_menu(p, one_line=3)
     try:
-        if fw == 'uefi':
+        if boot == 'stick':
+            run.result(f'{case} start screen', PASS if pressed['screen'] else FAIL,
+                       f"the start screen's unit started; Space for {pressed['pressed_s']} s" if pressed['screen']
+                       else "console lacks the start screen's unit (thinclient-start-key) in 300 s")
+        elif fw == 'uefi':
             one = p.wait(re.escape(head), 120)
             run.result(f'{case} one line', PASS if one else FAIL,
                        head if one else f"console lacks '{head}' in 120 s")
@@ -631,7 +702,8 @@ def menu(run, case):
         screen_ok, report = False, []
         if opened and p.wait_screen(head, 120, 'menu'):
             screen_ok, report = p.screen_check('menu', plus, minus, shoot=False)
-        how = 'firmware variables (no key)' if fw == 'uefi' else 'Space from the firmware line'
+        how = ('Space at the start screen' if boot == 'stick' else
+               'firmware variables (no key)' if fw == 'uefi' else 'Space from the firmware line')
         detail = (f"console: {'our menu opened' if opened else 'our menu did not open in 180 s'} ({how}); "
                   f"screen: {'all lines as agreed' if screen_ok else '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'menu not read'} "
                   f"(shots/{case}-menu.png)")
@@ -640,8 +712,28 @@ def menu(run, case):
         p.off()
 
 
+def _start_list_case(run, case, p, fw, plus, minus):
+    """A menu case on the PC's own disk (P313): the loader's list, its lines as agreed; our menu never opens there."""
+    p.start()
+    try:
+        line, seen = start_list(p, 'list')
+        screen_ok, report = tclib.ocr_match(seen, plus, minus) if seen else (False, [])
+        version = fw != 'uefi' or bool(re.search(LIST_THIN, line))
+        opened = p.console.find(marker('menu_opens'), p.mark)
+        where = 'console' if fw == 'uefi' else 'screen'
+        detail = (f"{'the start list shown' if line else 'no start list'}"
+                  f"{'' if fw != 'uefi' else (' with the short number' if version else ' WITHOUT the short number')}"
+                  f" ({where}); screen: "
+                  f"{'all lines as agreed' if screen_ok else '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'list not read'}"
+                  f"{'; OUR MENU OPENED' if opened else ''} (shots/{case}-list.png)")
+        run.result(case, tclib.judge(bool(line and version and not opened), screen_ok), detail)
+    finally:
+        p.off()
+
+
 def q2_menu_uefi(run, case='q2-menu-uefi'):
-    """Q2: the loader's one line, then our menu, UEFI, from the stick on a blank PC."""
+    """Q2: the start screen (P313: "Press Space for the start menu"; before, the loader's one line), then our menu,
+    UEFI, from the stick on a blank PC."""
     _menu_as(run, case, 'stick-blank')
 
 
@@ -650,15 +742,17 @@ def _menu_as(run, case, name):
     fw, boot, disk, extra, plus, minus = menu_case(name, t)
     p = _pc(run, case, fw, boot, disk)
     head = t['HEAD_STICK'] if boot == 'stick' else t['HEAD_DISK']
-    open_menu(p, one_line=3)
+    pressed = open_menu(p, one_line=3)
     try:
-        one = p.wait(re.escape(head), 120)
+        one = pressed['screen'] if pressed is not None else p.wait(re.escape(head), 120)
         opened = p.wait(marker('menu_opens'), 180)
         screen_ok, report = False, []
         if opened and p.wait_screen(head, 120, 'menu'):
             screen_ok, report = p.screen_check('menu', plus, minus, shoot=False)
-        detail = (f"console: one line {'shown' if one else 'not seen'}, our menu {'opened' if opened else 'not opened'}"
-                  f" (firmware variables, no key); screen: "
+        first = 'start screen' if pressed is not None else 'one line'
+        how = 'Space at the start screen' if pressed is not None else 'firmware variables, no key'
+        detail = (f"console: {first} {'shown' if one else 'not seen'}, our menu {'opened' if opened else 'not opened'}"
+                  f" ({how}); screen: "
                   f"{'all lines as agreed' if screen_ok else '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'menu not read'}"
                   f" (shots/{case}-menu.png)")
         run.result(case, tclib.judge(bool(one and opened), screen_ok), detail)
@@ -695,16 +789,28 @@ def early(run, case):
     fw = case.rsplit('-', 1)[1]
     boot = case.split('-')[1]
     p = _pc(run, case, fw, boot, 'blank' if boot == 'stick' else 'tc-new', 'oldstick')
-    open_menu(p)
+    if boot == 'disk':   # P313: the PC's own disk: "Make a new stick" is a line of the loader's list
+        p.start()
+    else:
+        open_menu(p)
     try:
-        if not p.wait(marker('menu_opens'), 180) or not p.wait_screen(run.texts['MAKESTICK'], 120, 'menu'):
-            run.result(case, FAIL, f'our menu did not open (shots/{case}-menu.png)')
-            return
-        # P306: the line picked by its number and its screen checked (3 tries), as the other menu cases do; the keys
-        # "End, Enter" pressed blind left the menu open on 20 December 2026 and the case waited 15 min for nothing
-        if not _pick(p, run.texts['MAKESTICK'], SCREEN['ms_look'][0], 'menu', fallback=('end', 'ret')):
-            run.result(case, FAIL, f'"Make a new stick" did not open (shots/{case}-menu-picked3.png)')
-            return
+        if boot == 'disk':
+            line, seen = start_list(p, 'list')
+            if not seen:
+                run.result(case, FAIL, f"no start list with \"{run.texts['MAKESTICK']}\" (shots/{case}-list.png)")
+                return
+            if not pick_last_of_list(p, 'list'):
+                run.result(case, FAIL, f'"Make a new stick" did not open from the list (shots/{case}-list-picked.png)')
+                return
+        else:
+            if not p.wait(marker('menu_opens'), 180) or not p.wait_screen(run.texts['MAKESTICK'], 120, 'menu'):
+                run.result(case, FAIL, f'our menu did not open (shots/{case}-menu.png)')
+                return
+            # P306: the line picked by its number and its screen checked (3 tries), as the other menu cases do; the
+            # keys "End, Enter" pressed blind left the menu open on 20 December 2026 and the case waited 15 min
+            if not _pick(p, run.texts['MAKESTICK'], SCREEN['ms_look'][0], 'menu', fallback=('end', 'ret')):
+                run.result(case, FAIL, f'"Make a new stick" did not open (shots/{case}-menu-picked3.png)')
+                return
         p.keys('ret')
         # "No new USB stick found" and "too small" are final screens (make-stick looks again only on Enter): the case
         # ends there with what was shown; they come first, as "Found" is inside "... found"
@@ -1255,8 +1361,9 @@ def biosinstall(run, case='bios-install-title'):
 
 
 def eraseheading(run, case='erase-uefi-heading'):
-    """A real erase from the stick on a used UEFI disk, then the same PC from its own disk: the loader's one line
-    reads "Started from: this PC (installed thin client)" at that first start."""
+    """A real erase from the stick on a used UEFI disk, then the same PC from its own disk: at that first start the
+    loader shows the whole list (P313, owner, 20 December 2026): "Thin client (v1.N)", "Reset this thin client",
+    "Make a new stick", and no "Started from" line (P296's one line, replaced)."""
     p = _pc(run, case, 'uefi', 'stick', 'win')
     open_menu(p)
     try:
@@ -1268,13 +1375,14 @@ def eraseheading(run, case='erase-uefi-heading'):
     finally:
         p.off()
     p.del_fw_vars()
-    p.set_fw_vars({'LoaderConfigTimeoutOneShot': '3'})   # the one line only; our menu stays closed
     p.pc.boot = 'disk'
     p.start()
     try:
-        head = run.texts['HEAD_DISK']
-        one = p.wait(r'Started from: ', 180)
-        run.result(case, PASS if one and head in one else FAIL, f"first start shows: {(one or 'nothing').strip()}")
+        t = run.texts
+        got = (p.wait(re.escape(t['MAKESTICK']), 180) or '').strip()
+        ok = (bool(re.search(LIST_THIN, got)) and t['RESET_HERE'] in got and t['MAKESTICK'] in got
+              and 'Started from' not in got)
+        run.result(case, PASS if ok else FAIL, f"first start shows: {got or 'nothing'}")
     finally:
         p.off()
 

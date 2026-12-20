@@ -1,0 +1,180 @@
+# Sharing files with LocalSend on thin clients (P308)
+
+**State:** the thin client's side is built on branch `p308/localsend` (20 December 2026) and tested against a fake
+peer on one machine; not yet in an image, not yet tried with real LocalSend apps or on the test site. The Desk page's side (the questions, the search box, the Drive uploads) is built
+separately and must match the local API in section 5 exactly. Written with AI assistance (Claude).
+
+## 1. What it is for, and who uses it
+
+People on a thin client need to pass a file to someone who is not on a thin client (a phone, a laptop) on the same
+office network, or over the private network. [LocalSend](https://github.com/localsend/localsend) is a free app for
+Windows, macOS, Linux, Android and iOS that does this without any server. The owner decided (20 December 2026) that the
+thin client speaks its open protocol, so ordinary LocalSend apps find a thin client and send to it, and the thin client
+sends to them.
+
+| Role | Uses it for |
+|:--|:--|
+| Office staff | accept a file someone sends (it goes to their Drive, folder "Received"); send a file from Drive to someone |
+| Operator | the five settings below, in the thin clients' signed settings |
+| Owner | who may send to whom (`localsend.peers`) |
+
+## 2. Setting it up from scratch
+
+1. An image with `thinclient-localsend` (P308 or later). Nothing to install on the thin client.
+2. The settings (optional; the defaults are the owner's): `localsend.*` in the deployment profile, signed with the
+   other thin-client settings (see [Thin clients](thin-clients.md)).
+3. The other side: the LocalSend app from its official store or <https://localsend.org>. In its settings, keep
+   encryption (HTTPS) on, the default.
+
+## 3. The workflow
+
+- **Signed in only.** While a person is signed in to the Desk (a Work session), the thin client shows up in LocalSend
+  apps as **LS_name**: `name` is the person's sign-in name up to the "@" (the office network never sees the whole mail
+  address). Nobody signed in, a Personal session, or both `receive` and `send` off: the thin client is silent, answers
+  nothing and its port is closed.
+- **Receiving.** Someone picks LS_name in their app and sends. The Desk shows "LS_sender wants to send you <file>
+  (<size>)" with **Accept** and **Decline**. Only after Accept are the bytes taken; they are kept in memory only and the
+  Desk puts them into the person's Drive, folder "Received". Decline, no answer in 60 seconds, a file over
+  `localsend.max_mb`, a file type not in `localsend.allowed_types`, or somebody already sending: the sender's app is told no (the protocol's refusal), and nothing
+  is kept.
+- **Sending.** The person may send any file they can open in Drive (of an allowed type). The person types
+  a name in the search box (LocalSend devices seen on the office network, and the organization's other thin clients on
+  the private network), picks one, and the Desk hands the file over. The thin client asks the other device, which shows
+  its own Accept question; the Desk shows: waiting, accepted, declined, done or failed.
+- **Sign-out** wipes everything held and cancels what is being sent.
+
+## 4. The rules (logic)
+
+| Rule | Who decided, when, why | Decision log |
+|:--|:--|:--|
+| The thin client speaks LocalSend's protocol (version 2), as a configurable item, to share files on the office network with people who are not on thin clients, and over the private network. | Owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item ... i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also possible?"; "get this in the current build". | "Thin client: sharing files with LocalSend (P308)" |
+| Defaults: receive on, send on, 10 MB, documents and images, from everyone on the office network. | Owner, 20 December 2026: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization / both this will be an admin setting". | same |
+| Any file the person can open in Drive may be sent; there is no setting for the folders it comes from. | Owner, 20 December 2026: the restriction to remove is "send only from Downloads" (an earlier draft had `localsend.send_folders`, default Downloads; never released). | same |
+| Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
+| The recipient list marks our own: a colleague on one of our thin clients, reached over the private network, is verified (green tick, hover "verified"); anyone else is unverified (yellow question mark, hover "unverified"); no extra confirmation step. A verified row shows the person's full name. | Owner, 20 December 2026: the recipient list must show whether a person is really ours. | same |
+| `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
+| The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
+| Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
+| A PIN (LocalSend's optional "PIN required") is not offered: the Desk's Accept question stands in for it. Sending to a device that asks for a PIN fails with a message. | Design (P308): keeps the first version small. | same |
+
+## 5. In the code
+
+**Files:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-localsend` (the service),
+`rootfs/usr/local/lib/thinclient/tclocalsend.py` (the protocol's messages, names, the peer list, the firewall rule),
+`rootfs/etc/systemd/system/thinclient-localsend.service`; settings in `tcsettings.py` (`localsend` group). Tests:
+`tests/test_thinclient_localsend.py`.
+
+**The protocol** ([LocalSend protocol v2](https://github.com/localsend/protocol)): UDP multicast 224.0.0.167 port
+53317 (announce at sign-in, every 5 minutes and on the search box's refresh; another device's announcement is answered
+with `POST /api/localsend/v2/register`, else a multicast reply with `announce: false`); HTTPS on TCP 53317 with
+`/api/localsend/v2/register`, `/info`, `/prepare-upload`, `/upload`, `/cancel`. The certificate is the PC's own: made
+at its first start (RSA 2048, self-signed, 10 years) and kept in the vault (`/run/thinclient-vault/localsend`, sealed
+to the PC); with no vault open, one is made for this start only. The fingerprint is the SHA-256 of the certificate
+(64 lower-case hex digits; a device's announced fingerprint is compared without regard to case). When the thin client sends, it checks that the receiver's certificate has the fingerprint
+it announced. The private network's other thin clients (peers named `<hostname_prefix>-*` in `tailscale status
+--json`) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network.
+
+**Refusals to a sender** (the protocol's codes): 403 declined, no answer in 60 s, a file (or the files together) over
+`max_mb`, a file type not allowed (any one file refuses the whole transfer, before the person is asked), nobody signed in, receive off, or a sender not allowed by `peers`; 409 another transfer is under way; 429 too
+many requests from one address; 400 a body that is not the protocol's; 401 never (no PIN). Upload: 403 wrong
+session, file or token, or another address; 409 another session; 413 more bytes than announced; 422 the SHA-256 the
+sender gave does not match.
+
+**File types** (one list, `tclocalsend.TYPES`): a file's type is decided by its name's extension (lower case); the
+MIME type the sender gives must be empty, `application/octet-stream` or one of that category's MIME types, else the file
+is refused. A name without an extension is refused unless `any` is allowed.
+
+| Category | Extensions | MIME types |
+|:--|:--|:--|
+| `documents` | pdf, txt, csv, rtf, md, doc, docx, odt, xls, xlsx, ods, ppt, pptx, odp | `application/pdf`, `text/plain`, `text/csv`, `text/markdown`, `application/rtf`, `text/rtf`, `application/msword`, `application/vnd.openxmlformats-officedocument.*` (word, spreadsheet, presentation), `application/vnd.ms-excel`, `application/vnd.ms-powerpoint`, `application/vnd.oasis.opendocument.text`, `.spreadsheet`, `.presentation` |
+| `images` | jpg, jpeg, png, gif, webp, heic, heif, bmp, tif, tiff | `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/heic`, `image/heif`, `image/bmp`, `image/tiff` (no SVG: it can carry scripts) |
+| `audio` | mp3, m4a, aac, wav, ogg, opus, flac | `audio/*` |
+| `video` | mp4, m4v, mov, webm, mkv, 3gp | `video/*` |
+| `archives` | zip, 7z, tar, gz | `application/zip`, `application/x-7z-compressed`, `application/x-tar`, `application/gzip` |
+| `any` | every type (alone in the list) | every type |
+
+**Names from a sender** are never used as paths: the name is cut to its last part after any `/` or `\`, control
+characters and leading dots are removed, it is cut to 255 bytes, and an empty result becomes `file`. The Desk saves it
+in Drive under that name.
+
+**Firewall** (nftables table `inet thinclient_localsend`, input hook): TCP and UDP 53317 are accepted on the office
+network's interfaces (`en*`, `eth*`, `wl*`) and on the private network (`tailscale0`), and dropped everywhere else.
+`peers: "organization"`: on `tailscale0` only. Receive off: TCP is dropped, UDP stays open for discovery while send is
+on. Nobody signed in, both off, or the service stopped: both are dropped.
+
+**Limits:** one incoming transfer at a time; 20 requests a minute from one address; at most twice `max_mb` held in
+memory waiting for the Desk; held files go after 10 minutes, at sign-out and when the service stops. The service runs
+as root with every capability dropped except `CAP_NET_ADMIN` (the firewall rule), a read-only file system, no shell,
+and at most 400 MB of memory.
+
+### The local API for the Desk page
+
+`http://127.0.0.1:8770`, JSON unless stated, this machine only. A request is answered only when all of these hold,
+exactly as the Web app's helper on 8768:
+- the `Host` header is `127.0.0.1:8770`;
+- the `Origin` is the Desk's own (`/etc/thinclient/desk-origin`); CORS answers that origin only, with
+  `Access-Control-Allow-Private-Network: true` on the preflight;
+- the connecting socket belongs to the kiosk user;
+- it carries `X-Thinclient-Web-Token`: the same token the Web app's helper takes (`window.thinclientWebToken`).
+
+Errors are `{"error": code, "message": text}` with an HTTP status; the Desk shows `message` to the person. Codes:
+`not-allowed` (403), `not-signed-in` (409), `off` (409: the setting is off), `busy` (409), `too-large` (413),
+`type-not-allowed` (415: the name's type is not in `localsend.allowed_types`),
+`bad-name` (400), `bad-request` (400), `unknown-peer` (404), `unknown` (404), `failed` (500).
+
+| Call | Answer |
+|:--|:--|
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed]}`. The Desk asks every 2 seconds while signed in. |
+| `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
+| `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
+| `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
+| `POST /localsend/received/<file_id>/saved` | `{"id": file_id, "saved": true}`: Drive stored it; the bytes are dropped |
+| `POST /localsend/received/<file_id>/failed` `{"reason": text}` | `{"id": file_id, "failed": true}`: Drive did not store it; the bytes are forgotten at once (nothing stays held) and the file is listed in `save_failed`, so the Desk shows "Could not save the file. Nothing was saved." `reason` (up to 200 characters) is for the log, never shown |
+| `POST /localsend/me` `{"full_name": text}` | `{"full_name": text}`: the signed-in person's full name, which the Desk knows (never a mail address: one with "@" is refused, `bad-request`); sent once after sign-in, forgotten at sign-out. Our other thin clients see it, never the office network |
+| `GET /localsend/peers` | `{"peers": [peer]}`, newest first, only those `localsend.peers` allows; the Desk filters for its search box |
+| `POST /localsend/peers/refresh` | `{"started": true}`: announce again and ask the private network's thin clients |
+| `POST /localsend/send?to=<to>&name=<file name>`, body: the file's bytes | `{"id": id, "state": "waiting"}`. `to`: the picked row's `to` from `/localsend/peers` (`fingerprint@address`; a bare fingerprint takes the newest row with it), or an address `host` or `host:port` (IPv4) |
+| `GET /localsend/send/<id>` | one `transfer` |
+| `POST /localsend/send/<id>/cancel` | `{"id": id, "state": "cancelled"}` |
+| `POST /localsend/end` | `{"ended": true}`: the Desk's sign-out; everything held is wiped and sending stops |
+
+- **offer:** `{"id", "from": {"alias", "fingerprint", "address", "device_type"}, "files": [{"name", "size", "type"}],
+  "total": bytes, "expires_in": seconds}`: waiting for Accept or Decline (gone after 60 s).
+- **file:** `{"id", "name", "size", "type", "from_alias", "time"}`: accepted and fully received, waiting for Drive.
+- **failed:** `{"id", "name", "reason", "time"}`: a received file the Desk could not save; forgotten, listed for 10
+  minutes and gone at sign-out.
+- **peer:** `{"to", "alias", "fingerprint", "address", "port", "protocol", "device_type", "device_model", "source":
+  "lan" or "private-network", "verified": bool, "full_name": text, "seen": seconds ago}`. One row per device and
+  address: the same alias (even the same device) seen over the private network and on the office network is two
+  rows. `"verified": true` only when the device was reached over the private network and its address is one of our
+  thin clients in the private network's peer list (`tailscale status`, peers named `<hostname_prefix>-*`); every
+  office-network (multicast) row is `false`. The Desk shows a green tick (hover "verified") or a yellow question mark
+  (hover "unverified"); no extra confirmation step (owner, 20 December 2026). `"full_name"`: only on verified rows
+  (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers for private-network callers
+  only.
+- **transfer:** `{"id", "to": {"alias", "address"}, "name", "size", "state", "sent": bytes, "message"}`; `state`:
+  `waiting` (the other device is asking its person), `accepted` (bytes going), `declined`, `done`, `failed` (`message`
+  says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.
+
+The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive
+"Received", then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
+
+**Settings** (in the signed settings, group `localsend`; checked when signed and again when applied, written to
+`/etc/thinclient/localsend.json`, which the service reads every few seconds: nothing restarts. Left out of the signed
+file while all hold their defaults, so images built before P308 still take the file):
+
+| Setting | Default | Allowed | What it does |
+|:--|:--|:--|:--|
+| `localsend.receive` | `true` | true, false | others may send to this thin client |
+| `localsend.send` | `true` | true, false | the person may send from Drive |
+| `localsend.max_mb` | `10` | 1 to 100 | the largest file (and all files of one transfer together) in either direction |
+| `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once; or `["any"]` alone | the file types taken and sent (the table above) |
+| `localsend.peers` | `"all"` | `"all"`, `"organization"` | `all`: anyone on the office network and the private network; `organization`: the private network only (section 4) |
+
+## 6. SOPs and related guides
+
+- **SOPs:** none: the person's steps are in the workflow; the operator's choices are the settings.
+- **Guides:** [Thin clients](thin-clients.md), [The Web app on thin clients](thin-client-web.md), [The Desk](desk-portal.md).
+- **Open source:** LocalSend's protocol is implemented by us from its published description; no LocalSend code is
+  copied (see `docs/open-source.md`).
+- **Work item:** P308.

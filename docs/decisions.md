@@ -12389,3 +12389,37 @@ check themselves in keep their existing workflows.
 - **Where:** guide section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
   `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
   `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+## Thin client: sharing files with LocalSend (P308, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026): "can you build local send within ts.image and make it a configurable item ...
+  i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also
+  possible?", then "get this in the current build". The thin client speaks LocalSend's open protocol (version 2) with
+  a small service of our own (`thinclient-localsend`, `tclocalsend.py`): ordinary LocalSend apps on phones and PCs
+  find a thin client as `LS_<sign-in name up to "@">` while a person is signed in, send to it after the person's
+  Accept on the Desk (the file goes to their Drive, folder "Received"), and receive from it.
+- **Settings** (admin, in the signed settings): `localsend.receive` and `localsend.send` (on), `localsend.max_mb` (10,
+  1 to 100), `localsend.allowed_types` (documents and images), `localsend.peers` (`all`). The owner on the defaults:
+  "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
+  organization / both this will be an admin setting". On the type limit, correcting a draft that had dropped it: "i
+  didn't say this". On the folders: the restriction to remove is "send only from Downloads": any file the person can
+  open in Drive may be sent, so there is no folder setting (a draft's `localsend.send_folders` was never released).
+- **Design choices (agent):** `peers: "organization"` means the private network only, because a LocalSend name is
+  chosen by whoever runs the app and proves nothing, while a private-network address is given only to enrolled
+  devices; the name uses the sign-in up to "@" so the office network does not learn mail addresses; one incoming
+  transfer at a time, received files in memory only; no PIN (the Desk's Accept stands in for it); the PC's own
+  certificate kept in the vault; the port open only while someone is signed in.
+- **Verified recipients** (owner, 20 December 2026: the recipient list must show whether a person is really ours): a
+  device reached over the private network whose address is one of our thin clients in the private network's peer
+  list is verified (green tick, hover "verified") and shows the person's full name, which the Desk gives the thin
+  client (`POST /localsend/me`) and our thin clients pass only to private-network callers; every office-network
+  device is unverified (yellow question mark, hover "unverified"), also when the same alias is verified elsewhere;
+  both rows are listed. No extra confirmation step.
+- **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
+  window and file storage on disk, outside the Desk and Drive).
+- **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied
+  (`docs/open-source.json`).
+- **Where:** guide `docs/guides/thin-client-localsend.md` (with the Desk page's local API on 127.0.0.1:8770);
+  `integrations/thinclient/README.md` ("LocalSend" and the settings table); `tclocalsend.py`, `thinclient-localsend`,
+  `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
+  `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.

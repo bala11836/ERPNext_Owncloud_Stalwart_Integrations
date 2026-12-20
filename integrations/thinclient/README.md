@@ -294,6 +294,11 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
 | `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
 | (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
+| `localsend.receive` | `true` | true or false (P308, in the signed file; owner, 20 December 2026): others' LocalSend apps may send to this thin client while a person is signed in; the Desk asks Accept or Decline and saves accepted files in the person's Drive, folder "Received" (see "LocalSend"). |
+| `localsend.send` | `true` | true or false (P308): the person may send any file they can open in Drive to a LocalSend device (owner: not only from Downloads). |
+| `localsend.max_mb` | `10` | 1 to 100 (P308): the largest file, and all files of one transfer together, in either direction; larger ones are refused before the person is asked. |
+| `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once, or `["any"]` alone (P308): the file types taken and sent, by extension and MIME type (`tclocalsend.TYPES`; the table in the guide). |
+| `localsend.peers` | `all` | `all` or `organization` (P308; owner: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization"): `organization` = the private network only (the thin client's private-network list), whatever a LAN device calls itself. All `localsend.*` are read by `thinclient-localsend` every few seconds (nothing restarts) and stay out of the signed file at their defaults, so images built before P308 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -1067,6 +1072,35 @@ journal and the support report.
 - **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 30 % of one thread): the thin
   client counts only the connections through its port 2222. An admin who wants an idle session to hold the VM connects
   through port 2222.
+
+## LocalSend (P308, owner, 20 December 2026)
+
+Files to and from ordinary [LocalSend](https://github.com/localsend/localsend) apps (Windows, macOS, Linux, Android,
+iOS) on the office network and, through the private network, from anywhere (owner: "i think this is useful for sharing
+files on lan with other non-TS users / they're on vpn so remote sharing also possible?"). Our own implementation of its
+open protocol, version 2 (no LocalSend code is copied): `thinclient-localsend` (service) and `tclocalsend.py`.
+
+- **While a person is signed in** (a Work session, from `thinclient-profile-ctl`), the thin client is `LS_<sign-in name
+  up to "@">`: it announces itself by multicast (224.0.0.167:53317), answers LocalSend's HTTPS API on TCP 53317, and
+  asks the private network's other thin clients (`<hostname_prefix>-*` in `tailscale status --json`) every 2 minutes,
+  since multicast does not cross the private network. Nobody signed in, a Personal session, or both switches off:
+  silent, refusing, port closed.
+- **Receiving:** the Desk asks the person Accept or Decline (60 s); only then are the bytes taken, into memory only,
+  and the Desk saves them in Drive, folder "Received". Too large, a type not allowed, declined, no answer or another
+  transfer under way: the protocol's refusal.
+- **Sending:** the Desk hands a file from Drive to `POST /localsend/send` on 127.0.0.1:8770 with a device from the
+  list (or an address); the thin client checks the receiver's certificate against the fingerprint it announced.
+- **Certificate:** this PC's own (RSA 2048, self-signed), made by openssl at its first start and kept in the vault
+  (`/run/thinclient-vault/localsend`); without a vault, one for this start only.
+- **Firewall:** the table `inet thinclient_localsend` accepts 53317 (TCP while receiving, UDP for discovery) on `en*`,
+  `eth*`, `wl*` and `tailscale0` (`peers: organization`: `tailscale0` only) and drops it elsewhere; closed whenever
+  nobody is signed in or the service is stopped (`ExecStopPost`).
+- **Limits:** one incoming transfer at a time, 20 requests a minute per address, 16 office-network requests at once,
+  at most 2 x `max_mb` waiting for the Desk, held files dropped after 10 minutes and at sign-out; root with only
+  `CAP_NET_ADMIN` and `CAP_DAC_READ_SEARCH`, a read-only system, `MemoryMax=400M`.
+- **The Desk's calls, the refusal codes and the types:** [the guide](../../docs/guides/thin-client-localsend.md).
+- **Tests:** `tests/test_thinclient_localsend.py` (a thin client against a fake peer over HTTPS on one machine). Not
+  covered by them: multicast on a real office network and real LocalSend apps; those are checked on the test site.
 
 ## Build, try and roll out
 

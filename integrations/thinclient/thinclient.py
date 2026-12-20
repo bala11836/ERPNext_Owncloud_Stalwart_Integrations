@@ -168,6 +168,9 @@ DEFAULTS = {
     # P281: the PC as a small host for up to 4 desk VMs (switch, memory floor, number of desks, each desk's memory,
     # pinned seats). Defaults and ranges in tcsettings.
     'host': copy.deepcopy(tcsettings.DEFAULTS['host']),
+    # P308: files to and from ordinary LocalSend apps while a person is signed in (receive, send, the size limit,
+    # the file types, who may send). Defaults and ranges in tcsettings.
+    'localsend': copy.deepcopy(tcsettings.DEFAULTS['localsend']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -190,6 +193,9 @@ CORE_PACKAGES = [
     # P287 (owner, 17 December 2026: "dont limit yourself. those are company owned computers"): the admins' SSH, on the
     # private-network address only and by key only (thinclient-ssh), and what tc-diag reads (lspci, dmidecode)
     'openssh-server', 'pciutils', 'dmidecode',
+    # P308: LocalSend's certificate is made by openssl at the PC's first start (already pulled in by ca-certificates;
+    # named so it stays when that changes)
+    'openssl',
     # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
@@ -286,7 +292,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -583,6 +589,7 @@ def operational(s):
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
+        'localsend': copy.deepcopy(s['localsend']),
     }
 
 
@@ -776,6 +783,14 @@ def leave_out_defaults(out):
             out['host'] = host
         else:
             del out['host']
+    # LocalSend (P308, 20 December 2026): only the keys that differ from their defaults, so images built before P308
+    # (and before P222, which refuse names they do not know) still take the file.
+    if 'localsend' in out:
+        localsend = {k: v for k, v in out['localsend'].items() if v != tcsettings.DEFAULTS['localsend'][k]}
+        if localsend:
+            out['localsend'] = localsend
+        else:
+            del out['localsend']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}

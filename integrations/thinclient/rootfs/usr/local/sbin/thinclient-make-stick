@@ -372,9 +372,20 @@ def check_source(src):
     # list later is refused there as it is here. Only with the list checked ("verified"): a release stick never starts
     # a slot without one.
     release = done.returncode == 0 and (ts.release_stick() or os.path.isfile(os.path.join(folder, ts.RELEASE_MARK)))
-    return {'version': version, 'files': files, 'boot': boot, 'boot_tar': boot_tar, 'install': install,
+    return {'version': version, 'short': short_of(folder, version), 'files': files, 'boot': boot,
+            'boot_tar': boot_tar, 'install': install,
             'install_tar': install_tar if install is not None else '', 'list': has_list, 'verify': verify,
             'verified': done.returncode == 0, 'release': release, 'install_mb': install_mb_for(bundle)}
+
+
+def short_of(folder, version):
+    """The short number (v1.N, "v1.N test") of the version being copied, the running one (P313; owner, 20 December
+    2026: every start of an installed PC shows "Thin client (v1.N)", its first start after "Erase this PC" too); ''
+    when it cannot be told (the line then reads "Thin client", as thinclient-stick writes it)."""
+    try:
+        return ts.tcshort.of_folder(folder, version, ts.tcshort.load(), own=True)
+    except (OSError, ValueError):
+        return ''
 
 
 def release_mark(info):
@@ -581,7 +592,9 @@ def efi_files(info, case='stick'):
         out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
     name = tcsdboot.BOOT_NAME   # always "Thin Client" (15 December 2026), whatever the version's boot set says
+    # P313: the PC's own disk reads "Thin client (v1.N)" from its first start (shorts; a stick's lines ignore them)
     for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}, case=case,
+                                                          shorts={'A': info.get('short', '')},
                                                           keywait=ts.menu_settings()['stick_seconds']).items():
         file_name = f'{entry_id}+{tries}-0.conf' if tries else f'{entry_id}.conf'
         out[f'{tcsdboot.ENTRIES}/{file_name}'] = text.encode()
@@ -591,13 +604,17 @@ def efi_files(info, case='stick'):
     return out
 
 
-def fresh_state(version, case='stick'):
+def fresh_state(version, case='stick', short=''):
     """grubenv of a new stick, as build_stick.sh writes it; on a PC's own disk (P296) also tc_case=disk, which GRUB's
-    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before)."""
+    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before), and (P313)
+    short_a, so an old BIOS PC's GRUB list reads "Thin client (v1.N)" from the first start (thinclient-stick's
+    short_note writes it from then on)."""
     state = {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
              'boot_tries': '0', 'sdboot': 'on'}
     if case == 'disk':
         state[ts.CASE_KEY] = 'disk'
+        if short:
+            state[ts.SHORT_KEYS['A']] = short
     return state
 
 
@@ -656,7 +673,7 @@ def write_stick(disk, info, src, code, case=None):
             write_blob(os.path.join(efi, rel), blob)
         state = os.path.join(efi, 'EFI', 'debian', 'grubenv')
         os.makedirs(os.path.dirname(state), exist_ok=True)
-        ts.write_state(state, fresh_state(info['version'], case))
+        ts.write_state(state, fresh_state(info['version'], case, info.get('short', '')))
         for name in ('vmlinuz', 'initrd.img'):
             copy(info['files'][name], os.path.join(efi, tcsdboot.SLOT_DIR, 'A', name))
     core = info['boot']['i386-pc/core.img']

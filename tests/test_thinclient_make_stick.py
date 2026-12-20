@@ -195,9 +195,28 @@ class TheNewStick(unittest.TestCase):
             self.assertEqual(self.mod.target_case('/dev/sdb'), 'stick')
         text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
         self.assertIn("for rel, blob in efi_files(info, case).items():", text)
-        self.assertIn("fresh_state(info['version'], case)", text)
+        self.assertIn("fresh_state(info['version'], case, info.get('short', ''))", text)
         erase = (SBIN / 'thinclient-erase-install').read_text(encoding='utf-8')
         self.assertIn("ms.write_stick(dev['path'], info, src, code, case='disk')", erase)
+
+    def test_a_pcs_own_disk_shows_its_short_number_from_its_first_start(self):
+        # P313 (owner, 20 December 2026: every start of an installed PC shows "Thin client (v1.N)"): the virtual-PC
+        # round of 20 December 2026 showed "Thin client" alone at the first start after "Erase this PC"
+        info = dict(self.info, short='v1.13 test')
+        disk = self.mod.efi_files(info, 'disk')['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Thin client (v1.13 test)\n', disk)
+        stick = self.mod.efi_files(info)['loader/entries/tc-z1-good-A.conf'].decode()
+        self.assertIn('\ntitle Started from: USB stick\n', stick)
+        self.assertEqual(self.mod.fresh_state('v9', 'disk', 'v1.13')['short_a'], 'v1.13')   # GRUB's list (BIOS)
+        self.assertNotIn('short_a', self.mod.fresh_state('v9', 'stick', 'v1.13'))
+        self.assertNotIn('short_a', self.mod.fresh_state('v9', 'disk', ''))
+        folder = self.tmp / 'slot'
+        folder.mkdir()
+        (folder / 'short-version').write_text('v1.12\n', encoding='utf-8')
+        with mock.patch.object(self.mod.ts.tcshort, 'load', return_value=[]):
+            self.assertEqual(self.mod.short_of(str(folder), 'v9'), 'v1.12')
+        with mock.patch.object(self.mod.ts.tcshort, 'load', side_effect=OSError):
+            self.assertEqual(self.mod.short_of(str(folder), 'v9'), '')
 
     def test_its_efi_partition_is_build_stick_sh_s_with_the_new_line(self):
         files = self.mod.efi_files(self.info)

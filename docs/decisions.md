@@ -477,6 +477,32 @@ theirs; the rest was the agent's proposal, accepted with it.
   SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
   `custom_hr/API.md` "Site entry and exit times"; contract `272004e00d84` (on the owner's main b3d1db70, after his `d594da4ad1f9`).
 
+### The approver's role: an approver on record without an HR role decides their own people's requests (P291; #391, 17 December 2026)
+
+- **Decision (owner, 17 December 2026, option 1 on #391):** a role **Request Approver**, given and taken away by the
+  server itself, lets the approver on record of P283 who has no HR role (for example a project manager who is someone's
+  leave approver) submit, reject and cancel a Compensatory Leave Request or an Attendance Request, for their own
+  people only. Rights: read, write, submit, cancel on those two doctypes (write only because Frappe asks for it at
+  Submit, Cancel and Discard); no create, delete or amend. Scope: User Permission rows on Employee for those two
+  doctypes (their people on record and their own records), marked as the role's; others' rows untouched; a list
+  condition and a permission check allow a holder without HR or System Manager only those employees (none without
+  rows: fail closed; Opus review of dd354e12); on their people's requests only read, write, submit and cancel, also
+  with the role Employee (final Opus review of 2a70e5ed). Holders:
+  enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager, never
+  Administrator or Guest (first written "without HR Manager or HR User"; corrected after the owner's review of
+  5d234fad: Frappe HR v16.60.1 gives HR User no Cancel on Compensatory Leave Request, so an HR User approver holds the
+  role too, with no rows, which would narrow their HR view). Synced at migrate, daily, and in the background after any Employee, Department or User change;
+  each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at
+  every Submit, Cancel and Discard. Cancelling an approved Attendance Request also cancels its attendance for a role
+  holder (`cancel_own_attendance`, as Frappe HR's own cancel would). `hr_request_outcome` answers role holders too.
+- **Why:** Frappe HR v16.60.1 gives Submit and Cancel on these doctypes only to HR, so #391's rule (the approver on
+  record decides, HR only when nobody is) left such requests undecidable. A role given by hand would drift from who is
+  on record; one kept in step with the record needs no HR work and gives no one more than their own people.
+- **Merge order:** with #391 or before it (the owner's agent's review of 8def14db, point 2).
+- **Where:** `custom_hr/approver_role.py`, `custom_hr/hooks.py`, `custom_hr/setup.py`; guide `docs/guides/hr-requests.md`
+  section 4a; SOP `docs/sop/hr-requests-for-someone.md`; tests `tests/test_custom_hr_approver_role.py` and the P291
+  tests in `tests/test_custom_hr_hr_requests.py`.
+
 ### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (P283; Q6 on #383, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #391 accepted by name,

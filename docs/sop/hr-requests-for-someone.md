@@ -90,8 +90,10 @@ cancelled request keeps its reason as a Comment. Nothing else to write.
 - **"You asked for this, so another person decides it."** Ask their approver (or another HR person).
 - **"This person's approver on record decides this request."** Tell their approver it is waiting. The phone shows this
   on the request's page before any fingerprint.
-- **Their approver has no HR role** (for example a project manager): they cannot decide it yet, on the phone or the
-  computer; tell the owner (open decision, guide section 4a).
+- **Their approver has no HR role** (for example a project manager): the app gives them the role Request Approver by
+  itself (P291, guide section 4a), within a minute of the approver being set. If they are still refused, check that
+  their user is enabled and has no HR role, then save the person's Employee record once (that starts the sync again);
+  the Activity Log shows "approver role given: <user>".
 - **"You are this person's only approver on record..."** Ask another HR person to make the request.
 - **"Payroll for these days is done"**: the days are paid; the owner decides.
 - **"This person already has such a request for these days"**: open their requests and use that one.

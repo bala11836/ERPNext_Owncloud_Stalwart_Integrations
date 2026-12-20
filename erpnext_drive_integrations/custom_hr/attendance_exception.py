@@ -189,24 +189,28 @@ def exception_of(entry):
 
 
 def _insert(values):
-    doc = frappe.get_doc(dict(doctype=DOCTYPE, state=rules.OPEN, revision=1, **values))
+    doc = frappe.get_doc({'doctype': DOCTYPE, 'state': rules.OPEN, 'revision': 1, **values})
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
-    tell_opened(doc)
+    if doc.state != rules.CLOSED:  # P316: one closed at once waits for nobody
+        tell_opened(doc)
     return doc.name
 
 
-def open_for(entry, user):
-    """The rejected entry's exception, opened now in the rejection's transaction, or the one it already has."""
+def open_for(entry, user, cause=None):
+    """The rejected entry's exception, opened now in the rejection's transaction, or the one it already has (left
+    as it is). P316: a `cause` given with the rejection is its answer by the one who rejected: closed at once when it
+    needs no follow-up, else under review until someone writes what was done."""
     existing = exception_of(entry.name)
     if existing:
         return existing
     at = entry.get('reviewed_at') or now_datetime()
+    answer = dict(cause=cause, state=rules.answered_at_reject(cause), reviewed_by=user, reviewed_at=at) if cause else {}
     return _insert(dict(
         kind=rules.REJECTION, entry=entry.name, site=entry.site, project=entry.get('project'),
         employee=entry.employee, employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
         captured_by=entry.captured_by, rejected_by=user, rejected_at=at, opened_at=at,
-        rejection_remarks=entry.get('review_remarks') or ''))
+        rejection_remarks=entry.get('review_remarks') or '', **answer))
 
 
 def open_for_capture(capture, user):
@@ -431,6 +435,7 @@ def read(name):
         capture['has_photo'] = bool(row.get('photo'))
     out['capture_details'] = capture
     out['causes'] = list(rules.CAUSES)
+    out['follow_up_causes'] = list(rules.FOLLOW_UP)  # P316: these stay open until the action taken is written
     out['can_record_day'] = may_record_day(doc, user)  # R18: `record_day`; the photo opens when `can_review` (R17)
     return out
 

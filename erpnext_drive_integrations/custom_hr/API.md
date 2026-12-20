@@ -893,7 +893,7 @@ confirmation is not listed here (see `hr_confirm`). Each row also carries `captu
 ### `review` and `review_many` (POST)
 
 `review` takes `name`, `decision` (`Approve` or `Reject`), `remarks` (optional, also for `Reject`; at most 2,000
-characters), and optionally `revision` and `request_id`. It answers `name`, `state` (`Approved` or `Rejected`),
+characters), and optionally `revision`, `request_id` and `cause` (P316, below). It answers `name`, `state` (`Approved` or `Rejected`),
 `attendance` (the HR Attendance made by the approval; `null` for a rejection), `revision` (the new one), and for
 `Reject` also `exception` (the name of the attendance exception the rejection opened).
 
@@ -902,6 +902,13 @@ characters), and optionally `revision` and `request_id`. It answers `name`, `sta
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
+  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
+  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+  someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
+  is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
+  decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.
+  The cause is part of what was sent for `request_id` only when given.
 - **`Return`** is refused at every site (owner, 1 December 2026), with the code `return_off` (417), the code
   older apps already know from a site that did not allow it. The Field Site setting `return_for_correction` is gone;
   `save_site` ignores it when sent.
@@ -1234,7 +1241,8 @@ the exception's site, as `entry`'s `captured_by_role_word`).
 
 ### `attendance_exception_detail` (GET)
 
-Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order) and `entry_details`, the
+Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order), `follow_up_causes`
+(P316: the causes that need the action taken before closing) and `entry_details`, the
 rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`, `work_mode`, `asset`,
 `captured_at`, `check_in_time`, `remarks`, `review_remarks`, `latitude`, `longitude`, `accuracy_m`,
 `location_missing`, `captured_offline`, `face_chosen_by`, `face_score`, `face_registration_unconfirmed`,
@@ -1323,7 +1331,7 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now: refresh before saving |
 | `exception_closed` | the exception is closed; a closed exception is final |
-| `cause_needed`, `action_needed` | closing needs a cause and the action taken |
+| `cause_needed`, `action_needed` | closing needs a cause, and the action taken unless the cause needs no follow-up (`Supervisor`; P316) |
 | `cause_unknown` | the cause is not one of `causes` |
 | `state_unknown` | the state is not `Under review` or `Closed` (nobody moves one back to `Open`) |
 | `action_too_long` | the action taken is over 2,000 characters |

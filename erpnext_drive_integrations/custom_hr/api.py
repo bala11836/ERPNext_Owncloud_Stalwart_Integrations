@@ -310,9 +310,12 @@ def submit(name, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name,
-                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
+def review(name, decision, remarks='', revision=None, request_id=None, cause=None):
+    # P316: the cause joins what was sent only when given, so a request kept from before keeps its fingerprint.
+    return request_log.once('review', request_id,
+                            lambda: service.review_entry(name, decision, remarks, revision, cause=cause), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision,
+                                         **({'cause': cause} if cause else {})))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -328,9 +331,10 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision, remarks='', request_id=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks),
-                            content=dict(names=data(names), decision=decision, remarks=remarks))
+def review_many(names, decision, remarks='', request_id=None, cause=None):
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, cause),
+                            content=dict(names=data(names), decision=decision, remarks=remarks,
+                                         **({'cause': cause} if cause else {})))
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call

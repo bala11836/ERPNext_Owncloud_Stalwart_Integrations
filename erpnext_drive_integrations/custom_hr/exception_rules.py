@@ -28,6 +28,10 @@ DOCTYPE = 'Field Attendance Exception'
 SETTINGS_DOCTYPE = 'Field Attendance Exception Settings'
 
 CAUSES = ('Supervisor', 'Process', 'Technical', 'Other')
+# P316 (owner, 20 December 2026, #225): a cause that needs no follow-up closes without an action taken; the others
+# (a way of working to change, a phone or app to fix, a reason not yet known) stay open until it is written.
+NO_FOLLOW_UP = ('Supervisor',)
+FOLLOW_UP = tuple(c for c in CAUSES if c not in NO_FOLLOW_UP)
 OPEN, UNDER_REVIEW, CLOSED = 'Open', 'Under review', 'Closed'
 STATES = (OPEN, UNDER_REVIEW, CLOSED)
 NOT_CLOSED = (OPEN, UNDER_REVIEW)
@@ -219,8 +223,8 @@ def review_change(current_state, state, cause, action_taken):
     """(state, cause, action_taken) after a review, or a refusal.
 
     A closed exception is final. `state` is where the reviewer moves it: `Under review` or `Closed`; none keeps it
-    where it is, except that the first review of an open one puts it under review. Closing needs a cause and the
-    action taken. Nobody moves an exception back to `Open`."""
+    where it is, except that the first review of an open one puts it under review. Closing needs a cause, and the
+    action taken unless the cause needs no follow-up (P316). Nobody moves an exception back to `Open`."""
     if current_state == CLOSED:
         raise RuleError('This exception is closed. A closed exception is final.', 'exception_closed')
     if state in (None, ''):
@@ -236,9 +240,27 @@ def review_change(current_state, state, cause, action_taken):
     if state == CLOSED:
         if not cause:
             raise RuleError('Say what caused the rejection before closing the exception.', 'cause_needed')
-        if not action_taken:
+        if not action_taken and cause not in NO_FOLLOW_UP:
             raise RuleError('Say what was done before closing the exception.', 'action_needed')
     return state, cause, action_taken
+
+
+def reject_cause(decision, cause):
+    """The cause sent with an approver's decision (P316): none, or one of the causes, and only with Reject."""
+    cause = str(cause or '').strip() or None
+    if cause is None:
+        return None
+    if decision != 'Reject':
+        raise RuleError('A reason goes only with Reject. Nothing was decided.', 'cause_not_for_approve')
+    if cause not in CAUSES:
+        raise RuleError('The cause is Supervisor, Process, Technical or Other.', 'cause_unknown')
+    return cause
+
+
+def answered_at_reject(cause):
+    """The state of a rejection's exception answered with `cause` at the rejection itself (P316): closed when the
+    cause needs no follow-up, else under review until someone writes what was done."""
+    return CLOSED if cause in NO_FOLLOW_UP else UNDER_REVIEW
 
 
 def fixed_unchanged(before, after):

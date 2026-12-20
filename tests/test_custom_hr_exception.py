@@ -479,6 +479,63 @@ class OneExceptionPerEntry(Base):
         self.assertNotIn('exception', answer)
 
 
+class OneTapClose(Base):
+    """P316 (owner, 20 December 2026): a cause given with Reject answers the exception; only Supervisor closes it."""
+
+    def test_each_cause_closes_or_stays_open_without_the_action_taken(self):
+        r = self.m.rules
+        for cause in r.CAUSES:
+            if cause in r.NO_FOLLOW_UP:
+                self.assertEqual(r.review_change('Open', 'Closed', cause, ''), ('Closed', cause, ''))
+            else:
+                with self.assertRaises(self.m.domain.RuleError) as error:
+                    r.review_change('Open', 'Closed', cause, '')
+                self.assertEqual(error.exception.code, 'action_needed')
+        self.assertEqual((r.NO_FOLLOW_UP, r.FOLLOW_UP), (('Supervisor',), ('Process', 'Technical', 'Other')))
+
+    def test_supervisor_at_reject_closes_at_once_and_tells_nobody(self):
+        self.entry()
+        answer = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        exc = self.exceptions[answer['exception']]
+        self.assertEqual((exc.state, exc.cause, exc.reviewed_by, exc.action_taken or ''),
+                         ('Closed', 'Supervisor', 'pm@x', ''))
+        self.assertEqual((self.inbox, self.raised), ([], []), 'nobody waits for a closed one')
+
+    def test_a_follow_up_cause_at_reject_stays_under_review_until_the_action_is_written(self):
+        for n, cause in enumerate(('Process', 'Technical', 'Other')):
+            self.entry(f'FAE-{n}')
+            self.frappe.session.user = 'pm@x'
+            name = self.m.service.review_entry(f'FAE-{n}', 'Reject', '', cause=cause)['exception']
+            self.assertEqual((self.exceptions[name].state, self.exceptions[name].cause), ('Under review', cause))
+            self.assertEqual(self.code(lambda: self.m.exc.review(name, state='Closed')), 'action_needed')
+            self.assertEqual(self.m.exc.review(name, action_taken='Fixed', state='Closed')['state'], 'Closed')
+        self.assertTrue(self.inbox, 'the reviewers are told of the open ones')
+
+    def test_without_a_cause_nothing_changes(self):
+        exc = self.exceptions[self.rejected()['exception']]
+        self.assertEqual((exc.state, exc.get('cause'), exc.get('reviewed_by')), ('Open', None, None))
+
+    def test_a_cause_with_approve_or_unknown_is_refused_and_decides_nothing(self):
+        self.entry()
+        s = self.m.service
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', cause='Supervisor')), 'cause_not_for_approve')
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Reject', cause='Weather')), 'cause_unknown')
+        self.assertEqual(self.code(lambda: s.review_many(['FAE-1'], 'Approve', cause='Process')), 'cause_not_for_approve')
+        self.assertEqual((self.saved_entries, self.exceptions, self.entries['FAE-1'].state), ([], {}, 'Submitted'))
+
+    def test_a_batch_rejection_answers_each_exception(self):
+        self.entry('FAE-1')
+        self.entry('FAE-2')
+        results = self.m.service.review_many(['FAE-1', 'FAE-2'], 'Reject', '', cause='Supervisor')
+        self.assertEqual([r['ok'] for r in results], [True, True])
+        self.assertEqual({d.state for d in self.exceptions.values()}, {'Closed'})
+
+    def test_the_detail_names_the_follow_up_causes(self):
+        name = self.rejected()['exception']
+        self.frappe.session.user = 'hr@x'
+        self.assertEqual(self.m.exc.read(name)['follow_up_causes'], ['Process', 'Technical', 'Other'])
+
+
 class Alerts(Base):
     def test_the_project_managers_are_told_with_no_names_and_a_link(self):
         # P159: a rejection's exception is the project manager's (attendance is theirs alone), the one who rejected
@@ -586,7 +643,7 @@ class Review(Base):
 
     def test_closing_needs_a_cause_and_the_action_taken(self):
         self.assertEqual(self.code(lambda: self.review(state='Closed', action='Retrained')), 'cause_needed')
-        self.assertEqual(self.code(lambda: self.review(state='Closed', cause='Supervisor')), 'action_needed')
+        self.assertEqual(self.code(lambda: self.review(state='Closed', cause='Technical')), 'action_needed')
         self.assertEqual(self.exceptions[self.name].state, 'Open', 'a refused close changes nothing')
         answer = self.review(state='Closed', cause='Supervisor', action='Retrained the supervisor', revision=1)
         self.assertEqual((answer['state'], answer['cause'], answer['reviewed_by'], answer['revision']),

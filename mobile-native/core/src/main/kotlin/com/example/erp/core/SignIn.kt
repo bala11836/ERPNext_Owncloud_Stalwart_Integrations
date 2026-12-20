@@ -400,6 +400,8 @@ object SignIn {
         // without "check in first" for a first registration while the deciding project manager has no confirmed face;
         // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
         "d594da4ad1f9",
+        // 20 Dec 2026 (additive): 431c959f3c90, P316: `review` / `review_many` take an optional `cause` with Reject, and the exception detail names `follow_up_causes`.
+        "431c959f3c90",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -152,6 +152,10 @@ class SheetReviewTest {
         assertEquals(SheetReview.MIXED_SITES, mixed.sentence)
         assertFalse(mixed.done || mixed.keepId)
         assertTrue(mixed.reread)
+        // One worker moved after the list was checked: refused on its own, in its own words.
+        val moved = SheetReview.results(listOf(mapOf("name" to "A", "ok" to false, "code" to "refused", "rule" to "mixed_sites", "error" to "x")), a).single()
+        assertEquals(SheetReview.Result("A", false, SheetReview.MOVED_SITE), moved)
+        assertEquals("1 not decided: see why below.", SheetReview.summary(listOf(moved)))
         // Worded from what was sent: rejections only never read as approved.
         val saved = SaveResult(Outcome.SAVED, "ok", trace())
         assertEquals(Approvals.REJECTED, SheetReview.whole(saved, null, rejectOnly = true).sentence)

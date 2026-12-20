@@ -513,6 +513,8 @@ class DecisionCodes(Base):
         results = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
                                  {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
         self.assertEqual([(r['name'], r['ok'], r.get('rule')) for r in results], [('FAE-1', True, None), ('FAE-2', False, 'mixed_sites')])
+        # Its own words: this worker, not the whole list.
+        self.assertEqual(results[1]['error'], 'This worker moved to another site. Nothing was decided for this worker. Read the sheet again.')
         self.assertEqual(self.code(lambda: s.review_entry('FAE-2', 'Approve', '', 2, site='SITE-1')), 'mixed_sites')
 
     def test_a_check_out_away_from_the_site_never_reaches_a_batch(self):

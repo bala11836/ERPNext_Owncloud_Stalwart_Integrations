@@ -1203,7 +1203,8 @@ def review_many(names,decision=None,remarks='',site=None):
     every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own.
     P315 (owner, 20 December 2026): an entry may carry its own `decision` (`{name, revision, decision}`), which wins
     over the call's `decision`; an entry with neither is refused on its own (`refused`, the decision rule). With `site`,
-    an entry of another site refuses the whole call before anything changes (`mixed_sites`); without it, as before."""
+    an entry of another site refuses the whole call before anything changes (`mixed_sites`); without it, as before.
+    An entry moved to another site after that first check is refused on its own (`mixed_sites`, read under its lock)."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1306,7 +1307,7 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,site=None):
     user = require_user()
     doc = lock_entry_for_submission(name)
     if site and doc.get('site')!=site:  # P315: read again under the lock; it may have moved since the list was checked
-        stop('This list has workers from another site. Nothing was sent. Read the sheet again.','mixed_sites')
+        stop('This worker moved to another site. Nothing was decided for this worker. Read the sheet again.','mixed_sites')
     if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
         stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))

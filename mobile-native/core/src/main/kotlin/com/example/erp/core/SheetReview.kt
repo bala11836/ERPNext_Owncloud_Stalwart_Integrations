@@ -85,6 +85,8 @@ object SheetReview {
     const val NOT_TOLD_REJECTED = "No answer came for this one, so the app cannot tell whether it was rejected. Read the sheet again."
     /** The server refused a list with workers of another site (`mixed_sites`); the owner's agent's words, waiting for the owner's. */
     const val MIXED_SITES = "This list has workers from another site. Nothing was sent. Read the sheet again."
+    /** One worker moved to another site after the list was checked (`mixed_sites` on the entry); waiting for the owner's word. */
+    const val MOVED_SITE = "This worker moved to another site. Nothing was decided for this worker. Read the sheet again."
 
     /** P315: servers that take a decision per entry and check `site` (0d1b73eaf3e8 on; 43c4b34fe2cb had no site check); an unknown, newer one is tried. */
     val CONTRACTS = setOf("0d1b73eaf3e8")

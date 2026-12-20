@@ -702,6 +702,8 @@ object Approvals {
         code == "attendance_exists" -> Said("HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.", false)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "employee_inactive" -> Said("This worker is no longer active. Nothing was decided.", false, reread = true)
+        // P315: one entry of a sheet moved to another site after the list was checked (the whole list: SheetReview.whole).
+        code == "mixed_sites" -> Said(SheetReview.MOVED_SITE, false, reread = true)
         // A11 (N26, 5 Dec): `review` and `hr_confirm` are guarded like every approval (P173, P183).
         code == "phone_only" || code == "sent_to_phone" -> Said(OtherApprovals.PHONE_ONLY, false)
         code == "no_check_in" -> Said(OtherApprovals.CHECK_IN_FIRST, false)

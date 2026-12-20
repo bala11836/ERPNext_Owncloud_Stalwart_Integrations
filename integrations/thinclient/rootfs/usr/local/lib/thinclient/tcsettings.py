@@ -198,6 +198,22 @@ DEFAULTS = {
         # sign-in before the host takes it back (tcbt.py). Sooner when the sign-in finishes.
         'bluetooth_hold_seconds': 120,
     },
+    # P309 (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
+    # usb.sticks are specifically restricted", then "go, both into this build"): USB interfaces are allowed by class
+    # (tcusb.py, thinclient-usb). Mass storage and cameras (08, 06) are never allowed by a class setting: only the stick
+    # the system runs from and "Make a new stick" before sign-in use one. Vendor-specific (ff) is allowed only with a
+    # network or Bluetooth driver. Left out of the signed file at its defaults, so images built before P309 still take it.
+    'usb': {
+        'block_storage': True,       # the switch (owner only): false = every USB device works, as before P309
+        # The interface classes allowed besides those rules: 01 audio (headsets), 02 communications and 0a CDC data
+        # (network adapters, modems), 03 HID (keyboards, mice, FIDO keys, some signature tokens), 07 printer, 09 hub,
+        # 0b smart card / CCID (digital signature tokens; owner, 20 December 2026: "let digital signature keys (usb)
+        # work"), e0 wireless controller (Bluetooth, RNDIS). Two lower-case hex digits each; 03 and 09 must stay.
+        'allow_classes': ['01', '02', '03', '07', '09', '0a', '0b', 'e0'],
+        # USB devices ('vvvv:pppp', lower-case hex) whose vendor-specific (ff) interfaces are allowed: a signature
+        # token that has no class of its own. Their storage part (a driver CD) stays blocked. [] = none.
+        'allow_ids': [],
+    },
 }
 # Settings that were removed: a file (or a PC's kept copy) that still carries one passes, and the value is left out
 # without a word. host.desk_keys (P295): the desks' keys service was removed completely (owner, 19 December 2026:
@@ -221,9 +237,10 @@ LIMITS = {
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
     'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4),
+    'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds', 'admin', 'host')
+          'builds', 'admin', 'host', 'usb')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
@@ -235,6 +252,11 @@ ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's Autho
 # command=): the lines are written as they are.
 ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
                        r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
+USB_FILE = '/etc/thinclient/usb.json'          # P309: what thinclient-usb reads (the udev rule and every apply)
+USB_CLASS = re.compile(r'^[0-9a-f]{2}$')
+USB_ID = re.compile(r'^[0-9a-f]{4}:[0-9a-f]{4}$')
+USB_REQUIRED = ('03', '09')                    # keyboards and mice, hubs: a PC without them cannot be used
+USB_NEVER = ('00', '06', '08', 'ff')           # never by a class: still image, storage; ff by its driver; 00 is no class
 HOST_FILE = '/etc/thinclient/host.json'        # P281: what a desk VM hands its host (thinclient-desk), and the host reads
 HOST_USB_PORT = re.compile(r'^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$')   # a USB port path: bus-port[.port...]
 HOST_OUTPUT = re.compile(r'^[A-Za-z][A-Za-z0-9-]{0,31}$')               # a monitor port, as the kernel names it
@@ -501,6 +523,7 @@ def check(raw, ignored=None):
     errors.extend(builds_errors(s))     # P279
     errors.extend(admin_errors(s))     # P287
     errors.extend(host_errors(s['host']))     # P281
+    errors.extend(usb_errors(s))     # P309
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -542,6 +565,34 @@ def admin_errors(s):
         blobs = [k.split()[1] for k in keys if isinstance(k, str) and len(k.split()) > 1]
         if len(set(blobs)) != len(blobs):
             errors.append('admin.ssh_keys: a key is listed twice')
+    return errors
+
+
+def usb_errors(s):
+    """P309: the USB block's switch and the classes it allows."""
+    errors, u = [], s['usb']
+    if not isinstance(u.get('block_storage'), bool):
+        errors.append('usb.block_storage must be true or false')
+    classes = u.get('allow_classes')
+    if _list(errors, 'usb.allow_classes', classes):
+        if not all(isinstance(c, str) and USB_CLASS.match(c) for c in classes):
+            errors.append('usb.allow_classes: USB interface classes, two lower-case hex digits each (such as "07")')
+        elif len(set(classes)) != len(classes):
+            errors.append('usb.allow_classes: a class is listed twice')
+        else:
+            never = sorted(set(classes) & set(USB_NEVER))
+            if never:
+                errors.append('usb.allow_classes: never ' + ', '.join(never) + ' (storage and cameras stay blocked; '
+                              'use usb.block_storage, owner only)')
+            missing = [c for c in USB_REQUIRED if c not in classes]
+            if missing:
+                errors.append('usb.allow_classes: must keep ' + ', '.join(missing) + ' (keyboards and mice, hubs)')
+    ids = u.get('allow_ids')
+    if _list(errors, 'usb.allow_ids', ids):
+        if not all(isinstance(i, str) and USB_ID.match(i) for i in ids):
+            errors.append('usb.allow_ids: USB IDs, "vvvv:pppp" in lower-case hex (such as "096e:0807")')
+        elif len(set(ids)) != len(ids):
+            errors.append('usb.allow_ids: an ID is listed twice')
     return errors
 
 
@@ -1016,6 +1067,8 @@ def files(s, build=None):
         # P281: the host's settings. On a host, thinclient-host reads them every few seconds (pins at once, the number
         # of desks and their memory at the next start); a desk VM ignores them. Nothing restarts.
         HOST_FILE.lstrip('/'): (json.dumps(s['host'], indent=2) + '\n', 'host'),
+        # P309: the USB block. thinclient-settings runs thinclient-usb apply when it changes (nothing restarts).
+        USB_FILE.lstrip('/'): (json.dumps(s['usb'], indent=2) + '\n', 'usb'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

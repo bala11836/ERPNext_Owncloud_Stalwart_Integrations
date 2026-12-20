@@ -69,6 +69,7 @@ import uuid
 import tcown
 import tcsettings
 import tcshort
+import tcusb
 
 RUN = os.environ.get('THINCLIENT_HOST_RUN', '/run/thinclient/host')
 MODE_FILE = os.path.join(RUN, 'mode.json')
@@ -938,20 +939,23 @@ def usb_stays_with_pc(interfaces):
 
 
 def usb_devices(sys_usb=SYS_USB):
-    """USB Bluetooth adapters and USB sound that may go to a desk: [{'usb': '1-2.3', 'kind': 'bluetooth'|'sound',
+    """USB Bluetooth adapters, USB sound and signature tokens (P309) that may go to a desk: [{'usb': '1-2.3', 'kind':
+    'bluetooth'|'sound'|'token',
     'bus', 'addr', 'fixed'}]. Never listed, so never passed: a device with any network interface (usb_stays_with_pc: a
-    Wi-Fi + Bluetooth dongle, a USB Ethernet adapter) and the PC's own built-in Bluetooth (a fixed port). A desk gets
+    Wi-Fi + Bluetooth dongle, a USB Ethernet adapter), the PC's own built-in Bluetooth (a fixed port), and a device with
+    any interface the USB block blocks or that is not sound, HID or Bluetooth (P309, tcusb.desk_may_take). A desk gets
     Bluetooth only from a separate Bluetooth-only USB adapter on its seat."""
     out = []
     try:
         names = sorted(os.listdir(sys_usb), key=_natural)
     except OSError:
         return out
+    usb_cfg = tcusb.config()
     for name in names:
         if not PORT.match(name):
             continue
         base = os.path.join(sys_usb, name)
-        interfaces = []
+        interfaces, authorized, inputs, hidraws = [], [], [], []
         for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             if not entry.startswith(name + ':'):
                 continue
@@ -960,7 +964,22 @@ def usb_devices(sys_usb=SYS_USB):
                                _read(os.path.join(here, 'bInterfaceSubClass')).lower(),
                                _read(os.path.join(here, 'bInterfaceProtocol')).lower(),
                                os.path.isdir(os.path.join(here, 'net'))))
+            authorized.append(_read(os.path.join(here, 'authorized'), '1'))
+            hid = [d for d in sorted(os.listdir(here)) if os.path.isdir(os.path.join(here, d))]
+            inputs += [d for d in hid if os.path.isdir(os.path.join(here, d, 'input'))]
+            hidraws += [d for d in hid if os.path.isdir(os.path.join(here, d, 'hidraw'))]
+            if os.path.basename(os.path.realpath(os.path.join(here, 'driver'))) == 'usbfs':
+                hidraws.append('usbfs')   # a desk's QEMU holds it now: its HID raw device is in the desk
         if not interfaces or usb_stays_with_pc(interfaces):
+            continue
+        # P309: a device goes to a desk whole only when every interface is sound, HID or Bluetooth and none was blocked
+        # here (a headset with a storage or vendor interface, a phone, a stick never reach a desk; the desk VM runs the
+        # same USB rule besides).
+        # P309 (owner, 20 December 2026: "let digital signature keys (usb) work"): a signature token (smart card 0b, or
+        # vendor-specific when its ID is in usb.allow_ids) goes to a desk like a headset.
+        usb_id = f"{_read(os.path.join(base, 'idVendor')).lower()}:{_read(os.path.join(base, 'idProduct')).lower()}"
+        token_id = usb_id in usb_cfg.get('allow_ids', ())
+        if not tcusb.desk_may_take([i[0] for i in interfaces], authorized, vendor_ok=token_id):
             continue
         fixed = _read(os.path.join(base, 'removable')) == 'fixed'
         kinds = set()
@@ -969,6 +988,13 @@ def usb_devices(sys_usb=SYS_USB):
                 kinds.add('bluetooth')
             elif klass == '01':
                 kinds.add('sound')
+            elif klass == '0b' or (klass == 'ff' and token_id):
+                kinds.add('token')
+        # A HID-only token (a FIDO key, a signature token that shows as HID) has HID raw devices and no keyboard or
+        # mouse (no input device): it goes whole. A device with a keyboard or mouse part (a YubiKey's typing part) goes
+        # through its input devices only, as every keyboard does, so its token part stays with the PC.
+        if not kinds and hidraws and not inputs and all(i[0] == '03' for i in interfaces):
+            kinds.add('token')
         for kind in sorted(kinds):
             bus, addr = _read(os.path.join(base, 'busnum')), _read(os.path.join(base, 'devnum'))
             if bus.isdigit() and addr.isdigit():
@@ -1180,7 +1206,7 @@ def input_object(desk, dev):
 
 
 def usb_device(dev):
-    """QMP device_add arguments that pass one USB Bluetooth adapter or sound device to a desk's VM."""
+    """QMP device_add arguments that pass one USB Bluetooth adapter, sound device or signature token to a desk's VM."""
     bus, port = dev['usb'].split('-', 1)
     return {'driver': 'usb-host', 'id': object_id(dev), 'bus': 'usb.0', 'hostbus': int(bus), 'hostport': port}
 

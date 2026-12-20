@@ -60,6 +60,8 @@ RESTART = {                # what each group of changed files needs
     # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts. P295: the PC keeps it on
     # TC_DESKS at once, also while it runs one desk, so the next start decides with it.
     'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],
+    # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
+    'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
 }
 
 

@@ -73,6 +73,7 @@ LOG_KEEP = 200   # P296: each look's disks are logged too (one line per disk), s
 TRIES_TO_PLUG = 20
 LOADER_DEVICE = 'LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'   # systemd-boot: the partition it started from
 OWN_DEVICE = os.environ.get('THINCLIENT_OWN_DEVICE', '/run/thinclient-own-device')   # P274's note of the start device
+USB_TOOL = os.environ.get('THINCLIENT_USB_TOOL', os.path.join(SBIN, 'thinclient-usb'))   # P309: the USB block
 
 
 def _load_stick():
@@ -911,9 +912,32 @@ def make(src, sources, started, at_start, stick_start):
             return 0
 
 
+@contextlib.contextmanager
+def usb_window():
+    """P309 (owner, 20 December 2026: USB sticks are blocked; "Make a new stick" in the start menu, before anyone signs
+    in, can still use a new stick): mass storage is allowed while this runs (thinclient-usb open, which refuses outside
+    the start menu), and blocked again when it ends, however it ends (thinclient-usb close; the session's start closes
+    a window left open too). Sticks already plugged in get their driver now, so they count as there at the start."""
+    if not os.path.exists(USB_TOOL):
+        yield False
+        return
+    opened = run([USB_TOOL, 'open', str(os.getpid())], check=False).returncode == 0
+    if opened:
+        run(['udevadm', 'settle', '--timeout=10'], check=False)
+    try:
+        yield opened
+    finally:
+        run([USB_TOOL, 'close'], check=False)
+
+
 def main():
     global ECHO_STEPS
     ECHO_STEPS = False
+    with usb_window():
+        return _main()
+
+
+def _main():
     try:
         at_start = {d.get('path') for d in block_devices()}
         with source() as src:

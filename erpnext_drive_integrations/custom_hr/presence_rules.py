@@ -536,14 +536,15 @@ METHOD_KINDS = {
     'custom_hr.face_api.face_phone_lift': OTHER,
     'custom_hr.face_api.face_unblock': OTHER,
     'custom_hr.pay_privacy.review_document': OTHER,
-    'custom_hr.pay_privacy.review_request': OTHER,
+    # P311 (MD's standing rule, stricter only): bank details decide where money goes, so they are payments.
+    'custom_hr.pay_privacy.review_request': PAYMENTS,
     'custom_hr.site_boundary_service.close': OTHER,
     'custom_hr.site_zones.decide_zone': OTHER,
     'custom_hr.site_zones.propose_circle': OTHER,
     'custom_hr.site_zones.retire_zone': OTHER,
     'custom_hr.site_zones.zone_settings': OTHER,
-    'onboarding.amendment.approve': OTHER,
-    'onboarding.vendor.approve': OTHER,
+    'onboarding.amendment.approve': PAYMENTS,  # a vendor's bank details (P311)
+    'onboarding.vendor.approve': PAYMENTS,
     'onboarding.vendor.reject': OTHER,
     'phone_app.api.number_check_in_person': OTHER,
     'phone_app.api.number_check_receiver_add': OTHER,
@@ -576,6 +577,9 @@ DOCUMENT_KINDS = {
     **{doctype: PAYMENTS for doctype in PAY_DOCTYPES + ('Payment Request', 'Journal Entry')},
 }
 PACKAGE = 'erpnext_drive_integrations.'
+# Document types whose approval may pay at once (presence.pays: a Purchase Invoice paid at once); the page cannot tell
+# before, so the phone says "Needs signal" and keeps it no longer than the fewest hours. The server rechecks the pay.
+MAY_PAY_DOCTYPES = ('Purchase Invoice',)
 
 
 def decision_kind(method, action=None, doctype=None):
@@ -599,4 +603,4 @@ def decision_windows(values):
     return {'hours': kinds, 'signal_seconds': int(values['decision_signature_seconds']), 'pay_kind': PAYMENTS,
             'methods': {PACKAGE + m: k for m, k in sorted(METHOD_KINDS.items())},
             'documents': dict(sorted(DOCUMENT_KINDS.items())), 'other': OTHER, 'by_document': BY_DOCUMENT,
-            'unknown': UNKNOWN}
+            'unknown': UNKNOWN, 'may_pay': list(MAY_PAY_DOCTYPES)}

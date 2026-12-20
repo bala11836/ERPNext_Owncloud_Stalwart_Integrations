@@ -5,26 +5,30 @@ package com.example.erp.core
  * kind may still be sent after the fingerprint, from the server. The kind comes from the server's tables (the call, and
  * for a call that decides any document the document type), never from words on a screen. A call or document type the
  * tables do not name, and every decision while no table was read, take the fewest hours of any kind; with no table at
- * all that is 0: nothing is kept on the phone (fail closed). The server decides again at arrival.
+ * all that is 0: nothing is kept on the phone (fail closed). A document type whose approval may pay at once (`may_pay`,
+ * a Purchase Invoice paid at once) takes the fewest hours too, since the page cannot tell. The server decides again at
+ * arrival.
  */
 class DecisionWindows private constructor(
     private val hours: Map<String, Int>,
     private val methods: Map<String, String>,
     private val documents: Map<String, String>,
     private val byDocument: String?,
+    private val mayPay: Set<String>,
 ) {
     /** The fewest hours of any kind; 0 without a table. */
     val strictest: Int = hours.values.minOrNull() ?: 0
 
     /** The hours of the decision [method] with its arguments [args] (`doctype` for a call that decides any document). */
     fun hours(method: String, args: Map<String, String?>): Int {
+        if (args["doctype"] in mayPay) return strictest
         val kind = methods[method]?.let { if (it == byDocument) documents[args["doctype"]] else it }
         return kind?.let(hours::get) ?: strictest
     }
 
     companion object {
         /** Not read yet, or not readable: nothing is kept. */
-        val NONE = DecisionWindows(emptyMap(), emptyMap(), emptyMap(), null)
+        val NONE = DecisionWindows(emptyMap(), emptyMap(), emptyMap(), null, emptySet())
 
         private const val MOST_HOURS = 72
 
@@ -35,8 +39,13 @@ class DecisionWindows private constructor(
             val methods = texts(map["methods"]) { it as? String } ?: return NONE
             val documents = texts(map["documents"]) { it as? String } ?: return NONE
             val byDocument = map["by_document"] as? String ?: return NONE
+            val mayPay = when (val list = map["may_pay"]) {
+                null -> emptyList()
+                is List<*> -> list.map { it as? String ?: return NONE }
+                else -> return NONE
+            }
             if (hours.isEmpty()) return NONE
-            return DecisionWindows(hours, methods, documents, byDocument)
+            return DecisionWindows(hours, methods, documents, byDocument, mayPay.toSet())
         }
 
         private fun whole(value: Any?): Int? = when (value) {

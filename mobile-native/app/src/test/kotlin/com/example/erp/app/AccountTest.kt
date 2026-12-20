@@ -384,6 +384,41 @@ class AccountTest {
         Unit
     }
 
+    /** P311 (SD15): a kind with 0 hours (payments) is never kept; a lost answer and `signature_expired` say so in the phone's own words. */
+    @Test
+    fun sd15_aPaymentThatNeedsSignalIsNotKeptAndSaysSo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("payments" to 0, "purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Payment Entry" to "payments", "Purchase Order" to "purchases"), "by_document" to "by_document",
+        ))
+        try {
+            armedNow()
+            val args = mapOf("doctype" to "Payment Entry", "name" to "PE-1", "action" to "Approve", "request_id" to callId)
+            server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+            val lost = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
+            assertFalse("never kept", lost.kept)
+            assertEquals(com.example.erp.core.SignedDecision.NOT_KEPT, lost.sentence)
+            assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
+            armedNow()
+            server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_expired"}"""))
+            val late = Saver(Tracer(), account.transport).save("req_0123456789abcde2", "Decide approval", method, args + ("request_id" to "req_0123456789abcde2"))
+            assertEquals(com.example.erp.core.SignedDecision.SIGNAL_ONLY, late.sentence)
+            // A purchase (4 hours) is kept as before.
+            armedNow()
+            server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+            val purchase = Saver(Tracer(), account.transport).save("req_0123456789abcde3", "Decide approval", method, mapOf("doctype" to "Purchase Order", "name" to "PO-1", "action" to "Approve", "request_id" to "req_0123456789abcde3"))
+            assertTrue(purchase.kept)
+            assertEquals(4 * 3_600_000L, OutboxStore.of(app).waiting.single().limitMs)
+            OutboxStore.of(app).forget()
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+        Unit
+    }
+
     private fun armedNow() {
         val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), "Approve PE-1")

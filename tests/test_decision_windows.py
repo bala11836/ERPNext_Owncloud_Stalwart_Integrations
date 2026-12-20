@@ -185,11 +185,17 @@ class TheSettings(unittest.TestCase):
 
     def test_a_call_of_a_fixed_kind_takes_the_fewer_hours_of_a_known_document_it_decides(self):
         read = a.resolve({}).get
-        review = r.PACKAGE + 'custom_hr.pay_privacy.review_request'
-        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Payment Entry', read), 0)
-        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Purchase Order', read), 4)
-        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Field Team Request', read), 24, 'a type of no kind: the call')
-        self.assertEqual(r.decision_hours(review, r.APPROVE, None, read), 24)
+        decide = r.PACKAGE + 'custom_hr.api.team_request_decide'  # a call of no kind (24 hours)
+        self.assertEqual(r.decision_hours(decide, r.APPROVE, 'Payment Entry', read), 0)
+        self.assertEqual(r.decision_hours(decide, r.APPROVE, 'Purchase Order', read), 4)
+        self.assertEqual(r.decision_hours(decide, r.APPROVE, 'Field Team Request', read), 24, 'a type of no kind: the call')
+        self.assertEqual(r.decision_hours(decide, r.APPROVE, None, read), 24)
+
+    def test_bank_details_decide_where_money_goes_so_they_are_payments(self):
+        # P311 (MD's standing rule: stricter only): a person's or a vendor's bank details.
+        for method in ('custom_hr.pay_privacy.review_request', 'onboarding.vendor.approve', 'onboarding.amendment.approve'):
+            self.assertEqual(r.decision_kind(r.PACKAGE + method, r.APPROVE), r.PAYMENTS, method)
+            self.assertEqual(r.decision_hours(r.PACKAGE + method, r.APPROVE, None, a.resolve({}).get), 0, method)
         self.assertEqual(r.MOST_HOURS, max(most for _, _, most, _ in a.DECISION_WINDOWS))
 
     def test_the_window_is_read_from_the_setting(self):
@@ -205,6 +211,78 @@ class TheSettings(unittest.TestCase):
         values = a.resolve({'decision_resend_hours_purchases': 5})
         self.assertIsNone(r.decision_problem(document, sent, now, 120,
                                              resend_seconds=values['decision_resend_hours_purchases'] * 3600))
+
+
+NATIVE = ROOT / 'mobile-native'
+
+
+def kotlin_strings():
+    """Every `const val` and `val ... = setOf(...)` of the app's Kotlin, resolved to its text (or set of texts), by
+    `Object.NAME`: string literals joined with `+`, names of the same object, of the same file or `Object.NAME`."""
+    raw, by_name = {}, {}
+    for path in NATIVE.rglob('src/main/kotlin/**/*.kt'):
+        scope = None
+        for line in path.read_text(encoding='utf-8').splitlines():
+            head = re.match(r'(?:internal |private )?(?:data )?(?:object|class) (\w+)', line)
+            if head:
+                scope = head.group(1)
+            found = re.match(r'\s+(?:private |internal )?(?:const )?val (\w+)(?:: [\w<>]+)? = (.+)$', line)
+            if found and scope:
+                key = scope + '.' + found.group(1)
+                raw[key] = (scope, path, found.group(2).strip())
+                by_name.setdefault((path, found.group(1)), key)
+    cache = {}
+
+    def resolve(key):
+        if key in cache:
+            return cache[key]
+        scope, path, expr = raw[key]
+
+        def name(token):
+            token = token.strip()
+            if token.startswith('"'):
+                return token.strip('"')
+            full = token if '.' in token else scope + '.' + token
+            if full not in raw:
+                full = by_name.get((path, token), full)
+            return resolve(full)
+        if expr.startswith('setOf('):
+            body = expr[len('setOf('):expr.rindex(')')]
+            values = set()
+            for item in [x for x in body.split(',') if x.strip()]:
+                got = name(item)
+                values |= got if isinstance(got, set) else {got}
+            cache[key] = values
+        else:
+            parts = [name(x) for x in expr.split(' + ')]
+            if all(isinstance(x, set) for x in parts):
+                cache[key] = set().union(*parts)
+            else:
+                cache[key] = ''.join(parts)
+        return cache[key]
+    return raw, resolve
+
+
+class ThePhoneKnowsTheSameCalls(unittest.TestCase):
+    def test_every_call_the_phone_signs_has_a_kind_on_the_server(self):
+        # P311: a renamed call would fall to the fewest hours on the phone without anyone noticing; fail here instead.
+        source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt').read_text(encoding='utf-8')
+        body = source[source.index('val METHODS: Set<String> = setOf('):]
+        body = body[len('val METHODS: Set<String> = setOf('):body.index('\n\n')]
+        listed, extra = body.split(') + ', 1) if ') + ' in body else (body, '')
+        raw, resolve = kotlin_strings()
+        items = [x.strip() for x in re.sub(r'//[^\n]*', '', listed).replace('\n', ' ').split(',') if x.strip()]
+        items += [x.strip() for x in extra.split('+') if x.strip()]
+        phone = set()
+        for item in items:
+            if item.startswith('HR + '):
+                phone.add('erpnext_drive_integrations.custom_hr.api.' + item.split('"')[1])
+                continue
+            got = resolve(item if '.' in item else 'SignedDecision.' + item)
+            phone |= got if isinstance(got, set) else {got}
+        self.assertGreater(len(phone), 40)
+        server = {r.PACKAGE + m for m in r.METHOD_KINDS}
+        self.assertEqual(sorted(phone - server), [], 'a call the phone signs that the server has no kind for')
 
 
 class TheStartAnswer(unittest.TestCase):

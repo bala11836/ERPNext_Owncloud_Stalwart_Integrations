@@ -11,7 +11,8 @@ class DecisionWindowsTest {
         "hours" to mapOf("attendance" to 24, "leave" to 24, "purchases" to 4, "expenses" to 4, "payments" to 0, "other" to 24),
         "signal_seconds" to 120, "pay_kind" to "payments", "other" to "other", "by_document" to "by_document", "unknown" to "unknown",
         "methods" to mapOf(decide to "by_document", Approvals.REVIEW to "attendance", AdminLists.BLOCK to "other"),
-        "documents" to mapOf("Purchase Order" to "purchases", "Payment Entry" to "payments", "Leave Application" to "leave"),
+        "documents" to mapOf("Purchase Order" to "purchases", "Payment Entry" to "payments", "Leave Application" to "leave", "Purchase Invoice" to "purchases"),
+        "may_pay" to listOf("Purchase Invoice"),
     )
     private val windows = DecisionWindows.parse(server)
 
@@ -33,6 +34,15 @@ class DecisionWindowsTest {
         assertEquals(0, windows.hours("erpnext_drive_integrations.custom_hr.api.unknown_call", emptyMap()))
         val noPayments = DecisionWindows.parse(server + ("hours" to mapOf("leave" to 24, "purchases" to 4, "other" to 24)))
         assertEquals(4, noPayments.hours(decide, mapOf("doctype" to "Sales Order")))
+    }
+
+    @Test
+    fun sd14_aDocumentWhoseApprovalMayPayTakesTheFewestHoursAndThePageSaysNeedsSignal() {
+        val hours = windows.hours(decide, mapOf("doctype" to "Purchase Invoice"))
+        assertEquals(0, hours)
+        assertEquals(SignedDecision.NEEDS_SIGNAL, SignedDecision.beforeDeciding(hours))
+        assertSame(DecisionWindows.NONE, DecisionWindows.parse(server + ("may_pay" to "Purchase Invoice")))
+        assertSame(DecisionWindows.NONE, DecisionWindows.parse(server + ("may_pay" to listOf(3))))
     }
 
     @Test

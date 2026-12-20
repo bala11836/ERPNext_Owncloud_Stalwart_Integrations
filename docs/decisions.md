@@ -12279,7 +12279,9 @@ check themselves in keep their existing workflows.
   - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
     machinery hours 24 hours (0 to 72); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
     0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
-    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings);
+    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
+    (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) are payments, since
+    they decide where money goes (stricter only, the MD's standing rule);
   - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
     the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
     takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
@@ -12290,7 +12292,8 @@ check themselves in keep their existing workflows.
     days without opening the app with the fingerprint; not ended;
   - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
     hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
-    nothing (the strictest).
+    nothing (the strictest); a document whose approval may pay at once (`may_pay`: a Purchase Invoice paid at once)
+    takes the fewest hours on the phone, since the page cannot tell.
 - **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
   payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
   `decision_resend_hours`.

@@ -683,6 +683,34 @@ class WhatEndsIt(SendToken):
         with mock.patch.object(app_settings, 'value', side_effect=lambda key: {'send_key_idle_days': 5}[key]):
             self.assertEqual(self.send(self.raw), 'pm@x')
 
+    def test_only_the_key_phones_own_app_sign_in_counts_as_an_opening_P311(self):
+        # Never a request under the send-only token, a browser (cookie) session on the phone, or a tablet.
+        from erpnext_drive_integrations.custom_hr import presence_rules as rules
+        old = int(time.time() - 4 * mobile.DAY)
+
+        def seen():
+            with sso.registry() as db:
+                return db.execute('SELECT last_seen FROM mobile_tokens WHERE hash=?', (mobile.digest('t-phone'),)).fetchone()[0]
+
+        def request(device, binding=True, send_only=False):
+            with sso.registry() as db:
+                db.execute('UPDATE mobile_tokens SET last_seen=?', (old,))
+            self.app_request()
+            if not binding:
+                fake.local.cloud_native_binding = None  # a browser session: a cookie, no app token
+            fake.local.request = types.SimpleNamespace(path='/api/method/' + P + 'custom_hr.api.bootstrap', method='GET')
+            with mock.patch.object(presence, 'request_device', return_value=device), \
+                    mock.patch.object(presence, 'suspended', return_value=False), \
+                    mock.patch.object(presence, 'note_phone'), mock.patch.object(presence, 'second_device'), \
+                    mock.patch.object(send_token, 'in_use', return_value=send_only):
+                presence.check_request()
+            return seen()
+
+        self.assertGreater(request(rules.PHONE), old, 'the key phone app opened: counts')
+        self.assertEqual(request(rules.PHONE, send_only=True), old, 'the send-only token: never')
+        self.assertEqual(request(rules.PHONE, binding=False), old, 'a browser session on the phone: never')
+        self.assertEqual(request('tablet'), old, 'a tablet: never')
+
     def test_send_key_idle_days_is_a_checked_owner_setting(self):
         setting = app_settings.BY_KEY['send_key_idle_days']
         self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),

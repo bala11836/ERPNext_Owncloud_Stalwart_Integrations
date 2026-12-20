@@ -384,9 +384,7 @@ def cmd_desk(desk):
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)
         audio=desk == 1 and os.path.isdir('/dev/snd'),
         # a virtual PC's test image only: the desk's console in a file (root only), for the test round's checks
-        console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '',
-        # a virtual PC's test image only: software-only desks where the virtual PC cannot run KVM itself
-        accel=tchost.test_desk(test_image())['accel'])
+        console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '')
     with open('/proc/self/oom_score_adj', 'w') as handle:
         handle.write(str(tchost.DESK_OOM[desk]))
     tchost.write_json(os.path.join(RUN, f'desk{desk}.run.json'), {'gl': gl, 'started': time.time()})
@@ -551,8 +549,6 @@ class Host:
         self.started = {}         # desk -> monotonic time of its start
         self.ready = set()        # desks whose first page is up
         self.failed = set()
-        # READY_SECONDS; longer only on a virtual PC's test image whose desks run without KVM (tchost.test_desk)
-        self.ready_seconds = tchost.test_desk(test_image())['ready_seconds']
         self.agents = {}          # desk -> (socket, buffer)
         self.qmp = {}             # desk -> QMP
         self.passed = {}          # desk -> {object id: device}
@@ -790,8 +786,8 @@ class Host:
                 self.want[desk] = 'paused'
                 log(f'desk {desk}: its monitor was unplugged, paused')
             if self.want.get(desk) == 'run' and desk not in self.ready and desk not in self.failed and \
-                    time.monotonic() - self.started.get(desk, time.monotonic()) > self.ready_seconds:
-                log(f'desk {desk}: no first page after {self.ready_seconds} s')
+                    time.monotonic() - self.started.get(desk, time.monotonic()) > tchost.READY_SECONDS:
+                log(f'desk {desk}: no first page after {tchost.READY_SECONDS} s')
                 self.failed.add(desk)
                 self.set_state(desk, 'failed')
         self.pass_devices()

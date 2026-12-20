@@ -119,8 +119,6 @@ DESK_MEMORY_AUTO = (1536, 4096)   # the default share per desk stays within this
 MEMORY_SOLD_SHARE = 90        # a PC sold as N GB shows at least this share of it as MemTotal
 TEST_FLOOR_FILE = os.environ.get('THINCLIENT_HOST_TEST_FLOOR', '/etc/thinclient/host-test-floor-mb')
 TEST_MIN_MB = 2048            # a virtual PC's test image only: the memory floor is this (tc_host_test_mb= may lower it)
-TEST_DESK_FILE = os.environ.get('THINCLIENT_HOST_TEST_DESK', '/etc/thinclient/host-test-desk')   # test image only
-TEST_READY_MAX = 7200        # a virtual PC's test image only: the most a desk may take to its first page
 DESK_CPU_WEIGHTS = {1: 1000, 2: 400, 3: 200, 4: 100}       # the slices' CPUWeight and IOWeight (build VM: P279's own)
 DESK_OOM = {1: -600, 2: -300, 3: -100, 4: 0}               # the build VM's is 1000: it is ended first
 READY_SECONDS = 600           # a desk that has not shown its first page by then "could not start"
@@ -328,24 +326,6 @@ def _bits(text):
     for i, word in enumerate(reversed(text.split())):
         value |= int(word, 16) << (64 * i)
     return value
-
-
-def test_desk(test=False, test_file=None):
-    """How a desk runs on a virtual PC's test image only (TEST_MARK): words in TEST_DESK_FILE, a test round's addition
-    to the image. accel=tcg runs the desks without KVM (software only), for a virtual PC that cannot run a VM with KVM
-    itself (the desks are then a third level of virtualisation); ready_seconds= gives such a slow desk longer to show
-    its first page (READY_SECONDS to TEST_READY_MAX). Never on a real thin client (its image has no TEST_MARK): there
-    the desks always run with KVM and READY_SECONDS."""
-    out = {'accel': 'kvm', 'ready_seconds': READY_SECONDS}
-    if not test:
-        return out
-    for word in _read(test_file or TEST_DESK_FILE).split():
-        key, _, value = word.partition('=')
-        if key == 'accel' and value in ('kvm', 'tcg'):
-            out['accel'] = value
-        elif key == 'ready_seconds' and value.isdigit():
-            out['ready_seconds'] = max(READY_SECONDS, min(int(value), TEST_READY_MAX))
-    return out
 
 
 def _read(path, default=''):
@@ -700,7 +680,7 @@ def gl_available(dev_dri=DEV_DRI, test=False):
 
 
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 bt='', qemu=QEMU, console_log='', system_cache='none', accel='kvm'):
+                 bt='', qemu=QEMU, console_log='', system_cache='none'):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
@@ -712,14 +692,10 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
     sharing, SD card, smart card, QXL or sound but desk 1's), VAPIC is off and there is no guest agent. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
     a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there).
     system_cache: 'none' for a partition; 'writeback' for the system image in memory next to Windows (a tmpfs takes
-    no direct I/O, and its pages are the image itself).
-    accel: 'kvm'; 'tcg' (software only) on a virtual PC's test image only, see test_desk()."""
+    no direct I/O, and its pages are the image itself)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
-    kvm = accel != 'tcg'
-    cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}',
-           '-machine', f"q35,accel={'kvm' if kvm else 'tcg'}", '-cpu', 'host' if kvm else 'max',
-           # no VAPIC option ROM (APIC virtualisation does it); software-only desks have no KVM APIC at all
-           *(['-global', 'kvm-apic.vapic=false'] if kvm else []),
+    cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
+           '-global', 'kvm-apic.vapic=false',   # no VAPIC option ROM (PP23's correction; APIC virtualisation does it)
            '-smp', str(cpus), '-m', f'{mem_mb}M', '-nodefaults', '-no-user-config',
            '-uuid', ids['uuid'],
            '-smbios', f"type=1,manufacturer=Unformat,product=Thin client desk {desk},serial={ids['system_serial']}",

@@ -12480,6 +12480,13 @@ check themselves in keep their existing workflows.
   clients. The service holds at most 24 office-network and 16 Desk connections (each closed after 30 s idle), handles
   multicast in 4 workers with a bounded queue, restarts a stopped server or listener, never ends its loop on an error,
   and keeps at most 160 MB of file bytes in memory (new offers and sends above it are refused), without second copies.
+- **Thin clients reach each other for LocalSend only** (owner, 20 December 2026: "LocalSend between thin clients
+  only"; "go, both as recommended"): the private network's policy (`integrations/headscale/policy.hujson`) gains one
+  rule, `tag:thinclient` to `tag:thinclient:53317`, and nothing else opens. It replaces "thin clients never reach each
+  other" for that port only. Without it, thin clients in different offices could not find or send to each other over
+  the private network, and no row could ever be verified (the green tick needs a thin client reached over the private
+  network). Phones, servers and other nodes have no rule for it; `tests/test_headscale_module.py` checks the rule is
+  the thin clients' only way to each other.
 - **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
   window and file storage on disk, outside the Desk and Drive).
 - **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied

@@ -24,8 +24,11 @@
     {"action": "accept", "src": ["group:admins"], "dst": ["*:*"]},
     // Administrators' devices reach every node (the admin desk's list of clients and its reach).
     {"action": "accept", "src": ["tag:admin"], "dst": ["*:*"]},
-    // Thin clients reach only the servers' web ports, never each other or the admin devices.
+    // Thin clients reach only the servers' web ports and, below, each other's LocalSend port; never the admin devices.
     {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:server:443"]},
+    // LocalSend between thin clients only (owner, 20 December 2026): a thin client reaches another thin client's
+    // LocalSend port (53317) and nothing else of it; phones, servers and other nodes have no rule for it (P308).
+    {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]},
     // Phones reach the ERP only, on 443 (P241; owner, 14 December 2026: "the ERP only, no other server"). Only the
     // ERP's node carries tag:erp (beside tag:server); phones never reach another server, each other or admin devices.
     {"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]},

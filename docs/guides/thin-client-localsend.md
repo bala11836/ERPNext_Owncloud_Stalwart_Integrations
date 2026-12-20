@@ -42,6 +42,11 @@ sends to them.
   a name in the search box (LocalSend devices seen on the office network, and the organization's other thin clients on
   the private network), picks one, and the Desk hands the file over. The thin client asks the other device, which shows
   its own Accept question; the Desk shows: waiting, accepted, declined, done or failed.
+- **Between offices, over the private network.** A thin client in one office finds and sends to a thin client in
+  another office over the private network: the private network's access policy lets one thin client reach another
+  thin client's LocalSend port, 53317, and nothing else of it (owner, 20 December 2026). Only that path gives the
+  green tick: a colleague is verified only when reached over the private network, so without the rule every row would
+  show the yellow question mark. Phones, servers and other devices on the private network have no rule for it.
 - **Sign-out** wipes everything held and cancels what is being sent.
 
 ## 4. The rules (logic)
@@ -53,6 +58,7 @@ sends to them.
 | Any file the person can open in Drive may be sent; there is no setting for the folders it comes from. | Owner, 20 December 2026: the restriction to remove is "send only from Downloads" (an earlier draft had `localsend.send_folders`, default Downloads; never released). | same |
 | Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
 | The recipient list marks our own: a colleague on one of our thin clients, reached over the private network, is verified (green tick, hover "verified"); anyone else is unverified (yellow question mark, hover "unverified"); no extra confirmation step. A verified row shows the person's full name. | Owner, 20 December 2026: the recipient list must show whether a person is really ours. | same |
+| The private network lets a thin client reach another thin client on port 53317 (LocalSend) and nothing else of it; no other kind of device gets a rule for it. The verified mark depends on it. | Owner, 20 December 2026: "LocalSend between thin clients only"; "go, both as recommended". | same |
 | `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
 | The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
 | Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
@@ -76,7 +82,7 @@ at its first start (RSA 2048, self-signed, 10 years) and kept in the vault (`/ru
 to the PC); with no vault open, one is made for this start only. The fingerprint is the SHA-256 of the certificate
 (64 lower-case hex digits; a device's announced fingerprint is compared without regard to case). When the thin client sends, it checks that the receiver's certificate has the fingerprint
 it announced. The private network's other thin clients (peers with the tag `tag:thinclient` in `tailscale status
---json`: only an administrator's approval gives it, while the name a device reports for itself proves nothing) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network.
+--json`: only an administrator's approval gives it, while the name a device reports for itself proves nothing) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network. They can be reached because the private network's access policy (`integrations/headscale/policy.hujson`) has one rule for it: `{"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]}` (owner, 20 December 2026: LocalSend between thin clients only); `tests/test_headscale_module.py` checks it is the only way a thin client reaches another thin client.
 
 **Refusals to a sender** (the protocol's codes): 403 declined, no answer in 60 s, a file (or the files together) over
 `max_mb`, a file type not allowed (any one file refuses the whole transfer, before the person is asked), nobody signed in, receive off, or a sender not allowed by `peers`; 409 another transfer is under way; 429 too

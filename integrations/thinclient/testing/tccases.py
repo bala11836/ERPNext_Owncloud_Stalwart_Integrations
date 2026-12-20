@@ -1269,8 +1269,10 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.start()
     try:
         seen = p.wait(re.escape(win), 120)
-        ok, report = p.screen_check('screen', [thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']])
-        why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'Thin client and Windows read'
+        # P313 (owner, 20 December 2026): "every start shows Thin client (v1.N), Windows, Reset this thin client, Make
+        # a new stick" (before 21 December 2026 this case wanted Thin client and Windows only, and no Reset line)
+        ok, report = p.screen_check('screen', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
+        why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
         run.result(f'{case} screen', tclib.judge(bool(seen), ok),
                    f"console: {'Windows line seen' if seen else 'no Windows line in 120 s'}; screen: {why} "
                    f"(shots/{case}-screen.png)")
@@ -1462,6 +1464,12 @@ def erase_bios(run, case='erase-bios'):
 # screen, where Space is the "Thin client" line's hotkey and starts the thin client without our menu, as agreed for
 # that screen (desktop-grub.cfg, 20 December 2026); the case failed on 20 December 2026 for that reason. The shown
 # screen is grub-enter's and grub-other's.
+def GRUB_LIST(t):
+    """The PC's own list next to another system (P313, owner 20 December 2026), in its order: on GRUB's screen shown
+    for a wait and on systemd-boot's."""
+    return [t['THIN'], t['WINDOWS'], t['RESET_HERE'], t['MAKESTICK']]
+
+
 GRUBENVS = {'grub-nokey': 'slot=A', 'grub-space': 'slot=A menu_wait=0', 'grub-enter': 'slot=A menu_wait=30',
             'grub-other': 'slot=A menu_wait=20 menu_default=other'}
 
@@ -1483,15 +1491,19 @@ def grub(run, case):
             # a shown wait (menu_wait=30): GRUB's lines are "Thin client" and "Windows"; Enter on "Thin client" starts
             # the thin client without our menu (the 5-second screen, owner's texts of 20 December 2026; replaces
             # P296's "Enter on a shown line opens our menu" for any wait)
+            # P313 (owner, 20 December 2026): the screen lists "Thin client (v1.N)", "Windows", "Reset this thin
+            # client" and "Make a new stick" (GRUB's own lines since 21 December 2026, as systemd-boot's list)
             shown = p.wait_screen(t['THIN'], 90, 'grub')
+            lines_ok, report = p.screen_check('grub', GRUB_LIST(t), [t['HEAD_DISK'], t['HEAD_STICK']], shoot=False)
             p.remark()
             p.keys('ret')
             k = started_then(p, marker('kiosk'), 300)
             menu_opened = p.console.find(marker('menu_opens'), p.mark)
-            run.result(case, PASS if shown and k and not menu_opened else FAIL,
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            run.result(case, tclib.judge(bool(shown and k and not menu_opened), lines_ok),
                        f"{'Thin client line read' if shown else 'no Thin client line in 90 s'}; "
                        f"{'kiosk started' if k else 'no kiosk in 300 s'}; "
-                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'} (shots/{case}-grub.png)")
+                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'}; screen: {why} (shots/{case}-grub.png)")
         elif case == 'grub-space':
             p.say(f"Space from the firmware line: {p.press_from_marker('spc', until=marker('menu_opens'))}")
             opened = p.wait(marker('menu_opens'), 240)
@@ -1512,7 +1524,12 @@ def grub(run, case):
                     break
                 time.sleep(1)
             seen = re.search(r'.{0,40}Windows.{0,20}', hl)
-            run.result(case, PASS if seen else FAIL, f"highlighted: '{(seen.group(0) if seen else hl)[:120]}'")
+            # P313: the same four lines as any start, Windows the default (the admin's boot_menu.default "other")
+            lines_ok, report = p.screen_check(f'grub{i}', GRUB_LIST(t), [t['HEAD_DISK']], shoot=False) if hl else \
+                (False, [])
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            run.result(case, tclib.judge(bool(seen), lines_ok),
+                       f"highlighted: '{(seen.group(0) if seen else hl)[:120]}'; screen: {why} (shots/{case}-grub{i}.png)")
     finally:
         p.off()
 

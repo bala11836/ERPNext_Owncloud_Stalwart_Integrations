@@ -2862,7 +2862,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
 | `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
 | `build_stick.sh` (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service` | The BIOS loader reads the menu once, as the top menu, so a menu opened by a key stays; the boot files are written as soon as a start is marked good (`ExecStartPost`); tests `tests/test_thinclient_menu.py` (`test_on_an_old_bios_pc_a_menu_opened_by_a_key_stays_until_a_line_is_picked`), `tests/test_thinclient_boot_files.py` (`test_the_bios_loader_reads_the_menu_once`, `test_the_boot_files_follow_the_good_mark_at_once`) |
-| `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
+| `templates/desktop-grub.cfg` | a desktop's GRUB: hidden (wait 0), the one line (`$tcstarted`) as a submenu on Space, the other systems after it; shown for a wait (P313), "Thin client (v1.N)", the other systems, "Reset this thin client", "Make a new stick" (section 18.12.7) |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged_note`, `STAGED_OK`, in `good`), `thinclient-menu` (`can_finish`, in `lines` and `update_installed`) | the boot state's `staged_ok=1`: the update line only where the installed thin client can finish it |
@@ -3361,7 +3361,7 @@ system, and holds "Reset this thin client" and "Make a new stick"; see section 1
     is found (`menu_wait`). An admin's 0 is now written into the signed file: images from 20261214 on take 0 to 30; an
     image from before P249 (1 to 30) would refuse the file.
   - GRUB: a PC with the thin client next to Windows that still starts GRUB (UEFI, before its move to systemd-boot)
-    shows the same lines for the same wait (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
+    shows the same lines for the same wait (since P313 the whole list, section 18.12.7) (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
     have the thin client next to another system (the BIOS install takes the whole disk). Enter on GRUB's shown "Thin
     client" line starts the thin client at once (`templates/desktop-grub.cfg`, the `thinclient` submenu sets a wait of
     0 when the screen was shown): GRUB drops its wait at a key press, and the hidden submenu then waited for a key for
@@ -3664,6 +3664,16 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     Linux on another disk is not listed (GRUB cannot tell it reliably on a BIOS PC). With a wait of 0 GRUB keeps the
     list hidden and shows it on Shift or Esc (GRUB's hidden wait answers no other key). Our start menu (section 15.2's
     first row) is therefore no longer reached from the PC's own disk; a stick reaches it.
+  - **An office desktop next to Windows that still starts through GRUB** (UEFI, `templates/desktop-grub.cfg`; follow-up
+    of 21 December 2026, found by the test round on 20261220-5fa348b: its 5-second screen showed only "Thin client" and
+    "Windows") shows the same list on the screen shown for a wait: "Thin client (v1.N)" (the default; `short_a`/`short_b`
+    in its `grubenv`), each other system found ("Windows", "Linux"), "Reset this thin client", "Make a new stick", the
+    same words as systemd-boot's list (`tcsdboot.TITLE_RESET`, `TITLE_MAKESTICK`, `shown_title`). The thin client's line
+    carries `tc_list=1`; the two tools start the good slot as systemd-boot's tool lines on a desktop do (`toram`,
+    `live-media-path=/$tcgood`, `tc_mode=reset` or `tc_mode=makestick`, `tc_check=$tccheck`, no `tc_slot`). No line
+    on that screen has a hotkey: Space starts nothing there (before, Space was the "Thin client" line's hotkey and
+    started the thin client). The hidden screen (a wait of 0) is unchanged: Space opens our start menu
+    (`tc_menu=1`), Shift or Esc show "Started from: this PC (installed thin client)" and the other systems.
 - **Not proven on a real PC yet:** the timing of a held Space through the firmware and loader on real keyboards, and
   `menu-disabled` on every firmware.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `stick_entries`, `_tools`,
@@ -3672,7 +3682,9 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
   `stick_wait_state`, `menu_settings`), `thinclient-make-stick` (`efi_files`), `thinclient-start-key` (new),
   `rootfs/etc/systemd/system/thinclient-start-key.service` (new), `thinclient-menu-generator` (`tc_list`),
   `templates/stick-grub.cfg`, `tcsettings.py` and `thinclient.py` (`boot_menu.stick_seconds`, default 3, 0 to 10),
-  `build_desktop.sh` and `build_stick.sh` (`--menu-seconds` 5), `customize.sh`; tests
+  `build_desktop.sh` and `build_stick.sh` (`--menu-seconds` 5), `customize.sh`, `templates/desktop-grub.cfg`
+  (`tc_tools`, the shown screen's list); test tool `integrations/thinclient/testing/tccases.py` (`GRUB_LIST`: the
+  cases grub-enter, grub-other and bootscreen-windows read the four lines; grub-space uses the hidden screen); tests
   `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
   `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
 

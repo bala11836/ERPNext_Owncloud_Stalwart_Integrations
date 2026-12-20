@@ -445,8 +445,10 @@ class TheMenus(unittest.TestCase):
             self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
         self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
-        # P296: no longer GRUB lines on a desktop; P313: the stick layout on an old BIOS PC's own disk lists it again
-        self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
+        # P296: no longer GRUB lines on a desktop; P313: the stick layout on an old BIOS PC's own disk lists it again,
+        # and so does the desktop's GRUB screen shown for a wait (21 December 2026)
+        self.assertEqual(
+            (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8').count('tc_mode=makestick'), 1)
         self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=makestick'),
                          1)
 

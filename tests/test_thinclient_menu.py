@@ -752,8 +752,13 @@ class TheWiring(unittest.TestCase):
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', code)
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1', code)
         self.assertIn('tc_loader=grub-efi $tcmenu; then', code)
-        for old in ('Make a new stick', 'Reset this thin client', 'tc_mode=makestick', 'tc_mode=reset', '@NAME@'):
+        for old in ('Erase this PC', 'Install on this PC', 'Check PC', 'tc_mode=install', 'tc_mode=erase',
+                    'tc_mode=check', '@NAME@'):
             self.assertNotIn(old, code)
+        # P313: the tools only on the screen shown for a wait, not in the hidden screen's Space submenu
+        hidden, shown = code.split('if [ -n "$tchidden" ]; then\nsubmenu ')[1].split('\nelse\n')
+        self.assertNotIn('tc_tools', hidden)
+        self.assertIn('set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi', shown)
         self.assertIn('menuentry "Windows" --id tc-other', code, 'the admin\'s "other" default still needs it')
 
     def test_the_bios_menu_a_stick_starts_at_once_the_pcs_disk_lists_all(self):

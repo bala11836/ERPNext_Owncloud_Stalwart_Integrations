@@ -208,8 +208,9 @@ class Menu(unittest.TestCase):
         self.assertEqual(SD.base_cmdline('boot=live tc_check=A quiet'), 'boot=live quiet')
 
     def test_every_grub_line_that_starts_our_system_is_checked_and_no_tool_line_starts_a_slot(self):
-        # the BIOS list's "Reset this thin client" and "Make a new stick", the desktop GRUB menu's two "Remove" lines
-        for name, want in (('stick-grub.cfg', 2), ('desktop-grub.cfg', 2)):
+        # the BIOS list's "Reset this thin client" and "Make a new stick"; the desktop GRUB menu's two "Remove" lines
+        # and (P313, its screen shown for a wait) "Reset this thin client" and "Make a new stick"
+        for name, want in (('stick-grub.cfg', 2), ('desktop-grub.cfg', 4)):
             text = (MODULE / 'templates' / name).read_text(encoding='utf-8')
             tools = 0
             for line in text.splitlines():

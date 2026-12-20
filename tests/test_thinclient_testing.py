@@ -549,6 +549,16 @@ class CasesTest(unittest.TestCase):
         self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden', cfg)
         self.assertRegex((TESTING.parent / 'build_desktop.sh').read_text(), r"seconds=5 ")
 
+    def test_the_grub_and_bootscreen_cases_read_the_agreed_list(self):
+        """P313 (owner, 20 December 2026): Thin client (v1.N), Windows, Reset this thin client, Make a new stick."""
+        t = tccases.menu_texts()
+        self.assertEqual(tccases.GRUB_LIST(t), ['Thin client', 'Windows', 'Reset this thin client', 'Make a new stick'])
+        src = (TESTING / 'tccases.py').read_text()
+        for case in ('def grub(', 'def bootscreen_windows('):
+            body = src.split(case)[1].split('\ndef ')[0]
+            self.assertIn('GRUB_LIST(', body, case)
+        self.assertNotIn("[thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']]", src)
+
     def test_addon_off_is_in_the_full_round_and_needs_the_addon(self):
         self.assertIn('addon-off', tccases.expand(tccases.FULL_ORDER))
         self.assertNotIn('addon-off', tccases.GROUPS['quick'])

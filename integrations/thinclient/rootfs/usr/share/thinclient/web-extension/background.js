@@ -10,8 +10,9 @@
 // P276 (owner, 16 December 2026): the second window is never an ordinary browser window with tabs and an address bar
 // of Chromium's own: a page's link to a new window from an app window opens one, and its tab is moved into a window
 // of its own without tabs. An address of the Desk (our own ERP) never opens here (the policy refuses its host): the
-// strip's title asks thinclient-web-ctl to open it in the Desk. Alt+PageUp / Alt+PageDown move to the previous / next
-// tab of the strip (the tiles first, then the sites in their order, round).
+// strip's title asks thinclient-web-ctl to open it in the Desk. Ctrl+PageUp / Ctrl+PageDown move to the previous / next
+// tab of the strip (the tiles first, then the sites in their order, round; owner, 20 December 2026, replacing P276's
+// Alt+PageUp / Alt+PageDown). keys.js and the strip's page read the keys and ask for "step".
 //
 // The state (which window is which site, the site in front, the last request to open a site) is kept in session
 // storage, in memory: the strip draws itself from it, and the worker may be stopped and started again at any time.
@@ -147,7 +148,7 @@ function toDesk(url) {
   return true;
 }
 
-// P276: Alt+PageUp / Alt+PageDown: the previous / next tab of the strip (the tiles, then the open sites), round.
+// Ctrl+PageUp / Ctrl+PageDown (P276's Alt keys until 20 December 2026): the previous / next tab of the strip (the tiles, then the open sites), round.
 function step(by) {
   const order = [''].concat(st.tabs.map((t) => t.site));
   const at = Math.max(0, order.indexOf(st.active || ''));
@@ -271,6 +272,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.cmd === 'activate' && (msg.site === '' || st.tabs.some((t) => t.site === msg.site))) activate(msg.site);
     else if (msg.cmd === 'open' && typeof msg.site === 'string') requestOpen(msg.site);
     else if (msg.cmd === 'close' && typeof msg.site === 'string') closeSite(msg.site);
+    else if (msg.cmd === 'step' && (msg.by === 1 || msg.by === -1)) step(msg.by);   // Ctrl+PageUp / Ctrl+PageDown
     reply({ok: true});
   });
   return true;
@@ -298,10 +300,4 @@ chrome.webNavigation.onErrorOccurred.addListener((e) => ready.then(() => {
     const site = (cfg.sites || []).find((s) => s.id === entry.site);
     if (chrome.runtime.lastError && site) chrome.tabs.update(e.tabId, {url: site.url});
   });
-}));
-
-// P276: Alt+PageUp / Alt+PageDown, in any of the Web browser's windows (the strip or a site's).
-chrome.commands.onCommand.addListener((command) => ready.then(() => {
-  if (command === 'previous-tab') step(-1);
-  else if (command === 'next-tab') step(1);
 }));

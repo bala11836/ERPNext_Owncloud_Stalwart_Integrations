@@ -1062,9 +1062,10 @@ const summary = (st) => ({tabs: st.tabs.map((t) => [t.site, t.win]), active: st.
     const w = world({st}, [STRIPTAB, {id: 2, windowId: 2, url: 'https://www.tax.example.org/x'},
                            {id: 3, windowId: 3, url: 'https://sales.example.net/'}], {1: 'app', 2: 'app', 3: 'app'});
     await settle();
-    const key = async (k) => { w.chrome.commands.onCommand.fire(k); await settle(); return w.store.st.active; };
-    out.keys = [await key('next-tab'), await key('next-tab'), await key('next-tab'), await key('previous-tab'),
-                await key('previous-tab')];
+    // Ctrl+PageDown / Ctrl+PageUp (keys.js asks for "step"; 20 December 2026)
+    const key = async (by) => { w.chrome.runtime.onMessage.fire({cmd: 'step', by}, {id: 'x'}, () => {}); await settle();
+                                return w.store.st.active; };
+    out.keys = [await key(1), await key(1), await key(1), await key(-1), await key(-1)];
     // a site's link to a new window from its app window comes in an ordinary window (tabs, address bar): moved
     w.open({id: 4, windowId: 4, openerTabId: 3, url: 'https://sales.example.net/pay'}, 'normal');
     await settle();
@@ -1163,6 +1164,48 @@ class WebExtensionWindows(unittest.TestCase):
 
     def test_closing_the_strip_ends_the_web_browser(self):
         self.assertEqual(self.run_scenario('strip-closed')['windows'], [])
+
+
+KEYS_HARNESS = r"""
+const fs = require('fs'), vm = require('vm');
+const sent = [], listeners = [];
+const window = {addEventListener: (type, f, capture) => { if (type === 'keydown' && capture) listeners.push(f); }};
+const chrome = {runtime: {lastError: undefined, sendMessage: (m, cb) => { sent.push(m); cb && cb(); }}};
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {window, chrome});
+const press = (o) => { const e = Object.assign({isTrusted: true, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+  stopped: 0, preventDefault() { this.stopped++; }, stopImmediatePropagation() { this.stopped++; }}, o);
+  listeners.forEach((f) => f(e)); return e.stopped; };
+const out = {stopped: [press({ctrlKey: true, key: 'PageDown'}), press({ctrlKey: true, key: 'PageUp'}),
+                       press({altKey: true, key: 'PageDown'}), press({ctrlKey: true, shiftKey: true, key: 'PageDown'}),
+                       press({isTrusted: false, ctrlKey: true, key: 'PageDown'}), press({key: 'PageDown'})]};
+out.sent = sent;
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class WebKeys(unittest.TestCase):
+    """Owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app" (replaces P276's
+    Alt+PageUp / Alt+PageDown)."""
+    EXT = RFS / 'usr/share/thinclient/web-extension'
+
+    def test_ctrl_page_up_and_down_step_the_strip(self):
+        with tempfile.TemporaryDirectory() as d:
+            harness = Path(d) / 'keys.js'
+            harness.write_text(KEYS_HARNESS)
+            done = subprocess.run(['node', str(harness), str(self.EXT / 'keys.js')], capture_output=True, text=True,
+                                  timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out['stopped'], [2, 2, 0, 0, 0, 0])
+        self.assertEqual(out['sent'][:2], [{'cmd': 'step', 'by': 1}, {'cmd': 'step', 'by': -1}])
+
+    def test_every_web_window_has_the_keys(self):
+        manifest = json.loads((self.EXT / 'manifest.json').read_text())
+        self.assertNotIn('commands', manifest)          # Chromium never gives an extension Ctrl+PageUp as a command
+        script = manifest['content_scripts'][0]
+        self.assertEqual((script['js'], script['all_frames'], script['matches']), (['keys.js'], True, ['<all_urls>']))
+        self.assertIn('<script src="keys.js"></script>', (self.EXT / 'tabs.html').read_text())
 
 
 class StripPage(unittest.TestCase):

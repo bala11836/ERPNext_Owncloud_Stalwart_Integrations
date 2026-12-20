@@ -12341,3 +12341,12 @@ check themselves in keep their existing workflows.
   "company's" becomes "organization's"). Follows 18.11's finding 3 (the field's sample address removed).
 - **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide section 18.12.2; test
   `tests/test_thinclient_enrol.py`. AI-assisted by Claude Code.
+
+### Thin client Web app: Ctrl+PageUp / Ctrl+PageDown switch its tabs (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app"):
+  Ctrl+PageUp / Ctrl+PageDown move between the Web app's tabs, read by the Web extension's content script `keys.js` in
+  every Web window. **Replaces** P276's Alt+PageUp / Alt+PageDown (16 December 2026), which were extension commands:
+  Chromium does not give an extension a key that is its own shortcut, so the new keys are read in the page.
+- **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide section 18.12.3; tests `tests/test_thinclient_web.py`.
+  AI-assisted by Claude Code.

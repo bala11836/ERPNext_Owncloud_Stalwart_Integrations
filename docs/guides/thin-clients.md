@@ -1174,8 +1174,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   from Drive"); while a Desk menu or dialog is open the Web window is hidden. A file from Drive ("Use in the web
   browser") lands in the Web app's folder, where the site's upload dialog finds it; a download from a site is saved to
   the person's Drive (Personal, Downloads) by the Desk.
-- **Keys and windows (P276):** Alt+PageUp / Alt+PageDown move to the previous / next tab of the strip (the tiles,
-  then the open sites in their order, round). The Desk bar always keeps the screen's full width: nothing is ever placed
+- **Keys and windows (P276):** Ctrl+PageUp / Ctrl+PageDown (Alt+PageUp / Alt+PageDown until 20 December 2026, section
+  18.12.3) move to the previous / next tab of the strip (the tiles, then the open sites in their order, round). The Desk bar always keeps the screen's full width: nothing is ever placed
   beside the Desk. A window a site opens (a payment or sign-in page) shows under the strip, in its site's tab, without
   tabs or an address bar of Chromium's own. A link to our own ERP, from a site or from a Desk application's "open in
   new tab", opens in the Desk (the Desk loads that place; any app open there starts again), never in a second window
@@ -1246,6 +1246,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   console (design). **Changed** by P276 (owner, 16 December 2026, "agreed, go"): Alt+PageUp / Alt+PageDown move
   between the Web browser's tabs, the same keys the Desk's editor uses for its file tabs (P275, P277). They are the Web
   extension's own keys (Chromium `commands`), so sway still has no binding and the Desk keeps the keys for itself.
+  **Changed** again on 20 December 2026 (owner: "keep Ctrl+Pg.up/down on image to change between tabs of one app"):
+  Ctrl+PageUp / Ctrl+PageDown, read by the Web extension's `keys.js` (section 18.12.3); sway still has no binding.
 - The Desk bar always keeps its full width, whatever app runs; any window the Web browser opens stays under the Desk
   bar in our tab strip, never tiled beside the Desk; the kiosk's own windows never tile either (owner, 16 December
   2026, P276, after photos of a thin client on 20261215: the Desk bar on the left half, and an ordinary browser window
@@ -1296,7 +1298,7 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P257: `open_site`, `open_from_strip`), `rootfs/usr/local/bin/thinclient-web-browser` | The Web browser starts on the strip (`#open=SITE` for the Desk's site); a site's window is `chromium --app=<its address>`; an open site comes to the front instead of opening again |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` (P276: `keep_desk_alone`, `_under_bar`, `refuse_fullscreen`, `label`, `app_host`, `desk_path`, `take_desk_link`, `on_desk`, `DESK_PATH_MAX` 2000) | The Desk is the only tiled window; a kiosk window other than the Desk floats under the Desk bar before its full screen and when it leaves it; a Web window found tiled is placed again; "window: ..." log lines (who, host only); the strip title's fifth word `SEQ:PATH` (base64url) hands an address of the Desk over once |
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P276: `open_in_desk`, `System.open_in_desk`, `desk_origin`) | An address of the Desk from the Web browser: only a path on the Desk's origin (`/etc/thinclient/desk-origin`); the Web window hidden; the kiosk browser (as the kiosk user, without `--kiosk`) hands it to the running Desk browser; "link: ..." log lines |
-| `rootfs/usr/share/thinclient/web-extension/` (P276: `manifest.json` `commands`, `background.js` `step`, `toDesk`, `deskPath`; `tabs.js` the title's fifth word) | Alt+PageUp / Alt+PageDown between the strip's tabs; a site's second window moved out of an ordinary window; an address of the Desk handed over (`sites.json` `desk`), at most once per address in 5 seconds |
+| `rootfs/usr/share/thinclient/web-extension/` (P276: `keys.js` (was `manifest.json` `commands`), `background.js` `step`, `toDesk`, `deskPath`; `tabs.js` the title's fifth word) | Ctrl+PageUp / Ctrl+PageDown between the strip's tabs (Alt until 20 December 2026); a site's second window moved out of an ordinary window; an address of the Desk handed over (`sites.json` `desk`), at most once per address in 5 seconds |
 | `rootfs/usr/share/thinclient/consent-extension/background.js` (P276: `deskTarget`, `toDesk`), `thinclient-consent-host` (`link_line`) | An address of the Desk in an ordinary new kiosk window loads in the Desk's own window (`?thinclient=1`, `#open:` for a page of the business system) and the window closes; the event goes to the system log as `thinclient-links` (a fixed text and the Desk's host only) |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py` (P276: `desk_host`, `desk_origin`, `web_policy`) | The Desk's host in the Web browser's `URLBlocklist`; the Desk's origin in the Web extension's `sites.json` |
 | `rootfs/usr/local/sbin/thinclient-support-report` (P276) | The section "The Web app's windows and links": the last 150 `window:`/`link:` lines of thinclient-web-ctl and the last 50 `thinclient-links` lines |
@@ -1321,7 +1323,7 @@ Settings (in the signed file; who changes them: the operator, with the owner's a
    upload dialog, another app and "Web" again (the page kept), sign-out with an unsaved download.
 5. P257: three sites open as tabs, switched with the tabs (a typed text stays), one closed with its × and opened again
    from the Desk's menu, sign-out (every tab gone).
-6. P276: Alt+PageUp / Alt+PageDown switch the tabs; a Desk application's "open in new tab", then "Web": the Desk bar
+6. P276: Ctrl+PageUp / Ctrl+PageDown switch the tabs; a Desk application's "open in new tab", then "Web": the Desk bar
    keeps the full width and the place opens in the Desk; the support report shows the window and link lines.
 
 **Tried in the virtual PC for P231 (12 December 2026):** see the pull request and the private release record.
@@ -3436,5 +3438,19 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   unchanged.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`: `server`, `not-settings-server`,
   `other-login-server`); test `tests/test_thinclient_enrol.py` (`test_no_sample_address_on_the_page`).
+
+#### 18.12.3 Ctrl+PageUp / Ctrl+PageDown switch the Web app's tabs
+
+- **Logic** (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app"): in every
+  window of the Web app (a site's page, in any frame, and the tab strip with the tiles), Ctrl+PageUp / Ctrl+PageDown
+  move to the previous / next tab of the strip (the tiles, then the open sites, round). Replaces P276's Alt+PageUp /
+  Alt+PageDown, which no longer do anything there.
+- **Why a content script, not an extension command:** Chromium never assigns an extension command a key that is one of
+  its own shortcuts (Ctrl+PageUp selects the previous tab), so the key is read in the page. In an app window
+  (`--app`, every Web window) Chromium gives the page keys first; `keys.js` takes the key (only a real press,
+  `isTrusted`) before the site's own script and asks the background for `step`.
+- **Code:** `rootfs/usr/share/thinclient/web-extension/keys.js` (new), `manifest.json` (`content_scripts`, no
+  `commands`), `background.js` (`step` message), `tabs.html`; tests `tests/test_thinclient_web.py` (`WebKeys`,
+  `WebExtensionWindows` scenario `p276`).
 
 Written with AI assistance (Claude Code).

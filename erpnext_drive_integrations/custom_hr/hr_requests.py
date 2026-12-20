@@ -189,7 +189,7 @@ MARK = 'custom_made_on_phone_by'
 MARK_FIELD = dict(fieldname=MARK, label='Made on the phone by', fieldtype='Link', options='User', read_only=1,
                   no_copy=1, insert_after='amended_from')
 MAKING = 'hr_requests_making'
-MARK_REFUSED = Invalid('Who made this request on the phone is set by the phone only and never changed.', 'not_allowed')
+MARK_REFUSED = Invalid('Who made this request is set by the phone and cannot be changed. Nothing was changed.', 'not_allowed')
 
 
 def install():
@@ -313,8 +313,17 @@ def editors(doc):
     found = set()
     for row in frappe.get_all('Version', filters={'ref_doctype': doc.doctype, 'docname': doc.name},
                               fields=['owner', 'data'], order_by='creation asc'):
-        changed = json.loads(row.get('data') or '{}').get('changed') or []
-        if any(list(change)[:3] == ['docstatus', 0, 1] for change in changed):
+        try:
+            data = json.loads(row.get('data') or '{}')
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            # A broken history row cannot tell what it changed: its writer counts as one who changed the draft (a
+            # refusal, `changed_by_you`, never a server error; fail closed), and the rows after it are still read.
+            found.add(row.get('owner'))
+            continue
+        changed = data.get('changed') or []
+        if any(isinstance(change, (list, tuple)) and list(change)[:3] == ['docstatus', 0, 1] for change in changed):
             break  # the submit: it and every row after it came after the draft
         found.add(row.get('owner'))
     stored = frappe.db.get_value(doc.doctype, doc.name, ['modified_by', 'docstatus'], as_dict=True) or {}
@@ -943,7 +952,7 @@ def logged_discard(doc, method=None):
     log(user, doc.doctype, doc.name, f'request {outcome}', why)
 
 
-DELETE_REFUSED = Invalid('A request is kept. Withdraw it instead.', 'not_allowed')
+DELETE_REFUSED = Invalid('A request cannot be deleted. Withdraw it instead.', 'not_allowed')
 
 
 def never_deleted(doc, method=None):

@@ -58,7 +58,7 @@ SOP: [HR's requests for other people](../sop/hr-requests-for-someone.md).
 | Only the one who asked withdraws, from the very account that asked (an HR Manager too only if they asked) | `not_allowed` |
 | An HR user with no Employee record linked to their user neither asks for nor decides a day off for holiday work or an attendance request (phone and Desk, checked at the insert too; only the user Administrator exempt) | `no_employee` |
 | Only the one who decides it cancels an approved one; never the one who made or changed it | `not_their_approver`, `raised_by_you`, `self_appointed_approver` |
-| Who approves is read from the change history of employees, users and departments, and who changed a request from its own; while one is off nobody decides a day off for holiday work or an attendance request (and, with its own history off, a shift assignment made on the phone; one made on the Desk follows Frappe) | `history_off` |
+| Who approves is read from the change history of employees, users and departments, and who changed a request from its own; while one is off nobody decides a day off for holiday work or an attendance request (and, with its own history off, a shift assignment decided on the phone; one made and submitted on the Desk follows Frappe) | `history_off` |
 | The same days for the same kind are not asked twice (shifts follow HR Settings "allow multiple shift assignments") | `duplicate` |
 | No attendance request or shift on days a submitted salary slip covers (a day off for holiday work is allowed) | `payroll_done` |
 | No attendance request for a field worker | `field_managed` |
@@ -224,8 +224,8 @@ Within one call the approvers and who shaped them are read once (`hr_requests._t
 switches on at every migrate. If someone switches one off, nobody decides a day off for holiday work or an attendance
 request (`history_off`) until it is on again. Who changed a request's draft is read from the request's own history
 (Compensatory Leave Request, Attendance Request and Shift Assignment keep it in HRMS): while that one is off, nobody
-decides that kind (`history_off`), a shift assignment made on the phone included; one made on the Desk follows
-Frappe. **Known limit:** this is checked at the moment of deciding, and the Employee, User and Department histories only
+decides that kind (`history_off`), a shift assignment decided on the phone included; one made and submitted on the
+Desk follows Frappe. **Known limit:** this is checked at the moment of deciding, and the Employee, User and Department histories only
 for the first two kinds: changes made while a history was off leave no trace, and a Leave Application's approvers (shared with
 #383 and P174) are not refused while it is off (checking there would change who decides leave; not done here).
 

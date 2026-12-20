@@ -85,7 +85,8 @@
   "section_site_edges",
   "boundary_corner_points",
   "boundary_corner_offset_max_m",
-  "boundary_corner_offset_manual_max_m"
+  "boundary_corner_offset_manual_max_m",
+  "boundary_corner_min_stood"
  ],
  "fields": [
   {
@@ -663,6 +664,13 @@
    "fieldtype": "Int",
    "default": "15",
    "description": "Default 15; allowed 5 to 30. With a direction picked by hand (eight directions, about 22 degrees either way); a longer one needs the compass (offset_too_far)."
+  },
+  {
+   "fieldname": "boundary_corner_min_stood",
+   "label": "Fewest corners stood on in a corner walk",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
   }
  ],
  "permissions": [

@@ -417,8 +417,9 @@ class Walk(unittest.TestCase):
 
 
     # ---------- P302: corner points ----------
-    def corners_on(self, on=True, longest=50.0, by_hand=15.0):
+    def corners_on(self, on=True, longest=50.0, by_hand=15.0, least=3):
         self.patch(self.s, 'corner_settings', lambda: (on, longest, by_hand))
+        self.patch(self.s, 'min_stood', lambda: least)
 
     def test_the_corner_way_follows_the_admins_switch(self):
         self.corners_on(False)
@@ -576,6 +577,62 @@ class Walk(unittest.TestCase):
         self.assertEqual(self.s.start('SITE-1', way='corners')['session'], session)
         self.assertEqual(self.s.cancel(session), {'ok': True})
         self.assertEqual(self.s.start('SITE-1', way='corners')['code'], 'corner_points_off')
+
+    def corner_walk(self, typed, least=3, count=4):
+        """A corner walk of `count` corners around a square, those in `typed` typed 1 m east of where one stood."""
+        self.corners_on(least=least)
+        session = self.s.start('SITE-1', way='corners')['session']
+        shape = [(17.4, 78.4), (17.4, 78.401), (17.4005, 78.4015), (17.401, 78.401), (17.401, 78.4)][:count]
+        points = [dict(latitude=a, longitude=b, accuracy_m=5.0, device_captured_at=f'2026-12-10T09:0{i}:00Z')
+                  for i, (a, b) in enumerate(shape)]
+        for i in typed:
+            points[i].update(offset_m=1, offset_bearing=90, offset_by='compass')
+        self.add(session, points, seq=1)
+        self.patch(self.s, 'phone_key_spki', lambda user: 'key')
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
+        self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
+        return session, self.s.close(session, 'signed', 'signature')
+
+    def test_a_corner_walk_with_too_few_corners_stood_on_is_refused_and_stays_open(self):
+        session, answer = self.corner_walk(typed=[1, 2])  # 2 stood on, 3 needed
+        self.assertEqual((answer['ok'], answer['code'], answer['least']), (False, 'too_few_stood', 3))
+        self.assertEqual(answer['message'], 'Stand on at least 3 corners. Type a corner only when you cannot reach it.')
+        self.assertEqual(Walk.sessions[session].status, 'Open', 'the walk stays open to tap more corners')
+
+    def test_exactly_the_fewest_corners_stood_on_finishes(self):
+        self.assertTrue(self.corner_walk(typed=[1])[1]['ok'])  # 3 stood on, 3 needed
+
+    def test_more_corners_stood_on_than_the_fewest_finishes(self):
+        self.assertTrue(self.corner_walk(typed=[], least=3)[1]['ok'])  # 4 stood on
+
+    def test_the_admins_number_is_the_one_asked_for(self):
+        answer = self.corner_walk(typed=[], least=5)[1]  # 4 stood on, 5 needed
+        self.assertEqual((answer['code'], answer['least']), ('too_few_stood', 5))
+        self.assertIn('Stand on at least 5 corners.', answer['message'])
+
+    def test_typed_corners_alone_are_refused(self):
+        self.assertEqual(self.corner_walk(typed=[0, 1, 2, 3])[1]['code'], 'too_few_stood')
+
+    def test_a_walk_along_the_edge_has_no_fewest_corners_stood_on(self):
+        self.patch(self.s, 'min_stood', lambda: 20)
+        session = self.s.start('SITE-1')['session']
+        self.add(session, walk(4), seq=1)
+        self.patch(self.s, 'phone_key_spki', lambda user: 'key')
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
+        self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
+        self.assertNotEqual(self.s.close(session, 'signed', 'signature').get('code'), 'too_few_stood')
+
+    def test_the_fewest_corners_stood_on_is_an_admin_setting_from_3_to_20(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        setting = app_settings.BY_KEY['boundary_corner_min_stood']
+        self.assertEqual(setting.default, 3)
+        self.assertEqual((app_settings.check(setting, 3), app_settings.check(setting, 20)), (3, 20))
+        for wrong in (2, 21, 'x'):
+            with self.subTest(wrong=wrong), self.assertRaises(app_settings.SettingError):
+                app_settings.check(setting, wrong)
+
 
 if __name__ == '__main__':
     unittest.main()

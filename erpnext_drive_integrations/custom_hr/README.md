@@ -948,6 +948,7 @@ list.
 | `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
+| `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

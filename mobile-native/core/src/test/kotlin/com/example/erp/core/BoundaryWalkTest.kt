@@ -468,4 +468,16 @@ class BoundaryWalkTest {
         assertEquals(null, BoundaryWalk.resumedWay(ok("session" to "FSBS-1", "way" to "corners")))
         assertEquals(Next.Stop(BoundaryWalk.WAY_MISMATCH, "FSBS-1"), BoundaryWalk.afterAdd(refused("way_mismatch", "count" to "3"), true, "FSBS-1", 4, 1, 4))
     }
+
+    @Test
+    fun w34TypedCornersDoNotCountTowardsTheFewestStoodOn() {
+        val stood = BoundaryWalk.Point(17.4, 78.4, 5.0, "2026-12-20 09:00:00")
+        val typed = stood.copy(offsetM = 10.0, bearing = 90.0, by = "compass")
+        assertEquals(false, BoundaryWalk.enoughStood(listOf(stood, stood, typed, typed), 3))
+        assertEquals(true, BoundaryWalk.enoughStood(listOf(stood, stood, stood, typed), 3))
+        assertEquals(false, BoundaryWalk.enoughStood(listOf(typed, typed, typed, typed), 3))
+        assertEquals("Stand on at least 4 corners. Type a corner only when you cannot reach it.", BoundaryWalk.stoodTooFew(4))
+        assertEquals(Next.MoreCorners("FSBS-1", BoundaryWalk.stoodTooFew(5)), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
+        assertEquals(4, BoundaryWalk.cornerWay(BoundaryWalk.CORNER_CONTRACTS.first(), AppSettings.parse(mapOf("boundary_corner_min_stood" to 4)).settings)?.minStood)
+    }
 }

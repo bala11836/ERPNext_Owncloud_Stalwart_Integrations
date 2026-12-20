@@ -395,8 +395,8 @@ object SignIn {
         "0a9857c26983",
         // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
         "fd05fb30087d",
-        // 20 Dec 2026, P302 with the owner's main 6621fdd9 (additive): 89cffb99eb96, corner points in the edge walk (`start` `way`, a typed corner; BoundaryWalk.CORNER_CONTRACTS).
-        "89cffb99eb96",
+        // 20 Dec 2026, P302 (additive): f1749608107b, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
+        "f1749608107b",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -510,6 +510,14 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 note = null
                 opened(n.session, n.count)
             }
+            is Next.MoreCorners -> {
+                // W34: the signature covered too few corners stood on; tap more, then sign again.
+                closing = null
+                signedClose = false
+                finishing = false
+                note = StatusKind.WARN to n.sentence
+                go(Next.Close(n.session))
+            }
             is Next.CheckClose -> if (failing) again = ::check else check()
             is Next.CloseAgain -> {
                 how = n.how
@@ -909,8 +917,10 @@ private fun CornerPart(
     if (!typing) {
         MainButton("This is a corner", { tap(null, null, null) }, enabled = run.recording && !run.reading)
         OutlineButton("This corner cannot be reached", { if (run.recording && !run.reading) onTyping(true) })
-        if (run.points.size < 3) Text("At least 3 corners are needed before saving.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-        MainButton("All corners are done", run::finish, enabled = run.points.size >= 3 && !run.reading && run.redo.isEmpty())
+        // W34: typed corners do not count towards the admin's fewest corners stood on.
+        val stood = BoundaryWalk.enoughStood(run.points, limits.minStood)
+        if (!stood) Text(BoundaryWalk.stoodTooFew(limits.minStood), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        MainButton("All corners are done", run::finish, enabled = stood && run.points.size >= 3 && !run.reading && run.redo.isEmpty())
         return
     }
     Text(BoundaryWalk.CORNER_TYPED_WHAT, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

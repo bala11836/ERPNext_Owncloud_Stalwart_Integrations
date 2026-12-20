@@ -57,7 +57,7 @@
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
   `signature_unavailable`, `seq_invalid`, `seq_gap`, `seq_mismatch`, `too_many_tries`, `corner_points_off`,
-  `way_invalid`, `offset_invalid`, `offset_too_far`, `way_mismatch` (P302), `token_used`, `busy` (a row lock could not be had: nothing kept, sent again); zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
+  `way_invalid`, `offset_invalid`, `offset_too_far`, `way_mismatch`, `too_few_stood` (P302), `token_used`, `busy` (a row lock could not be had: nothing kept, sent again); zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
   `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `reason_needed`,
   `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
@@ -70,7 +70,8 @@
   `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` or `refuse` (empty, a
   site from before P215: `refuse`; a new site: `review`), `zone_max_distance_km` 30 (1–200). The phone app's settings
   (Phone App Settings, the admin; P302): `boundary_corner_points` yes (yes or no), `boundary_corner_offset_max_m` 50
-  (5–100), `boundary_corner_offset_manual_max_m` 15 (5–30).
+  (5–100), `boundary_corner_offset_manual_max_m` 15 (5–30), `boundary_corner_min_stood` 3 (3–20: the fewest corners stood on in a
+  corner walk; typed corners do not count; fewer are refused at finish, `too_few_stood`).
 - Corner points (P302): `start` takes `way` (`walk` or `corners`; the session's `way`); `add_points` takes
   `offset_m`, `offset_bearing` and `offset_by` on a point of a `corners` recording (a refusal names the corners in
   `bad`); the point table (Field Site Boundary Point)

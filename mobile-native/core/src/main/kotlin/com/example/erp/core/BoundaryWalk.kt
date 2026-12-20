@@ -82,6 +82,9 @@ import java.math.RoundingMode
  * | W33 | `session_open` (own) with `way` (Opus review)         | the phone goes on in the server's way ([resumedWay]); | -                               |
  * |     |                                                       | a typed corner refused `way_mismatch`: told, the     |                                 |
  * |     |                                                       | walk may be cancelled (never asked for again)        |                                 |
+ * | W34 | corner walk, fewer corners stood on than the admin's  | "All corners are done" waits, with [stoodTooFew];     | -                               |
+ * |     | `boundary_corner_min_stood` (#430); `close` refused   | a refused close is told and the walk goes on to tap  |                                 |
+ * |     | `too_few_stood` with `least`                          | more corners ([Next.MoreCorners]), signed again       |                                 |
  */
 object BoundaryWalk {
     private const val API = "erpnext_drive_integrations.custom_hr.site_boundary_service."
@@ -106,7 +109,7 @@ object BoundaryWalk {
      * 15 Dec 2026: #383 (HR's writes) on that main `ca1b57b0b8a3`: seq and zones.
      * 17 Dec 2026: P299 (alert retries) on the owner's main 462bbf62 `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "89cffb99eb96")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "f1749608107b")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -115,15 +118,15 @@ object BoundaryWalk {
      * P302: the contracts whose `start` takes `way=corners` and whose `add_points` keeps a typed corner. Only these: an
      * older server drops both silently, and would save the spots stood on as the corners.
      */
-    val CORNER_CONTRACTS = setOf("89cffb99eb96")
+    val CORNER_CONTRACTS = setOf("f1749608107b")
 
     /** W27: the longest typed distance (m) when the corner way is offered here; null: only the walk. */
     fun cornerWay(contract: String?, settings: AppSettings): CornerLimits? =
-        CornerLimits(settings.boundaryCornerOffsetMaxM, minOf(settings.boundaryCornerOffsetManualMaxM, settings.boundaryCornerOffsetMaxM))
+        CornerLimits(settings.boundaryCornerOffsetMaxM, minOf(settings.boundaryCornerOffsetManualMaxM, settings.boundaryCornerOffsetMaxM), settings.boundaryCornerMinStood)
             .takeIf { contract in CORNER_CONTRACTS && settings.boundaryCornerPoints }
 
-    /** W27, W29: the admin's longest typed distance to a corner, with the compass and with a direction picked by hand. */
-    data class CornerLimits(val maxM: Int, val handMaxM: Int)
+    /** W27, W29: the admin's longest typed distance to a corner, with the compass and with a direction picked by hand; W34: the fewest corners stood on. */
+    data class CornerLimits(val maxM: Int, val handMaxM: Int, val minStood: Int = 3)
 
     /**
      * One walked point as the server takes it; [capturedAt] the phone's time of the fix, as the close signs it. W29: a
@@ -159,6 +162,9 @@ object BoundaryWalk {
          * stays, [count] of them kept by the server. Each is recorded again in its place before anything more is sent.
          */
         data class Redo(val session: String, val count: Int, val redo: List<Pair<Int, String>>) : Next
+
+        /** W34: the close was refused for too few corners stood on ([sentence]); the walk goes on, to be signed again. */
+        data class MoreCorners(val session: String, val sentence: String) : Next
 
         /** W17: no point is held yet; nothing is sent or closed until the walk has points. */
         data class WaitForPoints(val session: String) : Next
@@ -364,6 +370,8 @@ object BoundaryWalk {
         val code = code(answer)
         return when {
             code == "busy" -> Next.Again
+            // W34: the server's own number of corners to stand on, said in the app's words.
+            code == "too_few_stood" -> Next.MoreCorners(session, stoodTooFew(answer.fields["least"]?.toIntOrNull() ?: 3))
             // W20: kept open only when the server says so; otherwise it is told.
             code in NAME_CODES && answer.fields["walk_open"] == "true" -> Next.NewName(session, sentence(code))
             // W19 (3.53 a): any close sent again may have been accepted the first time; the app cannot tell.
@@ -496,6 +504,12 @@ object BoundaryWalk {
 
     /** The server's default longest typed distances, used only while `bootstrap` could not be read. */
     val DEFAULT_CORNER_LIMITS = CornerLimits(50, 15)
+
+    /** W34: why a corner walk may not finish yet (typed corners do not count). */
+    fun stoodTooFew(least: Int) = "Stand on at least $least corners. Type a corner only when you cannot reach it."
+
+    /** W34: enough corners stood on (not typed) for the admin's fewest. */
+    fun enoughStood(points: List<Point>, least: Int) = points.count { !it.typed } >= least
 
     const val WAY_MISMATCH = "This walk was started along the edge, so a corner typed from a distance cannot be added. Cancel this walk and start again with \"Tap the corners\"."
 

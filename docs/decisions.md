@@ -157,7 +157,10 @@ discussion that led to a decision is not repeated here.
   the server refuses `corner_points_off`); `boundary_corner_offset_max_m` 50 (5 to 100: longer is `offset_too_far`),
   50 m because a phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways);
   `boundary_corner_offset_manual_max_m` 15 (5 to 30): a direction picked by hand (about 22 degrees either way) only up
-  to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too.
+  to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too;
+  `boundary_corner_min_stood` 3 (3 to 20): a corner walk needs at least that many corners stood on, typed ones do
+  not count, fewer are refused at finish (`too_few_stood`), so typed corners always hang on corners someone stood on
+  (the owner's agent's proposal, agreed on #430, 20 December 2026).
 - **A refused typed corner (the same review):** the server names the corners that cannot be read or are too long
   (`bad`, their walking-order numbers); the app takes only those off the phone and asks for each again in its place;
   the rest of the walk is kept.

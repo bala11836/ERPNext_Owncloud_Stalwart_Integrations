@@ -653,10 +653,10 @@ class WalkScreenTest {
 
     // ---- P302: corner points.
 
-    private fun cornerServer(on: String = "yes", max: Int = 50) {
+    private fun cornerServer(on: String = "yes", max: Int = 50, minStood: Int = 3) {
         contract = BoundaryWalk.CORNER_CONTRACTS.first()
         bootstrap = Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to contract,
-            "settings" to """{"boundary_corner_points": "$on", "boundary_corner_offset_max_m": $max}"""))
+            "settings" to """{"boundary_corner_points": "$on", "boundary_corner_offset_max_m": $max, "boundary_corner_min_stood": $minStood}"""))
     }
 
     private fun sentRows(): List<JSONObject> = sent.filter { it.method == BoundaryWalk.ADD_POINTS }.flatMap { s -> JSONArray(s.args["points"]).let { a -> (0 until a.length()).map(a::getJSONObject) } }
@@ -724,6 +724,14 @@ class WalkScreenTest {
         assertEquals(225.0, rows[2].getDouble("offset_bearing"), 0.0)
         assertEquals("hand", rows[2].getString("offset_by"))
         assertTrue(!rows[0].has("offset_m"))
+        // W34: 2 corners stood on, 3 needed: the typed one does not count.
+        shown(BoundaryWalk.stoodTooFew(3))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+        fixes += fix(10)
+        tap("This is a corner")
+        shown("Corner 4 recorded")
+        absent(BoundaryWalk.stoodTooFew(3))
         tap("All corners are done")
         tap("Save with your fingerprint")
         shown(BoundaryWalk.CLOSED)
@@ -831,5 +839,42 @@ class WalkScreenTest {
         tap("Record this corner")
         shown(BoundaryWalk.WAY_MISMATCH)
         absent("Record it again.")
+    }
+
+    @Test
+    fun theAdminsFewestCornersStoodOnIsShownBeforeFinishing() {
+        cornerServer(minStood = 4)
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10))
+        repeat(3) { tap("This is a corner") }
+        shown("Corners: 3")
+        shown(BoundaryWalk.stoodTooFew(4))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+    }
+
+    @Test
+    fun aCloseRefusedForTooFewCornersStoodOnGoesBackToTheCornersAndIsSignedAgain() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10))
+        repeat(3) { tap("This is a corner") }
+        shown("All points are sent.")
+        tap("All corners are done")
+        // The admin raised the number meanwhile: the server's own number is said, and the walk goes on.
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_few_stood", "least" to "4"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.stoodTooFew(4))
+        fixes += fix(15)
+        tap("This is a corner")
+        shown("Corner 4 recorded")
+        shown("All points are sent.")
+        tap("All corners are done")
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.CLOSED)
+        assertEquals("signed again over the 4 corners", 2, signedDocs.size)
+        assertEquals(4, JSONObject(String(java.util.Base64.getUrlDecoder().decode(signedDocs.last()), Charsets.UTF_8)).getJSONArray("points").length())
     }
 }

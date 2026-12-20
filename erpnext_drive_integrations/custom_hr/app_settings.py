@@ -241,6 +241,10 @@ SETTINGS = (
     Setting('boundary_corner_offset_manual_max_m', 15, 'number', 'Longest typed distance to a corner without the '
             'compass (m)', 'with a direction picked by hand (eight directions, about 22 degrees either way); a longer '
             'one needs the compass (offset_too_far)', 5, 30),
+    # P302 (owner's agent and us, #430, 20 December 2026): typed corners always hang on corners someone stood on.
+    Setting('boundary_corner_min_stood', 3, 'number', 'Fewest corners stood on in a corner walk',
+            'corners tapped while standing on them; typed corners do not count; fewer are refused at finish '
+            '(too_few_stood)', 3, 20),
     # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
     # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
     # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.

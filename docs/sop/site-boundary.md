@@ -33,7 +33,8 @@ boundary changes.
    If the compass is not steady, or the phone has none, pick the direction yourself: then the corner may be at most
    15 m away by default, so go nearer first.
 5. If the app says a corner is now too far or could not be read, record that corner again; the others are kept.
-6. When every corner is in, tap "All corners are done" and save with your fingerprint, as for a walk.
+6. When every corner is in, tap "All corners are done" and save with your fingerprint, as for a walk. Stand on at
+   least 3 corners (the admin may ask for more); typed corners do not count towards that.
 
 ## Checking it (the project manager)
 - Look at the boundary on the map in the app or the website. If it is wrong, tell the admin.

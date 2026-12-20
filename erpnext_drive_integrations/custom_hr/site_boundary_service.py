@@ -50,6 +50,12 @@ def corner_settings():
 WAYS = {'walk': 'Walk', 'corners': 'Corners'}
 
 
+def min_stood():
+    """P302 (#430): the fewest corners stood on (not typed) in a corner walk, from the phone app's settings."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return int(app_settings.value('boundary_corner_min_stood'))
+
+
 def refuse(error, **more):
     frappe.local.response['http_status_code'] = 409
     return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error), **more}
@@ -467,6 +473,13 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
             raise RuleError('This invitation has already given an accepted boundary.', 'token_used')
         if zone not in (None, '') and doc.get('zone_label'):
             doc.zone_label = zone
+        # P302 (#430): a corner walk needs `boundary_corner_min_stood` corners stood on; refused before anything is
+        # verified, and the walk stays open to tap more corners.
+        if doc.get('way') == 'Corners':
+            least = min_stood()
+            why = site_boundary.too_few_stood([_typed(p) for p in doc.points], least)
+            if why:
+                return refuse(RuleError(why, 'too_few_stood'), least=least)
         if not signed or not signature:
             raise RuleError('Sign the recording with your phone key to close it.', 'signature_needed')
         payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature)

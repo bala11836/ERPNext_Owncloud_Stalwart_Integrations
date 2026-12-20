@@ -113,6 +113,15 @@ def too_far(typed, maximum_m, hand_maximum_m):
     return None
 
 
+def too_few_stood(points, least):
+    """P302 (owner's agent and us, #430, 20 December 2026): why a corner walk may not finish yet, or None. `points`
+    tell whether each corner was typed; fewer than `least` corners stood on are refused, so typed corners always hang
+    on corners someone stood on."""
+    if sum(1 for typed in points if not typed) < least:
+        return f'Stand on at least {least} corners. Type a corner only when you cannot reach it.'
+    return None
+
+
 def corner(latitude, longitude, offset_m, bearing):
     """P302: the point `offset_m` metres from (latitude, longitude) towards `bearing` (degrees from true north), on the
     mean earth sphere (the forward great-circle formula); to 7 decimals, as the points are kept."""

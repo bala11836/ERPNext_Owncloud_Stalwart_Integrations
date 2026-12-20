@@ -1,7 +1,7 @@
 # HR acting for someone: every text, agreed by the owner
 
 **Status:** agreed as written (owner, 16 December 2026; #383, P282), except section 7a (#391, added after 16 December
-2026), which waits for the owner's agreement (one table posted on #391, 19 December 2026) · **Last reviewed:** 19
+2026), which waits for the owner's agreement (one table posted on #391, 20 December 2026 (comment 7887734997)) · **Last reviewed:** 19
 December 2026
 
 Every sentence a person sees for HR's work for other people: on the phone (`mobile-native`, `core/HrWrites.kt` and the

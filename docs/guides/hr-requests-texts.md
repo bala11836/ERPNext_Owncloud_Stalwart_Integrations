@@ -1,7 +1,7 @@
 # HR's requests for other people: every new text, agreed by the owner
 
 **Status:** agreed as written (owner, 16 December 2026; #391, P283), except the texts marked **(w)**: added after
-16 December 2026 and waiting for the owner's agreement (one table posted on #391, 19 December 2026); only `no_employee`
+16 December 2026 and waiting for the owner's agreement (one table posted on #391, 20 December 2026 (comment 7887734997)); only `no_employee`
 and `link_untrusted` of the later texts are agreed · **Last reviewed:** 19 December 2026
 
 Every sentence a person sees that HR's requests for other people add: on the phone (`mobile-native`,
@@ -142,7 +142,7 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | Another HR person decides when an approver is on record (a) | This person's approver on record decides this request. | `not_their_approver` |
 | Nobody but the maker could ever decide it (at the make; on a waiting request's page as `why_not`) (a) (w) | Nobody else can decide this request yet: have an approver set for this person first. | `no_one_else_decides` |
 | One who changed who approves for the person decides (the approver field or the department, a team change that moved the person's department, who disabled the approver, or who added or removed the department rows that supply them) (a) (w) | You changed who approves for this person, so another person decides this request. | `self_appointed_approver` |
-| A Compensatory Leave Request or Attendance Request is deleted (any path, wherever made) (a) (w) | A request is kept. Withdraw it instead. | `not_allowed` |
+| A Compensatory Leave Request or Attendance Request is deleted (any path, wherever made) (a) (w) | A request cannot be deleted. Withdraw it instead. | `not_allowed` |
 | A Comment on a request discarded on the computer (a) | Withdrawn by HR. Reason: Discarded on the computer; no reason given there. (or "Rejected by HR. ..." when the one who decides discards it) | none |
 | Someone neither HR nor the approver decides (a) | Only HR does this. | `not_allowed` |
 | The maker is the person's only approver on record (a) | You are this person's only approver on record, so you cannot ask for them. Ask another HR person to ask, or have another approver set first. | `you_are_their_approver` |
@@ -150,7 +150,7 @@ Problems the phone finds before it sends (shown under the form; nothing is sent)
 | An HR user with no Employee record asks for or decides a day off or an attendance request (phone, Desk) | Your user has no employee record. Ask HR. | `no_employee` |
 | ... whose Employee record's link was set by someone neither the HR Head nor the admin, or by themselves (a Shift Assignment's decider too) | Your employee record's link must be set by the HR Head or the admin. | `link_untrusted` |
 | A change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users, departments or requests is switched off. Ask the admin to switch it on again. (phone: "Who decides this cannot be checked now: the change history is switched off. Ask the admin to switch it on again.") | `history_off` |
-| "Made on the phone by" set or changed other than by the phone's make (w) | Who made this request on the phone is set by the phone only and never changed. | `not_allowed` |
+| "Made on the phone by" set or changed other than by the phone's make (w) | Who made this request is set by the phone and cannot be changed. Nothing was changed. | `not_allowed` |
 | Payroll done | Payroll for these days is done (a submitted salary slip covers them), so they are not changed here. Ask the owner. | `payroll_done` |
 | Changed meanwhile | This changed meanwhile. Read it again. | `changed` |
 | Not readable, or not there | You may not act for this person. (the same sentence for a missing request, an unreadable one and an empty name: #383's) | `not_allowed` |
@@ -207,8 +207,8 @@ agreement of their wording.
 | ... by someone with no Employee record linked to their user | Your user has no employee record. Ask HR. | Frappe's OK |
 | ... by someone whose record's link does not count (a Shift Assignment too) | Your employee record's link must be set by the HR Head or the admin. | Frappe's OK |
 | ... while a change history who approves is read from is off (w) | Who decides this cannot be checked now: the change history of employees, users, departments or requests is switched off. Ask the admin to switch it on again. | Frappe's OK |
-| Someone deletes a day off for holiday work or an attendance request (w) | A request is kept. Withdraw it instead. | Frappe's OK |
-| Someone sets or changes "Made on the phone by" (w) | Who made this request on the phone is set by the phone only and never changed. | Frappe's OK |
+| Someone deletes a day off for holiday work or an attendance request (w) | A request cannot be deleted. Withdraw it instead. | Frappe's OK |
+| Someone sets or changes "Made on the phone by" (w) | Who made this request is set by the phone and cannot be changed. Nothing was changed. | Frappe's OK |
 | Someone else changes what a waiting request asks for | Only the person who made this request changes what it asks for. Approve or reject it as it is. | Frappe's OK |
 | An attendance request for a future day | Days in the future cannot be asked for here. | Frappe's OK |
 | An attendance request for a field worker | This worker's attendance comes from the site's marking. Use Attendance exceptions. | Frappe's OK |

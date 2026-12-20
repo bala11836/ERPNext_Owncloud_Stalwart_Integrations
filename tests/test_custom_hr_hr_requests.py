@@ -865,6 +865,16 @@ class Calls(unittest.TestCase):
         self.assertIsNone(self.r.shaped_by(self.site.get_doc(COMP, name), 'boss@x'))
         self.assertEqual(self.r.cancel(COMP, name, modified, 'Not needed')['outcome'], 'cancelled')
 
+    def test_a_broken_history_row_counts_its_writer_as_a_changer_never_a_server_error(self):
+        name = self.made(COMP)['name']
+        self.site.put(doctype='Version', name='VER-BAD-1', ref_doctype=COMP, docname=name, owner='boss@x', data='{not json')
+        self.site.put(doctype='Version', name='VER-BAD-2', ref_doctype=COMP, docname=name, owner='hr3@x', data='[1, 2]')
+        self.version(COMP, name, 'hr2@x', 'reason')  # rows after a broken one are still read
+        self.assertEqual(self.r.editors(self.site.get_doc(COMP, name)), {'boss@x', 'hr3@x', 'hr2@x'})
+        self.as_user('boss@x')
+        self.assertEqual(self.refused(self.r.decide, COMP, name, 'approve', '2026-12-14 09:00:00', 'Checked it'),
+                         'raised_by_you')
+
     def test_an_amended_copys_draft_edits_count_past_its_first_row(self):
         # An amend's first Version row changes docstatus 2 -> 0 (from the cancelled copy), not 0 -> 1: edits go on counting.
         self.site.put(doctype=COMP, name='C-AM', employee='EMP-1', owner='hr2@x', amended_from='C-OLD', modified_by='hr2@x')

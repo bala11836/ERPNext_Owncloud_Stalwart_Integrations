@@ -239,7 +239,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
                 told = Why.SIGNED_OUT.sentence
                 return@call
             }
-            when (val sent = DrawnFence.afterPropose(reply)) {
+            when (val sent = DrawnFence.afterPropose(reply, limits.tries)) {
                 DrawnFence.Sent.Again -> failing = true
                 is DrawnFence.Sent.Done -> {
                     forget()
@@ -403,7 +403,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
 }
 
 /** "Map data": where the picture comes from (M2). */
-internal const val MAP_SOURCES = "Picture: Copernicus Sentinel-2, made into one file per site by the company system. Map engine: MapLibre."
+internal const val MAP_SOURCES = "Picture: Copernicus Sentinel-2, made into one file per site by the company system."
 
 /** A solid panel over the map photo (M2): never text straight on the picture. */
 @Composable

@@ -935,7 +935,8 @@ class Drawn(Faked):
         self.assertIsNone(getattr(points[0], 'offset_m', None), 'a corner stood on has no offset')
 
     def test_bootstrap_offers_drawing_with_the_walk_s_limits(self):
-        self.assertEqual(set(self.z.drawn_capability()), {'min_area_m2', 'max_area_m2', 'max_points', 'margin_m'})
+        self.assertEqual(set(self.z.drawn_capability()), {'min_area_m2', 'max_area_m2', 'max_points', 'margin_m',
+                                                             'tries_per_invitation'})
 
     def test_a_corner_walk_confirms_with_the_walked_corners_and_goes_back_to_the_approver(self):
         zone = self.draw(reason=WHY)['zone']

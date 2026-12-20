@@ -168,7 +168,13 @@ class DrawnFenceTest {
         for (code in listOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_unavailable", "token_cancelled", "too_many_tries", "not_allowed", "point_invalid", "points_invalid", "request_id_mismatch", "request_id_needed", "token_invalid", "token_not_yours", "token_expired")) {
             assertFalse(code, DrawnFence.refusal(code).contains("walk"))
         }
-        assertEquals(DrawnFence.Sent.Refused(BoundaryWalk.REFUSED), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "new_code"))))
+        assertEquals(DrawnFence.Sent.Refused(DrawnFence.REFUSED), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "new_code"))))
+        // The owner's agent's texts review (20 Dec 2026): A11 with the server's number, A18, A19.
+        assertEquals(DrawnFence.Sent.Refused("This invitation has been used for 7 tries. Ask the admin for a new one."), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_many_tries")), 7))
+        assertEquals("This invitation has been used for all its tries. Ask the admin for a new one.", DrawnFence.refusal("too_many_tries"))
+        assertEquals("The fence has more corners than a fence may have. Remove some corners.", DrawnFence.refusal("too_many_points"))
+        assertEquals("This site is not known. Go back and open the site list again.", DrawnFence.refusal("site_unknown"))
+        assertEquals(7, DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "tries_per_invitation" to 7))!!.tries)
         // P298's own codes have their own words, never the general refusal.
         for (code in listOf("point_invalid", "request_id_mismatch", "request_id_needed", "token_expired")) assertNotEquals(code, BoundaryWalk.REFUSED, DrawnFence.refusal(code))
     }

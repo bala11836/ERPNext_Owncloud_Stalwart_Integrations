@@ -58,14 +58,14 @@ object FenceShape {
     data class Corner(val latitude: Double, val longitude: Double)
 
     /** The server's limits (site_boundary.DEFAULTS); P298 sends the site's own in `drawn_zones`. [marginM]: F19. */
-    data class Limits(val minAreaM2: Double, val maxAreaM2: Double, val maxPoints: Int, val marginM: Double? = null)
+    data class Limits(val minAreaM2: Double, val maxAreaM2: Double, val maxPoints: Int, val marginM: Double? = null, val tries: Int? = null)
 
     val DEFAULT_LIMITS = Limits(100.0, 50_000_000.0, 500)
 
     const val TOO_FEW = "A fence needs at least 3 corners."
     const val CROSSES = "Two sides of the fence cross. Move a corner so that no sides cross."
     const val TOO_SMALL = "The fence is too small for a place of work. Draw it around the whole place."
-    const val TOO_LARGE = "The fence is larger than one site may be."
+    const val TOO_LARGE = "The fence is larger than one site may be. Draw a smaller one, or split it into zones."
 
     fun tooMany(limit: Int) = "A fence may have at most $limit corners."
 
@@ -207,6 +207,9 @@ object DrawnFence {
     const val DRAWN_UNCONFIRMED = "Drawn on the map, not yet confirmed on site"
     const val DRAWN_CONFIRMED = "Fence confirmed on site"
     const val DRAWN_NOT_COUNTING = "Drawn on the map, not yet confirmed on site. It counts for attendance only after the person who drew it, or the project manager, checks in inside it."
+    /** A20: a refusal this app has no own words for. */
+    const val REFUSED = "The company system did not take the fence. Nothing was saved. Try again later, or ask the admin."
+
     const val SAVED_NOT_KNOWN = "The app cannot tell whether the fence was saved. Look at the site's zones before drawing it again."
 
     /** F1: a place on the map as a corner, to 7 decimals (the server keeps 8). */
@@ -221,7 +224,7 @@ object DrawnFence {
         val min = number("min_area_m2") ?: return null
         val max = number("max_area_m2")?.takeIf { it > min } ?: return null
         val points = number("max_points")?.toInt()?.takeIf { it >= 3 } ?: return null
-        return FenceShape.Limits(min.toDouble(), max.toDouble(), points, number("margin_m")?.toDouble())
+        return FenceShape.Limits(min.toDouble(), max.toDouble(), points, number("margin_m")?.toDouble(), number("tries_per_invitation")?.toInt())
     }
 
     // ---- F17-F19: the site's own map (P298) and what is said around the drawing.
@@ -318,23 +321,25 @@ object DrawnFence {
         data object Again : Sent
     }
 
-    fun afterPropose(reply: Reply): Sent = when {
+    /** The answer to the proposal; [tries] the server's tries per invitation (`drawn_zones`), said in A11. */
+    fun afterPropose(reply: Reply, tries: Int? = null): Sent = when {
         reply is Reply.Unsafe -> Sent.Refused(reply.sentence)
         reply is Reply.NoConnection -> Sent.Again
         reply is Reply.Answer && (reply.status in 500..599 || reply.fields["code"] == "busy") -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
             Sent.Done(Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
-        reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"]))
-        else -> Sent.Refused(BoundaryWalk.REFUSED)
+        reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"], tries))
+        else -> Sent.Refused(REFUSED)
     }
 
     /** A refusal of the drawn fence in words: the shape's codes as the phone says them, then the walk's and the zones'. */
-    fun refusal(code: String?): String = when (code) {
+    fun refusal(code: String?, tries: Int? = null): String = when (code) {
         "too_few_points" -> FenceShape.TOO_FEW
         "boundary_crosses" -> FenceShape.CROSSES
         "area_too_small" -> FenceShape.TOO_SMALL
         "area_too_large" -> FenceShape.TOO_LARGE
-        "too_many_points" -> "The fence has more corners than a fence may have."
+        "too_many_points" -> "The fence has more corners than a fence may have. Remove some corners."
+        "site_unknown" -> "This site is not known. Go back and open the site list again."
         "request_id_mismatch" -> "This fence was already sent with other corners. Look at the site's zones before drawing it again."
         "request_id_needed" -> "This app is too old to send a drawn fence. Update the app."
         "point_invalid", "points_invalid" -> "A corner could not be read. Tap Change the shape, then save it again."
@@ -344,8 +349,8 @@ object DrawnFence {
         "signature_needed", "signature_invalid", "signature_mismatch" -> "The fence's signature was not accepted. Tap Change the shape, then save it again."
         "signature_unavailable" -> "This phone's key is not set up on the company system for signing fences. Ask the admin."
         "token_cancelled" -> "The admin cancelled this invitation, so the fence cannot be saved."
-        "too_many_tries" -> "This invitation has been used for 5 tries. Ask the admin for a new one."
-        else -> BoundaryWalk.sentence(code)
+        "too_many_tries" -> "This invitation has been used for ${tries?.let { if (it == 1) "1 try" else "$it tries" } ?: "all its tries"}. Ask the admin for a new one."
+        else -> BoundaryWalk.sentence(code).takeIf { it != BoundaryWalk.REFUSED } ?: REFUSED
     }
 
     /**

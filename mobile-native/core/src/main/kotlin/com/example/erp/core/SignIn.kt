@@ -408,6 +408,15 @@ object SignIn {
         "3e67820e6eab",
         // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
         "272004e00d84",
+        // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
+        // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
+        // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
+        // 19 Dec 2026: 84283ae39460, #391 with the owner's main b75b0c49 (#361 P238, #393) merged in; additive, both sides kept.
+        // 20 Dec 2026 (additive): fc2bda881496, #391 (HR's requests) merged with the owner's main 6621fdd9; both sides kept.
+        "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
+        // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
+        "16a549d1e82a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

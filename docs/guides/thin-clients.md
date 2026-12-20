@@ -3164,7 +3164,10 @@ in section 18.9.
     image from before P249 (1 to 30) would refuse the file.
   - GRUB: a PC with the thin client next to Windows that still starts GRUB (UEFI, before its move to systemd-boot)
     shows the same lines for the same wait (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
-    have the thin client next to another system (the BIOS install takes the whole disk).
+    have the thin client next to another system (the BIOS install takes the whole disk). Enter on GRUB's shown "Thin
+    client" line starts the thin client at once (`templates/desktop-grub.cfg`, the `thinclient` submenu sets a wait of
+    0 when the screen was shown): GRUB drops its wait at a key press, and the hidden submenu then waited for a key for
+    ever (found on the virtual PC, 20 December 2026).
 - **Code:** `tcsettings.py` and `thinclient.py` (`boot_menu.seconds` default 5); `rootfs/usr/local/sbin/thinclient-stick`
   (`MENU_DEFAULTS`, `menu_wait`, `others_found`, `menu`, `sd_conf`, `sd_wanted`, `sd_write`: the other systems' lines
   on the EFI partition when the wait is above 0); `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`TITLE_SHOWN`,

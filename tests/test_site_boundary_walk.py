@@ -371,7 +371,7 @@ class Walk(unittest.TestCase):
     def closing(self, session, shape_error=None):
         s = self.s
         self.patch(s, 'phone_key_spki', lambda user: 'key')
-        self.patch(s.site_boundary, 'verify_recording', lambda key, signed, signature: {})
+        self.patch(s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(s.site_boundary, 'matches_signed', lambda *a: None)
 
         def validate(raw, limits):
@@ -521,7 +521,7 @@ class Walk(unittest.TestCase):
         self.add(session, points, seq=1)
         signed = []
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
-        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda payload, user, site, name, stored: signed.extend(stored))
         self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
         answer = self.s.close(session, 'signed', 'signature')
@@ -547,7 +547,7 @@ class Walk(unittest.TestCase):
         points[3].update(offset_m=50, offset_bearing=0, offset_by='compass')  # 50 m north of a spot on the west side: the sides cross
         self.add(session, points, seq=1)
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
-        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
         self.assertEqual(self.s.close(session, 'signed', 'signature')['code'], 'boundary_crosses')
         self.assertEqual(Walk.sessions[session].status, 'Refused')
@@ -563,7 +563,7 @@ class Walk(unittest.TestCase):
         self.assertEqual((answer['code'], answer['session'], answer['count'], answer['way']),
                          ('session_open', session, 4, 'corners'), 'resumed, not refused corner_points_off')
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
-        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
         self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
         self.assertTrue(self.s.close(session, 'signed', 'signature')['ok'])
@@ -589,7 +589,7 @@ class Walk(unittest.TestCase):
             points[i].update(offset_m=1, offset_bearing=90, offset_by='compass')
         self.add(session, points, seq=1)
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
-        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
         self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
         return session, self.s.close(session, 'signed', 'signature')
@@ -644,7 +644,7 @@ class Walk(unittest.TestCase):
         session = self.s.start('SITE-1')['session']
         self.add(session, walk(4), seq=1)
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
-        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature: {})
+        self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
         self.patch(self.s, '_tell_project_managers', lambda site, doc: None)
         self.assertNotEqual(self.s.close(session, 'signed', 'signature').get('code'), 'too_few_stood')

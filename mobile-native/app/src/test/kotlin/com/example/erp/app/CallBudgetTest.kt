@@ -203,21 +203,30 @@ class CallBudgetTest {
             stack.any { it.className.startsWith("com.example.erp.") || it.className.startsWith("kotlinx.coroutines.") }
     }
 
-    /** P312: nothing of the app's runs off the main thread, a few looks apart, and no call started meanwhile: every call that can start has. */
+    /**
+     * P312: nothing of the app's runs off the main thread, a few looks apart, no call started meanwhile, and nothing
+     * is left due on the main looper (review B1: a post made during the looks is not lost; the next round runs it).
+     */
     private fun calm(): Boolean {
         val from = meter.calls.size
         repeat(3) {
             if (running()) return false
             Thread.sleep(5)
         }
-        return !running() && meter.calls.size == from
+        return !running() && meter.calls.size == from && org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).isIdle
     }
+
+    /** Set by the tests that show a screen: Compose's own wait is slow (seconds) with nothing shown, the looper's then does. */
+    private var shown = false
+
+    /** The main thread's waiting work done: Compose's (its effects too) with a screen shown, else the main looper's. */
+    private fun idle() = if (shown) compose.waitForIdle() else org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
     /** Until [condition], letting the gated calls go each time the app is calm (the pretend server answers then). */
     private fun until(condition: () -> Boolean) {
         val end = System.nanoTime() + WAIT_MS * 1_000_000
         while (true) {
-            compose.waitForIdle()
+            idle()
             if (condition()) return
             if (System.nanoTime() > end) throw androidx.compose.ui.test.ComposeTimeoutException("Condition still not satisfied after $WAIT_MS ms")
             if (calm()) meter.release()
@@ -228,7 +237,8 @@ class CallBudgetTest {
     private fun settle() {
         var seen = -1
         var quiet = 0
-        // Two quiet rounds in a row: a reading that starts only after another answered (Cockpit's figures) is seen too.
+        // Four quiet rounds in a row (review B1): a reading that starts only after another answered (Cockpit's figures),
+        // or after several hops between a worker and the main thread that make no call (Inbox's phone_pending), is seen too.
         until {
             if (calm()) {
                 quiet = if (meter.release() == 0 && meter.onWay.get() == 0 && meter.calls.size == seen) quiet + 1 else 0
@@ -236,7 +246,7 @@ class CallBudgetTest {
             } else {
                 quiet = 0
             }
-            quiet >= 2
+            quiet >= 4
         }
     }
 
@@ -245,6 +255,7 @@ class CallBudgetTest {
     /** The frame as MainActivity draws it for a signed-in person in a real build: the reads through the offline copies. */
     private fun showFrame(testBuild: Boolean = false) {
         meter.gated = true
+        shown = true
         val reader = copies.around(meter)
         val tracer = Tracer()
         val attendance = ServerAttendance(reader, meter, tracer)
@@ -368,6 +379,7 @@ class CallBudgetTest {
             key = CheckInKey(cue = { done -> kotlin.concurrent.thread { val cue = attendance.cue(); main.post { done(cue) } } }, sign = { _, done -> done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) }, held = { true }),
         )
         val fingerprint = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+        shown = true
         compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-A", listOf(site), emptyList(), user = ME), actions, onLeave = {}, draft = AttendanceDraft(), settings = fingerprint) } }
         val calls = step {
             row("Take a selfie and check in, with your fingerprint")
@@ -479,6 +491,7 @@ class CallBudgetTest {
         val server = ServerNumberCheck(counted, counted, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
+            shown = true
             compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
             row("Verify my number")
             waitFor("left")
@@ -648,7 +661,7 @@ class CallBudgetTest {
         meter.hold = "waiting" to gate
         val reads = List(3) { kotlin.concurrent.thread { background(reader, Approvals.WAITING) } }
         // Until nothing of the app's runs: the third read has had every chance to go out.
-        compose.waitUntil(WAIT_MS) { meter.onWay.get() == 2 && calm() }
+        until { meter.onWay.get() == 2 && calm() }
         assertEquals("the third background read waits for a place", 2, meter.onWay.get())
         val tap = kotlin.concurrent.thread { reader.call(Tasks.MINE, emptyMap(), id()) }
         tap.join(WAIT_MS)

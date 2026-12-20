@@ -20,6 +20,9 @@ host, `/mail-signed-in` (P148) and `/chat-signed-in` (P147), so a missing or wro
 - When the app is signed with another key (a new upload key, a second key, a key rotation): add the new fingerprint
   before the new build reaches phones, and remove the old one only when no phone runs it any more.
 - When the app ID (package name) or the return path changes.
+- Before each release of the chat stack: check the private deployment profile for `CI_CHAT_CONFIGURE_APP_REDIRECT`.
+  Remove it or set it to `https://<ERP host>/chat-signed-in`; any other value (an old `<app-id>:/chat` scheme)
+  now stops the chat deploy (P147).
 
 ## Steps
 1. Choose the client ID once per site: 8 to 40 small letters or digits, not used by any other OAuth client there.

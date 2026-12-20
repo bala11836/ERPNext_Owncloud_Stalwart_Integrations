@@ -1768,6 +1768,10 @@ wrote from the first boot entry. The rest stands.*
   key's fingerprint is added there (SOP `native-app-link.md`), never in this repository. Opened in a browser, the
   address shows a static "Open the app" page that drops the sign-in answer, passes the sign-in gate and is not
   written to the ERP's access log.
+  A code seen in a browser (when App Link verification fails) is useless without the app's PKCE verifier: the app
+  always sends an S256 challenge, and MAS refuses a code exchange that carries a challenge but no verifier
+  (`crates/handlers/src/oauth2/token.rs`, `authorization_code_grant`, "We have a challenge but no verifier",
+  tag v1.31.1, read 20 December 2026). The same holds for mail through the proxy's S256 rule (AUTHENTIK-15).
 - **What it replaced:** the private scheme `in.unformat.erp:/chat` (P73). It is not kept for test builds: the app
   had not shipped chat sign-in, and a scheme any app can claim, with no consent page (CHAT-10), would let another
   app on the phone finish a chat sign-in.

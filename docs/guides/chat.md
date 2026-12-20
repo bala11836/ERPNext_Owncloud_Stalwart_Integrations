@@ -50,6 +50,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    default once the renderer puts in the ERP host). Android opens it in the app only when the ERP serves
    `/.well-known/assetlinks.json` with the app's signing key fingerprints: the ERP's `cloud_native_app` (`package`,
    `fingerprints`), set by SOP [native-app-link.md](../sop/native-app-link.md). The app build uses the same address.
+   Before a release, check the private profile: an explicit `CI_CHAT_CONFIGURE_APP_REDIRECT` must be removed or be
+   exactly that address, because any other value (an old private scheme) stops the chat deploy.
 8. **Phone alerts (optional):** place Google's service-account key as `fcm-key.json` in the stack's root-only key
    folder and start with `COMPOSE_PROFILES=alerts`.
 9. **Backups:** both PostgreSQL databases and the volumes `synapse-data` and `mas-config`.

@@ -827,6 +827,11 @@ class TheGenerator(unittest.TestCase):
         if os.name != 'nt':   # Git Bash makes no link to a path that is not there
             self.assertTrue(os.path.lexists(self.root / 'early' / 'default.target'))
 
+    def test_the_thin_client_menu_line_opens_it_even_with_a_wait(self):
+        # 20 December 2026: "Thin client menu" on the screen shown for a wait starts with tc_menu=1 and no tc_wait=
+        self.assertEqual(self.run_it('boot=live tc_slot=A tc_loader=sdboot tc_menu=1', shown=1500000, started=2000000),
+                         'how=menu-line\n')
+
     def test_a_shown_systemd_boot_screen_opens_it(self):
         self.assertEqual(self.run_it('boot=live tc_slot=A', shown=1500000, started=4000000), 'how=sdboot\n')
 

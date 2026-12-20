@@ -104,6 +104,26 @@ class Menu(unittest.TestCase):
         hidden = SD.desktop_entries(state, {}, 'x', 'u', {}, wait=0, shorts={'A': 'v1.11'})
         self.assertIn('\ntitle Started from: this PC (installed thin client)\n', hidden['tc-z1-good-A'][1])
 
+    def test_the_screen_shown_for_a_wait_has_the_thin_client_menu_line(self):
+        # 20 December 2026: a third line, "Thin client menu", opens our start menu (tc_menu=1, no tc_wait=)
+        state = {'slot': 'B', 'trial': 'A'}
+        entries = SD.desktop_entries(state, {'B': 'boot=live quiet'}, 'x', '1A2B-3C4D', {'B': 'b-2'}, wait=5)
+        tries, text = entries['tc-n-menu']
+        self.assertEqual(tries, 0)
+        self.assertIn('\ntitle Thin client menu\n', text)
+        self.assertNotIn('\nversion ', text)
+        self.assertIn('linux /live-b/vmlinuz', text)
+        self.assertIn('tc_slot=B tc_data=1A2B-3C4D tc_boot=current tc_loader=sdboot tc_menu=1', text)
+        self.assertNotIn('tc_wait', text)
+        self.assertIn('tc_wait=5', entries['tc-z1-good-B'][1])
+        # it sorts after the thin client's lines and the other systems' (highest name first): the last line
+        self.assertLess('tc-n-menu', min('tc-o-fedora', SD.WINDOWS_ID))
+        self.assertTrue(SD.NAME.match('tc-n-menu'))
+        self.assertFalse(__import__('fnmatch').fnmatch('tc-n-menu', SD.DEFAULT))
+        self.assertFalse(__import__('fnmatch').fnmatch('tc-n-menu', SD.OTHER_DEFAULT))
+        # the hidden screen (a wait of 0) keeps its one line
+        self.assertNotIn('tc-n-menu', SD.desktop_entries(state, {}, 'x', 'u', {}, wait=0))
+
     def test_the_editor_is_off_and_the_default_is_ours(self):
         conf = SD.loader_conf(0)
         self.assertIn('\ntimeout 0\n', conf)

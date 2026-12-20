@@ -12350,3 +12350,13 @@ check themselves in keep their existing workflows.
   Chromium does not give an extension a key that is its own shortcut, so the new keys are read in the page.
 - **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide section 18.12.3; tests `tests/test_thinclient_web.py`.
   AI-assisted by Claude Code.
+
+### Thin clients: "Thin client menu" on the 5-second screen next to another system (20 December 2026)
+
+- **Decided** (text and way decided by the coordinating agent for the owner, for this build; the owner can still
+  object): on a PC with the thin client next to another system, systemd-boot's screen shown for the wait gets a third
+  line, "Thin client menu", last, which opens our start menu (`tc_menu=1`, no `tc_wait=`). "Boot in 5 s." stays.
+- **Changes** the 20 December 2026 entry "the 5-second start screen next to another system", where "on such a PC our
+  menu is reached from a stick or with the admin's 0": it is now also reached from this line.
+- **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.

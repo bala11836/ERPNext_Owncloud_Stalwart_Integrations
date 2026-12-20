@@ -96,6 +96,11 @@ HEADING_DISK = 'Started from: this PC (installed thin client)'
 # 20 December 2026: the thin client's line on the start screen shown for a wait (next to another system), beside
 # "Windows" or "Linux"; the hidden screen (a wait of 0, opened by Space) keeps HEADING_DISK (P296)
 TITLE_SHOWN = 'Thin client'
+# 20 December 2026 (text decided by the coordinating agent for the owner, who can still object): the third line on that
+# screen opens our start menu (thinclient-menu), as Space on the hidden screen does. Its id sorts after the thin
+# client's lines and the other systems' (systemd-boot sorts by name, highest first), so it is the last line.
+TITLE_MENU = 'Thin client menu'
+MENU_ID = 'tc-n-menu'
 # The name of the thin client's lines (owner, 15 December 2026: "its not <company> until its enrolled"): always this,
 # whatever the image's brand or company. Replaces P206's brand name on the boot menus (10 December 2026).
 BOOT_NAME = 'Thin Client'
@@ -179,7 +184,8 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
     admin's boot_menu.seconds; when systemd-boot's screen shows for that long anyway, the line carries tc_wait= so a
     menu that only timed out does not open ours. name and others are not used (kept for the callers); the tools are
     our menu's (thinclient-menu). shorts (P296 follow-up, owner 20 December 2026): a slot's short number (v1.N); the
-    line shown for a wait then reads "Thin client (v1.11)" (tcshort.suffix), and "Thin client" without one."""
+    line shown for a wait then reads "Thin client (v1.11)" (tcshort.suffix), and "Thin client" without one. A screen
+    shown for a wait also gets "Thin client menu" (MENU_ID, 20 December 2026), which opens our start menu."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
@@ -202,6 +208,14 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
     if state.get('boot_trial'):   # no version: the good line beside it then shows its version, not the file name
         out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next').replace(f'version {versions.get(good)}\n', '')
                                      if versions.get(good) else run(good, 'next'))
+    if shown:
+        # "Thin client menu": the good slot with tc_menu=1 and no tc_wait=, so thinclient-menu-generator opens our menu
+        # in that start (as GRUB's menu line does); no version line, so systemd-boot shows the words alone
+        folder = folders[good]
+        options = (f'{cmdline.get(good, "")} toram panic=10 live-media=/dev/disk/by-uuid/{data_uuid} '
+                   f'live-media-path=/{folder} tc_route=desktop tc_slot={good} tc_data={data_uuid} tc_boot=current '
+                   f'tc_loader=sdboot tc_menu=1').strip()
+        out[MENU_ID] = (0, _entry(TITLE_MENU, '', f'/{folder}/vmlinuz', f'/{folder}/initrd.img', options))
     return out
 
 

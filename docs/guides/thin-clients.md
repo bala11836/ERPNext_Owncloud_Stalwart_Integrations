@@ -3453,4 +3453,21 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `commands`), `background.js` (`step` message), `tabs.html`; tests `tests/test_thinclient_web.py` (`WebKeys`,
   `WebExtensionWindows` scenario `p276`).
 
+#### 18.12.4 "Thin client menu" on the 5-second screen next to another system
+
+- **Workflow:** on a PC with the thin client next to Windows or Linux, systemd-boot's screen shown for the wait (section
+  18.8) now has three kinds of line: "Thin client" (the default, as before), "Windows" or "Linux", and last "Thin
+  client menu". Choosing "Thin client menu" opens our start menu (thinclient-menu) in that start, as Space on the
+  hidden screen does on a PC with the thin client only. "Boot in 5 s." (systemd-boot's own countdown) stays.
+- **Logic** (text decided by the coordinating agent for the owner, 20 December 2026; the owner can still object): the
+  line starts the good slot with `tc_menu=1` and without `tc_wait=`; thinclient-menu-generator opens the menu for
+  `tc_menu=1` whichever loader started it (it logs "the start menu opens (menu-line)"). The line has no version, so
+  systemd-boot shows the words alone; its id `tc-n-menu` sorts after the thin client's (`tc-z*`) and the other
+  systems' (`tc-o*`) lines, so it is the last one and never the default. "Thin client" chosen on the screen still never
+  opens the menu (section 18.8). Not on a stick and not on a hidden screen (a wait of 0): there Space already opens it.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `TITLE_MENU`, `MENU_ID`),
+  `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`; tests `tests/test_thinclient_sdboot.py`
+  (`test_the_screen_shown_for_a_wait_has_the_thin_client_menu_line`), `tests/test_thinclient_menu.py`
+  (`test_the_thin_client_menu_line_opens_it_even_with_a_wait`).
+
 Written with AI assistance (Claude Code).

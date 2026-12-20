@@ -179,7 +179,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (d4a2d97 2026-12-19); do not edit. -->
+<!-- Generated from the owner's working agreements (0c5a52f 2026-12-20); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -300,6 +300,32 @@ the owner's private operations. A project's own rules above add what is specific
     log or the support report.
   - A failure never leaves the screen in an unclear state: it says it did not work, that nothing
     was changed (or what was), and the one safe next step.
+- **Facts are looked up, proposals are labelled** (owner, 20 December 2026, in every project and every kind of
+  work: "i can't be reading your every line and see where you're getting each line"; "you can save tons of time if you
+  lookup facts before talking"). Every answer to the owner is sorted into two kinds, and the owner never has to tell
+  them apart:
+  - **Facts:** what exists, was built, tested, released or deployed, what a system runs, what a screen or menu shows,
+    what was decided, agreed or postponed, and why something happened (a cause shows its evidence or is called
+    "my guess, not checked"). I look each one up before I answer: in the code of the branch that
+    matters (main, or the branch the next build uses), the records (decision log, work lists, next-build lists,
+    release records, handovers) or the live system itself. Never from memory, never from what an earlier message of
+    mine said. What I could not check, I say is "not checked", and I do not fill the gap.
+  - **Proposals:** my ideas. Labelled "Proposal", built on top of the looked-up facts (an existing screen is copied
+    from its code, then each change is marked "(new)").
+  - **Earlier agreements are checked before any proposal.** I read the records of what the owner already agreed on
+    that subject. If my proposal changes any of it, I say so on its own line before the owner answers: "This changes
+    what you agreed on <date>: <old> -> <new>". A proposal that silently differs from an earlier agreement is a
+    mistake, even if the owner then says "go": the "go" covers what was shown, and the earlier agreement stands
+    until the owner changes it knowingly.
+  - **I never say "you agreed" or "you decided"** without the owner's recorded words and the date.
+  - **Each project keeps a map of where its facts live** (which file, branch, record or system answers which kind of
+    question), in its private records, read at session start, so a look-up is one step.
+  - A Claude Code hook (`claude/hooks/facts-first`) repeats this rule with every message the owner sends.
+- **A second check before what is hard to undo** (owner, 20 December 2026: "go, the cheaper version. make it
+  working-agreement rule"). Before a delete, a merge or a production change, a separate helper agent gets the facts
+  (not my conclusion) and is asked what I missed: what else depends on it, what it changes, what was not checked. Its
+  findings go into my question to the owner. Every report to the owner says what I checked and what I did not. At each
+  daily close the handover lists the day's mistakes and, for each, the check or tool that now catches it.
 - **Report honestly.** Say what was done, what was tested and what was not; own mistakes and
   correct earlier wrong statements in the records.
 - **Never print secret values.** Do not cat or print profiles, env files, secret JSON or

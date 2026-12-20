@@ -75,11 +75,12 @@ class Image(unittest.TestCase):
 
     def test_only_our_service_runs_sshd_and_no_host_key_is_shipped(self):
         custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        for line in ('in_root usermod --lock --shell /bin/bash root', 'in_root systemctl mask ssh.service ssh.socket', 'rm -f "$root"/etc/ssh/ssh_host_*',
+        # P303: the package's host keys are removed in the base (stage 1), before stage 2 enables our service
+        self.assertIn('rm -f "$root"/etc/ssh/ssh_host_*', (MODULE / 'customize-base.sh').read_text(encoding='utf-8'))
+        for line in ('in_root usermod --lock --shell /bin/bash root', 'in_root systemctl mask ssh.service ssh.socket',
                      'in_root systemctl enable thinclient-ssh.service',
                      'chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"'):
             self.assertIn(line, custom)
-        self.assertLess(custom.index('rm -f "$root"/etc/ssh/ssh_host_*'), custom.index('enable thinclient-ssh'))
         for pkg in ('openssh-server', 'pciutils', 'dmidecode'):
             self.assertIn(pkg, tc.CORE_PACKAGES)
         unit = (UNITS / 'thinclient-ssh.service').read_text(encoding='utf-8')

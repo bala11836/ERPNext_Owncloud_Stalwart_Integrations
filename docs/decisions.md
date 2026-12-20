@@ -12588,6 +12588,13 @@ check themselves in keep their existing workflows.
   sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
   organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
   records at most 20 a minute per sender address and counts the rest.
+- **Test-site findings (20 December 2026), fixed:** the list did not open ("Page localsend-transfer not found"): a
+  doctype marked `read_only` gets no list page in Frappe. The flag is dropped; records stay immutable through the
+  permissions (System Manager read, report, export; no create, write or delete) and a controller guard
+  (`ls_read_only`) that lets through only the report's insert and the daily job's deletes. The settings form showed 0
+  for `localsend_retention_days`, `retention_days` and `idle_minutes`: their defaults were in the doctype, but a single
+  with any stored value is loaded from the database and a number never stored shows as 0; every migrate now stores
+  the default of each setting not stored yet (never changing a saved value).
 - **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
   an id already used by another person or thin client is refused (`ls_id_taken`).
 - **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a

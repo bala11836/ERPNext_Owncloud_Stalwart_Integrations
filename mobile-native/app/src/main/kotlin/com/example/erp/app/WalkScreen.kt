@@ -1099,7 +1099,6 @@ private fun CornerPart(
     OutlineButton("Back to the corners", { onTyping(false) })
 }
 
-/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
 /** One read of the kept drawn fences (ServerWalk.drawnKept). */
 sealed interface DrawnStore {
     data object Locked : DrawnStore
@@ -1109,6 +1108,7 @@ sealed interface DrawnStore {
     data class Kept(val all: Map<String, JSONObject>) : DrawnStore
 }
 
+/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
 internal object DrawnWaiting {
     var count by mutableIntStateOf(0)
 }

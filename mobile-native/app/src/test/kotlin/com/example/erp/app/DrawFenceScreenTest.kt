@@ -126,7 +126,10 @@ class DrawFenceScreenTest {
         reader, writer, Tracer(), user = { "admin@example.com" }, grants = { emptyList() }, load = { null }, save = { true },
         sign = { _, _, _ -> error("the walk's question is never asked here") },
         signDrawn = { _, signed, done -> signedDocs += signed; done(KeyOutcome.Done(byteArrayOf(1, 2, 3))) },
-        loadDrawn = { onRead?.invoke(); if (locked || sealBroken) null else stored }, saveDrawn = { if (locked) false else { stored = it; true } },
+        loadDrawn = { onRead?.invoke(); if (locked || sealBroken) null else stored }, saveDrawn = { text ->
+            // As the real safe: removing needs no key (works while locked); writing does.
+            if (text == null) true.also { stored = null } else if (locked) false else true.also { stored = text }
+        },
         drawnStored = { stored != null }, sessionOpen = { !locked }, siteMaps = maps,
     )
 

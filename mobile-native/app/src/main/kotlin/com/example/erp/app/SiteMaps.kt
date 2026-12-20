@@ -49,6 +49,8 @@ class ServerSiteMaps(
     private val fetch: (String, Map<String, String?>, File, Long) -> Fetched,
     private val dir: File,
     private val withKey: ((ByteArray) -> ByteArray?) -> ByteArray?,
+    // How a file's bytes reach the storage; a stand-in in tests (a slow phone).
+    private val write: (File, ByteArray) -> Unit = { file, bytes -> file.writeBytes(bytes) },
 ) : SiteMapSource {
     private val open = File(dir, OPEN)
 
@@ -58,24 +60,35 @@ class ServerSiteMaps(
 
     /**
      * Any trouble with the phone's storage is said in words (the Opus review of P298), never a crash. No lock is held
-     * over the server's read or the download (a wipe never waits for them): files are written only under [LOCK] and
-     * only while no wipe came since this opening began ([generation]).
+     * over the server's read, the download or a write (a wipe never waits for them): files are written under temporary
+     * names, then renamed under [LOCK] only while no wipe came since this opening began ([generation]). A wipe during the
+     * opening gives [SiteMapGot.NoAnswer], never a storage sentence.
      */
-    override fun open(site: String): SiteMapGot = try {
+    override fun open(site: String): SiteMapGot {
         val began = generation
-        synchronized(LOCK) {
-            // Leftovers of a page that ended without its close, or a fetch cut off: gone before anything else.
-            open.listFiles().orEmpty().forEach { it.delete() }
-            dir.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
+        return try {
+            synchronized(LOCK) {
+                // Leftovers of a page that ended without its close, a fetch or a write cut off: gone before anything else.
+                open.listFiles().orEmpty().forEach { it.delete() }
+                dir.listFiles { f -> f.name.endsWith(".part") || f.name.endsWith(TEMP) }.orEmpty().forEach { it.delete() }
+            }
+            opened(site, began)
+        } catch (e: java.io.IOException) {
+            if (generation != began) SiteMapGot.NoAnswer else SiteMapGot.Failed(NO_ROOM)
         }
-        opened(site, began)
-    } catch (e: java.io.IOException) {
-        SiteMapGot.Failed(NO_ROOM)
     }
 
-    /** [write] under the lock, unless a wipe came since [began]: then nothing is written and [part] goes. */
-    private fun <T> unlessWiped(began: Long, part: File?, write: () -> T): T? = synchronized(LOCK) {
-        if (generation != began) null.also { part?.delete() } else write()
+    /** [step] under the lock, unless a wipe came since [began]: then nothing happens and [leftovers] go. */
+    private fun <T> unlessWiped(began: Long, vararg leftovers: File, step: () -> T): T? = synchronized(LOCK) {
+        if (generation != began) null.also { leftovers.forEach { it.delete() } } else step()
+    }
+
+    /** [bytes] written to [into] outside the lock (under a temporary name), then moved in place unless a wipe came. */
+    private fun place(began: Long, vararg files: Pair<File, ByteArray>): Boolean {
+        val temps = files.map { (into, bytes) -> File(into.parentFile, into.name + TEMP).also { write(it, bytes) } }
+        return unlessWiped(began, *temps.toTypedArray()) {
+            files.zip(temps).forEach { (f, temp) -> if (!temp.renameTo(f.first)) throw java.io.IOException("not moved: ${f.first.name}") }
+        } != null
     }
 
     private fun opened(site: String, began: Long): SiteMapGot {
@@ -88,7 +101,7 @@ class ServerSiteMaps(
             ?: return SiteMapGot.NotReady.also { remove(site) }
         if (kept != null && kept.version == map.version && kept.sha256 == map.sha256) return plain(site, map, false, began)
         val part = File(dir, id(site) + ".part")
-        unlessWiped(began, null) { dir.mkdirs() } ?: return SiteMapGot.NoAnswer
+        unlessWiped(began) { dir.mkdirs() } ?: return SiteMapGot.NoAnswer
         return when (fetch(map.method, map.args, part, map.sizeBytes)) {
             Fetched.Whole -> {
                 unlessWiped(began, part) { } ?: return SiteMapGot.NoAnswer
@@ -97,10 +110,7 @@ class ServerSiteMaps(
                 val name = id(site)
                 val sealedMap = withKey { Seal.seal(it, "$DIR/$name.map", bytes) } ?: return SiteMapGot.Failed(LOCKED)
                 val sealedInfo = withKey { Seal.seal(it, "$DIR/$name.info", info(map).toByteArray()) } ?: return SiteMapGot.Failed(LOCKED)
-                unlessWiped(began, part) {
-                    mapFile(site).writeBytes(sealedMap)
-                    infoFile(site).writeBytes(sealedInfo)
-                } ?: return SiteMapGot.NoAnswer
+                if (!place(began, mapFile(site) to sealedMap, infoFile(site) to sealedInfo)) return SiteMapGot.NoAnswer
                 plain(site, map, false, began)
             }
             is Fetched.Lost -> {
@@ -120,10 +130,8 @@ class ServerSiteMaps(
         val bytes = withKey { Seal.open(it, "$DIR/${id(site)}.map", sealed) ?: ByteArray(0) } ?: return SiteMapGot.Failed(LOCKED)
         if (bytes.isEmpty()) return SiteMapGot.NoAnswer.also { remove(site) }
         val file = File(open, UUID.randomUUID().toString() + ".pmtiles")
-        unlessWiped(began, null) {
-            open.mkdirs()
-            file.writeBytes(bytes)
-        } ?: return SiteMapGot.NoAnswer
+        unlessWiped(began) { open.mkdirs() } ?: return SiteMapGot.NoAnswer
+        if (!place(began, file to bytes)) return SiteMapGot.NoAnswer
         return SiteMapGot.Ready(file, map, fromCopy)
     }
 
@@ -162,6 +170,7 @@ class ServerSiteMaps(
     companion object {
         const val DIR = "site-maps"
         private const val OPEN = "open"
+        private const val TEMP = ".tmp"
         const val DAMAGED = "The site map came back damaged, so it is not shown. Walk the edge instead, or try again later."
         const val LOCKED = "Unlock the app to open the site map."
         const val NO_ROOM = "The site map could not be kept on this phone. Free some space, then open the page again."

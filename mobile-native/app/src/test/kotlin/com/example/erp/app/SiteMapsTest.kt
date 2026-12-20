@@ -127,7 +127,6 @@ class SiteMapsTest {
         assertEquals(SiteMapGot.Failed(ServerSiteMaps.NO_ROOM), full.open("SITE-A"))
     }
 
-    /** B1 (the Opus review of P298): the phone's wipe takes every kept map, its sealed details and any open copy. */
     // The Opus review of 6e5997a0 (1): a wipe never waits for a download, and nothing is written after it.
     @Test
     fun aWipeNeverWaitsForADownloadAndNothingIsWrittenAfterIt() {
@@ -159,6 +158,39 @@ class SiteMapsTest {
         assertEquals("no map, info, part or open copy after the wipe", emptyList<String>(), folder.walkTopDown().filter { it.isFile }.map { it.name }.toList())
     }
 
+    // The Opus review of 894e9bb8 (6): a slow write (an old phone's storage) never holds back a wipe; nothing stays.
+    @Test
+    fun aSlowWriteNeverHoldsBackAWipe() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val folder = ServerSiteMaps.dir(app)
+        val inWrite = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slow = ServerSiteMaps(
+            Transport { _, _, _ -> answer },
+            { _, _, part, _ -> part.writeBytes(served); Fetched.Whole },
+            folder,
+            { use -> use(key) },
+            { file, data ->
+                if (file.name.endsWith(".map.tmp")) {
+                    inWrite.countDown()
+                    release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                file.writeBytes(data)
+            },
+        )
+        var got: SiteMapGot? = null
+        val opening = Thread { got = slow.open("SITE-A") }.apply { start() }
+        assertTrue(inWrite.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val started = System.nanoTime()
+        ServerSiteMaps.wipe(app)
+        assertTrue("the wipe did not wait for the write", System.nanoTime() - started < 2_000_000_000L)
+        release.countDown()
+        opening.join(10_000)
+        assertEquals("a wipe during the opening is no answer, not a storage sentence", SiteMapGot.NoAnswer, got)
+        assertEquals(emptyList<String>(), folder.walkTopDown().filter { it.isFile }.map { it.name }.toList())
+    }
+
+    /** B1 (the Opus review of P298): the phone's wipe takes every kept map, its sealed details and any open copy. */
     @Test
     fun theWipeTakesTheSiteMapsFolder() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()

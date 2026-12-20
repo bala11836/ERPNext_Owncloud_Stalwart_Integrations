@@ -1242,6 +1242,8 @@ CASES = {
     'journal-disk': (journal, NEED),
     'journal-stick': (journal, NEED),
     'update': (update, NEED),
+    # an older install from before the staged update (never noted staged_ok): the stick's two-restart route (P296 follow-up)
+    'update-old': (lambda run, case: update(run, case, 'tc-old'), NEED),
     'install-full': (installfull, NEED),
     'bios-install-title': (biosinstall, NEED),
     'erase-uefi-heading': (eraseheading, NEED),
@@ -1264,7 +1266,7 @@ GROUPS = {
     'menu': [f'menu-{c}' for c in MENU_CASES] + ['nokey-stick', 'nokey-disk'],
     'early': ['early-stick-uefi', 'early-stick-bios', 'early-disk-uefi', 'early-disk-bios'],
     'journal': ['journal-disk', 'journal-stick'],
-    'update': ['update'],
+    'update': ['update', 'update-old'],
     'installfull': ['install-full'],
     'biosinstall': ['bios-install-title'],
     'eraseheading': ['erase-uefi-heading'],

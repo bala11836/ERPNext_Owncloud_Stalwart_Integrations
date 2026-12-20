@@ -580,8 +580,16 @@ def early(run, case):
         if not p.wait(marker('menu_opens'), 180) or not p.wait_screen(run.texts['MAKESTICK'], 120, 'menu'):
             run.result(case, FAIL, f'our menu did not open (shots/{case}-menu.png)')
             return
-        p.keys(*os.environ.get('MAKE_KEYS', 'end ret').split())
-        if p.wait_screen(SCREEN['ms_look'][0], 120, 'start'):
+        keys = os.environ.get('MAKE_KEYS', 'end ret').split()
+        p.keys(*keys)
+        looked = p.wait_screen(SCREEN['ms_look'][0], 120, 'start')
+        if not looked and p.wait_screen(run.texts['MAKESTICK'], 10, 'start-again'):
+            # the menu is still there: the keys were lost (seen once on the old BIOS PC from its disk, 20 December
+            # 2026; the same case passed at its next run), so they are sent once more
+            p.say('the menu took no keys; sent again')
+            p.keys(*keys)
+            looked = p.wait_screen(SCREEN['ms_look'][0], 120, 'start')
+        if looked:
             p.keys('ret')
         if not p.wait_screen(SCREEN['ms_found'][0], 180, 'found'):
             run.result(case, FAIL, f'stick not offered (shots/{case}-found.png)')

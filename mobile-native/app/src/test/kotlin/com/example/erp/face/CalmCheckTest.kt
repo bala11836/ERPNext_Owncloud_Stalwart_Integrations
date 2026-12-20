@@ -2,11 +2,9 @@ package com.example.erp.face
 
 import android.media.AudioManager
 import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.example.erp.app.ErpTheme
 import com.example.erp.app.SoundOff
 import com.example.erp.core.Attendance
@@ -31,7 +29,7 @@ class CalmCheckTest {
     val compose = createComposeRule()
 
     private fun card(check: Check) = compose.setContent {
-        ErpTheme(Palettes.LIGHT) { Column { FaceCard(check, emptyList(), face = true, run = null, onAgain = {}, onDone = {}, cue = null, stepped = true) } }
+        ErpTheme(Palettes.LIGHT) { Column { FaceCard(check, emptyList(), face = true, run = null, onAgain = {}, onDone = {}, cue = null, stepped = true, calm = true) } }
     }
 
     @Test
@@ -98,35 +96,44 @@ class CalmCheckTest {
         assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
     }
 
-    /** b136b: "Hear the name" on a phone set to vibrate shows the sound-off line instead of doing nothing. */
+    /** P318 (owner and MD 20 Dec): team marking and registration keep the red cross for a capture to take again. */
     @Test
-    fun hearTheNameOnAQuietPhoneShowsTheSoundOffLine() {
-        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
-        audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-        var heard = 0
-        var kept = 0
-        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName(hear = { heard++ }, keep = { kept++ }) } }
-        assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
-        compose.onNodeWithText("Hear the name").performClick()
-        compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
-        assertEquals(1, heard)
-        // The line sits below the buttons: "Keep" is still there and works.
-        compose.onNodeWithText("Keep").assertIsDisplayed().performClick()
-        assertEquals(1, kept)
+    fun teamMarkingKeepsTheCrossForACaptureToTakeAgain() {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                Column {
+                    FaceCard(Check(own = false, byName = false, team = null).apply { live = false; finished = true; good = false; headline = "Take it again" },
+                        emptyList(), face = true, run = null, onAgain = {}, onDone = {}, cue = null)
+                }
+            }
+        }
+        compose.onNodeWithText("✗").assertExists()
     }
 
-    /** b136b: the phone's sound is read again on each tap: sound back on, the next tap takes the line away. */
+    /** P318: off the self check-in the cross shows while checking too, as before. */
     @Test
-    fun hearTheNameReadsTheSoundAgainOnEachTap() {
-        val audio = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)
-        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
-        compose.setContent { ErpTheme(Palettes.LIGHT) { HearTheName(hear = {}, keep = {}) } }
-        compose.onNodeWithText("Hear the name").performClick()
-        compose.onNodeWithText(Attendance.SOUND_OFF).assertExists()
-        audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
-        compose.onNodeWithText("Hear the name").performClick()
-        assertEquals(0, compose.onAllNodesWithText(Attendance.SOUND_OFF).fetchSemanticsNodes().size)
+    fun teamMarkingKeepsTheCrossWhileChecking() {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                Column { FaceCard(Check(own = false, byName = false, team = null).apply { live = true; finished = true }, emptyList(), face = true, run = null, onAgain = {}, onDone = {}, cue = null) }
+            }
+        }
+        compose.onNodeWithText("✗").assertExists()
+    }
+
+    /** P318: the red ring and buzz for a capture to take again: none on the self check-in, kept elsewhere. */
+    @Test
+    fun ringAndBuzzOnlyOffTheSelfCheckIn() {
+        assertEquals(null, ringOutcome(false, live = false, calm = true))
+        assertEquals(false, ringOutcome(false, live = false, calm = false))
+        assertEquals(false, ringOutcome(false, live = true, calm = true))
+        assertEquals(true, ringOutcome(true, live = true, calm = true))
+    }
+
+    /** P318: the self check-in's voice on the media volume; registration, team marking and the trial as before. */
+    @Test
+    fun theOldVoicePathOffTheSelfCheckIn() {
+        assertEquals(android.media.AudioAttributes.USAGE_MEDIA, voiceUsage(true))
+        assertEquals(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, voiceUsage(false))
     }
 }

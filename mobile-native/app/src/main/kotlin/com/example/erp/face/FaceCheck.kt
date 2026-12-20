@@ -70,7 +70,7 @@ import com.example.erp.core.TeamCapture
  * server checks the selfie again.
  */
 @Composable
-fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit, cue: Cue? = null, step: StepAsk? = null) {
+fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit, cue: Cue? = null, step: StepAsk? = null, calm: Boolean = false) {
     val context = LocalContext.current
     remember { FaceKit.start(context); true }
     val state by FaceKit.status.collectAsState()
@@ -114,7 +114,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false,
         // The session asks on the face thread; the step is asked on the main thread.
         cue = cue?.let(::stepOf), stepWatch = watch.takeIf { step != null }, askStep = { main.post { renew() } },
-        waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still.",
+        waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still.", checkInVoice = calm,
     ).also { s ->
         // Again with a step still usable: the new session reads after it at once (its readings come after its answer).
         watch.held?.takeIf { step != null && it.usable(SystemClock.elapsedRealtime()) }?.let { s.giveStep(stepOf(it.step.cue)) }
@@ -149,7 +149,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
     key(session) {
         val s = session
-        val check = rememberCheck(s, selfie, who, people, face, run)
+        val check = rememberCheck(s, selfie, who, people, face, run, calm)
         val shownCue = cue ?: stepCue
         // b136 (O48): an accepted capture of the online check-in goes on at once (the fingerprint follows), with the step
         // answered before its first reading; a step run out meanwhile: a new step and a new capture by themselves.
@@ -164,9 +164,9 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         }
         FaceCapture(
             s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { again(s) }, failed = {},
-            card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null) },
-            // b136: a capture to take again is no refusal: no red ring and no buzz.
-            outcome = check.good.takeIf { check.live || it != false }, outcomeText = check.headline,
+            card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null, calm = calm) },
+            // b136: a capture to take again is no refusal: no red ring and no buzz (P318: self check-in only).
+            outcome = ringOutcome(check.good, check.live, calm), outcomeText = check.headline,
             below = if (step == null) null else { ink ->
                 // O49: little time left: a slim line, no number, no alarm colour.
                 slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
@@ -289,7 +289,7 @@ private fun namesOpen(check: Check, run: CaptureRun?): Boolean = check.byName &&
     run?.session?.handMarkOpen(SettingsInUse.now.failedChecksMarkByHand) == true
 
 @Composable
-private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?): Check {
+private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?, calm: Boolean = false): Check {
     val check = remember(s) { Check(own = selfie && who != null, byName = who == null, team = run?.takeIf { !(selfie && who != null) }?.let { TeamCheck(it, who?.employee) }) }
     ForgetWhenGone(s, check.team)
     val ui by s.ui.collectAsState()
@@ -311,7 +311,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             FaceOutcome.TAKE_AGAIN -> "Take it again"
         }
         // Said aloud: a name only from the list; never an ID or another person's name.
-        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words)
+        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words, calm)
     }
 
     /** The phone's own bands against [target] (a hand mark of the worker opened, and one's own check-in). */
@@ -347,7 +347,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             check.good = false
             check.headline = "Take it again"
             // The trial's spoken result, except a title that carries a label (second review, 1 Dec).
-            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title)
+            if (listOf("Recognised", "Not sure", "Already", "Wrong").none { r.title.startsWith(it) }) FaceKit.voice.say(r.title, calm)
             return@LaunchedEffect
         }
         if (!face) {
@@ -398,6 +398,12 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
     }
     return check
 }
+
+/**
+ * b136, P318: the camera's ring and buzz for a finished capture. On the self check-in ([calm]) a capture to take again
+ * (no good live face) gets neither; team marking keeps the red ring and buzz for it, as before.
+ */
+internal fun ringOutcome(good: Boolean?, live: Boolean, calm: Boolean): Boolean? = good.takeIf { !calm || live || it != false }
 
 /** b136 (review 4): what the panel says of a capture with no good live face. */
 internal const val NO_LIVE_FACE = "No good live face was seen."
@@ -451,12 +457,13 @@ private fun shotOf(check: Check, face: Boolean, cue: Cue?): FaceShot? {
 /** What a finished capture means, said on the trial's result card, with the one way on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit, cue: Cue?, stepped: Boolean = false) {
+internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit, cue: Cue?, stepped: Boolean = false, calm: Boolean = false) {
     val d = check.decision
     val good = check.good == true
     // b136: the red cross only for a real refusal of a live face; while checking, and for a capture to take again, none.
-    val refused = check.good == false && check.live
-    if (good || refused) Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
+    // P318 (owner and MD 20 Dec): self check-in only ([calm]); team marking and registration keep the cross as before.
+    val refused = check.good == false && (check.live || !calm)
+    if (good || refused || !calm) Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
     Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else if (refused) RED else Color.Black)
     when {
         !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)

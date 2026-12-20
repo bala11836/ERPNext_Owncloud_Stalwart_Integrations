@@ -380,13 +380,17 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun say(text: String) {
+    /**
+     * [checkIn] (P318, owner and MD 20 Dec: self check-in only): the media volume, and nothing aloud where the phone is
+     * set quiet. Without it (registration, team marking, the trial page) the voice is as before.
+     */
+    fun say(text: String, checkIn: Boolean = false) {
         val line = line(text)
         val turn = latest.incrementAndGet()
         val file = kind.file
         if (closed) return
         // b136 (owner's review): never aloud where the phone is set quiet: no step, no worker's name, no fallback voice.
-        if (com.example.erp.app.soundOff(app)) {
+        if (checkIn && com.example.erp.app.soundOff(app)) {
             stop()
             return
         }
@@ -399,18 +403,18 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
             val audio = runCatching { kokoro.audio(line, file) }.onFailure { android.util.Log.e("Kokoro", "say failed", it) }.getOrNull()
             if (turn != latest.get() || closed) return@run // a newer sentence came meanwhile, or the app closed
             // An error while playing must never stop the app (audit T-C5): the phone's voice says it instead.
-            val played = audio != null && runCatching { play(audio) }.onFailure { android.util.Log.e("Kokoro", "play failed", it) }.isSuccess
+            val played = audio != null && runCatching { play(audio, checkIn) }.onFailure { android.util.Log.e("Kokoro", "play failed", it) }.isSuccess
             if (!played && ttsReady && !closed) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)
         }
     }
 
-    @Synchronized private fun play(audio: FloatArray) {
+    @Synchronized private fun play(audio: FloatArray, checkIn: Boolean) {
         stop()
         if (closed) return
         val t = AudioTrack.Builder()
             // b136: the media volume, as the phone's own voice and the "Sound is off" line use it; the system-sound
             // volume used before is silent on many phones (no voice heard in the MD's tests).
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(voiceUsage(checkIn))
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(24_000)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -508,3 +512,6 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 }
+
+/** P318: the self check-in's voice plays on the media volume; elsewhere on the system-sound volume, as before. */
+internal fun voiceUsage(checkIn: Boolean): Int = if (checkIn) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION

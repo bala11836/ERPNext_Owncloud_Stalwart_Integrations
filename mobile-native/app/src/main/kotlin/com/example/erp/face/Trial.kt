@@ -687,6 +687,8 @@ class Session(
     private val stepWatch: com.example.erp.core.StepWatch? = null,
     private val askStep: (() -> Unit)? = null,
     private val waitWords: String = "Hold still.",
+    // P318: the self check-in's voice (media volume, quiet on a silent phone); false elsewhere, as before.
+    private val checkInVoice: Boolean = false,
 ) {
     @Volatile private var cue: Step? = cue
     // b136: the step given by the screen (main thread), taken into the plan on the next frame (the face thread).
@@ -1144,7 +1146,7 @@ class Session(
         if (!force && now - saidAt < 1_500) return
         said = text
         saidAt = now
-        voice.say(text)
+        voice.say(text, checkInVoice)
     }
 
     private fun show(text: String, good: Boolean) {
@@ -1320,7 +1322,7 @@ class Session(
             Log.e(TAG, "the results line could not be saved: ${t.javaClass.simpleName}")
             Result(result.title, result.ok, result.lines + "The numbers of this attempt could not be saved (${t.message}).", result.failedFace)
         }
-        if (speakResult) voice.say(shown.title)
+        if (speakResult) voice.say(shown.title, checkInVoice)
         ui.value = Ui(shown.title, plan.size, plan.size, shown.ok, shown)
     }
 

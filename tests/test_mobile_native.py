@@ -1937,6 +1937,17 @@ class MobileNativeTests(unittest.TestCase):
             if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
                 self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
+    def test_calm_camera_only_for_the_self_check_in(self):
+        # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
+        senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
+        self.assertEqual(senses.count('calm = true'), 3)
+        for way in ('override fun cued(', 'override fun stepped(', 'override fun ownFace('):
+            self.assertIn('calm = true', senses.split(way)[1].split('override fun')[0].split('settings =')[0])
+        for way in ('override fun take(', 'override fun face('):
+            self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
+        screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
         take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
@@ -1946,7 +1957,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
         # b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
-        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (missed) ONCE_MORE + it else it }', camera)
+        # P318: only on the self check-in (calm); the new phone's step keeps "not seen" as before.
+        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + it }', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
         said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face

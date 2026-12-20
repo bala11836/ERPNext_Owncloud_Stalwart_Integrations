@@ -100,6 +100,9 @@ fun interface PhotoTaker {
      *   (LOOK) before the step; what binds it to the step is the last straight-on reading after the step (AGAIN),
      *   which must be the same face as the readings the photo came from.
      */
+    /** P318: the face check of oneself at the self check-in (calm hints, the check-in's voice); a fake: [face]. */
+    fun ownFace(who: FaceWho, done: (FaceShot?) -> Unit) = face(true, who, emptyList(), null, done)
+
     fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) = if (who == null) take(true) { done(it?.let(::FaceShot)) } else face(true, who, emptyList(), null, done)
 
     /**
@@ -952,7 +955,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         val noLocation = at is PlaceRead.Missing
         if (Attendance.needsSelfie(target, noLocation, selfieAsked)) {
             if (me == null || !Attendance.ownFaceCheck(target, noLocation)) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
-            else actions.photo.face(true, FaceWho(me, null), emptyList()) { shot ->
+            else actions.photo.ownFace(FaceWho(me, null)) { shot ->
                 when {
                     shot == null -> trouble = "No selfie was taken. Nothing was sent."
                     shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."

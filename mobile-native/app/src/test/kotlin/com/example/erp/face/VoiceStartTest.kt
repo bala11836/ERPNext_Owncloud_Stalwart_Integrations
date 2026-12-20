@@ -31,7 +31,7 @@ class VoiceStartTest {
         }
     }
 
-    /** b136 (review 1): a phone set quiet hears nothing, the phone's own voice included; with the sound on it speaks. */
+    /** b136 (review 1), P318: on the self check-in a phone set quiet hears nothing, the phone's own voice included; with the sound on it speaks. */
     @Test
     fun aQuietPhoneHearsNoVoice() {
         val app = RuntimeEnvironment.getApplication()
@@ -44,15 +44,20 @@ class VoiceStartTest {
             val audio = app.getSystemService(android.media.AudioManager::class.java)
             audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
             audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
-            voice.say("Blink once.")
+            voice.say("Blink once.", checkIn = true)
             org.junit.Assert.assertNull("vibrate: nothing said", tts.lastSpokenText)
             audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
             audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0)
-            voice.say("Blink once.")
+            voice.say("Blink once.", checkIn = true)
             org.junit.Assert.assertNull("media volume 0: nothing said", tts.lastSpokenText)
             audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
-            voice.say("Blink once.")
+            voice.say("Blink once.", checkIn = true)
             org.junit.Assert.assertEquals("Blink once.", tts.lastSpokenText)
+            // P318 (owner and MD 20 Dec): registration, team marking and the trial keep the old voice path: on vibrate
+            // it still speaks, as before.
+            audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
+            voice.say("Look straight at the phone.")
+            org.junit.Assert.assertEquals("Look straight at the phone.", tts.lastSpokenText)
         } finally {
             voice.close()
         }

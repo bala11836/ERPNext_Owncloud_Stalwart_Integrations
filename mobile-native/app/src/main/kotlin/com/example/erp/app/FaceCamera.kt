@@ -115,8 +115,8 @@ import kotlin.math.hypot
  */
 @Composable
 fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> },
-    step: StepAsk? = null, onStepped: (String?, HeldStep?) -> Unit = { _, _ -> }, onDone: (String?) -> Unit,
-) = CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, step, onStepped, onDone) }
+    step: StepAsk? = null, onStepped: (String?, HeldStep?) -> Unit = { _, _ -> }, calm: Boolean = false, onDone: (String?) -> Unit,
+) = CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, step, onStepped, calm, onDone) }
 
 /** [content] once the camera is allowed for the app: asked for first; refused, the way to the app's settings and [onBack]. */
 @Composable
@@ -149,7 +149,7 @@ internal fun CameraAllowed(onBack: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (String, String) -> Unit, step: StepAsk?, onStepped: (String?, HeldStep?) -> Unit, onDone: (String?) -> Unit) {
+private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (String, String) -> Unit, step: StepAsk?, onStepped: (String?, HeldStep?) -> Unit, calm: Boolean, onDone: (String?) -> Unit) {
     val context = LocalContext.current
     // The dialog's own window carries the screen light; the activity's only where there is no dialog.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: LocalActivity.current?.window
@@ -186,7 +186,8 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
      */
     fun notSeen(missed: Boolean, started: Boolean): String = when {
         // b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
-        !pair -> (given ?: stepCue)!!.say.let { if (missed) ONCE_MORE + it else it }
+        // P318: self check-in only ([calm]); elsewhere (the new phone's step) as before.
+        !pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "\n" + it }
         else -> PairShot.notSeen(cue!!.say, missed, started)
     }
 
@@ -420,7 +421,7 @@ private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (Str
         // O49: little time left: a slim line, no number, no alarm colour.
         slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
         // b136: calm while reading: a hint, never the error colour.
-        Status(if (ready) StatusKind.OK else StatusKind.INFO, line)
+        Status(if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line)
         if (step != null) SoundOff()
         // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
         OutlineButton("Back", { onDone(null) })

@@ -307,13 +307,35 @@ class ExceptionsTest {
         assertEquals("Site A - open 4 days", Exceptions.rowLine(one(rejection())))
     }
 
+    /** X19 (P316): what was done, tapped: only the chosen follow-up cause's choices; sent apart from the typed note. */
+    @Test
+    fun x19TappedChoices() {
+        val choices = mapOf("Technical" to listOf("Phone replaced", "App updated"), "Process" to listOf("Supervisor told"))
+        val now = page(rejection(), "follow_up_causes" to listOf("Process", "Technical", "Other"), "action_choices" to choices)
+        assertEquals(choices, now.actionChoices)
+        assertEquals(listOf("Phone replaced", "App updated"), Exceptions.choices(now, "Technical"))
+        assertEquals(emptyList<String>(), Exceptions.choices(now, "Other"))
+        assertEquals(emptyList<String>(), Exceptions.choices(now, "Supervisor"))
+        assertNull("another cause's choice", Exceptions.choice(now, "Technical", "Supervisor told"))
+        assertEquals(Review.CLOSE, Exceptions.reviewFor(now, "Technical", "", "Phone replaced"))
+        assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(now, "Technical", "", "Supervisor told"))
+        assertEquals("Phone replaced", Exceptions.args(now, Review.CLOSE, "Technical", "", "R1", "Phone replaced")!!["action_choice"])
+        assertFalse("action_choice" in Exceptions.args(now, Review.CLOSE, "Technical", "New phone", "R1", "Supervisor told")!!)
+        assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(now, Review.CLOSE, "Technical", "", "Supervisor told"))
+        assertTrue(Exceptions.idKey(now.exception, Review.CLOSE, "Technical", "", "Phone replaced") != Exceptions.idKey(now.exception, Review.CLOSE, "Technical", "", "App updated"))
+        assertEquals(emptyMap<String, List<String>>(), page().actionChoices)
+        assertNull("damaged", Exceptions.page(detail(rejection(), "action_choices" to mapOf("Technical" to "Phone replaced"))))
+        assertEquals("Phone replaced", one(rejection("action_choice" to "Phone replaced")).actionChoice)
+        assertTrue(Exceptions.refusal("action_choice_unknown")!!.isNotBlank())
+    }
+
     /** X18 (P316): the Why at Reject goes only to a server that takes it; the answer says closed or open. */
     @Test
     fun x18WhyAtReject() {
-        assertTrue(Exceptions.takesCause("431c959f3c90"))
+        assertTrue(Exceptions.takesCause("cd5d3d2ab7ee"))
         assertFalse(Exceptions.takesCause("d594da4ad1f9"))
         assertFalse(Exceptions.takesCause(null))
-        assertTrue("every app contract set knows it", "431c959f3c90" in SignIn.KNOWN_CONTRACTS)
+        assertTrue("every app contract set knows it", "cd5d3d2ab7ee" in SignIn.KNOWN_CONTRACTS)
         assertEquals("Rejected. The problem is closed.", Exceptions.rejectedWith("Supervisor"))
         assertEquals("Rejected. The problem stays open until someone writes what was done.", Exceptions.rejectedWith("Technical"))
         assertEquals("A reason goes only with Reject. Nothing was changed.", Exceptions.refusal("cause_not_for_approve"))

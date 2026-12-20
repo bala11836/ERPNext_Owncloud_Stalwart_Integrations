@@ -530,10 +530,42 @@ class OneTapClose(Base):
         self.assertEqual([r['ok'] for r in results], [True, True])
         self.assertEqual({d.state for d in self.exceptions.values()}, {'Closed'})
 
+    def test_a_tapped_choice_is_stored_apart_with_who_and_when(self):
+        name = self.rejected()['exception']
+        x = self.m.exc
+        self.assertEqual(self.code(lambda: x.review(name, 'Technical', None, 'Closed', action_choice='Site rule changed')),
+                         'action_choice_unknown')
+        self.assertEqual(self.code(lambda: x.review(name, 'Other', None, 'Closed', action_choice='Phone replaced')),
+                         'action_choice_unknown')
+        answer = x.review(name, 'Technical', None, 'Closed', action_choice='Phone replaced')
+        exc = self.exceptions[name]
+        self.assertEqual((answer['state'], exc.action_taken), ('Closed', 'Phone replaced'), 'the words close it')
+        self.assertEqual((exc.action_choice, exc.action_choice_by, exc.action_choice_at), ('Phone replaced', 'pm@x', NOW))
+
+    def test_a_typed_note_stays_the_action_taken_beside_a_choice(self):
+        name = self.rejected()['exception']
+        self.m.exc.review(name, 'Process', 'Told the gate guard too', 'Closed', action_choice='Supervisor told')
+        exc = self.exceptions[name]
+        self.assertEqual((exc.action_taken, exc.action_choice), ('Told the gate guard too', 'Supervisor told'))
+
+    def test_a_typed_note_alone_marks_no_choice(self):
+        name = self.rejected()['exception']
+        self.m.exc.review(name, 'Technical', 'Phone replaced', 'Closed')
+        self.assertIsNone(self.exceptions[name].get('action_choice'))
+
+    def test_the_desk_form_never_sets_a_choice(self):
+        r = self.m.rules
+        with self.assertRaises(self.m.domain.RuleError):
+            r.fixed_unchanged({}, {'action_choice': 'Phone replaced'})
+
     def test_the_detail_names_the_follow_up_causes(self):
         name = self.rejected()['exception']
         self.frappe.session.user = 'hr@x'
-        self.assertEqual(self.m.exc.read(name)['follow_up_causes'], ['Process', 'Technical', 'Other'])
+        detail = self.m.exc.read(name)
+        self.assertEqual(detail['follow_up_causes'], ['Process', 'Technical', 'Other'])
+        self.assertEqual(detail['action_choices'], {
+            'Technical': ['Phone camera cleaned or fixed', 'GPS / location switched on', 'App updated', 'Phone replaced'],
+            'Process': ['Site rule changed', 'Supervisor told']})
 
 
 class Alerts(Base):
@@ -794,7 +826,7 @@ class Records(unittest.TestCase):
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef attendance_exception_detail(name):", api)
         self.assertIn("@frappe.whitelist(methods=['POST'])\ndef attendance_exception_review(name, cause=None, "
                       "action_taken=None, state=None, revision=None, request_id=None,\n"
-                      "                                attendance_record=None, correction_reason=None):", api)
+                      "                                attendance_record=None, correction_reason=None, action_choice=None):", api)
         self.assertIn("request_log.once('attendance_exception_review', request_id,", api)
         docs = (HR / 'API.md').read_text(encoding='utf-8')
         for call in ('attendance_exceptions', 'attendance_exception_detail', 'attendance_exception_review'):

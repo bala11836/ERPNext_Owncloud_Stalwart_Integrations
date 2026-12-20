@@ -53,6 +53,8 @@ import java.time.LocalDateTime
  * | X17 | one tap (P316)   | a cause without follow-up (`follow_up_causes`) closes with  | a follow-up cause without a note: kept open (Under  |
  * |     |                  | no note; with a note every cause closes; our words shown    | review); an older server (no list): every cause     |
  * |     |                  | for the server's causes                                     | needs a note; an unknown cause: its server word     |
+ * | X19 | what was done,   | `action_choices` of the chosen cause: one tap sends its     | a choice not in the cause's list, or none sent by   |
+ * |     | tapped (P316)    | words as `action_choice` (and closes); typing stays         | the server: not offered, never sent                 |
  * | X18 | Why at Reject    | `cause` only to a server in [CAUSE_CONTRACTS], with Reject  | any other server: no Why row, nothing sent          |
  */
 
@@ -111,6 +113,8 @@ data class AttendanceException(
     val rejectedBy: String? = null,
     val supervisor: String? = null,
     val reviewedBy: String? = null,
+    /** X19 (P316): what was done, as tapped (apart from a typed note); null when nothing was tapped. */
+    val actionChoice: String? = null,
 ) {
     /** Who it is about, in words: the name, else the Employee ID; never a user ID or mail address. */
     val person: String? get() = employeeName ?: employee
@@ -121,6 +125,8 @@ data class ExceptionPage(
     val exception: AttendanceException, val causes: List<String>, val details: List<String>, val hasPhoto: Boolean, val canRecordDay: Boolean = false,
     /** X17 (P316): the causes that need what was done before closing; an older server names none: all of them. */
     val followUpCauses: List<String> = causes,
+    /** X19 (P316): by cause, the tap choices of what was done; none from an older server. */
+    val actionChoices: Map<String, List<String>> = emptyMap(),
 )
 
 /** X17 (P316): Done closes it; Save keeps a follow-up cause open (Under review) until someone writes what was done. */
@@ -201,7 +207,7 @@ object Exceptions {
     private const val NO_FOLLOW_UP = "Supervisor"
 
     /** X18: the servers that take `cause` with Reject (P316); any other refuses an unknown argument. */
-    val CAUSE_CONTRACTS = setOf("431c959f3c90")
+    val CAUSE_CONTRACTS = setOf("cd5d3d2ab7ee")
 
     fun takesCause(contract: String?): Boolean = contract in CAUSE_CONTRACTS
 
@@ -212,9 +218,15 @@ object Exceptions {
     /** X17: whether [cause] needs what was done before it closes. */
     fun followUp(page: ExceptionPage, cause: String?): Boolean = cause != null && cause in page.followUpCauses
 
-    /** X17: Save (kept open) only for a cause someone must fix while nothing was written; else Done (nothing chosen: Done, inactive). */
-    fun reviewFor(page: ExceptionPage, cause: String?, action: String): Review =
-        if (followUp(page, cause) && action.isBlank()) Review.KEEP_OPEN else Review.CLOSE
+    /** X17: Save (kept open) only for a cause someone must fix while nothing was written or tapped; else Done (nothing chosen: Done, inactive). */
+    fun reviewFor(page: ExceptionPage, cause: String?, action: String, choice: String? = null): Review =
+        if (followUp(page, cause) && action.isBlank() && choice(page, cause, choice) == null) Review.KEEP_OPEN else Review.CLOSE
+
+    /** X19: the tap choices of what was done for [cause]; none for a cause without follow-up. */
+    fun choices(page: ExceptionPage, cause: String?): List<String> = if (followUp(page, cause)) page.actionChoices[cause].orEmpty() else emptyList()
+
+    /** X19: [choice] when it is one of [cause]'s, else null (never sent). */
+    fun choice(page: ExceptionPage, cause: String?, choice: String?): String? = choice?.takeIf { it in choices(page, cause) }
 
     /** X1: the list row's one sentence. */
     fun title(x: AttendanceException): String = when (x.kind) {
@@ -306,6 +318,7 @@ object Exceptions {
                 rejectedBy = row.person("rejected_by"),
                 supervisor = row.person("supervisor"),
                 reviewedBy = row.person("reviewed_by"),
+                actionChoice = row.maybe("action_choice"),
             )
             // X2: each kind carries its own fields.
             val whole = when (kind) {
@@ -332,7 +345,11 @@ object Exceptions {
             val details = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
             // X17: absent on an older server: every cause needs what was done; damaged: unreadable.
             val followUp = answer["follow_up_causes"]?.let { v -> (v as? List<*>)?.map { (it as? String)?.trim() ?: return null } ?: return null } ?: causes
-            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"), followUp)
+            // X19: absent: no choices; damaged: unreadable.
+            val choices = answer["action_choices"]?.let { v ->
+                (plain(v) ?: return null).mapValues { (_, list) -> (list as? List<*>)?.map { (it as? String)?.trim()?.takeIf(String::isNotEmpty) ?: return null } ?: return null }
+            } ?: emptyMap()
+            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"), followUp, choices)
         } catch (e: Damaged) {
             null
         }
@@ -400,23 +417,24 @@ object Exceptions {
         if (length(typed) <= ACTION_MAX + 1) typed else typed.substring(0, typed.offsetByCodePoints(0, ACTION_MAX + 1))
 
     /** X8, X9: why this review cannot go, or null. */
-    fun problem(page: ExceptionPage, review: Review, cause: String?, action: String): String? = when {
+    fun problem(page: ExceptionPage, review: Review, cause: String?, action: String, choice: String? = null): String? = when {
         !mayReview(page.exception) -> "You cannot review this one."
         cause != null && cause !in page.causes -> refusal("cause_unknown")
         length(action.trim()) > ACTION_MAX -> ACTION_TOO_LONG
         review == Review.CLOSE && cause == null -> CAUSE_NEEDED
-        review == Review.CLOSE && action.isBlank() && followUp(page, cause) -> ACTION_NEEDED
+        review == Review.CLOSE && action.isBlank() && followUp(page, cause) && choice(page, cause, choice) == null -> ACTION_NEEDED
         else -> null
     }
 
     /** X8: the fields of one review, or null when it may not be sent. What was done is always sent: emptied, it is cleared. */
-    fun args(page: ExceptionPage, review: Review, cause: String?, action: String, requestId: String): Map<String, String?>? {
-        if (problem(page, review, cause, action) != null) return null
+    fun args(page: ExceptionPage, review: Review, cause: String?, action: String, requestId: String, choice: String? = null): Map<String, String?>? {
+        if (problem(page, review, cause, action, choice) != null) return null
         return buildMap {
             put("name", page.exception.name)
             put("state", review.state.server)
             if (cause != null) put("cause", cause)
             put("action_taken", action.trim())
+            choice(page, cause, choice)?.let { put("action_choice", it) }
             put("revision", page.exception.revision.toString())
             put("request_id", requestId)
         }
@@ -443,8 +461,8 @@ object Exceptions {
     fun dayKey(x: AttendanceException, status: String, reason: String): String = listOf("day", x.name, x.revision.toString(), status, reason.trim()).joinToString("\n")
 
     /** X13: one request ID per exception, revision, state, cause and text. */
-    fun idKey(x: AttendanceException, review: Review, cause: String?, action: String): String =
-        listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim()).joinToString("\n")
+    fun idKey(x: AttendanceException, review: Review, cause: String?, action: String, choice: String? = null): String =
+        listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim(), choice.orEmpty()).joinToString("\n")
 
     /** X10: the list's arguments; a filter not chosen is not sent. */
     fun filters(state: ExceptionState?, kind: ExceptionKind?, site: String?): Map<String, String?> =
@@ -463,6 +481,7 @@ object Exceptions {
         "action_needed" -> ACTION_NEEDED
         "cause_unknown" -> "That answer is not on the list. Tap one of the four."
         "cause_not_for_approve" -> "A reason goes only with Reject. Nothing was changed."
+        "action_choice_unknown" -> "That choice does not fit this answer. Tap one of the choices shown, or write what was done."
         "state_unknown", "kind_unknown" -> "This version of the app sent something that is not accepted. Nothing was changed. Update the app."
         "action_too_long" -> ACTION_TOO_LONG
         // X16 (R18) and the review's link: each in its own words.

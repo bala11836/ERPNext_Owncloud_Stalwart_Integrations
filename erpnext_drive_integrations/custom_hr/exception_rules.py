@@ -32,6 +32,15 @@ CAUSES = ('Supervisor', 'Process', 'Technical', 'Other')
 # (a way of working to change, a phone or app to fix, a reason not yet known) stay open until it is written.
 NO_FOLLOW_UP = ('Supervisor',)
 FOLLOW_UP = tuple(c for c in CAUSES if c not in NO_FOLLOW_UP)
+# P316 (owner, 20 December 2026, #225 7886191915): what was done, tapped instead of typed, by cause. The words are
+# stored in `action_choice` with who tapped it and when (`action_choice_by`, `action_choice_at`), so a report tells a
+# choice from a typed note; free text stays, and `Other` has none.
+ACTION_CHOICES = {
+    'Technical': ('Phone camera cleaned or fixed', 'GPS / location switched on', 'App updated', 'Phone replaced'),
+    'Process': ('Site rule changed', 'Supervisor told'),
+}
+# Written only by `review` with a choice; the Desk form never changes them.
+CHOICE_FIELDS = ('action_choice', 'action_choice_by', 'action_choice_at')
 OPEN, UNDER_REVIEW, CLOSED = 'Open', 'Under review', 'Closed'
 STATES = (OPEN, UNDER_REVIEW, CLOSED)
 NOT_CLOSED = (OPEN, UNDER_REVIEW)
@@ -245,6 +254,14 @@ def review_change(current_state, state, cause, action_taken):
     return state, cause, action_taken
 
 
+def action_choice(cause, choice):
+    """A tapped choice of what was done (P316): none, or one of `ACTION_CHOICES` for the cause it is sent with."""
+    choice = str(choice or '').strip() or None
+    if choice is not None and choice not in ACTION_CHOICES.get(cause, ()):
+        raise RuleError('That choice of what was done is not one for this cause.', 'action_choice_unknown')
+    return choice
+
+
 def reject_cause(decision, cause):
     """The cause sent with an approver's decision (P316): none, or one of the causes, and only with Reject."""
     cause = str(cause or '').strip() or None
@@ -265,7 +282,7 @@ def answered_at_reject(cause):
 
 def fixed_unchanged(before, after):
     """A review in the Desk form changes only the review: what the rejection wrote stays as it was."""
-    for field in FIXED:
+    for field in FIXED + CHOICE_FIELDS:
         if (before.get(field) or None) != (after.get(field) or None):
             raise RuleError('What the rejection recorded cannot be changed; only the review.', 'fixed_field')
 

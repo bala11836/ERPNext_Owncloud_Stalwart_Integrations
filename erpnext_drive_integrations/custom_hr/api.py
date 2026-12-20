@@ -351,13 +351,15 @@ def attendance_exception_detail(name):
 
 @frappe.whitelist(methods=['POST'])
 def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
-                                attendance_record=None, correction_reason=None):
+                                attendance_record=None, correction_reason=None, action_choice=None):
+    # P316: the tapped choice joins what was sent only when given, so a request kept from before keeps its fingerprint.
     return request_log.once('attendance_exception_review', request_id,
                             lambda: attendance_exception.review(name, cause, action_taken, state, revision,
-                                                                attendance_record, correction_reason),
+                                                                attendance_record, correction_reason, action_choice),
                             content=dict(name=name, cause=cause, action_taken=action_taken, state=state,
                                          revision=revision, attendance_record=attendance_record,
-                                         correction_reason=correction_reason))
+                                         correction_reason=correction_reason,
+                                         **({'action_choice': action_choice} if action_choice else {})))
 
 
 @frappe.whitelist(methods=['GET'])

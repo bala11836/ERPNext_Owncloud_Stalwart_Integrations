@@ -108,7 +108,7 @@ class ServerExceptions(
     }
 
     private companion object {
-        val NESTED = setOf("causes", "entry_details", "capture_details")
+        val NESTED = setOf("causes", "entry_details", "capture_details", "follow_up_causes", "action_choices")
     }
 }
 
@@ -278,7 +278,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         asking = true
         val x = page.exception
         val about = listOfNotNull(x.kind.word, x.person.takeIf { x.kind != ExceptionKind.SUPERVISOR }, x.site).joinToString(", ")
-        sign("${what.button}: $about." + (what.args["cause"]?.let { " Why: ${Exceptions.causeWord(it)}." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
+        sign("${what.button}: $about." + (what.args["cause"]?.let { " Why: ${Exceptions.causeWord(it)}." } ?: "") + (what.args["action_choice"]?.let { " What was done: $it." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
             if (!shown.get()) return@sign
             asking = false
             if (!signed) {
@@ -390,7 +390,8 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held
     if (page.hasPhoto && Exceptions.photoCall(x) != null) ExceptionPhoto(x, photo)
     // An earlier answer, in words.
     x.cause?.let { Text("Why: ${Exceptions.causeWord(it)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    x.actionTaken?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    x.actionChoice?.let { Text("What was done (tapped): $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    x.actionTaken?.takeIf { it != x.actionChoice }?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     val more = lines.drop(3) + listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }, x.correctionReason?.let { "Reason for the record: $it" }) + Exceptions.people(x)
     var open by remember(x.name) { mutableStateOf(false) }
     if (more.isNotEmpty() || x.attendanceRecord != null) {
@@ -456,11 +457,18 @@ private fun ReviewPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     var cause by remember(x.name, x.revision) { mutableStateOf(x.cause?.takeIf { it in page.causes }) }
     var action by remember(x.name, x.revision) { mutableStateOf(x.actionTaken.orEmpty()) }
     var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    val review = Exceptions.reviewFor(page, cause, action)
+    // X19: what was done, tapped; kept only while it is one of the chosen cause's choices.
+    var tapped by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
+    val picked = Exceptions.choice(page, cause, tapped)
+    val review = Exceptions.reviewFor(page, cause, action, picked)
     SectionHeader(Exceptions.QUESTION)
     for (choice in page.causes) Choice(Exceptions.causeWord(choice), choice == cause, { cause = choice; problem = null })
     val followUp = Exceptions.followUp(page, cause)
     if (followUp) Notice(StatusKind.INFO, Exceptions.FOLLOW_UP)
+    val choices = Exceptions.choices(page, cause)
+    if (choices.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (choice in choices) ChoiceChip(choice, choice == picked, { tapped = if (choice == picked) null else choice; problem = null })
+    }
     ReasonField(action, { action = Exceptions.limit(it); problem = null }, if (followUp) Exceptions.NOTE_NEEDED else Exceptions.NOTE_OPTIONAL)
     val length = Exceptions.length(action.trim())
     if (length >= Exceptions.COUNT_FROM) Text(String.format(java.util.Locale.ENGLISH, "%,d of 2,000", length), style = MaterialTheme.typography.bodyMedium, color = if (length > Exceptions.ACTION_MAX) Look.Bad else Look.Muted)
@@ -468,9 +476,9 @@ private fun ReviewPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     problem?.let { Notice(StatusKind.WARN, it) }
     if (cause == null) Text(Exceptions.CAUSE_NEEDED, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
     MainButton("${review.button} - with your fingerprint", {
-        val args = Exceptions.args(page, review, cause, action, "")
-        if (args == null) problem = Exceptions.problem(page, review, cause, action)
+        val args = Exceptions.args(page, review, cause, action, "", picked)
+        if (args == null) problem = Exceptions.problem(page, review, cause, action, picked)
         // Without a request ID yet: the page gives it one once the fingerprint signed.
-        else onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action), args - "request_id"))
+        else onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action, picked), args - "request_id"))
     }, enabled = cause != null)
 }

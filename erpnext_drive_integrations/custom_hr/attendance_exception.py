@@ -39,7 +39,7 @@ INBOX_REASON = 'verify'
 FIELDS = ['name', 'kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
           'rejected_by', 'rejected_at', 'rejection_remarks', 'supervisor', 'window_from', 'window_to', 'hand_marks',
           'team_marks', 'hand_mark_percent', 'no_location_check_ins', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
-          'correction_reason', 'reviewed_by', 'reviewed_at', 'revision']
+          'correction_reason', 'reviewed_by', 'reviewed_at', 'revision', 'action_choice', 'action_choice_by', 'action_choice_at']
 # What HR sees of the rejected entry itself, to find the cause (`read`).
 ENTRY_FIELDS = ['state', 'attendance_status', 'shift', 'entry_type', 'work_mode', 'asset', 'captured_at',
                 'check_in_time', 'remarks', 'review_remarks', 'latitude', 'longitude', 'accuracy_m',
@@ -377,7 +377,7 @@ def _get(name):
     return frappe.get_doc(DOCTYPE, name)
 
 
-PEOPLE = ('captured_by', 'rejected_by', 'supervisor', 'reviewed_by')
+PEOPLE = ('captured_by', 'rejected_by', 'supervisor', 'reviewed_by', 'action_choice_by')
 
 
 def with_people(rows):
@@ -436,6 +436,7 @@ def read(name):
     out['capture_details'] = capture
     out['causes'] = list(rules.CAUSES)
     out['follow_up_causes'] = list(rules.FOLLOW_UP)  # P316: these stay open until the action taken is written
+    out['action_choices'] = {cause: list(words) for cause, words in rules.ACTION_CHOICES.items()}  # P316: tap choices
     out['can_record_day'] = may_record_day(doc, user)  # R18: `record_day`; the photo opens when `can_review` (R17)
     return out
 
@@ -454,7 +455,7 @@ def checked_correction(doc, attendance_record, correction_reason):
 
 
 def review(name, cause=None, action_taken=None, state=None, revision=None, attendance_record=None,
-           correction_reason=None):
+           correction_reason=None, action_choice=None):
     """Record the review: the cause, the action taken, Under review or Closed, and for a rejection the HR
     Attendance that HR recorded with its reason. `None` keeps what is there. Decided on the revision the person
     opened, when they send it."""
@@ -471,15 +472,21 @@ def review(name, cause=None, action_taken=None, state=None, revision=None, atten
     if revision not in (None, '') and str(revision).strip() != str(doc.revision):
         service.stop('This exception changed after you opened it. Refresh before saving.', 'changed',
                      frappe.TimestampMismatchError)
-    new_state, new_cause, action = service.fail_rule(
-        rules.review_change, doc.state, state, doc.cause if cause is None else cause,
-        doc.action_taken if action_taken is None else action_taken)
+    given_cause = doc.cause if cause is None else cause
+    action_in = doc.action_taken if action_taken is None else action_taken
+    # P316: a tapped choice of what was done, for the cause it is sent with; with nothing typed it is the action taken.
+    choice = service.fail_rule(rules.action_choice, str(given_cause or '').strip() or None, action_choice)
+    if choice and not str(action_in or '').strip():
+        action_in = choice
+    new_state, new_cause, action = service.fail_rule(rules.review_change, doc.state, state, given_cause, action_in)
     record, reason = service.fail_rule(
         checked_correction, doc, doc.get('attendance_record') if attendance_record is None else attendance_record,
         doc.get('correction_reason') if correction_reason is None else correction_reason)
     doc.state, doc.cause, doc.action_taken = new_state, new_cause, action
     doc.attendance_record, doc.correction_reason = record, reason
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
+    if choice:
+        doc.action_choice, doc.action_choice_by, doc.action_choice_at = choice, user, doc.reviewed_at
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)

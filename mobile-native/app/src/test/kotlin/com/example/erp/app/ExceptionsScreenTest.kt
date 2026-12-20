@@ -112,6 +112,7 @@ class ExceptionsScreenTest {
             // S4 (NP-11): the people it names, with their role words.
             "captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi", "rejected_by_role_word" to "Project Manager",
             "revision" to "$revision", "can_review" to "$canReview", "days_open" to "4", "causes" to """["Supervisor", "Process", "Technical", "Other"]""", "follow_up_causes" to """["Process", "Technical", "Other"]""",
+            "action_choices" to """{"Technical": ["Phone camera cleaned or fixed", "GPS / location switched on", "App updated", "Phone replaced"], "Process": ["Site rule changed", "Supervisor told"]}""",
             "entry_details" to """{"attendance_status": "Present", "shift": "Day", "check_in_time": "2026-12-02 08:00:00", "location_missing": 1, "has_photo": 1, "verified_by": "eng@example.com"}""",
             "capture_details" to null, "can_record_day" to "$recordDay",
         ))
@@ -388,6 +389,23 @@ class ExceptionsScreenTest {
         assertEquals("Closed", sent.single().args["state"])
         assertEquals("Other", sent.single().args["cause"])
         assertEquals("Worker was on leave; HR told.", sent.single().args["action_taken"])
+    }
+
+    /** X19 (P316): what was done, tapped: its words go as `action_choice` and it closes; "Something else" has no choices. */
+    @Test
+    fun whatWasDone_tapped_closesIt() {
+        show(open = "FAX-1")
+        tap("Something else")
+        absent("Phone replaced")
+        tap("Phone or app problem")
+        shown("Save - with your fingerprint")
+        tap("Phone replaced")
+        tap("Done - with your fingerprint")
+        waitSent(1)
+        waitFor("Done. Thank you.")
+        assertEquals(mapOf("name" to "FAX-1", "state" to "Closed", "cause" to "Technical", "action_taken" to "", "action_choice" to "Phone replaced",
+            "revision" to "1", "request_id" to sent.single().id), sent.single().args)
+        assertEquals(listOf("Done: Day rejected, Worker One, Site A. Why: Phone or app problem. What was done: Phone replaced."), signed)
     }
 
     /** X17 (P316): the supervisor's mistake closes in one tap, with no note. */

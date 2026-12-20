@@ -213,6 +213,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
   `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
   written (`Process`, `Technical`, `Other`).
+- **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
+  `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
   (Notification Log, linked to the exception), as a decision waiting in their Inbox (the notification service,
   reason `verify`, about `attendance`, when the `notifications` feature is on), and in the admin's alert inbox

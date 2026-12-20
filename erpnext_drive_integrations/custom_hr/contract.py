@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '431c959f3c90'  # renewed 20 December 2026: P316, `review` and `review_many` take an optional `cause` with Reject.
+FINGERPRINT = 'cd5d3d2ab7ee'  # renewed 20 December 2026: P316, a cause with Reject (`review`, `review_many`) and a tapped `action_choice` in `attendance_exception_review`.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

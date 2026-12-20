@@ -655,10 +655,10 @@ class RoleWords(More):
     def test_the_exception_rows_name_every_person(self):
         x = self.m.exception
         row = x.with_people([dict(captured_by='sup@x', rejected_by='pm@x', supervisor='sup@x', reviewed_by='head@x',
-                                  site='S1')])[0]
+                                  action_choice_by='pm@x', site='S1')])[0]
         self.assertEqual([(row[f + '_name'], row[f + '_role_word']) for f in x.PEOPLE],
                          [('Ravi Kumar', 'Supervisor'), ('Priya PM', 'Project Manager'), ('Ravi Kumar', 'Supervisor'),
-                          ('Hari Head', 'HR Head')])
+                          ('Hari Head', 'HR Head'), ('Priya PM', 'Project Manager')])
         self.assertIn('with_people(', source('attendance_exception', 'listing'))
         self.assertIn('with_people(', source('attendance_exception', 'read'))
 

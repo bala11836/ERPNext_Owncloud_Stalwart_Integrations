@@ -34,6 +34,9 @@
     "state",
     "cause",
     "action_taken",
+    "action_choice",
+    "action_choice_by",
+    "action_choice_at",
     "attendance_record",
     "correction_reason",
     "column_review",
@@ -239,6 +242,25 @@
       "label": "Action taken",
       "fieldtype": "Small Text",
       "description": "What was done so the lapse does not repeat (at most 2,000 characters)."
+    },
+    {
+      "fieldname": "action_choice",
+      "fieldtype": "Data",
+      "label": "What was done (tapped)",
+      "read_only": 1
+    },
+    {
+      "fieldname": "action_choice_by",
+      "fieldtype": "Link",
+      "options": "User",
+      "label": "Tapped by",
+      "read_only": 1
+    },
+    {
+      "fieldname": "action_choice_at",
+      "fieldtype": "Datetime",
+      "label": "Tapped at",
+      "read_only": 1
     },
     {
       "fieldname": "attendance_record",

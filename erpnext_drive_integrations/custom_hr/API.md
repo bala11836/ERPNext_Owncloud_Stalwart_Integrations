@@ -1242,7 +1242,8 @@ the exception's site, as `entry`'s `captured_by_role_word`).
 ### `attendance_exception_detail` (GET)
 
 Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order), `follow_up_causes`
-(P316: the causes that need the action taken before closing) and `entry_details`, the
+(P316: the causes that need the action taken before closing), `action_choices` (P316: by cause, the tap choices of
+what was done; `Other` has none) and `entry_details`, the
 rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`, `work_mode`, `asset`,
 `captured_at`, `check_in_time`, `remarks`, `review_remarks`, `latitude`, `longitude`, `accuracy_m`,
 `location_missing`, `captured_offline`, `face_chosen_by`, `face_score`, `face_registration_unconfirmed`,
@@ -1313,6 +1314,12 @@ the person opened), `request_id` (as on the other saves: a repeat answers the fi
 `repeated: true`), and for a rejection `attendance_record` (an HR Attendance) with `correction_reason` (at most 500
 characters). A value that is not sent keeps what is there; an empty one clears it.
 
+**`action_choice`** (P316; owner, 20 December 2026), optional: one of `action_choices` for the cause the review ends
+with (refused otherwise: `action_choice_unknown`). It is stored apart from the typed note, in `action_choice`, with
+`action_choice_by` and `action_choice_at` (who tapped it and when), so a report tells a choice from a typed note.
+With no `action_taken` typed, the choice's words are also the action taken (closing still needs one). The Desk form
+never changes these three fields. The exception's rows carry them (`action_choice_by` with `_name` and `_role_word`).
+
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
@@ -1333,6 +1340,7 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `exception_closed` | the exception is closed; a closed exception is final |
 | `cause_needed`, `action_needed` | closing needs a cause, and the action taken unless the cause needs no follow-up (`Supervisor`; P316) |
 | `cause_unknown` | the cause is not one of `causes` |
+| `action_choice_unknown` | the tapped choice is not one of `action_choices` for the cause (P316) |
 | `state_unknown` | the state is not `Under review` or `Closed` (nobody moves one back to `Open`) |
 | `action_too_long` | the action taken is over 2,000 characters |
 | `correction_reason_needed`, `correction_reason_too_long` | an attendance record needs a reason, at most 500 characters |

@@ -12460,3 +12460,43 @@ check themselves in keep their existing workflows.
   `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
   `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
   DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
+  "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
+  clients is recorded in the ERP: the time; from and to (ours: the full name with ✓ and the thin client; anyone else:
+  "LS_<name>" with ? and the network address); the file's name, size and SHA-256 fingerprint; the result (sent,
+  accepted, declined, cancelled, failed, virus found); and, when one of ours received it, the saved copy in the
+  receiver's Drive → Downloads. No copy of the file. Transfers between two devices that are not ours are not seen.
+  Admins only (System Manager, the role every admin-only record here uses: Thin Client Session, System Alert), read
+  only; kept 1 year by default, an admin setting `localsend_retention_days` (30 to 3650 days), deleted by a daily job.
+- **How the thin client proves who and where — chosen: the Work session's ticket (P236), not the Desk's sign-in.**
+  The thin client's LocalSend service reports each event itself to `thinclient_sessions.localsend_api.report`, with the
+  ticket the ERP signed for the person's Work session on that thin client (the session log already uses it). Why:
+  - the ticket is signed by the ERP and names both the person and the thin client; a report cannot choose either, and
+    one naming anyone else is refused (`ls_other_user`, `ls_other_device`). With the Desk posting under the person's
+    sign-in, the person would be proven but the thin client's name would only be what the page claims;
+  - the owner's agreed design says the thin client reports as it happens and keeps the record while the ERP is
+    unreachable: the service already runs as long as the PC runs, so a report made just before a sign-out, a closed
+    Desk or a restart still goes; through the Desk, those would wait for the same person to sign in on the same PC
+    again, perhaps never;
+  - nothing new to authenticate, and no new call on the thin client's local API.
+  Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
+  than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
+  Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
+- **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
+  an id already used by another person or thin client is refused (`ls_id_taken`).
+- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+  received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
+- **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
+  `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
+  `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
+  `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
+  (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+- **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.

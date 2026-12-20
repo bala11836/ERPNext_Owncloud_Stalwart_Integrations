@@ -144,6 +144,20 @@ class Texts(unittest.TestCase):
                                'This file had a virus and was not saved.',
                                'Could not save the file. Nothing was saved.'])
 
+    def test_the_transfer_record_gets_the_drive_copy_or_the_virus(self):
+        """P311 (owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"): "saved" tells
+        the service where the receiver's copy is, for the record it reports to the ERP."""
+        out = model("[m.savedNote({ok:true,name:'a.pdf',fileId:'s$p!1'},'a (2).pdf','https://drive.example.com'),"
+                    "m.savedNote({ok:true,name:'a.pdf'},'a.pdf','https://drive.example.com'),"
+                    "m.savedNote({ok:true,fileId:'bad id'},'a.pdf','https://drive.example.com'),"
+                    "m.savedNote({ok:false,reason:'infected'},'a.pdf','https://drive.example.com')]")
+        self.assertEqual(out, [
+            {'result': 'accepted', 'drive_path': 'Personal/Downloads/a (2).pdf',
+             'drive_link': 'https://drive.example.com/f/s%24p!1'},
+            {'result': 'accepted', 'drive_path': 'Personal/Downloads/a.pdf', 'drive_link': ''},
+            {'result': 'accepted', 'drive_path': 'Personal/Downloads/a.pdf', 'drive_link': ''},
+            {'result': 'virus'}])
+
     def test_transfer_states(self):
         out = model("['waiting','accepted','done','declined','failed','cancelled','x'].map(m.sendStep)")
         self.assertEqual(out, ['waiting', 'waiting', 'sent', 'declined', 'failed', 'failed', 'waiting'])
@@ -234,6 +248,14 @@ class VirusScan(unittest.TestCase):
         self.assertEqual(got['out'], [{'type': 'ls-saved', 'id': 'q', 'ok': True, 'name': 'a.pdf', 'scan': 'clean'}])
         self.assertIn(['MKCOL', '/dav/spaces/s%24p/Downloads'], got['calls'])
 
+    def test_clean_with_the_files_id(self):
+        """P311: Drive's id for the upload (OC-FileId), for the Desk's link in the transfer record."""
+        probe = SAVE_PROBE.replace("json:async()=>({id:'s$p'})}", "json:async()=>({id:'s$p'}),headers:{get:h=>h==='OC-FileId'?'abc!1':null}}")
+        answers = {'GET': [200], 'MKCOL': [201], 'PUT': [201], 'HEAD': [404, 200]}
+        got = node(probe.replace('__ANSWERS__', json.dumps(answers)).replace('__SAVE__', SAVE))
+        self.assertEqual(got['out'], [{'type': 'ls-saved', 'id': 'q', 'ok': True, 'name': 'a.pdf', 'scan': 'clean',
+                                       'fileId': 'abc!1'}])
+
     def test_infected(self):
         got = self.run_save([404, 425, 404])
         self.assertEqual(got['out'][0]['ok'], False)
@@ -258,7 +280,7 @@ class Pinned(unittest.TestCase):
         for call in ["BASE='http://127.0.0.1:8770/localsend'", "json('/status')", "json('/peers')", "post('/peers/refresh')",
                      "'/send?to='+id(to)+'&name='+id(name)", "json('/send/'+id(sid))", "'/send/'+id(sid)+'/cancel'",
                      "'/incoming/'+id(oid)+'/'+(accept?'accept':'decline')", "call('/received/'+id(fid))",
-                     "'/received/'+id(fid)+'/saved'", "'/received/'+id(fid)+'/failed'", "body:JSON.stringify({reason})", "BASE+'/end'", "'X-Thinclient-Web-Token'"]:
+                     "'/received/'+id(fid)+'/saved'", "lsApi.saved(f.id,LS.savedNote(d,name,DRIVE))", "saved:(fid,note)=>call('/received/'+id(fid)+'/saved',{method:'POST',body:JSON.stringify(note||{})", "'/received/'+id(fid)+'/failed'", "body:JSON.stringify({reason})", "BASE+'/end'", "'X-Thinclient-Web-Token'"]:
             self.assertIn(call, GLUE)
         self.assertNotIn('http://', GLUE.replace('http://127.0.0.1:8770', '').replace("'http://www.w3.org/2000/svg'", ''))  # the SVG namespace is a name, never fetched
 

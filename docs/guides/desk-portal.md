@@ -521,7 +521,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Desk → Drive | `{source:'cloud-desk', type:'localsend', on, types}` | "Send to…" on or off, and the allowed name endings (`*`: any); sent when Drive says it is ready and when the service's answer changes |
 | Drive → Desk | `{source:'cloud-session', type:'ls-send', file:{id, name, size}}` | "Send to…" pressed on that file |
 | Desk → Drive | `{source:'cloud-desk', type:'ls-file', id, file, max}` → `{type:'ls-file', id, ok, name, size, buffer \| reason}` | the file's bytes (moved, not copied); `too-large` over `max` |
-| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it |
+| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason, fileId}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it; `fileId` (P311): Drive's id for the upload (its `OC-FileId` answer), when Drive gives one |
 
 - **Settings:** none on the Desk. The thin client's `localsend.receive`, `send`, `max_mb` (default 10, 1 to 100),
   `allowed_types` (documents and images) and `peers` decide; the Desk takes `max_mb` out of range as 10 and no types as
@@ -533,6 +533,30 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 
 **Setup checklist:** a thin-client image with LocalSend (P308) and the Desk and Drive script of the same build. Nothing
 to set on the Desk.
+
+### The transfer record (P311; owner, 20 December 2026)
+
+Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+requried", "only admin", then "go, add it to this build".
+
+- **Workflow:** nothing changes for the person. The thin client reports every send and receive to the ERP itself
+  (see [Thin clients' sessions](../../erpnext_drive_integrations/thinclient_sessions/README.md), "The LocalSend
+  transfer record", and [LocalSend on thin clients](thin-client-localsend.md), section 5). The Desk's only part: when
+  Drive has saved a received file, the Desk tells the service where (`POST /localsend/received/<id>/saved` with
+  `{"result": "accepted", "drive_path": "Personal/Downloads/<name>", "drive_link": "<Drive>/f/<id>"}`; the link only
+  when Drive gave the file's id), or that Drive found a virus (`{"result": "virus"}`). The service puts that into the
+  record of that file.
+- **Admins** (System Manager only) read the record in the Desk's menu, **LocalSend transfers** (`/app/localsend-transfer`):
+  time, from, to, file (name, size, SHA-256 fingerprint), result, and the receiver's copy in Drive; filters by person,
+  thin client, file name, result and time. Read only; never a copy of the file. SOP:
+  [Looking up a LocalSend transfer](../sop/localsend-transfer-lookup.md).
+- **Setting** (Thin Client Profile Settings, System Manager): `localsend_retention_days`, default 365, 30 to 3650;
+  older records are deleted by a daily job.
+- **In the code:** `www/place_holder.html` (`savedNote` in the P308 model; `lsApi.saved(fid, note)`);
+  `integrations/drive/workspace.js` (`saveDownload` adds `fileId`). Tests: `tests/test_desk_localsend.py`
+  (`savedNote`, Drive's `fileId`), `tests/test_thinclient_sessions.py` (`LocalSendRecord`).
+- **Not checked yet:** that our oCIS answers an upload with `OC-FileId`, and that `<Drive>/f/<id>` opens the file for
+  its owner; without the id the record keeps the path only.
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

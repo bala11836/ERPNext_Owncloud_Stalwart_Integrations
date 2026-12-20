@@ -343,8 +343,10 @@ class TheMenus(unittest.TestCase):
             self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
         self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
-        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
-            self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / name).read_text(encoding='utf-8'), name)
+        # P296: no longer GRUB lines on a desktop; P312: the stick layout on an old BIOS PC's own disk lists it again
+        self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
+        self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=makestick'),
+                         1)
 
     def test_the_install_program_hands_the_mode_over(self):
         text = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

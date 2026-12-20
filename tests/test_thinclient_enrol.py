@@ -1053,9 +1053,9 @@ class Reset(unittest.TestCase):
         import tcsdboot
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
         self.assertNotIn('tc_mode=reset', ''.join(t for _, t in stick.values()), 'no longer a systemd-boot line')
-        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
-            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
-            self.assertNotIn('tc_mode=reset', cfg, name)
+        # P296: no longer a desktop GRUB line; P312: the stick layout on an old BIOS PC's own disk lists it again
+        self.assertNotIn('tc_mode=reset', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
+        self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=reset'), 1)
 
     def test_the_install_mode_hands_it_to_its_own_program(self):
         install = (SBIN / 'thinclient-install').read_text(encoding='utf-8')

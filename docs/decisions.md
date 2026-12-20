@@ -12497,7 +12497,10 @@ check themselves in keep their existing workflows.
   "Started from: USB stick" on the loader's screen, Enter opening our menu) for the PC's own disk with systemd-boot
   and for sticks; the 20 December 2026 entries "the 5-second start screen next to another system" (in part: the list
   now shows with or without another system) and "Thin client menu" (the line is gone). An old BIOS PC with the thin
-  client on its own disk keeps GRUB's one line and Space. The build's `--menu-seconds` default is 5 (was 0).
+  client on its own disk shows the same list in GRUB (coordinator for the owner, 20 December 2026: the go covers every
+  PC with the thin client installed): Thin client (v1.N), Windows only when found on another disk, Reset this thin
+  client, Make a new stick, for `boot_menu.seconds`; with 0, GRUB shows it on Shift or Esc (not Space), and a Linux on
+  another disk is not listed. The build's `--menu-seconds` default is 5 (was 0).
 - **Not proven yet:** on a real PC (a held Space through firmware and loader, `menu-disabled` across firmwares); see
   the pull request for what was checked on the virtual PC.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.12.7 (15.2, 18.8 and 18.12.4 marked replaced);

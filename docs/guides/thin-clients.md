@@ -3626,15 +3626,21 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     by "Erase this PC and install the thin client only" or "Make a new stick" onto a fixed disk has the list from its
     first start (`thinclient-make-stick` `efi_files`).
   - A stick: `loader.conf` says `timeout menu-disabled`, so systemd-boot shows no screen even when a key is held;
-    GRUB's stick menu (old BIOS PCs) starts at once (`timeout=0`, no Space line); the PC's own disk on an old BIOS PC
-    keeps GRUB's one line and Space (section 15.2), since GRUB has no such list. The stick's lines carry
+    GRUB's stick menu (old BIOS PCs) starts at once (`timeout=0`, no Space line). The stick's lines carry
     `tc_keywait=N` (the admin's `boot_menu.stick_seconds`; GRUB reads it from the stick's `grubenv` `stick_wait`, 3
     without it). `thinclient-start-key.service` runs before `basic.target` (before the kiosk, the network and the
     vault): it opens the console itself (a console that cannot be opened is skipped), shows the line in the middle,
     reads keys one by one for the wait, and on Space writes `/run/thinclient-menu` and isolates
     `thinclient-install.target`, which hands over to thinclient-menu as before. The unit is bounded (20 s) whatever
     happens.
-  - Our menu on the PC's own disk (section 15.2's first row) is still reached on an old BIOS PC through GRUB.
+  - **An old BIOS PC with the thin client on its own disk** (coordinator for the owner, 20 December 2026: the go
+    covers every PC with the thin client installed) shows the same list in GRUB (`templates/stick-grub.cfg`,
+    `tc_case=disk`): "Thin client (v1.N)" (the default; `short_a`/`short_b` in its `grubenv`), "Windows" only when
+    another disk holds Windows' Boot Manager (`/bootmgr` found on `hd1`; started through `drivemap`, as `tc_once`),
+    "Reset this thin client", "Make a new stick", for `boot_menu.seconds` (`grubenv` `menu_wait`, 5 without it). A
+    Linux on another disk is not listed (GRUB cannot tell it reliably on a BIOS PC). With a wait of 0 GRUB keeps the
+    list hidden and shows it on Shift or Esc (GRUB's hidden wait answers no other key). Our start menu (section 15.2's
+    first row) is therefore no longer reached from the PC's own disk; a stick reaches it.
 - **Not proven on a real PC yet:** the timing of a held Space through the firmware and loader on real keyboards, and
   `menu-disabled` on every firmware.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `stick_entries`, `_tools`,

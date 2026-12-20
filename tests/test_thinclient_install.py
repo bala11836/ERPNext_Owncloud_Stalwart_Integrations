@@ -117,32 +117,46 @@ class TheStickMenu(unittest.TestCase):
     def setUp(self):
         self.cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
 
-    # P296 (owner, 18 December 2026: "agreed, add both to next update"): GRUB shows ONE line saying where the PC
-    # started from, and Space (or Enter on that line) opens our own start menu; the tools are that menu's lines
-    # (tests: test_thinclient_menu.py). This replaces the P218 to P293 lists tested here before.
-    def test_hidden_with_one_line(self):
-        self.assertIn('set timeout_style=hidden', self.cfg)
+    # P312 (owner, 20 December 2026): a stick's GRUB shows no screen (the thin client's own "Press Space for the start
+    # menu"); the PC's own disk on an old BIOS PC shows the whole list. Replaces P296's one line and Space submenu.
+    def stick_part(self):
+        return self.code()[self.code().index('if [ "$tc_case" != disk ]; then\n  set timeout=0'):
+                           self.code().index('\nelse\n  if [ -n "$menu_wait" ]')]
+
+    def disk_part(self):
+        return self.code()[self.code().index('\nelse\n  if [ -n "$menu_wait" ]'):]
+
+    def code(self):
+        return '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
+
+    def test_a_stick_starts_at_once_with_its_wait_on_the_line(self):
         self.assertIn('set default=0', self.cfg)
-        code = '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
-        self.assertEqual(re.findall(r'^ *(?:menuentry|submenu) "([^"]+)"', code, re.M),
-                         ['$tctitle', '$tctitle', '$tctitle'], 'the line (a submenu holding it) and the way back')
+        self.assertEqual(self.stick_part(), 'if [ "$tc_case" != disk ]; then\n  set timeout=0\n  tc_thinclient')
+        self.assertIn('if [ -n "$stick_wait" ]; then set tckeywait="tc_keywait=$stick_wait"; '
+                      'else set tckeywait="tc_keywait=3"; fi', self.code())
+        self.assertNotIn('submenu', self.code())
 
-    def test_space_shift_and_esc(self):
-        # P249: GRUB's hidden wait shows the menu on Esc, F4 or Shift and starts the line whose hotkey a key is. The
-        # first (default) line is a submenu on Space; started by the wait (a wait of 0) it starts the thin client as
-        # before; opened by a key it starts it with tc_menu=1.
-        top = [line for line in self.cfg.splitlines() if line and not line.startswith((' ', '#'))]
-        lines = [line for line in top if line.startswith(('menuentry', 'submenu', 'tc_'))]
-        self.assertEqual(lines, ['submenu "$tctitle" --hotkey " " {'], 'the submenu is line 0, the default')
-        self.assertIn('export slot pick tc_bootset tc_case tcown tcroot_pick tcroot_slot tcespid tctitle tcmenu',
-                      self.cfg, 'a submenu sees only exported variables')
-        self.assertLess(self.cfg.index('export slot pick'), self.cfg.index('submenu "$tctitle"'))
-        thin = self.cfg[self.cfg.index('function tc_thinclient {'):self.cfg.index('submenu "$tctitle"')]
-        self.assertIn('search --no-floppy --label --set=root TC_$pick', thin, 'its own root inside the submenu too')
+    def test_the_pcs_own_disk_shows_the_whole_list(self):
+        disk = self.disk_part()
+        self.assertEqual(re.findall(r'^ *menuentry "([^"]+)"', disk, re.M),
+                         ['$tcback', 'Windows', 'Reset this thin client', 'Make a new stick'])
+        self.assertIn('  tc_thinclient\n', disk, 'the thin client first: the default line')
+        self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait; else set timeout=5; fi\n'
+                      '  if [ "$timeout" = 0 ]; then set timeout_style=hidden; else set timeout_style=menu; fi', disk)
+        self.assertIn('if [ -n "$tcshort" ]; then set tctitle="Thin client ($tcshort)"; else set tctitle="Thin client"; '
+                      'fi', disk)
+        self.assertIn('set tckeywait=tc_list=1', disk)
+        self.assertIn("regexp --set=1:tcwin '^(hd1),' \"$tcwinpart\"", disk, 'Windows only when found')
+        for mode in ('reset', 'makestick'):
+            self.assertIn(f'tc_mode={mode} systemd.unit=thinclient-install.target vt.global_cursor_default=1; then', disk)
+        for tool in disk.split('menuentry "Reset this thin client"')[1:]:
+            self.assertNotIn('tc_slot=', tool)
+        self.assertNotIn('tc_menu=1', disk)
 
-    def test_no_tool_line_and_no_remove_line(self):
+    def test_no_install_or_remove_line(self):
         code = self.cfg.split('\nset timeout_style')[1]
-        for old in ('tc_mode=', 'Remove the thin client from this PC', 'tcinst', "This PC's own system"):
+        for old in ('tc_mode=install', 'tc_mode=remove', 'tc_mode=erase', 'tc_mode=check',
+                    'Remove the thin client from this PC', 'tcinst', "This PC's own system"):
             self.assertNotIn(old, code)
 
 
@@ -1084,7 +1098,7 @@ class DesktopMenuSettings(unittest.TestCase):
                 mock.patch.object(stick, 'menu_state', side_effect=AssertionError('no desktop menu')), \
                 mock.patch.object(stick, 'stick_wait_state') as wait, mock.patch.object(stick, 'sd_sync') as sync:
             self.assertEqual(stick.menu(), 0)
-        wait.assert_called_once_with()
+        wait.assert_called_once_with('stick')
         sync.assert_called_once_with()
 
     def test_a_sticks_wait_goes_into_its_grubenv_only_away_from_the_default(self):
@@ -1103,6 +1117,14 @@ class DesktopMenuSettings(unittest.TestCase):
             self.assertNotIn('stick_wait', stick.read_state(str(state)))
             with self.conf({'stick_seconds': 11}), mock.patch.object(stick, 'MENU_CONF', self.mod.MENU_CONF):
                 self.assertEqual(stick.menu_settings()['stick_seconds'], 3, 'out of range: the default')
+            # the stick's layout on an old BIOS PC's own disk: menu_wait, the wait of GRUB's whole list
+            with self.conf({'seconds': 8, 'stick_seconds': 7}), mock.patch.object(stick, 'MENU_CONF', self.mod.MENU_CONF):
+                stick.stick_wait_state('disk')
+            written = stick.read_state(str(state))
+            self.assertEqual((written.get('menu_wait'), written.get('stick_wait')), ('8', None))
+        source = (SBIN / 'thinclient-stick').read_text(encoding='utf-8')
+        self.assertIn("    if not desktop() and boot_case() != 'disk':\n        return 0", source,
+                      'short_a and short_b for GRUB\'s "Thin client (v1.N)" on the PC\'s own disk too')
 
 
 class BootMenuSetting(unittest.TestCase):

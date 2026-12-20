@@ -322,8 +322,8 @@ def good():
     try:
         if desktop():
             menu()
-        elif boot_case() == 'stick':
-            stick_wait_state()   # P312: GRUB's stick line carries the admin's wait (sd_sync below writes systemd-boot's)
+        else:
+            stick_wait_state(boot_case())   # P312: GRUB's waits (sd_sync below writes systemd-boot's)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:   # never stops the good mark
         print(f'boot menu settings not written: {exc}', file=sys.stderr)
     try:
@@ -1008,20 +1008,26 @@ def others_found():
         return False
 
 
-def stick_wait_state():
-    """P312: a stick's grubenv holds stick_wait only when the admin's boot_menu.stick_seconds is not the default (3), so
-    a stick at the default keeps its grubenv as before."""
-    seconds = menu_settings()['stick_seconds']
+def stick_wait_state(case='stick'):
+    """P312: GRUB's waits in a stick's grubenv (stick-grub.cfg). A stick: stick_wait only when the admin's
+    boot_menu.stick_seconds is not the default (3), so a stick at the default keeps its grubenv as before. The stick's
+    layout on the PC's own disk (an old BIOS PC): menu_wait, the admin's boot_menu.seconds, the wait of its list."""
+    settings = menu_settings()
     with mounted(state_label()) as folder:
         state = read_state(state_path(folder))
         new = dict(state)
-        if seconds == MENU_DEFAULTS['stick_seconds']:
+        if case == 'disk':
             new.pop(STICK_WAIT, None)
+            new['menu_wait'] = str(settings['seconds'])
         else:
-            new[STICK_WAIT] = str(seconds)
+            new.pop('menu_wait', None)
+            if settings['stick_seconds'] == MENU_DEFAULTS['stick_seconds']:
+                new.pop(STICK_WAIT, None)
+            else:
+                new[STICK_WAIT] = str(settings['stick_seconds'])
         if new != state:
             write_state(state_path(folder), new)
-            print(f'start screen on a stick: {seconds} s')
+            print(f"start waits written: {new.get('menu_wait') or new.get(STICK_WAIT) or 'the defaults'}")
 
 
 def menu_state(wanted):
@@ -1039,8 +1045,7 @@ def menu():
     if not my_slot():
         return 0
     if not desktop():
-        if boot_case() == 'stick':   # P312: GRUB's line on an old BIOS PC carries the stick's wait (stick-grub.cfg)
-            stick_wait_state()
+        stick_wait_state(boot_case())   # P312: GRUB's waits on an old BIOS PC (stick-grub.cfg)
         sd_sync()   # P312: systemd-boot's lines (a stick's tc_keywait=; the PC's own disk's wait and default)
         return 0
     wanted = dict(menu_settings())
@@ -2703,8 +2708,9 @@ SHORT_KEYS = {'A': 'short_a', 'B': 'short_b'}   # a desktop's grubenv: desktop-g
 def short_note():
     """P296 follow-up (owner, 20 December 2026): a desktop that GRUB starts shows "Thin client (v1.11)" on the start
     screen shown for a wait (desktop-grub.cfg reads short_a and short_b from grubenv). Written at each good start,
-    only when it changes; a stick's GRUB shows no such screen."""
-    if not desktop():
+    only when it changes. P312: also the stick's layout on the PC's own disk, whose GRUB list (an old BIOS PC) reads
+    "Thin client (v1.13)"; a stick's GRUB shows no screen."""
+    if not desktop() and boot_case() != 'disk':
         return 0
     table = tcshort.load()
     want = {key: slot_short(slot, table) for slot, key in SHORT_KEYS.items()}

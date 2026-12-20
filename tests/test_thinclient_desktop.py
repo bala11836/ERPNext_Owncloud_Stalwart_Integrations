@@ -64,7 +64,7 @@ class Bundle(unittest.TestCase):
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)
         self.assertNotIn('menuentry "Thin client', cfg)
         stick_cfg = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
-        self.assertIn('submenu "$tctitle" --hotkey " " {', stick_cfg)
+        self.assertIn('set tctitle="Thin client ($tcshort)"', stick_cfg, 'P312: the PC\'s own disk\'s list')
         desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
         self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')

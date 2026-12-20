@@ -1488,8 +1488,9 @@ QR code on the page ("A new PC" in the workflow above, and "The code proves the 
 **Workflow**
 
 - **A new PC (or one that was reset):** after the start screen (and, without a cable, the Wi-Fi page) it shows **"Set
-  up this Universal Client"** with one field, **Company server address** (the company's private-network server, such
-  as `vpn.example.com`). The person types it and presses "Set up". The PC then shows **"This PC needs your company
+  up this Universal Client"** with one field, **Company server address** (the company's private-network server). The
+  empty field shows the organization's own address greyed when the PC knows it, else nothing (section 18.11; before,
+  the sample `vpn.example.com`). The person types it and presses "Set up". The PC then shows **"This PC needs your company
   administrator's approval"**, the address typed and **one approval code**. The company's administrator approves that
   code (page "Thin clients waiting", or `approve-thinclient.sh` on the control server; SOP "Approving a thin client").
   The PC joins, keeps its company, gets its settings and logo, and the Desk opens.
@@ -3258,5 +3259,39 @@ in one". The lines below were agreed before and saved for the next build; this u
   copy of the list); `linux/install-thinclient.sh` (copies `short-version`). Tests `tests/test_thinclient_menu.py`
   (`ShortNumbers`, `UpdateThisStick`), `tests/test_thinclient_sdboot.py`. The Windows installer copies the bundle's
   `live\*`, `short-version` with it.
+
+### 18.11 Round findings on image 20261220-ff8daed (v1.13)
+
+Owner, 20 December 2026: "go, 1 & 3 as proposed, v1.13. 2 is acceptable."
+
+- **When one restart is enough after "Update the installed thin client from this stick"** (finding 1; the agreed
+  text stays). The menu already picks the done text by how the installed thin client takes the new version
+  (`update_way`, `do_update`); no change:
+  - **staged** (the installed version had a good start with the staged step, `staged_ok=1`): the person's one restart
+    starts the installed version, which seals its vault for the new one and restarts into it by itself. Text:
+    "Done. The new version starts at the next restart. Press Enter to restart."
+  - **trial** (an older version GRUB starts): the new version is the next start's trial. Same text.
+  - **sealed** (an older version systemd-boot starts, without the staged step): the next start is the version the PC
+    had, once (`LoaderEntryOneShot`), so its good mark seals the vault for the new line; nothing restarts it by
+    itself, so the new version starts at the restart after. Text: "Done. The new version starts after the PC has
+    restarted twice. Press Enter to restart." A vault that does not open for the new line gives way to the version
+    before (section 18.6), so one restart is never enough here.
+  - The test case `update-old` saw the new version at the first start because its disk was an older install that had
+    never started (no vault, no firmware entry): the restart after "Done" went to the stick, whose systemd-boot took
+    the one-time start, and the new version made the vault at its first start. A PC in use has started, so this does
+    not happen there. The case `update` (an older install with a good start) shows the staged path: "first start
+    20261219-635a278, then 20261220-ff8daed", after one restart.
+- **The first-start page's sample address** (finding 3): the field **Company server address** showed the sample
+  `vpn.example.com`. Now its greyed hint (placeholder) is the organization's own address when the PC knows it: from
+  the signed settings it kept (thinclient-settings' last good copy on TC_DATA, `tailnet.login_server`), else the
+  image's own private-network settings (`/etc/thinclient/tailnet.json`, from the profile). Otherwise the field is
+  empty. A Universal Client image carries no organization, so a new PC shows an empty field. The hint is only shown,
+  never used: the person types or confirms the address and the approval decides. The address typed before (or named
+  by the earlier system) still fills the field itself, as before. After a reset the kept settings are gone, so no
+  hint.
+- **Code:** `rootfs/usr/local/sbin/thinclient-enrol` (`known_address`, `page_status`'s `address`, `page_html`,
+  `PAGE`'s `placeholder=""`); `rootfs/usr/local/sbin/thinclient-menu` (`update_way`, `do_update`, unchanged). Tests
+  `tests/test_thinclient_enrol.py` (`Device`: `test_the_field_shows_the_organizations_address_or_nothing`),
+  `tests/test_thinclient_menu.py` (`UpdateFromTheStick`: `test_the_done_text_follows_the_way`).
 
 Written with AI assistance (Claude Code).

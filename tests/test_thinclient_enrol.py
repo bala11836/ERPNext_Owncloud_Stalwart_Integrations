@@ -283,6 +283,37 @@ class Device(unittest.TestCase):
         self.assertIn('JSON.stringify({server})', page)
         self.assertFalse(hasattr(self.svc, 'scan'))
 
+    def test_the_field_shows_the_organizations_address_or_nothing(self):
+        # Round finding on 20261220-ff8daed (owner, 20 December 2026: "go, 1 & 3 as proposed"): no sample address
+        self.assertNotIn('vpn.example.com', self.svc.PAGE)
+        self.assertIn('placeholder=""', self.svc.PAGE)
+        data = os.path.join(self.tmp, 'data')
+        self.assertEqual(self.svc.known_address(), '', 'a new Universal Client knows no address: an empty field')
+        self.assertEqual(self.svc.page_html({'waiting': '', 'address': ''}), self.svc.PAGE)
+        # the image's own private-network settings (the profile)
+        with open(os.path.join(self.root, 'tailnet.json'), 'w') as handle:
+            json.dump({'login_server': 'https://hs.example.org:8443', 'hostname_prefix': 'thinclient'}, handle)
+        self.assertEqual(self.svc.known_address(), 'hs.example.org:8443')
+        # the signed settings this PC kept come first (read only when TC_DATA is mounted)
+        os.makedirs(os.path.join(data, 'settings'))
+        with open(os.path.join(data, 'settings', 'settings.json'), 'w') as handle:
+            json.dump({'serial': 3, 'tailnet': {'login_server': 'https://VPN.Example.net/'}}, handle)
+        self.assertEqual(self.svc.known_address(), 'hs.example.org:8443', 'TC_DATA not mounted: not read')
+        with mock.patch.object(self.svc, 'mounted', lambda folder: folder in (self.vault, data)):
+            self.assertEqual(self.svc.known_address(), 'vpn.example.net')
+            self.assertEqual(self.svc.page_status()['address'], 'vpn.example.net')
+        page = self.svc.page_html({'waiting': '', 'address': 'vpn.example.net'})
+        self.assertIn('<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.net">', page)
+        self.assertEqual(page.count('placeholder='), 1)
+        waiting = self.svc.page_html({'waiting': 'vpn.example.net', 'address': 'vpn.example.net'})
+        self.assertIn('placeholder="vpn.example.net"', waiting)
+        self.assertIn('<form id=f hidden>', waiting)
+        # an address that is not plain is never shown
+        with open(os.path.join(self.root, 'tailnet.json'), 'w') as handle:
+            json.dump({'login_server': 'https://x.example.org/"><script>'}, handle)
+        self.assertEqual(self.svc.known_address(), '')
+        self.assertIn('placeholder="&quot;&gt;"', self.svc.page_html({'address': '">'}))
+
     def test_a_known_address_shows_only_the_asking_line_and_another_address(self):
         # P235 follow-up (owner, 17 December 2026: "yes add it to next update")
         sentence = "Type your company's server address, as your administrator gave it."

@@ -584,6 +584,28 @@ class UpdateFromTheStick(unittest.TestCase):
             self.assertEqual(self.mod.do_update(found(installed=SETUP), 'h'), 0)
         self.assertEqual(shown, [self.mod.UPDATING, self.mod.UPDATED_TWICE], 'an older install: two restarts')
 
+    def test_the_done_text_follows_the_way(self):
+        # Round finding on 20261220-ff8daed (owner, 20 December 2026: "go, 1 & 3 as proposed"): one restart is enough
+        # where the installed version restarts into the new one by itself (staged) or tries it at the next start
+        # (trial); two where its next start is the version it has, once (sealed). The agreed texts stay.
+        for state, way, text in (({'staged_ok': '1', 'sdboot': 'on'}, 'staged', self.mod.UPDATED),
+                                 ({'sdboot': 'on'}, 'sealed', self.mod.UPDATED_TWICE),
+                                 ({'sdboot': ''}, 'trial', self.mod.UPDATED),
+                                 ({'sdboot': 'unsupported'}, 'trial', self.mod.UPDATED)):
+            self.assertEqual(self.mod.update_way(state), way, state)
+            shown = []
+
+            def written(facts, state=state):
+                facts['way'] = self.mod.update_way(state)
+                return True
+            with mock.patch.object(self.mod, 'show', lambda h, t: shown.append(t)), \
+                    mock.patch.object(self.mod, 'wait_enter', lambda h, t: shown.append(t)), \
+                    mock.patch.object(self.mod, 'update_installed', written), \
+                    mock.patch.object(self.mod, 'efibootmgr', return_value=LISTING), \
+                    mock.patch.object(self.mod.subprocess, 'run'):
+                self.assertEqual(self.mod.do_update(found(installed=SETUP, state=state), 'h'), 0)
+            self.assertEqual(shown, [self.mod.UPDATING, text], way)
+
 
 class TheStagedVersion(unittest.TestCase):
     """thinclient-stick staged: the installed thin client's next start takes the version written from a stick."""

@@ -99,6 +99,9 @@ def offset(raw):
     if distance < 1 or not 0 <= bearing < 360 or by not in DIRECTION_BY:
         raise RuleError('A corner needs a distance of at least 1 m, a direction from 0 to below 360 degrees, and '
                         'where the direction came from (compass or hand).', 'offset_invalid')
+    # #430 (the owner's agent): a direction picked by hand is one of the phone's eight (north, north-east, ...).
+    if by == 'hand' and bearing % 45:
+        raise RuleError('A direction picked by hand is one of the eight directions.', 'offset_invalid')
     return distance, bearing, by
 
 
@@ -113,11 +116,32 @@ def too_far(typed, maximum_m, hand_maximum_m):
     return None
 
 
+CORNER_APART_M = 5.0  # #430: corners stood on count only this far from each other (the app's own tap rule)
+
+
+def metres(a, b):
+    """Metres between two (latitude, longitude) points, the great circle on the mean earth."""
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 2 * EARTH_M * math.asin(math.sqrt(min(1.0, max(0.0, h))))
+
+
+def stood_corners(points):
+    """#430: the corners stood on that count, in walking order: `points` are (latitude, longitude, typed); a stood
+    corner counts only when it is at least CORNER_APART_M from every one counted before it, so standing on one spot
+    again and again (typing corners from it) counts once."""
+    counted = []
+    for latitude, longitude, typed in points:
+        if not typed and all(metres((latitude, longitude), c) >= CORNER_APART_M for c in counted):
+            counted.append((latitude, longitude))
+    return len(counted)
+
+
 def too_few_stood(points, least):
     """P302 (owner's agent and us, #430, 20 December 2026): why a corner walk may not finish yet, or None. `points`
-    tell whether each corner was typed; fewer than `least` corners stood on are refused, so typed corners always hang
-    on corners someone stood on."""
-    if sum(1 for typed in points if not typed) < least:
+    are (latitude, longitude, typed); fewer than `least` corners stood on ([stood_corners]) are refused, so typed
+    corners always hang on corners someone stood on."""
+    if stood_corners(points) < least:
         return f'Stand on at least {least} corners. Type a corner only when you cannot reach it.'
     return None
 

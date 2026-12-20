@@ -716,7 +716,7 @@ class WalkScreenTest {
         tapTargets("typing a corner")
         fixes += fix(5)
         tap("Record this corner")
-        shown("Corner 3 recorded: 12.5 m to the south-west of where you stood, within 5 m.")
+        shown("Corner 3 recorded: about 12.5 m to the south-west of where you stood. Your place was known within 5 m.")
         shown("All points are sent.")
         val rows = sentRows()
         assertEquals(3, rows.size)
@@ -902,5 +902,31 @@ class WalkScreenTest {
         tap("Save with your fingerprint")
         shown(BoundaryWalk.CLOSED)
         assertEquals(2, signedDocs.size)
+    }
+
+    @Test
+    fun standingOnOneSpotAgainAndAgainCountsOnceAsOnTheServer() {
+        // #430: tap at A, type, tap at A, type, tap at A is one corner stood on, not three.
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += fix(0)
+        tap("This is a corner")
+        shown("Corner 1 recorded")
+        for (n in listOf(2, 4)) {
+            tap("This corner cannot be reached")
+            type("Distance to the corner, in metres", "12")
+            tap("East")
+            fixes += fix(0)
+            tap("Record this corner")
+            shown("Corner $n recorded")
+            fixes += fix(0)
+            tap("This is a corner")
+            shown("Corner ${n + 1} recorded")
+        }
+        shown("Corners: 5")
+        shown(BoundaryWalk.stoodTooFew(3))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
     }
 }

@@ -109,7 +109,7 @@ object BoundaryWalk {
      * 15 Dec 2026: #383 (HR's writes) on that main `ca1b57b0b8a3`: seq and zones.
      * 17 Dec 2026: P299 (alert retries) on the owner's main 462bbf62 `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "f1749608107b")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "2d87382645f9")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -118,7 +118,7 @@ object BoundaryWalk {
      * P302: the contracts whose `start` takes `way=corners` and whose `add_points` keeps a typed corner. Only these: an
      * older server drops both silently, and would save the spots stood on as the corners.
      */
-    val CORNER_CONTRACTS = setOf("f1749608107b")
+    val CORNER_CONTRACTS = setOf("2d87382645f9")
 
     /** W27: the longest typed distance (m) when the corner way is offered here; null: only the walk. */
     fun cornerWay(contract: String?, settings: AppSettings): CornerLimits? =
@@ -230,7 +230,8 @@ object BoundaryWalk {
         "signature_mismatch" -> "The signed points differ from the ones the company system kept. Cancel this walk and walk again."
         "signature_unavailable" -> "This phone's key is not set up on the company system for signing walks. Ask the admin."
         // W31 (P302): the corner way's codes.
-        "corner_points_off", "way_invalid" -> CORNERS_OFF
+        "corner_points_off" -> CORNERS_OFF
+        "way_invalid" -> WAY_INVALID
         // P215 (S8): the zone walk's codes, in the same words as the zones screen.
         else -> Zones.refusal(code) ?: REFUSED
     }
@@ -510,8 +511,18 @@ object BoundaryWalk {
     /** W34: why a corner walk may not finish yet (typed corners do not count). */
     fun stoodTooFew(least: Int) = "Stand on at least $least corners. Type a corner only when you cannot reach it."
 
-    /** W34: enough corners stood on (not typed) for the admin's fewest. */
-    fun enoughStood(points: List<Point>, least: Int) = points.count { !it.typed } >= least
+    /**
+     * W34 (#430, as the server counts): the corners stood on that count, in walking order; one counts only when it is at
+     * least [MIN_STEP_M] from every one counted before it, so standing on one spot again and again counts once.
+     */
+    fun stoodCorners(points: List<Point>): Int {
+        val counted = mutableListOf<Point>()
+        for (p in points) if (!p.typed && counted.all { metres(it, p) >= MIN_STEP_M }) counted += p
+        return counted.size
+    }
+
+    /** W34: enough corners stood on (not typed, [stoodCorners]) for the admin's fewest. */
+    fun enoughStood(points: List<Point>, least: Int) = stoodCorners(points) >= least
 
     const val WAY_MISMATCH = "This walk was started along the edge, so a corner typed from a distance cannot be added. Cancel this walk and start again with \"Tap the corners\"."
 
@@ -525,6 +536,9 @@ object BoundaryWalk {
             else -> null
         }
     }
+
+    /** W31 (#430): the server could not read the way of recording. */
+    const val WAY_INVALID = "This walk could not be read. Start it again."
 
     const val CORNERS_OFF = "The admin has switched off tapping the corners. Walk along the edge instead."
     const val CORNERS_WHAT = "Or stand at each corner and tap \"This is a corner\". Only those taps become points."
@@ -594,6 +608,7 @@ object BoundaryWalk {
         val within = "within ${kotlin.math.ceil(point.accuracyM).toInt()} m."
         val offset = point.offsetM ?: return "Corner $number recorded, $within"
         val metres = BigDecimal(offset.toString()).stripTrailingZeros().toPlainString()
-        return "Corner $number recorded: $metres m to the ${direction(point.bearing ?: 0.0)} of where you stood, $within"
+        // #430: a typed corner is only as good as the typed distance and direction: "about".
+        return "Corner $number recorded: about $metres m to the ${direction(point.bearing ?: 0.0)} of where you stood. Your place was known $within"
     }
 }

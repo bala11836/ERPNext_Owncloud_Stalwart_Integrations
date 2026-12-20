@@ -267,7 +267,7 @@ def start(site, token=None, zone=None, way=None):
     try:
         way = WAYS.get(str(way or 'walk').strip().lower())
         if not way:
-            raise RuleError('The way of recording is `walk` or `corners`.', 'way_invalid')
+            raise RuleError('This walk could not be read. Start it again.', 'way_invalid')
         # The site's row is locked first: two starts for one site (or one invitation) never both open a recording.
         if not frappe.db.get_value('Field Site', site, 'name', for_update=True):
             raise RuleError('Unknown site.', 'site_unknown')
@@ -477,7 +477,7 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
         # verified, and the walk stays open to tap more corners.
         if doc.get('way') == 'Corners':
             least = min_stood()
-            why = site_boundary.too_few_stood([_typed(p) for p in doc.points], least)
+            why = site_boundary.too_few_stood([(p.latitude, p.longitude, _typed(p)) for p in doc.points], least)
             if why:
                 return refuse(RuleError(why, 'too_few_stood'), least=least)
         if not signed or not signature:

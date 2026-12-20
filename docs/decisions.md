@@ -160,7 +160,10 @@ discussion that led to a decision is not repeated here.
   to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too;
   `boundary_corner_min_stood` 3 (3 to 20): a corner walk needs at least that many corners stood on, typed ones do
   not count, fewer are refused at finish (`too_few_stood`), so typed corners always hang on corners someone stood on
-  (the owner's agent's proposal, agreed on #430, 20 December 2026).
+  (the owner's agent's proposal, agreed on #430, 20 December 2026); a corner stood on counts only 5 m or more from
+  every one counted before it, so standing on one spot again and again counts once (the owner's agent, #430). A
+  direction picked by hand is one of the eight directions; any other is `offset_invalid`.
+- **Switching corner points off:** switching off stops new corner walks; one already open may finish.
 - **A refused typed corner (the same review):** the server names the corners that cannot be read or are too long
   (`bad`, their walking-order numbers); the app takes only those off the phone and asks for each again in its place;
   the rest of the walk is kept.

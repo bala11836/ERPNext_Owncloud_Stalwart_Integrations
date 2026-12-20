@@ -102,19 +102,45 @@ class Corners(unittest.TestCase):
                          (12.35, 359.9, 'compass'))
         self.assertEqual(site_boundary.offset({'offset_m': 0.996, 'offset_bearing': 0, 'offset_by': 'hand'}), (1.0, 0.0, 'hand'),
                          'checked as kept: 0.996 is kept as 1.0')
-        for raw in ({'offset_m': 10}, {'offset_bearing': 10, 'offset_by': 'hand'}, {'offset_m': 10, 'offset_bearing': 1},
-                    {'offset_m': 0, 'offset_bearing': 10, 'offset_by': 'hand'},
-                    {'offset_m': 0.99, 'offset_bearing': 10, 'offset_by': 'hand'},
-                    {'offset_m': 10, 'offset_bearing': 359.96, 'offset_by': 'hand'},
-                    {'offset_m': -5, 'offset_bearing': 10, 'offset_by': 'hand'},
-                    {'offset_m': 10, 'offset_bearing': 360, 'offset_by': 'hand'},
-                    {'offset_m': 10, 'offset_bearing': -1, 'offset_by': 'hand'},
+        for raw in ({'offset_m': 10}, {'offset_bearing': 10, 'offset_by': 'compass'}, {'offset_m': 10, 'offset_bearing': 1},
+                    {'offset_m': 0, 'offset_bearing': 10, 'offset_by': 'compass'},
+                    {'offset_m': 0.99, 'offset_bearing': 10, 'offset_by': 'compass'},
+                    {'offset_m': 10, 'offset_bearing': 359.96, 'offset_by': 'compass'},
+                    {'offset_m': -5, 'offset_bearing': 10, 'offset_by': 'compass'},
+                    {'offset_m': 10, 'offset_bearing': 360, 'offset_by': 'compass'},
+                    {'offset_m': 10, 'offset_bearing': -1, 'offset_by': 'compass'},
                     {'offset_m': 10, 'offset_bearing': 1, 'offset_by': 'map'},
-                    {'offset_m': 'x', 'offset_bearing': 1, 'offset_by': 'hand'},
-                    {'offset_m': float('nan'), 'offset_bearing': 1, 'offset_by': 'hand'}):
+                    {'offset_m': 'x', 'offset_bearing': 1, 'offset_by': 'compass'},
+                    {'offset_m': float('nan'), 'offset_bearing': 1, 'offset_by': 'compass'}):
             with self.subTest(raw=raw), self.assertRaises(RuleError) as caught:
                 site_boundary.offset(raw)
             self.assertEqual(caught.exception.code, 'offset_invalid')
+
+    def test_a_direction_picked_by_hand_is_one_of_the_eight(self):
+        # #430 (the owner's agent): the phone offers north, north-east, ... west, north-west and nothing between.
+        for bearing in (0, 45, 90, 135, 180, 225, 270, 315):
+            self.assertEqual(site_boundary.offset({'offset_m': 10, 'offset_bearing': bearing, 'offset_by': 'hand'}),
+                             (10.0, float(bearing), 'hand'))
+        for bearing in (10, 44.9, 46, 359.9):
+            with self.subTest(bearing=bearing), self.assertRaises(RuleError) as caught:
+                site_boundary.offset({'offset_m': 10, 'offset_bearing': bearing, 'offset_by': 'hand'})
+            self.assertEqual(caught.exception.code, 'offset_invalid')
+        self.assertEqual(site_boundary.offset({'offset_m': 10, 'offset_bearing': 10, 'offset_by': 'compass'})[1], 10.0,
+                         'any direction from the compass')
+
+    def test_corners_stood_on_count_only_5_m_apart(self):
+        a, b, c = (17.4, 78.4), (17.4, 78.401), (17.401, 78.401)
+        # Tap at A, type, tap at A, type, tap at A: one corner stood on, not three.
+        same = [a + (None,), a + ((20.0, 0.0, 'compass'),), a + (None,), a + ((20.0, 90.0, 'compass'),), a + (None,)]
+        self.assertEqual(site_boundary.stood_corners(same), 1)
+        self.assertIsNotNone(site_boundary.too_few_stood(same, 3))
+        apart = [a + (None,), b + (None,), c + (None,)]
+        self.assertEqual(site_boundary.stood_corners(apart), 3)
+        self.assertIsNone(site_boundary.too_few_stood(apart, 3))
+        near = site_boundary.corner(*a, 4.9, 90)
+        self.assertEqual(site_boundary.stood_corners([a + (None,), near + (None,), b + (None,)]), 2, '4.9 m apart: once')
+        far = site_boundary.corner(*a, 5.1, 90)
+        self.assertEqual(site_boundary.stood_corners([a + (None,), far + (None,), b + (None,)]), 3)
 
     def test_the_limits_and_the_tighter_one_for_a_direction_picked_by_hand(self):
         self.assertIsNone(site_boundary.too_far((50.0, 0.0, 'compass'), 50, 15))

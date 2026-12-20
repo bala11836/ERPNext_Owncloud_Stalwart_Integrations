@@ -400,7 +400,7 @@ class BoundaryWalkTest {
         val limits = BoundaryWalk.DEFAULT_LIMITS
         val kept = (BoundaryWalk.tapCorner(12.9716, 77.5946, 6.0, false, "t1", p1, limits, offsetM = 12.5, bearing = 225.0, by = BoundaryWalk.HAND) as BoundaryWalk.Heard.Kept).point
         assertEquals(BoundaryWalk.Point(12.9716, 77.5946, 6.0, "t1", 12.5, 225.0, "hand"), kept)
-        assertEquals("Corner 4 recorded: 12.5 m to the south-west of where you stood, within 6 m.", BoundaryWalk.cornerKept(4, kept))
+        assertEquals("Corner 4 recorded: about 12.5 m to the south-west of where you stood. Your place was known within 6 m.", BoundaryWalk.cornerKept(4, kept))
         assertEquals(
             "[{\"latitude\":12.9716,\"longitude\":77.5946,\"accuracy_m\":6,\"offset_m\":12.5,\"offset_bearing\":225,\"offset_by\":\"hand\",\"device_captured_at\":\"t1\"}]",
             BoundaryWalk.addArgs("FSBS-1", listOf(kept), 1, seq = true)["points"],
@@ -440,7 +440,8 @@ class BoundaryWalkTest {
     fun w31TheCornerRefusals() {
         assertEquals(BoundaryWalk.CORNERS_OFF, BoundaryWalk.sentence("corner_points_off"))
         assertEquals(Next.Stop(BoundaryWalk.CORNERS_OFF), BoundaryWalk.afterStart(refused("corner_points_off"), true, 0, null))
-        assertEquals(Next.Stop(BoundaryWalk.CORNERS_OFF), BoundaryWalk.afterStart(refused("way_invalid"), true, 0, null))
+        assertEquals(Next.Stop(BoundaryWalk.WAY_INVALID), BoundaryWalk.afterStart(refused("way_invalid"), true, 0, null))
+        assertEquals(BoundaryWalk.WAY_INVALID, BoundaryWalk.sentence("way_invalid"))
     }
 
     @Test
@@ -473,9 +474,14 @@ class BoundaryWalkTest {
     fun w34TypedCornersDoNotCountTowardsTheFewestStoodOn() {
         val stood = BoundaryWalk.Point(17.4, 78.4, 5.0, "2026-12-20 09:00:00")
         val typed = stood.copy(offsetM = 10.0, bearing = 90.0, by = "compass")
-        assertEquals(false, BoundaryWalk.enoughStood(listOf(stood, stood, typed, typed), 3))
-        assertEquals(true, BoundaryWalk.enoughStood(listOf(stood, stood, stood, typed), 3))
+        val east = { m: Double -> stood.copy(longitude = stood.longitude + m / (111_195.0 * kotlin.math.cos(Math.toRadians(stood.latitude)))) }
+        assertEquals(false, BoundaryWalk.enoughStood(listOf(stood, east(20.0), typed, typed), 3))
+        assertEquals(true, BoundaryWalk.enoughStood(listOf(stood, east(20.0), east(40.0), typed), 3))
         assertEquals(false, BoundaryWalk.enoughStood(listOf(typed, typed, typed, typed), 3))
+        // #430: tap at A, type, tap at A, type, tap at A counts once, as on the server; 5 m apart counts.
+        assertEquals(1, BoundaryWalk.stoodCorners(listOf(stood, typed, stood, typed, stood)))
+        assertEquals(2, BoundaryWalk.stoodCorners(listOf(stood, east(4.9), east(10.0))))
+        assertEquals(3, BoundaryWalk.stoodCorners(listOf(stood, east(5.1), east(10.2))))
         assertEquals("Stand on at least 4 corners. Type a corner only when you cannot reach it.", BoundaryWalk.stoodTooFew(4))
         assertEquals(Next.MoreCorners("FSBS-1", 5), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
         assertEquals(4, BoundaryWalk.cornerWay(BoundaryWalk.CORNER_CONTRACTS.first(), AppSettings.parse(mapOf("boundary_corner_min_stood" to 4)).settings)?.minStood)

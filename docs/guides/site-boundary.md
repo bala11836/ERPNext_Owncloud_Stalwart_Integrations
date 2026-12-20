@@ -71,7 +71,10 @@
   site from before P215: `refuse`; a new site: `review`), `zone_max_distance_km` 30 (1–200). The phone app's settings
   (Phone App Settings, the admin; P302): `boundary_corner_points` yes (yes or no), `boundary_corner_offset_max_m` 50
   (5–100), `boundary_corner_offset_manual_max_m` 15 (5–30), `boundary_corner_min_stood` 3 (3–20: the fewest corners stood on in a
-  corner walk; typed corners do not count; fewer are refused at finish, `too_few_stood`).
+  corner walk; typed corners do not count, and a corner stood on counts only 5 m or more from every one counted
+  before it, so standing on one spot again and again counts once; fewer are refused at finish, `too_few_stood`).
+  Switching off stops new corner walks; one already open may finish. A direction picked by hand is one of the eight
+  (north, north-east, ... north-west); any other is `offset_invalid`.
 - Corner points (P302): `start` takes `way` (`walk` or `corners`; the session's `way`); `add_points` takes
   `offset_m`, `offset_bearing` and `offset_by` on a point of a `corners` recording (a refusal names the corners in
   `bad`); the point table (Field Site Boundary Point)

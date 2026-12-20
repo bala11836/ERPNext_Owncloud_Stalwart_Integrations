@@ -612,6 +612,19 @@ class Walk(unittest.TestCase):
         self.assertEqual(answer['code'], 'too_few_stood', 'checked before the signature (not signature_needed)')
         self.assertEqual(Walk.sessions[session].status, 'Open')
 
+    def test_standing_on_one_spot_again_and_again_counts_once(self):
+        # #430 (the owner's agent): tap at A, type, tap at A, type, tap at A does not reach 3.
+        self.corners_on()
+        session = self.s.start('SITE-1', way='corners')['session']
+        a = (17.4, 78.4)
+        points = [dict(latitude=a[0], longitude=a[1], accuracy_m=5.0, device_captured_at=f'2026-12-10T09:0{i}:00Z')
+                  for i in range(5)]
+        points[1].update(offset_m=40, offset_bearing=90, offset_by='compass')
+        points[3].update(offset_m=40, offset_bearing=0, offset_by='compass')
+        self.add(session, points, seq=1)
+        answer = self.s.close(session, None, None)
+        self.assertEqual((answer['code'], answer['least']), ('too_few_stood', 3))
+
     def test_exactly_the_fewest_corners_stood_on_finishes(self):
         self.assertTrue(self.corner_walk(typed=[1])[1]['ok'])  # 3 stood on, 3 needed
 

@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'f1749608107b'  # renewed 20 December 2026: P302, corner points in the edge walk with the fewest corners stood on, on the owner's main 6621fdd9.
+FINGERPRINT = '2d87382645f9'  # renewed 20 December 2026: P302, corner points in the edge walk after the owner's agent's #430 review, on the owner's main 6621fdd9.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

@@ -316,6 +316,61 @@ theirs; the rest was the agent's proposal, accepted with it.
   "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
   Code.
 
+### A fresh site's first faces: the project manager confirms without a face of their own; HR's list of new registrations (P290, 17 December 2026)
+
+- **Decided (owner, 17 December 2026, about 12:15 IST on #225, decision (a): "go with your recommendation").** P156
+  stays: every first face registration waits for the project manager's confirmation, as a second pair of eyes on
+  every new face. The risk it is for is a stand-in whose face is in no record (someone who is not an employee,
+  registered under a worker's name); no machine check can flag that, only someone who knows the person.
+- **The deadlock it fixes:** checking in needs a confirmed face (P172), and "check in first" refused every approve,
+  so on a new site a project manager without a confirmed face could confirm nobody, their own first face included.
+  `face_registration_decide` on a **first** registration (Confirm and Reject) now leaves out only "check in first"
+  while the person deciding has an active employee record and **no confirmed face of their own**
+  (`face_service.check_in_needed`, `presence.guard(..., check_in=False)`). Everything else stays: only the worker's
+  site's project manager, the key phone, the fingerprint signature, the key not suspended, not away today. Once their
+  own face is confirmed, "check in first" applies again; every other kind of registration and every other approval
+  keeps it, and the exempt pass is not remembered for the rest of the request. A person without an active employee
+  record gets no exemption (HR links the record first).
+- **No exemption where cheating could hide (Opus review of P290, 17 December 2026; the MD's aim: the app prevents
+  manual cheating):** a first registration that looked like another employee's face and was registered anyway with a
+  reason (P125, `look_alike_of` on its consent) keeps "check in first"; so does a decider whose own face was deleted
+  as a wrong face (`wrong_face`) or a registration of whose own face, of any kind and on any of their Employee
+  records (a rehire), was rejected; every rejection is marked on its consent. Only the person who may decide the
+  registration is ever exempt, so the answer tells nobody else what waits. HR's list shows each row's site by name
+  (`site_label`) and the closest score to four places.
+- **HR's list (owner, 17 December 2026, 12:18 IST: "please include it"):** every first registration, newest first,
+  for HR Manager and HR User only (`face_registrations_list`, paged): who, when, registered by whom, the new face's
+  closest score against any other person's confirmed face (the number only, never whose), and the state: waiting,
+  confirmed (by whom, when), rejected, or stopped (it waited and its consent ended). The HR Head sees every site's,
+  an HR Exec their projects' sites. No templates, no photographs. Kept on the registration's Biometric Consent record;
+  first registrations made before this change are not listed.
+- **The project manager is alerted (owner's agent on #225, 17 December 2026):** a waiting first registration rings
+  as an approval (`decide`, `approval`, about `face`, high priority, data only, no name) on the phone of each project
+  manager who may confirm it, never the worker or the person who registered it; it is closed on every phone when it
+  is decided, the hourly reminder counts it, and the hourly check keeps it only while it still waits. On the phone
+  it opens Faces to check.
+- **A site's only project manager (owner, 17 December 2026, on #225, 10:35 UTC):** nobody confirms their own face,
+  so when the worker whose first face waits is the site's only project manager, the HR Head (HR Manager) may confirm
+  or reject it, with the full gate (the day's check-in, the key phone, the signature; never the check-in exemption),
+  and is alerted for it. That one case only: any other worker or kind, or a second project manager on the site, and
+  the HR Head may not (`face_service.hr_head_decides`). A narrow exception to P159's "only the project manager
+  confirms faces"; the guide [field attendance](guides/field-attendance.md) records it. A project manager whose user
+  is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
+  for it; if they registered that face themself, the screen says "Another HR person must register this face again so
+  that you can confirm it."
+- **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
+  (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
+  on that site (the first by name when they serve several).
+- **The alerts follow who may decide (Opus review):** they are run again when the face is registered again, when the
+  worker moves (Field Worker Assignment) or a project manager joins or leaves the site (Field Site), and hourly; a
+  person who no longer may decide loses the alert.
+- **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
+  `registrations_list`, `alert_confirmers`), `notifications/rules.py` and `service.py` (`face`, `state_now`),
+  `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,
+  `tests/test_custom_hr_face_review.py`, `tests/test_presence_gates.py`, `tests/test_face_enrol_once.py`; the app's
+  "New face registrations" in People in HR; SOP [field face enrolment and consent](sop/field-face-enrolment-and-consent.md);
+  guide [device and presence](guides/device-and-presence.md).
+
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
 - **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
@@ -382,6 +437,45 @@ theirs; the rest was the agent's proposal, accepted with it.
   `integrations/mail/stalwart_bootstrap.py`, `tools/upstream_watch.py`, `erpnext_drive_integrations/portal/components.json`;
   register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
   `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
+
+### Site entry and exit times as evidence for a missed check-in (P288, 17 December 2026)
+
+- **Decided (owner, 17 December 2026: "fence crossing is better. go!"; the owner's agent's proposal, clarification and
+  decision on #225, our post of 07:17 and their "agreed").** The owner's words: "this is not tracking ... only record
+  in and out of the fence .. only to support his missed attendance claims".
+- **What is recorded:** only the times the person's key phone entered and left the fence circle of the person's own
+  check-in sites, through the phone's own geofencing. Per event: the person, the site, entered or left, the time and
+  the accuracy. No route, no positions, no points outside the fence, no continuous tracking.
+- **Who and when:** only people who check themselves in, only on the key phone (the send-only token), only inside a
+  shift of that site with a margin (`fence_shift_margin_minutes`, 30 by default, 0 to 180). The phone and the server
+  each apply every rule. Location "Allow all the time" is asked on This phone after a page that says what is noted and
+  why; not given: nothing is noted, and the app says so.
+- **Sending:** sealed in the second safe on the phone, sent by the background sending with the send-only token, one
+  client ID per event (a resend gets the first answer). Not signed with the person's key: nobody is at the phone and
+  every key signature needs a fingerprint; authenticated like the heartbeat (the key phone's sign-in or its send-only
+  token). Kept on the phone only while the token is held.
+- **Server:** the read-only doctype Field Fence Event (System Manager read only); `fence_event` (POST); kept
+  `fence_keep_days` (45 by default, at most 90), then deleted by a daily job. HR or the person's approver on record
+  read a day's times (`fence_day`) only while an attendance request for that day is open; never the person, never as
+  a list.
+- **Missed check-in:** "I was at the site but missed my check-in" (`fence_claim`) makes a draft Attendance Request (On
+  Duty, the reason as its explanation) as the person, through Frappe HR's own path; the approver on record decides
+  on the Desk. Nothing is accepted by itself. When P283 (#391, HR requests) is merged, the claim can move to its path.
+- **Off by default:** the owner-only switch `fence_times` stays no until the owner sets version 6 of the face and
+  attendance agreement. The one plain line for version 6, for the owner and the lawyer: these entry and exit times are
+  recorded only to support a missed-attendance claim, and kept 45 days (the full paragraph is in the agreement's
+  "Proposed for version 6").
+- **Opus review of 17 December 2026 (decided by the coordinator):** the person must also have accepted agreement
+  version 6 or later on the server, for the start answer's plan and for every event (`agreement_needed`), besides the
+  owner's switch; a made-up (mock) location is dropped on the phone and refused on the server (`mock_location`); the
+  kept answers of `fence_event` and `fence_claim` (App Request) carry no time and go with the daily job; `fence_day`
+  opens only for a draft the person made through `fence_claim`. The person seeing their own day's times in the
+  claim's answer stays (their own data); `fence_day` stays refused for them.
+- **Separable:** its own unit (`core/FenceTimes.kt`, the app's `fence` folder, `custom_hr/fence_rules.py` and
+  `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
+- **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
+  SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
+  `custom_hr/API.md` "Site entry and exit times"; contract `272004e00d84` (on the owner's main b3d1db70, after his `d594da4ad1f9`).
 
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
@@ -12269,3 +12363,25 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
+
+- **Decided (owner, 20 December 2026):** "ask them to time each build stage and lets optimize build process. as we're
+  in development stage, we might be building the same app 100 times. here efficiency matters. tell them what i mean and
+  you two work together and optimize build resources". The GitHub part of P312, in `.github/workflows/check.yml`:
+  - a concurrency group per pull request (or branch) that cancels a superseded run; a description edit has its own
+    group, so it never cancels a build;
+  - `native-app` does not run on a description edit (only the `check` job reads the description, for P161);
+  - `native-app` builds only when a file under `mobile-native/` or the workflow itself changed (a pull request against
+    its base, another branch against main); a push to main always builds; when the comparison fails it builds;
+  - Gradle's downloads (`~/.gradle/caches`) kept between runs with `actions/cache`, keyed on the build files and
+    `verification-metadata.xml`, so every library is still checked against its checksum.
+- **Why:** one head of #416 got three full runs within 33 seconds (open, push, edit), each with a cold 20-minute app
+  build; README-only and server-only pushes built the app too.
+- **Kept:** every check of the `check` job on every event; the app's `checkAll` unchanged when it runs; the developer's
+  build once and no silent skips on their machines.
+- **Not changed:** `push` still runs on every branch, because branches without a pull request (test and work
+  branches) rely on those runs; the change check makes their app build run only when an app file changed.
+- **Replaces:** every event building the app from cold.
+- **Where:** guides `docs/guides/operations-build-and-deploy.md` (Checks row) and
+  `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
+  `.github/workflows/check.yml`. AI-assisted by Claude Code.

@@ -88,8 +88,8 @@ $desksMB = 1026
 $desksAskText = 'Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no'   # agreed, 20 December 2026
 $desksNoRoomText = 'Windows (C:) cannot give 1 GB for desks: the thin client runs without desks.'   # agreed, 20 December 2026
 # P305: the thin client's data was encrypted by Windows BitLocker (found when install.cmd runs on a PC with the thin client).
-$lockedText = 'Windows BitLocker has locked the thin client''s data, so the thin client cannot start. This PC now starts Windows.'   # PLACEHOLDER, not agreed (20 December 2026)
-$lockedUpgradeText = 'The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again.'   # PLACEHOLDER, not agreed (20 December 2026)
+$lockedText = 'Windows BitLocker has locked the thin client''s data, so the thin client cannot start. This PC now starts Windows.'   # agreed, 20 December 2026
+$lockedUpgradeText = 'The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again.'   # agreed, 20 December 2026
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path

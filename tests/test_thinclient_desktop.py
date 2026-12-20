@@ -867,6 +867,9 @@ Write-Host '---- end'
         self.assertFalse([c for c in calls if c.startswith('BY-NUMBER')], 'a partition was named by its number')
         log_path = self.pd / 'ThinClient' / 'install-errors.log'
         log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.exists() else ''
+        self.errors_log = log
+        checks_path = self.pd / 'ThinClient' / 'install-checks.txt'   # routine details, such as "not wiped" (20 Dec 2026)
+        log += checks_path.read_text(encoding='utf-8', errors='replace') if checks_path.exists() else ''
         for line in screen:
             self.assertNotIn(':\\', line, 'no file path on the screen')
             self.assertNotIn('TC_DATA', line, "the screen says the thin client's data")
@@ -1305,6 +1308,7 @@ Write-Host '---- end'
         self.assertNotIn('Wiping', '\n'.join(screen))
         self.assertFalse([c for c in calls if c.startswith('cipher')])
         self.assertIn('TC_DATA has BitLocker (FullyEncrypted, protection Unknown, Locked): not wiped, deleted as it is', log)
+        self.assertNotIn('not wiped', self.errors_log, 'a routine detail, not an error (owner, 20 December 2026)')
         self.assertIn('diskpart delete TC', calls)
         self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
         self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)

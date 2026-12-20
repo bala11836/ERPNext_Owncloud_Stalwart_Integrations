@@ -434,7 +434,7 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   - *`install.cmd` on a PC whose TC_DATA Windows encrypted* (follow-up, 20 December 2026; it replaces "an upgrade of an
     encrypted TC_DATA stops with the agreed text", whose words "still starts its previous version" were not true there).
     Found before the choice (`Test-TcEncrypted`: the first sector reads `-FVE-FS-`); the guard runs (Windows first);
-    the texts below are **placeholders, not agreed with the owner**:
+    the texts below are agreed by the owner (20 December 2026: "yes"; see section 18.9):
 
     | Situation | Text shown | What the person can do next |
     |---|---|---|
@@ -3319,6 +3319,11 @@ the placeholders of the same day.
 | Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
 | Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
 | Stick, reset | the reset cannot be done | "The reset could not be done on this PC. Nothing was changed." |
+| Windows installer (P305) | `install.cmd` finds the thin client's data locked by BitLocker | "Windows BitLocker has locked the thin client's data, so the thin client cannot start. This PC now starts Windows." (agreed by the owner, 20 December 2026: "yes") |
+| Windows installer (P305) | Upgrade chosen on locked data | "The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again." (agreed, 20 December 2026) |
+
+Where the uninstaller skips the wipe of the thin client's data ("not wiped, deleted as it is"), the line now goes to
+`install-checks.txt`, not `install-errors.log`: it is a routine detail, not a failure (owner, 20 December 2026: "yes").
 
 ### 18.10 Short version numbers and "Update this stick from the installed thin client" (P296 follow-up)
 

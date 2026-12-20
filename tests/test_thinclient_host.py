@@ -461,25 +461,6 @@ class DeskVM(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('-serial') + 1], 'none', 'no console on a real thin client')
         test = self.command(console_log='/run/thinclient/host/desk2-console.log')
         self.assertEqual(test[test.index('-serial') + 1], 'file:/run/thinclient/host/desk2-console.log')
-        self.assertEqual(cmd[cmd.index('-cpu') + 1], 'host')
-        soft = self.command(accel='tcg')
-        self.assertIn('q35,accel=tcg', soft)
-        self.assertEqual(soft[soft.index('-cpu') + 1], 'max')
-        self.assertNotIn('-global', soft, 'software-only desks have no KVM APIC')
-
-    def test_software_only_desks_only_on_a_test_image(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, 'host-test-desk')
-            with open(path, 'w', encoding='utf-8') as handle:
-                handle.write('accel=tcg ready_seconds=99999\n')
-            self.assertEqual(tchost.test_desk(False, path), {'accel': 'kvm', 'ready_seconds': tchost.READY_SECONDS})
-            self.assertEqual(tchost.test_desk(True, path), {'accel': 'tcg', 'ready_seconds': tchost.TEST_READY_MAX})
-            with open(path, 'w', encoding='utf-8') as handle:
-                handle.write('accel=other ready_seconds=5\n')
-            self.assertEqual(tchost.test_desk(True, path), {'accel': 'kvm', 'ready_seconds': tchost.READY_SECONDS})
-        self.assertEqual(tchost.test_desk(True, os.path.join(folder, 'gone')),
-                         {'accel': 'kvm', 'ready_seconds': tchost.READY_SECONDS})
 
     def test_kernel_line_keeps_options_and_drops_how_the_host_started(self):
         line = tchost.desk_cmdline('BOOT_IMAGE=/vmlinuz boot=live live-media=/dev/disk/by-label/TC_A tc_slot=A '

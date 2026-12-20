@@ -105,6 +105,7 @@ class PC:
         self.biosdbg = None
         self.mark = 0
         self.started = False
+        self.started_at = time.time()
         self.factor = 1.0   # TC_DEADLINE_FACTOR: every deadline stretched on a loaded machine
         self.addon = 'on'   # 'on': the test add-on laid on before every power-on; 'off': taken off (release state)
         self.heads = 1      # monitors the graphics can drive (2: virtio-vga with two outputs, as a desks PC needs)
@@ -130,6 +131,7 @@ class PC:
         self.biosdbg = tclib.Console(self.path('logs', f'{self.name}-{stamp}.bios.log')) if self.fw == 'bios' else None
         self.mark = 0
         self.started = True
+        self.started_at = time.time()
         if self.fw == 'uefi':   # under load OVMF can miss the USB stick ("No bootable option"): reset, twice at most
             for attempt in (1, 2):
                 got = self.console.wait(r'BdsDxe: starting|No bootable option', 60, since=self.mark)
@@ -251,7 +253,15 @@ class PC:
 
     # ---------------------------------------------------------------- console and the test shell
     def wait(self, pattern, deadline, count=1, since=None, fail=r'Kernel panic|end Kernel panic'):
-        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail)
+        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail,
+                                gone=(lambda: not self.alive()) if self.started else None)
+        if isinstance(got, tuple) and got[0] == 'gone':
+            # a harness error ("needs a look"), not the product failing: the virtual PC is not there any more
+            kills = tclib.host_oom_kills(self.started_at - 60)
+            why = (f'the host ran out of memory and killed {", ".join(kills)}' if kills
+                   else 'no out-of-memory kill in the host log')
+            raise RuntimeError(f'{self.name}: the virtual PC stopped by itself (QEMU gone; {why}); last console line: '
+                               f'{got[1][:160]!r}')
         if isinstance(got, tuple):
             raise RuntimeError(f'{self.name}: {got[1].strip()[:200]}')
         return got

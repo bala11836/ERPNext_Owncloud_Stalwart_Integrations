@@ -266,16 +266,16 @@ class Run:
         holder = None
         try:
             self.say(case, f'virtual-PC place {idx}')
-            if need_mb and tclib.mem_available_mb() < need_mb and cfg['TC_MEMORY_HOLD'] == 'auto':
+            if need_mb and tclib.mem_for_pcs_mb() < need_mb and cfg['TC_MEMORY_HOLD'] == 'auto':
                 holder = subprocess.Popen(
                     [sys.executable, os.path.join(HERE, 'tclib.py'), 'memhold', cfg['TC_BUILD_LOCK'],
                      cfg['TC_LOCK_DIR'], cfg['TC_PLACES']], start_new_session=True,
                     stdout=open(os.path.join(self.work, 'memhold.log'), 'a'), stderr=subprocess.STDOUT)
             if need_mb:
                 mem_wait = int(mem_wait or cfg['TC_MEM_WAIT'])
-                got = tclib.wait_for(lambda: tclib.mem_available_mb() >= need_mb, mem_wait, 3)
+                got = tclib.wait_for(lambda: tclib.mem_for_pcs_mb() >= need_mb, mem_wait, 3)
                 if not got:
-                    raise tclib.NotRun(f'memory: {tclib.mem_available_mb()} MB available, {need_mb} MB needed '
+                    raise tclib.NotRun(f'memory: {tclib.mem_for_pcs_mb()} MB available, {need_mb} MB needed '
                                        f'after {mem_wait} s')
             problems = tclib.resource_problems(need_mb, cfg['TC_WORK'], int(cfg['TC_DISK_LIMIT']))
             if problems:
@@ -1457,7 +1457,12 @@ def erase_bios(run, case='erase-bios'):
     run.result(case, PASS if 'TC_A' in labels else FAIL, f"last screen: {last}; disk now: {' '.join(labels)}")
 
 
-GRUBENVS = {'grub-nokey': 'slot=A', 'grub-space': 'slot=A', 'grub-enter': 'slot=A menu_wait=30',
+# grub-space is about the hidden screen (an admin's boot_menu.seconds 0): Space there opens our menu. Since P313 the
+# desktop's default wait is 5 s (build_desktop.sh --menu-seconds), so without menu_wait=0 GRUB showed its 5-second
+# screen, where Space is the "Thin client" line's hotkey and starts the thin client without our menu, as agreed for
+# that screen (desktop-grub.cfg, 20 December 2026); the case failed on 20 December 2026 for that reason. The shown
+# screen is grub-enter's and grub-other's.
+GRUBENVS = {'grub-nokey': 'slot=A', 'grub-space': 'slot=A menu_wait=0', 'grub-enter': 'slot=A menu_wait=30',
             'grub-other': 'slot=A menu_wait=20 menu_default=other'}
 
 
@@ -1490,10 +1495,14 @@ def grub(run, case):
         elif case == 'grub-space':
             p.say(f"Space from the firmware line: {p.press_from_marker('spc', until=marker('menu_opens'))}")
             opened = p.wait(marker('menu_opens'), 240)
+            if not opened:   # the screen as it is, so the shot the result names exists
+                p.shot('menu')
             ok = bool(opened) and p.wait_screen(t['HEAD_DISK'], 120, 'menu') and \
                 p.screen_check('menu', [t['HEAD_DISK'], t['THIN'], 'Windows', t['RESET_HERE'], t['MAKESTICK']],
                                [t['HEAD_STICK'], t['ERASE']], shoot=False)[0]
-            run.result(case, tclib.judge(bool(opened), ok), f'shots/{case}-menu.png')
+            run.result(case, tclib.judge(bool(opened), ok),
+                       f"{'our menu opened' if opened else 'our menu did not open in 240 s'}; "
+                       f"{'screen: all lines as agreed' if ok else 'screen: not as agreed'} (shots/{case}-menu.png)")
         else:   # grub-other: GRUB's highlighted (default) line must be Windows
             hl = ''
             for i in range(1, 30):

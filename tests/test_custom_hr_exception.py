@@ -193,6 +193,8 @@ class Base(unittest.TestCase):
                    'pmhr@x': {'Field Attendance Approver', 'HR Manager'}, 'sup@x': {'Field Supervisor'},
                    'clerk@x': {'Employee'}, 'hrx@x': {'HR User'}}
         self.patched, self.exceptions, self.bells = [], {}, []
+        self.real_paid = m.exc._paid
+        self.patch(m.exc, '_paid', lambda employee, day: False)  # payroll not done unless a test says so
         self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
         self.employees = {'EMP-1': None}
@@ -558,7 +560,8 @@ class OneTapClose(Base):
 
     def test_an_invisible_note_is_no_note(self):
         r = self.m.rules
-        for note in ('\u200b', '\u200b\u200c\u200d\ufeff', ' \u2060 ', '\u00ad'):
+        # The same rule as the app's Exceptions.blank: private-use characters or combining marks alone are no note.
+        for note in ('\u200b', '\u200b\u200c\u200d\ufeff', ' \u2060 ', '\u00ad', '\ue000\uf8ff', '\u0301\u0302'):
             with self.assertRaises(self.m.domain.RuleError) as error:
                 r.review_change('Open', 'Closed', 'Technical', note)
             self.assertEqual(error.exception.code, 'action_needed', repr(note))
@@ -644,13 +647,15 @@ class OneTapClose(Base):
         self.assertTrue(r.day_recordable('Closed', 'Supervisor', closed_at_reject=1))
         self.assertFalse(r.day_recordable('Closed', 'Supervisor', closed_at_reject=0), 'closed by a review')
         self.assertFalse(r.day_recordable('Closed', 'Supervisor', closed_at_reject=1, paid=True), 'payroll done')
+        for state in r.NOT_CLOSED:
+            self.assertFalse(r.day_recordable(state, None, paid=True), f'{state}: never a paid day (#460 review)')
         for cause in (None, 'Process', 'Technical', 'Other'):
             self.assertFalse(r.day_recordable('Closed', cause, closed_at_reject=1), cause)
 
     def test_payroll_done_is_hr_writes_own_rule(self):
         from erpnext_drive_integrations.custom_hr import hr_writes
         self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: (employee, first))
-        self.assertEqual(self.m.exc._paid('EMP-1', date(2026, 11, 30)), ('EMP-1', date(2026, 11, 30)))
+        self.assertEqual(self.real_paid('EMP-1', date(2026, 11, 30)), ('EMP-1', date(2026, 11, 30)))
 
     def test_the_desk_form_never_marks_closed_at_reject(self):
         with self.assertRaises(self.m.domain.RuleError):
@@ -1229,7 +1234,7 @@ class RecordDay(Base):
         self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed', 'closed by a review, not at Reject')
         exc['closed_at_reject'] = 1
         self.paid = True
-        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed', 'payroll for that day is done')
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done', 'payroll for that day is done')
         self.assertEqual(self.made, [])
         self.paid = False
         self.frappe.session.user = 'pm@x'
@@ -1237,6 +1242,13 @@ class RecordDay(Base):
         self.frappe.session.user = 'hrx@x'
         answer = self.record(revision=1)
         self.assertEqual((answer['attendance_record'], answer['state']), ('ATT-NEW1', 'Closed'))
+
+    def test_a_paid_day_is_never_offered_or_recorded_even_while_open(self):
+        self.paid = True
+        self.patch(self.m.exc, '_paid', lambda employee, day: self.paid)
+        self.assertFalse(self.m.exc.may_record_day(self.exceptions[self.name], 'hrx@x'), 'not offered')
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
+        self.assertEqual(self.made, [])
 
     def test_hr_links_a_day_already_recorded(self):
         self.frappe.session.user = 'hr@x'
@@ -1577,6 +1589,16 @@ class PayrollAtSubmit(Base):
         self.guards.before_submit_attendance(self.draft(status='On Leave', leave_type='Casual Leave'))
         self.guards.before_submit_attendance(self.draft(custom_field_entry='FAE-1'))
 
-    def test_it_is_hooked_on_submit(self):
-        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
-        self.assertIn('"before_submit": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance"', hooks)
+    def test_it_is_hooked_on_submit_and_on_submit_after(self):
+        # before_submit, and on_submit as presence_hooks does: a save with ignore_validate skips before_submit.
+        line = next(l for l in (HR / 'hooks.py').read_text(encoding='utf-8').splitlines() if l.strip().startswith('"Attendance":'))
+        for event in ('before_submit', 'on_submit'):
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance"', line)
+
+    def test_a_worker_who_is_no_field_worker_is_never_refused(self):
+        self.paid = True
+        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k: False)
+        base_value = self.frappe.db.get_value
+        self.patch(self.frappe.db, 'get_value', lambda doctype, filters=None, fields=None, *a, **k:
+                   0 if (doctype, fields) == ('Employee', 'custom_field_attendance_required') else base_value(doctype, filters, fields, *a, **k))
+        self.guards.before_submit_attendance(self.draft(employee='EMP-OFFICE'))  # no refusal

@@ -238,8 +238,26 @@ object Exceptions {
     fun reviewFor(page: ExceptionPage, cause: String?, action: String, choice: String? = null): Review =
         if (followUp(page, cause) && blank(action) && choice(page, cause, choice) == null) Review.KEEP_OPEN else Review.CLOSE
 
-    /** #460 review: a note with nothing a person can see (spaces, zero-width characters) is no note, as on the server. */
-    fun blank(action: String): Boolean = Inbox.short(action).isBlank()
+    /**
+     * #460 review: a note with nothing a person can see is no note, by the same rule as the server's
+     * `exception_rules.visible`: only a letter, number, punctuation or symbol counts (Unicode L, N, P, S); spaces,
+     * zero-width, format, control and private-use characters, and combining marks alone do not.
+     */
+    fun blank(action: String): Boolean {
+        var i = 0
+        while (i < action.length) {
+            val cp = action.codePointAt(i)
+            if (Character.getType(cp) !in UNSEEN) return false
+            i += Character.charCount(cp)
+        }
+        return true
+    }
+
+    private val UNSEEN = setOf(
+        Character.UNASSIGNED, Character.CONTROL, Character.FORMAT, Character.PRIVATE_USE, Character.SURROGATE,
+        Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+        Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
+    ).map(Byte::toInt).toSet()
 
     /** X19: the tap choices of what was done for [cause]; none for a cause without follow-up. */
     fun choices(page: ExceptionPage, cause: String?): List<String> = if (followUp(page, cause)) page.actionChoices[cause].orEmpty() else emptyList()
@@ -485,8 +503,11 @@ object Exceptions {
     }
 
     /** X16: a refusal of `attendance_exception_record_day` in words (its `not_allowed` is not a review's). */
-    fun dayRefusal(code: String?): String? =
-        if (code == "not_allowed") "Only the site's HR Exec or the HR Head records the worked day, never the people it is about." else refusal(code)
+    fun dayRefusal(code: String?): String? = when (code) {
+        "not_allowed" -> "Only the site's HR Exec or the HR Head records the worked day, never the people it is about."
+        "payroll_done" -> HrWrites.PAYROLL_DONE // #460 review: HR's own sentence for a paid day
+        else -> refusal(code)
+    }
 
     /** X16: one request ID per exception, revision, status and reason. */
     fun dayKey(x: AttendanceException, status: String, reason: String): String = listOf("day", x.name, x.revision.toString(), status, reason.trim()).joinToString("\n")

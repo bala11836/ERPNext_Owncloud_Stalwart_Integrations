@@ -230,9 +230,10 @@ def correction(kind, attendance_record, reason, found, employee, attendance_date
 
 
 def visible(text):
-    """Whether `text` has a character a person can see (#460 review): spaces, zero-width and other format or control
-    characters alone are no note."""
-    return any(unicodedata.category(ch)[0] not in ('C', 'Z') for ch in str(text or ''))
+    """Whether `text` has a character a person can see (#460 review), the same rule as the app's `Exceptions.blank`: a
+    letter, number, punctuation or symbol (Unicode L, N, P, S). Spaces, zero-width and other format, control or
+    private-use characters, and combining marks alone are no note."""
+    return any(unicodedata.category(ch)[0] in 'LNPS' for ch in str(text or ''))
 
 
 def review_change(current_state, state, cause, action_taken):
@@ -290,11 +291,11 @@ def answered_at_reject(cause):
 
 
 def day_recordable(state, cause, closed_at_reject=False, paid=False):
-    """Whether HR may still record a rejection's worked day (P316, proposal, owner to confirm): while it is open; and,
-    once closed, only when it was closed at the rejection itself as the supervisor's mistake (`closed_at_reject`, set
-    by the server at that close, never by a later review) and payroll for that day is not done (`paid`: a submitted
-    salary slip covers it, hr_writes.payroll_done)."""
-    return state != CLOSED or bool(closed_at_reject and cause in NO_FOLLOW_UP and not paid)
+    """Whether HR may still record a rejection's worked day: never once payroll for that day is done (`paid`: a submitted
+    salary slip covers it, hr_writes.payroll_done; #460 review); while it is open; and, once closed, only when it was
+    closed at the rejection itself as the supervisor's mistake (`closed_at_reject`, set by the server at that close,
+    never by a later review; P316, proposal, owner to confirm)."""
+    return not paid and (state != CLOSED or bool(closed_at_reject and cause in NO_FOLLOW_UP))
 
 
 def fixed_unchanged(before, after):

@@ -142,6 +142,7 @@ object HrWrites {
     const val OWN = "This is your own record. Use My HR for your own."
     const val OWNER = "This is the owner's record. HR does not change it."
     const val RAISED_BY_YOU = "You asked for this leave for them, so someone else decides it."
+    const val PAYROLL_DONE = "Payroll for these days is done, so they cannot be changed here. Ask the owner."
     const val WAITS_SECOND = "Another HR manager approves them before they count."
     const val ALLOCATION_RAISED = "You asked for these leave days, so another HR manager approves them."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
@@ -433,7 +434,7 @@ object HrWrites {
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."
-        "payroll_done" -> "Payroll for these days is done, so they cannot be changed here. Ask the owner."
+        "payroll_done" -> PAYROLL_DONE
         "status_changed" -> "The company system would save this day with another status, so nothing was changed. Read the person again."
         "hr_invalid" -> "The company system could not read this. Nothing was changed. Update the app."
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)

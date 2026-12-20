@@ -202,7 +202,8 @@ def before_submit_attendance(doc, method=None):
     """P316 (#460 review): a field worker's day recorded without field evidence (HR by hand in the Desk, HR's record_day
     on the phone, HR's marks) is checked for payroll again when it is submitted, not only when first saved: a draft
     saved before payroll and submitted after a salary slip covers the day is refused (`payroll_done`, the owner's Q9
-    and Q14 on #383). Leave days made by HRMS and approved field entries keep their own paths."""
+    and Q14 on #383). Leave days made by HRMS and approved field entries keep their own paths. Hooked on before_submit
+    and on_submit, as presence_hooks does: a save with ignore_validate skips before_submit."""
     if doc.get('custom_field_entry') or (doc.status in HR_LEAVE_STATUSES and doc.get('leave_type')):
         return
     if (frappe.db.exists('Field Worker Assignment', {'employee': doc.employee})

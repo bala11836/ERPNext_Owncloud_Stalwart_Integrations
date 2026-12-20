@@ -336,12 +336,17 @@ class ExceptionsTest {
     @Test
     fun anInvisibleNote_isBlank() {
         val open = page(rejection())
-        for (note in listOf("\u200B", "\u200B\u200C\u200D", " \u2060 ", "\uFEFF")) {
+        // The same rule as the server's exception_rules.visible: private-use characters or combining marks alone are no note.
+        for (note in listOf("\u200B", "\u200B\u200C\u200D", " \u2060 ", "\uFEFF", "\uE000\uF8FF", "\u0301\u0302")) {
             assertTrue(note, Exceptions.blank(note))
             assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(open, "Technical", note))
             assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(open, Review.CLOSE, "Technical", note))
         }
         assertFalse(Exceptions.blank("\u200BOk"))
+        assertFalse(Exceptions.blank("e\u0301"))
+        assertFalse(Exceptions.blank("\uD83D\uDE00"))
+        // #460 review: a paid day is said in HR's own words.
+        assertEquals(HrWrites.PAYROLL_DONE, Exceptions.dayRefusal("payroll_done"))
         assertEquals("", Exceptions.args(open, Review.KEEP_OPEN, "Technical", "\u200B", "r")!!["action_taken"])
     }
 

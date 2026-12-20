@@ -819,6 +819,10 @@ def render(s, out, version, logo=None):
     own = out / 'rootfs' / SELF_UNINSTALL
     own.parent.mkdir(parents=True, exist_ok=True)
     own.write_bytes((HERE / 'linux' / 'uninstall-thinclient.sh').read_bytes().replace(b'\r\n', b'\n'))
+    # P296 follow-up (owner, 20 December 2026): the published updates' short numbers (v1.N), for the start menu
+    shorts = out / 'rootfs' / 'usr/local/lib/thinclient/versions.txt'
+    shorts.parent.mkdir(parents=True, exist_ok=True)
+    shorts.write_bytes((HERE / 'versions.txt').read_bytes().replace(b'\r\n', b'\n'))
     if logo:   # the deployment's own logo, shown until (or without) a signed one
         blob, name = logo
         pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')

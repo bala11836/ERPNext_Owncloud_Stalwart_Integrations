@@ -266,6 +266,7 @@ upgrade_setup() {
   mkdir "$tc_mnt/$dir"
   cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/$dir/"
   printf '%s\n' "$version" > "$tc_mnt/$dir/version"
+  if [ -f "$bundle/live/short-version" ]; then cp "$bundle/live/short-version" "$tc_mnt/$dir/"; fi   # P296 follow-up
   sync
   for f in vmlinuz initrd.img filesystem.squashfs; do
     want=$(sed -n "s/^\([0-9a-fA-F]\{64\}\) [ *]live\/$f\$/\1/p" "$bundle/SHA256SUMS" | tr 'A-F' 'a-f')
@@ -619,7 +620,7 @@ run mkdir -p "$tc_mnt/live"
 run cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/live/"
 # P221: a release stick's bundle carries the signed list and the release-stick mark in live/; with the mark, a slot whose
 # list is missing is refused at the start instead of started "unverified" (the mark also goes on TC_DATA itself).
-for f in latest.json latest.json.sig release-stick; do
+for f in latest.json latest.json.sig release-stick short-version; do   # short-version: P296 follow-up
   if [ -f "$bundle/live/$f" ]; then run cp "$bundle/live/$f" "$tc_mnt/live/"; fi
 done
 if [ -f "$bundle/live/release-stick" ]; then run cp "$bundle/live/release-stick" "$tc_mnt/release-stick"; fi

@@ -172,25 +172,28 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case
     return out
 
 
-def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None, wait=0):
+def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None, wait=0, shorts=None):
     """{entry id: (tries or 0, text)} for an office desktop: on TC_DATA (systemd-boot's XBOOTLDR partition), each
     slot a folder there (live/, live-b/), the system copied into memory (toram). P296: only the lines that start the
     thin client, called "Started from: this PC (installed thin client)". wait: the
     admin's boot_menu.seconds; when systemd-boot's screen shows for that long anyway, the line carries tc_wait= so a
     menu that only timed out does not open ours. name and others are not used (kept for the callers); the tools are
-    our menu's (thinclient-menu)."""
+    our menu's (thinclient-menu). shorts (P296 follow-up, owner 20 December 2026): a slot's short number (v1.N); the
+    line shown for a wait then reads "Thin client (v1.11)" (tcshort.suffix), and "Thin client" without one."""
     versions = versions or {}
     good = state.get('slot') or 'A'
     trial = state.get('trial') or ''
     folders = {'A': 'live', 'B': 'live-b'}
-    title = TITLE_SHOWN if int(wait or 0) > 0 else HEADING_DISK
-    waited = f' tc_wait={int(wait)}' if int(wait or 0) > 0 else ''
+    shorts = shorts or {}
+    shown = int(wait or 0) > 0
+    waited = f' tc_wait={int(wait)}' if shown else ''
 
     def run(slot, boot):
         folder = folders[slot]
         options = (f'{cmdline.get(slot, "")} toram panic=10 live-media=/dev/disk/by-uuid/{data_uuid} '
                    f'live-media-path=/{folder} tc_route=desktop tc_slot={slot} tc_data={data_uuid} tc_boot={boot} '
                    f'tc_loader=sdboot{waited}').strip()
+        title = shown_title(shorts.get(slot, '')) if shown else HEADING_DISK
         return _entry(title, versions.get(slot, ''), f'/{folder}/vmlinuz', f'/{folder}/initrd.img', options)
 
     out = {f'tc-z1-good-{good}': (0, run(good, 'current'))}
@@ -200,6 +203,12 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
         out[f'tc-z3-boot-{good}'] = (TRIES, run(good, 'next').replace(f'version {versions.get(good)}\n', '')
                                      if versions.get(good) else run(good, 'next'))
     return out
+
+
+def shown_title(short):
+    """The thin client's line on the start screen shown for a wait (P296 follow-up, owner 20 December 2026): "Thin
+    client (v1.11)" beside "Windows"; "Thin client" when the number is not known."""
+    return f'{TITLE_SHOWN} ({short})' if short else TITLE_SHOWN
 
 
 def windows_entry():

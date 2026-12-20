@@ -287,6 +287,9 @@ mkdir -p "$work/a/live"
 cp "$src/vmlinuz" "$src/initrd.img" "$work/a/"
 cp "$src/filesystem.squashfs" "$work/a/live/"
 printf '%s\n' "$version" > "$work/a/version"
+# P296 follow-up (owner, 20 December 2026): the short number the start menu shows (v1.N, or "v1.N test" for a build
+# that is not in versions.txt), beside the build ID
+python3 "$here/rootfs/usr/local/lib/thinclient/tcshort.py" show "$version" --list "$here/versions.txt" > "$work/a/short-version"
 cp "$src/install.tar" "$work/a/install.tar"   # the slot's own install files: TC_INSTALL is refreshed from the good slot
 cp "$src/boot.tar" "$work/a/boot.tar"         # the slot's own boot files (P222), as an update brings them
 if [ -n "$signed_list" ]; then cp "$signed_list/latest.json" "$signed_list/latest.json.sig" "$work/a/"; fi   # P221

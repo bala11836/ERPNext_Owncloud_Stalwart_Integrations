@@ -62,6 +62,8 @@ mv "$dest/efi/sd/loader/loader.conf" "$dest/efi/loader.conf"; mv "$dest/efi/sd/l
 mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"; rm -rf "$dest/efi/sd" "$dest/efi/cmdline"
 grep -q '@DATA_UUID@' "$dest/efi/entries/tc-z1-good-A.conf" || die "systemd-boot's entry has no @DATA_UUID@"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
+# P296 follow-up: the short number the start menu shows (v1.N, or "v1.N test"), beside the system
+python3 "$here/rootfs/usr/local/lib/thinclient/tcshort.py" show "$version" --list "$here/versions.txt" > "$dest/live/short-version"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"

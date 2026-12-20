@@ -3203,4 +3203,60 @@ the placeholders of the same day.
 | Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
 | Stick, reset | the reset cannot be done | "The reset could not be done on this PC. Nothing was changed." |
 
+### 18.10 Short version numbers and "Update this stick from the installed thin client" (P296 follow-up)
+
+Owner, 20 December 2026: "the one menus change we saved for next build. include that as well. lets finish everything
+in one". The lines below were agreed before and saved for the next build; this update carries them.
+
+- **Workflow:**
+  - Every published update gets the next short number, **v1.N** (N counts the published updates). A build that is not
+    published (a test build) shows **"v1.N test"**, N the last published number plus one. The long build ID (for
+    example 20261220-ff8daed) is in the support report only.
+  - The start menu's heading carries the number of what runs: "Started from: this PC (installed thin client) (v1.11)",
+    "Started from: USB stick (v1.12)".
+  - A stick's menu with a thin client installed: "Thin client (from this stick) (v1.10)", "Thin client (installed on
+    this PC) (v1.11)". At most one update line: **"Update the installed thin client from this stick (v1.10 → v1.12)"**
+    when the stick is newer (as before, with the numbers), or **"Update this stick from the installed thin client
+    (v1.10 → v1.11)"** when the stick is older. Neither when both have the same version. The other lines are
+    unchanged (Check this PC, Reset the installed thin client, Remove the installed thin client, Remove Windows (keep
+    the thin client), Make a new stick).
+  - The 5-second screen next to Windows (18.8): **"Thin client (v1.11)"** and "Windows".
+  - "Update this stick from the installed thin client": while copying "Updating this stick from the installed thin
+    client… Don't remove the stick."; done "Done. This stick now has v1.11, the same as this PC. Press Enter to
+    restart."; failed "The stick could not be updated. Nothing was changed. Press Enter to go back." After Enter the
+    PC restarts from the stick (UEFI: BootNext to the stick's own firmware entry when it has one); the stick's start
+    seals its vault for the new version and restarts into it, as the installed thin client does after an update from
+    a stick (18.6).
+- **Logic:**
+  - **The list of published updates** is `integrations/thinclient/versions.txt`: one line per published update,
+    "<build ID> v1.N", in the order they were published; the image carries a copy (`/usr/local/lib/thinclient/
+    versions.txt`). It was seeded on 20 December 2026 from the release records with the twelve updates published up to
+    then (20261209-f6000dd v1.1 to 20261219-635a278 v1.12); the update now being built is therefore "v1.13 test" until
+    it is published as v1.13.
+  - **The release step adds the line** (`python3 integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py add
+    <build ID>`) before it signs the update's list, and commits it with the release record. An image cannot carry its
+    own line (its build ID names the commit it was built from), so the number reaches the PCs with the release:
+    `stick_manifest.py` writes it into the signed list (`latest.json`, key `short`, covered by the signature; images
+    from before ignore it), and `build_stick.sh` and `build_desktop.sh` write it beside the build ID (`short-version`).
+  - **Where a slot's number comes from**, first that applies: its signed list, when it is for the slot's version; the
+    running image's `versions.txt`; the slot's `short-version`; for the version that runs here only, "v1.N test". A
+    number that cannot be told is left out (the line without its brackets). "Update this stick from the installed thin
+    client" is offered only when the installed thin client's number is known (its "done" text names it).
+  - **"Update this stick from the installed thin client"** is offered only when the installed version is newer than the
+    stick's (the same comparison as the update the other way), this stick finishes a staged update itself (its boot
+    state says `staged_ok=1`) and is not trying a version now. The installed thin client's good slot (its version file
+    must match its boot state) is copied into the stick's idle slot, read back, checked (`tc-verify-slot`), and marked
+    on the stick's TC_DATA (`update-staged.json`); the stick's next start (`thinclient-stick staged`) takes it. A
+    release stick stays one (the new slot gets the mark), so a slot without its signed list is refused there.
+  - Only sticks with this update show the new line: an older stick's menu does not have it.
+- **Code:** `integrations/thinclient/versions.txt`; `rootfs/usr/local/lib/thinclient/tcshort.py` (`parse`, `for_build`,
+  `of_folder`, `suffix`, `add`); `rootfs/usr/local/sbin/thinclient-menu` (`own_short`, `installed_short`, `lines`,
+  `arrow`, `stick_takes`, `heading_of`, `update_stick`, `do_update_stick`); `rootfs/usr/local/lib/thinclient/tcsdboot.py`
+  (`desktop_entries` with `shorts`, `shown_title`); `rootfs/usr/local/sbin/thinclient-stick` (`slot_short`,
+  `short_note`: `short_a` and `short_b` in a GRUB desktop's `grubenv`); `templates/desktop-grub.cfg`;
+  `stick_manifest.py` (`short`); `build_stick.sh`, `build_desktop.sh` (`short-version`); `thinclient.py` (the image's
+  copy of the list); `linux/install-thinclient.sh` (copies `short-version`). Tests `tests/test_thinclient_menu.py`
+  (`ShortNumbers`, `UpdateThisStick`), `tests/test_thinclient_sdboot.py`. The Windows installer copies the bundle's
+  `live\*`, `short-version` with it.
+
 Written with AI assistance (Claude Code).

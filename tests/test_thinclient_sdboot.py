@@ -93,6 +93,17 @@ class Menu(unittest.TestCase):
                       'tc_slot=B tc_data=1A2B-3C4D tc_boot=current tc_loader=sdboot', text)
         self.assertEqual(sorted(entries), ['tc-z1-good-A', 'tc-z2-trial-B'], 'no tool lines (P296)')
 
+    def test_the_screen_shown_for_a_wait_names_the_short_number(self):
+        # P296 follow-up (owner, 20 December 2026): "Thin client (v1.11)" beside "Windows"
+        state = {'slot': 'A', 'trial': 'B'}
+        entries = SD.desktop_entries(state, {}, 'x', '1A2B-3C4D', {'A': 'b-1', 'B': 'b-2'}, wait=5,
+                                     shorts={'A': 'v1.11', 'B': 'v1.12 test'})
+        self.assertIn('\ntitle Thin client (v1.11)\n', entries['tc-z1-good-A'][1])
+        self.assertIn('\ntitle Thin client (v1.12 test)\n', entries['tc-z2-trial-B'][1])
+        self.assertIn('\ntitle Thin client\n', SD.desktop_entries(state, {}, 'x', 'u', {}, wait=5)['tc-z1-good-A'][1])
+        hidden = SD.desktop_entries(state, {}, 'x', 'u', {}, wait=0, shorts={'A': 'v1.11'})
+        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', hidden['tc-z1-good-A'][1])
+
     def test_the_editor_is_off_and_the_default_is_ours(self):
         conf = SD.loader_conf(0)
         self.assertIn('\ntimeout 0\n', conf)

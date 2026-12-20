@@ -25,6 +25,7 @@ UNITS = MODULE / 'rootfs/etc/systemd/system'
 GENERATOR = MODULE / 'rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator'
 sys.path.insert(0, str(LIB))
 import tcothers  # noqa: E402
+import tcshort  # noqa: E402
 
 WIN = 'aaaaaaaa-1111-2222-3333-444444444444'
 LNX = 'cccccccc-1111-2222-3333-444444444444'
@@ -42,6 +43,11 @@ AGREED = {
     'Done. The new version starts at the next restart. Press Enter to restart.',
     'The update did not work. The installed thin client was not changed. Press Enter to go back.',
     'This could not be started. Nothing was changed. Press Enter to go back.',
+    # P296 follow-up (owner, 20 December 2026): the stick is older than the installed thin client
+    'Update this stick from the installed thin client',
+    "Updating this stick from the installed thin client… Don't remove the stick.",
+    'Done. This stick now has {}, the same as this PC. Press Enter to restart.',
+    'The stick could not be updated. Nothing was changed. Press Enter to go back.',
 }
 # Placeholders, not agreed (20 December 2026): shown until the owner agrees the words (guide section 18.9)
 PLACEHOLDERS = {
@@ -870,3 +876,214 @@ class InTheMiddle(unittest.TestCase):
         self.assertIn('Thin client (from this stick)', text)
         self.assertIn('\033[7m  Check this PC  \033[0m', text)
         self.assertNotIn('\033[H\033[?25lStarted', text, 'not at the top left any more')
+
+
+class ShortNumbers(unittest.TestCase):
+    """P296 follow-up (owner, 20 December 2026): every published update has a short number, v1.N; a test build shows
+    "v1.N test"; the menu's lines carry them as agreed."""
+
+    def setUp(self):
+        self.mod = load_menu()
+
+    def texts(self, facts):
+        return [text for text, _ in self.mod.lines(facts)]
+
+    def test_the_list_of_published_updates(self):
+        table = tcshort.load(MODULE / 'versions.txt')
+        self.assertEqual(table[0], ('20261209-f6000dd', 'v1.1'))
+        self.assertEqual(table[-1], ('20261219-635a278', 'v1.12'))
+        self.assertEqual(tcshort.for_build('20261219-635a278', table), 'v1.12')
+        self.assertEqual(tcshort.for_build('20261220-ff8daed', table), 'v1.13 test', 'not published: a test build')
+        self.assertEqual(tcshort.listed('20261219-010e9b5', table), '', 'staged, never published')
+        for bad in ('a v1.2\n', 'a v1.1\nb v1.3\n', 'a v1.1\na v1.2\n', 'a 1.1\n', 'a v2.1\n'):
+            with self.assertRaises(tcshort.ListError, msg=bad):
+                tcshort.parse(bad)
+        self.assertEqual(tcshort.load('/nonexistent/versions.txt'), [])
+
+    def test_the_release_step_adds_the_next_number(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = folder / 'versions.txt'
+        path.write_text('# list\nx-1 v1.1\n', encoding='utf-8')
+        self.assertEqual(tcshort.add('x-2', str(path)), 'v1.2')
+        self.assertEqual(tcshort.parse(path.read_text()), [('x-1', 'v1.1'), ('x-2', 'v1.2')])
+        with self.assertRaises(tcshort.ListError):
+            tcshort.add('x-2', str(path))
+        with self.assertRaises(tcshort.ListError):
+            tcshort.add('bad id', str(path))
+        self.assertEqual(tcshort.main(['tcshort.py', 'show', 'x-3', '--list', str(path)]), 0)
+
+    def test_where_a_slots_number_comes_from(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        table = [('b-1', 'v1.1'), ('b-2', 'v1.2')]
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-2', table), 'v1.2', 'the image\'s list')
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table), '', 'not known')
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table, own=True), 'v1.3 test', 'what runs here')
+        (folder / 'short-version').write_text('v1.3 test\n')
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table), 'v1.3 test', 'the build\'s stamp')
+        (folder / 'latest.json').write_text(json.dumps({'version': 'b-3', 'files': {}, 'short': 'v1.3'}))
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table), 'v1.3', 'the signed list first')
+        (folder / 'latest.json').write_text(json.dumps({'version': 'b-9', 'short': 'v1.9'}))
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table), 'v1.3 test', 'a list for another version')
+        (folder / 'short-version').write_text('20261220-ff8daed')
+        self.assertEqual(tcshort.of_folder(str(folder), 'b-3', table), '', 'never a build ID on the screen')
+
+    def test_the_signed_list_carries_the_number(self):
+        sys.path.insert(0, str(MODULE))
+        import stick_manifest
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        for version in ('20261219-635a278', '20261220-ff8daed'):
+            (folder / version).mkdir()
+            for name in ('vmlinuz', 'initrd.img', 'filesystem.squashfs'):
+                (folder / version / name).write_bytes(b'x')
+        self.assertEqual(stick_manifest.manifest(folder, '20261219-635a278')['short'], 'v1.12')
+        self.assertEqual(stick_manifest.manifest(folder, '20261220-ff8daed')['short'], 'v1.13 test')
+
+    def test_the_agreed_lines_with_numbers(self):
+        both = dict(installed=SETUP, state={'slot': 'A', 'staged_ok': '1'}, mine_short='v1.12', theirs_short='v1.10',
+                    others=[system('Windows')])
+        self.assertEqual(self.texts(found(newer=True, **both)),
+                         ['Thin client (from this stick) (v1.12)', 'Thin client (installed on this PC) (v1.10)',
+                          'Windows', 'Check this PC', 'Update the installed thin client from this stick (v1.10 → v1.12)',
+                          'Reset the installed thin client', 'Remove the installed thin client',
+                          'Remove Windows (keep the thin client)', 'Make a new stick'])
+        older = dict(both, mine_short='v1.10', theirs_short='v1.11', older=True, stick_state={'staged_ok': '1'})
+        texts = self.texts(found(**older))
+        self.assertEqual(texts[:2], ['Thin client (from this stick) (v1.10)',
+                                     'Thin client (installed on this PC) (v1.11)'])
+        self.assertIn('Update this stick from the installed thin client (v1.10 → v1.11)', texts)
+        self.assertNotIn('Update the installed thin client from this stick', ' '.join(texts), 'never both')
+        self.assertEqual(self.mod.lines(found(**older))[4][1], ('update-stick',))
+        same = dict(both, mine_short='v1.11', theirs_short='v1.11')
+        self.assertFalse([t for t in self.texts(found(**same)) if t.startswith('Update')], 'neither when the same')
+        for stick_state in ({}, {'staged_ok': '1', 'trial': 'B'}):   # cannot finish it, or trying a version now
+            self.assertFalse([t for t in self.texts(found(**dict(older, stick_state=stick_state)))
+                              if t.startswith('Update')], stick_state)
+        self.assertFalse([t for t in self.texts(found(**dict(older, theirs_short=''))) if t.startswith('Update')],
+                         'the done text names the installed number')
+        # a number that cannot be told is left out, brackets and all
+        self.assertIn('Update the installed thin client from this stick',
+                      self.texts(found(newer=True, **dict(both, theirs_short=''))))
+        self.assertIn('Thin client (installed on this PC)', self.texts(found(newer=True, **dict(both, theirs_short=''))))
+
+    def test_the_headings_and_the_lines_that_did_not_change(self):
+        self.assertEqual(self.mod.heading_of(found('disk', mine_short='v1.11')),
+                         'Started from: this PC (installed thin client) (v1.11)')
+        self.assertEqual(self.mod.heading_of(found(mine_short='v1.12')), 'Started from: USB stick (v1.12)')
+        self.assertEqual(self.mod.heading_of(found(mine_short='v1.13 test')), 'Started from: USB stick (v1.13 test)')
+        self.assertEqual(self.mod.heading_of(found()), 'Started from: USB stick')
+        self.assertEqual(self.texts(found('disk', mine_short='v1.11')),
+                         ['Thin client', 'Reset this thin client', 'Make a new stick'])
+        self.assertEqual(self.texts(found(mine_short='v1.12'))[0], 'Thin client (from this stick)',
+                         'nothing installed: the agreed lines are unchanged')
+
+    def test_what_runs_here(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / 'live-b').mkdir()
+        (root / 'live-b/version').write_text('20261219-635a278\n')
+        (root / 'version').write_text('20261220-ff8daed\n')
+        table = tcshort.load(MODULE / 'versions.txt')
+        with mock.patch.object(self.mod, 'MEDIUM', str(root)), \
+                mock.patch.object(self.mod, 'cmdline', lambda: 'boot=live tc_slot=A'):
+            self.assertEqual(self.mod.own_short(table), 'v1.13 test', 'a stick running a test build')
+        with mock.patch.object(self.mod, 'MEDIUM', str(root)), \
+                mock.patch.object(self.mod, 'cmdline', lambda: 'tc_route=desktop tc_slot=B'):
+            self.assertEqual(self.mod.own_short(table), 'v1.12', 'a desktop: its running slot folder')
+
+
+class UpdateThisStick(unittest.TestCase):
+    """P296 follow-up: "Update this stick from the installed thin client" when the stick is older."""
+
+    def setUp(self):
+        self.mod = load_menu()
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        medium = self.root / 'medium'
+        medium.mkdir()
+        (medium / 'version').write_text('v1\n')
+        (medium / 'release-stick').write_text('release stick\n')
+        self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
+
+        @contextlib.contextmanager
+        def mounted(device, rw=False):
+            folder = self.folder(device)
+            folder.mkdir(parents=True, exist_ok=True)
+            yield str(folder)
+        real_run = self.mod.run
+
+        def run(command, check=True):
+            if command[0] == self.mod.VERIFY_SLOT:
+                self.checked = command
+                return self.verify
+            return real_run(command, check)
+        own = {'TC_A': '/dev/sdb2', 'TC_B': '/dev/sdb3', 'TC_DATA': '/dev/sdb4', 'TC_EFI': '/dev/sdb1'}
+        for name, value in (('mounted', mounted), ('run', run), ('MEDIUM', str(medium)),
+                            ('cmdline', lambda: 'boot=live tc_slot=A')):
+            patch = mock.patch.object(self.mod, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.mod.tcown, 'own_partition', lambda label: own.get(label, ''))
+        patch.start()
+        self.addCleanup(patch.stop)
+        real_exists = os.path.exists
+        patch = mock.patch.object(self.mod.os.path, 'exists',
+                                  lambda path: str(path).startswith('/dev/sdb') or real_exists(path))
+        patch.start()
+        self.addCleanup(patch.stop)
+        data = self.folder('/dev/nvme0n1p5')
+        (data / 'live-b').mkdir(parents=True)
+        for name, blob in (('vmlinuz', b'k2'), ('initrd.img', b'i2'), ('filesystem.squashfs', b's2'),
+                           ('latest.json', b'{}'), ('latest.json.sig', b'sig'), ('version', b'v2\n'),
+                           ('short-version', b'v1.11\n')):
+            (data / 'live-b' / name).write_bytes(blob)
+
+    def folder(self, device):
+        return self.root / 'parts' / device.strip('/').replace('/', '_')
+
+    def facts(self, **kw):
+        out = found(installed=SETUP, state={'slot': 'B', 'version_b': 'v2'}, older=True, mine_short='v1.10',
+                    theirs_short='v1.11', stick_state={'slot': 'A', 'staged_ok': '1'})
+        out.update(kw)
+        return out
+
+    def test_the_installed_version_goes_into_this_sticks_idle_slot_with_the_mark(self):
+        self.assertTrue(self.mod.update_stick(self.facts()))
+        slot = self.folder('/dev/sdb3')
+        self.assertEqual((slot / 'live/filesystem.squashfs').read_bytes(), b's2', 'the stick\'s layout')
+        self.assertEqual((slot / 'vmlinuz').read_bytes(), b'k2')
+        self.assertEqual((slot / 'version').read_text(), 'v2\n')
+        self.assertEqual((slot / 'short-version').read_text(), 'v1.11\n')
+        self.assertTrue((slot / 'release-stick').exists(), 'a release stick stays one')
+        self.assertEqual(self.checked[1:], ['check', str(slot), str(slot / 'live/filesystem.squashfs')])
+        mark = json.loads((self.folder('/dev/sdb4') / 'update-staged.json').read_text())
+        self.assertEqual((mark['version'], mark['slot']), ('v2', 'B'))
+        self.assertEqual((self.folder('/dev/nvme0n1p5') / 'live-b/version').read_text(), 'v2\n', 'the PC untouched')
+
+    def test_nothing_is_marked_when_it_does_not_work(self):
+        self.verify = subprocess.CompletedProcess([], 3, 'refused a file does not match\n', '')
+        self.assertFalse(self.mod.update_stick(self.facts()))
+        self.verify = subprocess.CompletedProcess([], 0, 'verified v2\n', '')
+        self.assertFalse(self.mod.update_stick(self.facts(older=False)), 'only when the installed one is newer')
+        self.assertFalse(self.mod.update_stick(self.facts(stick_state={'slot': 'A'})), 'the stick must finish it')
+        self.assertFalse(self.mod.update_stick(self.facts(stick_state={'slot': 'B', 'staged_ok': '1'})),
+                         'the stick runs its good slot')
+        self.assertFalse(self.mod.update_stick(self.facts(state={'slot': 'B', 'version_b': 'v3'})),
+                         'the slot must hold the version its boot state names')
+        self.assertFalse((self.folder('/dev/sdb4') / 'update-staged.json').exists())
+
+    def test_the_screens(self):
+        shown = []
+        with mock.patch.object(self.mod, 'show', lambda heading, text: shown.append(text)), \
+                mock.patch.object(self.mod, 'wait_enter', lambda heading, text: shown.append(text)), \
+                mock.patch.object(self.mod, 'start_stick_next', lambda found: None), \
+                mock.patch.object(self.mod.subprocess, 'run') as run:
+            self.assertEqual(self.mod.act(self.facts(), ('update-stick',), 'h'), 0)
+            self.assertEqual(shown, ["Updating this stick from the installed thin client… Don't remove the stick.",
+                                     'Done. This stick now has v1.11, the same as this PC. Press Enter to restart.'])
+            run.assert_called_with(['systemctl', 'reboot'])
+            shown.clear()
+            self.assertEqual(self.mod.act(self.facts(older=False), ('update-stick',), 'h'), 'back')
+            self.assertEqual(shown[-1], 'The stick could not be updated. Nothing was changed. Press Enter to go back.')

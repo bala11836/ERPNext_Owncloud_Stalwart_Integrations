@@ -1017,6 +1017,8 @@
       "paths": [
         "deployment/**",
         "tools/build_erp_core.py",
+        "tools/erp_image_record.py",
+        "tests/test_erp_image_record.py",
         "tools/prepare_erp_image.py",
         "tests/test_prepare_erp_image.py",
         "tools/prepare_runtime.py",

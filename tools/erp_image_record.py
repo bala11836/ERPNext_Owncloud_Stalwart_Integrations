@@ -9,14 +9,15 @@ It writes a small JSON file: the image name, its image ID (the sha256 digest of 
 "REFUSED:") when the image's ID differs from the recorded one, when its revision label is not the recorded commit,
 or when the record is missing or unreadable. Nothing is skipped silently: a missing image counts as a refusal.
 
-With `--tested RECORD` it also refuses unless the tested record (site "test") names the same commit and Dockerfile.
+With `--tested RECORD` it also refuses unless the tested record (site "test") names the same commit (or a commit
+with the same files, when both records hold the git tree: tested on the branch, released from main) and Dockerfile.
 The test-site image and the production image cannot have the same digest today: each is built from its own site's
 render (host names, branding and public client identifiers are written into the image) on its own core image.
 Until the image is site-neutral, the production image is built once in the preparation, recorded there, and the
 window refuses any other; `--tested` ties it to the commit that was tested.
 
     erp_image_record.py record --image TAG --commit SHA --site test|production --output FILE [--base TAG]
-                               [--dockerfile PATH]
+                               [--dockerfile PATH] [--source CHECKOUT]
     erp_image_record.py verify --image TAG --record FILE [--tested FILE]
 
 Prints no secret values (image names, IDs, commits and times only).
@@ -59,7 +60,12 @@ def _file_sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
 
 
-def record(image, commit, site, output, base=None, dockerfile=None, inspect=None, now=None):
+def git_tree(source, commit):
+    """The tree (the files) of COMMIT in the checkout SOURCE."""
+    return subprocess.check_output(['git', '-C', str(source), 'rev-parse', commit + '^{tree}'], text=True).strip()
+
+
+def record(image, commit, site, output, base=None, dockerfile=None, source=None, inspect=None, now=None, tree=None):
     inspect = inspect or docker_inspect
     _commit(commit)
     if site not in SITES:
@@ -78,6 +84,8 @@ def record(image, commit, site, output, base=None, dockerfile=None, inspect=None
         entry.update(base=base, base_id=core['id'])
     if dockerfile:
         entry['dockerfile_sha256'] = _file_sha256(dockerfile)
+    if source:
+        entry['tree'] = (tree or git_tree)(source, commit)
     output = Path(output)
     if output.exists():
         # Build once: a record is never overwritten by a different image.
@@ -116,7 +124,9 @@ def verify(image, record_path, tested_path=None, inspect=None):
         tested = load(tested_path)
         if tested['site'] != 'test':
             raise Refused('the tested record is not from the test site')
-        if tested['commit'] != entry['commit']:
+        # Tested on the branch, released from main: the same files (git tree) count as the same commit.
+        same_files = tested.get('tree') and tested.get('tree') == entry.get('tree')
+        if tested['commit'] != entry['commit'] and not same_files:
             raise Refused(f'tested commit {tested["commit"]} differs from the release commit {entry["commit"]}')
         if tested.get('dockerfile_sha256') != entry.get('dockerfile_sha256'):
             raise Refused('the tested image was built from another Dockerfile')
@@ -133,6 +143,7 @@ def main(argv=None):
     r.add_argument('--output', required=True)
     r.add_argument('--base')
     r.add_argument('--dockerfile')
+    r.add_argument('--source', help='checkout holding the commit, to record its tree')
     v = sub.add_parser('verify')
     v.add_argument('--image', required=True)
     v.add_argument('--record', required=True)
@@ -140,7 +151,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         if a.command == 'record':
-            entry = record(a.image, a.commit, a.site, a.output, a.base, a.dockerfile)
+            entry = record(a.image, a.commit, a.site, a.output, a.base, a.dockerfile, a.source)
             print(f'recorded {entry["image"]} {entry["image_id"][:19]} commit {entry["commit"][:8]} ({entry["site"]})')
         else:
             entry = verify(a.image, a.record, a.tested)

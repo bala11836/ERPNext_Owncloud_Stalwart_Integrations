@@ -117,6 +117,20 @@ class Verify(unittest.TestCase):
         with self.assertRaisesRegex(tool.Refused, "another Dockerfile"):
             tool.verify("erp:p", self.prod, older, inspect=prod_image)
 
+    def test_tested_on_the_branch_released_from_main_needs_the_same_files(self):
+        tested = self.tmp / "branch.json"
+        tool.record("erp:t", OTHER, "test", tested, dockerfile=self.dockerfile, source=self.tmp,
+                    tree=lambda source, commit: "t" * 40, inspect=host({"erp:t": image("9", commit=OTHER)}))
+        same = self.tmp / "main-same.json"
+        tool.record("erp:p", SHA, "production", same, dockerfile=self.dockerfile, source=self.tmp,
+                    tree=lambda source, commit: "t" * 40, inspect=host({"erp:p": image("1")}))
+        self.assertEqual(tool.verify("erp:p", same, tested, inspect=host({"erp:p": image("1")}))["commit"], SHA)
+        changed = self.tmp / "main-changed.json"
+        tool.record("erp:p", SHA, "production", changed, dockerfile=self.dockerfile, source=self.tmp,
+                    tree=lambda source, commit: "u" * 40, inspect=host({"erp:p": image("1")}))
+        with self.assertRaisesRegex(tool.Refused, "tested commit"):
+            tool.verify("erp:p", changed, tested, inspect=host({"erp:p": image("1")}))
+
     def test_command_line_exit_codes(self):
         real = tool.docker_inspect
         try:

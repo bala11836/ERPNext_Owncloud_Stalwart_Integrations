@@ -121,6 +121,12 @@ class ExceptionsScreenTest {
             "window_from" to "2026-12-01", "window_to" to "2026-12-07", "hand_marks" to "6", "team_marks" to "50", "hand_mark_percent" to "12", "state" to "Under review",
             "revision" to "2", "can_review" to "false", "days_open" to "0", "causes" to """["Supervisor", "Other"]""", "entry_details" to null, "capture_details" to null,
         ))
+        "FAX-3" -> Reply.Answer(200, fields = mapOf(
+            "name" to "FAX-3", "kind" to "No-location review", "opened_at" to "2026-12-07 06:00:00", "site" to "Site A", "employee" to "EMP-2",
+            "employee_name" to "Staff Two", "window_from" to "2026-12-01", "window_to" to "2026-12-07", "no_location_check_ins" to "3", "state" to "Open",
+            "revision" to "1", "can_review" to "true", "days_open" to "1", "causes" to """["Supervisor", "Process", "Technical", "Other"]""",
+            "follow_up_causes" to """["Process", "Technical", "Other"]""", "entry_details" to null, "capture_details" to null,
+        ))
         else -> Reply.Answer(404, fields = mapOf("code" to "not_found"))
     }
 
@@ -348,6 +354,9 @@ class ExceptionsScreenTest {
     @Test
     fun x2_causeCardsAndMoreDetails() {
         show(open = "FAX-1")
+        // Opus review 1: what the server flags as wrong is among the first facts, never under the fold.
+        shown("Recorded without a location")
+        absent("Shift: Day")
         shown(Exceptions.CAUSE_NEEDED.removeSuffix("."))
         tap("Phone or app problem")
         compose.onNode(hasText("Phone or app problem") and androidx.compose.ui.test.isSelected()).assertExists()
@@ -359,6 +368,52 @@ class ExceptionsScreenTest {
         shown("Marked by Sam (Supervisor).")
         tap(Exceptions.MORE)
         absent("Marked by Sam (Supervisor).")
+    }
+
+    /** Opus review 3: the typed note is in the fingerprint question too, beside the tapped choice. */
+    @Test
+    fun theTypedNote_isInTheFingerprintQuestion() {
+        show(open = "FAX-1")
+        tap("Phone or app problem")
+        tap("Phone replaced")
+        type("Cleaned the lens too")
+        tap("Done - with your fingerprint")
+        waitSent(1)
+        assertEquals(listOf("Done: Day rejected, Worker One, Site A. Why: Phone or app problem. What was done: Phone replaced; Cleaned the lens too."), signed)
+    }
+
+    /** Opus review 4: a note refused as out of date stays on the page as text to copy. */
+    @Test
+    fun changed_keepsTheTypedNoteToCopy() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "changed"))
+        show(open = "FAX-1")
+        tap("Something else")
+        type("Asked HR to check the gate book")
+        revision = 2
+        tap("Done - with your fingerprint")
+        waitSent(1)
+        waitFor("Already answered by")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
+        shown("What was done: Asked HR to check the gate book")
+    }
+
+    /** Opus review 5: on a tablet, a cause tapped on one problem is neither shown nor sent on another. */
+    @Test @Config(qualifiers = "w1100dp-h800dp")
+    fun atTabletWidth_aCauseStaysWithItsProblem() {
+        show()
+        tap("Worker One's day was rejected")
+        tap("Phone or app problem")
+        compose.onNode(hasText("Phone or app problem") and androidx.compose.ui.test.isSelected()).assertExists()
+        tap("Staff Two checked in without a location")
+        waitFor("Staff Two")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
+        shown(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        assertEquals(0, compose.onAllNodes(hasText("Phone or app problem") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().size)
+        tap("Something else")
+        type("Checked with the worker")
+        tap("Done - with your fingerprint")
+        waitSent(1)
+        assertEquals(mapOf("name" to "FAX-3", "cause" to "Other"), sent.single().args.filterKeys { it == "name" || it == "cause" })
     }
 
     /** Second review of c5a8d859: from the fingerprint's answer until the server's, a second tap and Back do nothing; it is sent once. */

@@ -127,6 +127,8 @@ data class ExceptionPage(
     val followUpCauses: List<String> = causes,
     /** X19 (P316): by cause, the tap choices of what was done; none from an older server. */
     val actionChoices: Map<String, List<String>> = emptyMap(),
+    /** P316 (X2): the lines of [details] the server flags as something wrong (no location, no signal, the face, the reasons): shown first. */
+    val warnings: List<String> = emptyList(),
 )
 
 /** X17 (P316): Done closes it; Save keeps a follow-up cause open (Under review) until someone writes what was done. */
@@ -238,6 +240,13 @@ object Exceptions {
     /** X1: the second line: the site, and how long it has been open. */
     fun rowLine(x: AttendanceException): String = listOfNotNull(x.site, openFor(x)?.lowercase()).joinToString(" - ")
 
+    /**
+     * X2 (P316): what was done, as the fingerprint question says it: the tapped choice and the typed note (made safe and
+     * cut as an approval's remark, [Approvals.shownRemark]), or null when there is neither.
+     */
+    fun doneSaid(choice: String?, typed: String?): String? =
+        listOfNotNull(choice?.takeIf(String::isNotBlank), typed?.let(Approvals::shownRemark)?.takeIf(String::isNotEmpty)).takeIf { it.isNotEmpty() }?.joinToString("; ")
+
     /** X2: someone else answered it first (read again after `changed`). */
     fun answeredBy(x: AttendanceException): String =
         "Already answered by ${x.reviewedBy ?: "someone else"}" + (x.reviewedAt?.let { " at ${Attendance.clock(it)}" } ?: "") + "."
@@ -342,41 +351,46 @@ object Exceptions {
         return try {
             val entry = answer["entry_details"]?.let { plain(it) ?: return null }
             val capture = answer["capture_details"]?.let { plain(it) ?: return null }
-            val details = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
+            val lines = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
+            val details = lines.map { it.first }
+            val warnings = lines.filter { it.second }.map { it.first }
             // X17: absent on an older server: every cause needs what was done; damaged: unreadable.
             val followUp = answer["follow_up_causes"]?.let { v -> (v as? List<*>)?.map { (it as? String)?.trim() ?: return null } ?: return null } ?: causes
             // X19: absent: no choices; damaged: unreadable.
             val choices = answer["action_choices"]?.let { v ->
                 (plain(v) ?: return null).mapValues { (_, list) -> (list as? List<*>)?.map { (it as? String)?.trim()?.takeIf(String::isNotEmpty) ?: return null } ?: return null }
             } ?: emptyMap()
-            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"), followUp, choices)
+            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"), followUp, choices, warnings)
         } catch (e: Damaged) {
             null
         }
     }
 
-    /** X6: the rejected entry as it is now, in words; nothing the person cannot read (no user IDs, no places as numbers). */
-    private fun entryLines(d: Map<String, Any?>): List<String> = listOfNotNull(
-        d.maybe("attendance_status")?.let { "Marked: ${it.lowercase()}" },
-        d.maybe("shift")?.let { "Shift: $it" },
-        d.moment("check_in_time")?.let { "In: ${Attendance.clock(it)}" },
-        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" },
-        "Recorded without a location".takeIf { d.yes("location_missing") },
-        "Recorded without signal, sent later".takeIf { d.yes("captured_offline") },
-        "The face was not yet confirmed".takeIf { d.yes("face_registration_unconfirmed") },
-        d.maybe("remarks")?.let { "Remarks: $it" },
-        d.maybe("review_remarks")?.let { "Reason for rejecting: $it" },
-        (if (d.yes("verification_flagged")) "The engineer flagged it" + (d.maybe("verification_remarks")?.let { ": $it" } ?: "") else null),
+    /**
+     * X6: the rejected entry as it is now, in words; nothing the person cannot read (no user IDs, no places as numbers).
+     * Each line with whether its server field flags something wrong (P316: shown first, [ExceptionPage.warnings]).
+     */
+    private fun entryLines(d: Map<String, Any?>): List<Pair<String, Boolean>> = listOfNotNull(
+        d.maybe("attendance_status")?.let { "Marked: ${it.lowercase()}" to false },
+        d.maybe("shift")?.let { "Shift: $it" to false },
+        d.moment("check_in_time")?.let { "In: ${Attendance.clock(it)}" to false },
+        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" to false },
+        ("Recorded without a location" to true).takeIf { d.yes("location_missing") },
+        ("Recorded without signal, sent later" to true).takeIf { d.yes("captured_offline") },
+        ("The face was not yet confirmed" to true).takeIf { d.yes("face_registration_unconfirmed") },
+        d.maybe("remarks")?.let { "Remarks: $it" to false },
+        d.maybe("review_remarks")?.let { "Reason for rejecting: $it" to true },
+        (if (d.yes("verification_flagged")) "The engineer flagged it" + (d.maybe("verification_remarks")?.let { ": $it" } ?: "") to true else null),
     )
 
-    /** X6: a rejected face capture, in words. */
-    private fun captureLines(d: Map<String, Any?>): List<String> = listOfNotNull(
-        d.maybe("shift")?.let { "Shift: $it" },
-        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" },
-        "Recorded without signal, sent later".takeIf { d.yes("captured_offline") },
-        d.maybe("note")?.let { "Note: $it" },
-        d.maybe("remarks")?.let { "Remarks: $it" },
-        d.maybe("reason")?.let { "Reason: $it" },
+    /** X6: a rejected face capture, in words, each line with whether it flags something wrong. */
+    private fun captureLines(d: Map<String, Any?>): List<Pair<String, Boolean>> = listOfNotNull(
+        d.maybe("shift")?.let { "Shift: $it" to false },
+        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" to false },
+        ("Recorded without signal, sent later" to true).takeIf { d.yes("captured_offline") },
+        d.maybe("note")?.let { "Note: $it" to false },
+        d.maybe("remarks")?.let { "Remarks: $it" to false },
+        d.maybe("reason")?.let { "Reason: $it" to true },
     )
 
     private fun span(from: LocalDate?, to: LocalDate?) = "between ${from?.let(Format::date)} and ${to?.let(Format::date)}"

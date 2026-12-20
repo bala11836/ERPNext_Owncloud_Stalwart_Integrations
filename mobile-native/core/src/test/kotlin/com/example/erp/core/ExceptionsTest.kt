@@ -123,12 +123,15 @@ class ExceptionsTest {
                 "Reason for rejecting: Not on site", "The engineer flagged it: Photo unclear"),
             read.details,
         )
+        // P316 (X2): what the server flags as wrong, by its fields, comes first on the page.
+        assertEquals(listOf("Recorded without a location", "Reason for rejecting: Not on site", "The engineer flagged it: Photo unclear"), read.warnings)
         assertTrue(read.hasPhoto)
         // Never a user ID or a place as numbers.
         assertFalse(read.details.any { "@" in it || "12.9" in it })
         val capture = mapOf("state" to "Rejected", "shift" to "Night", "captured_at" to "2026-12-02 22:00:00", "captured_offline" to true, "note" to "Two faces", "has_photo" to false)
         val fromCapture = page(rejection("entry" to null, "face_capture" to "FFC-3"), "capture_details" to capture)
         assertEquals(listOf("Shift: Night", "Recorded: 2 Dec 2026, 22:00", "Recorded without signal, sent later", "Note: Two faces"), fromCapture.details)
+        assertEquals(listOf("Recorded without signal, sent later"), fromCapture.warnings)
         assertFalse(fromCapture.hasPhoto)
         assertEquals(emptyList<String>(), page(supervisor()).details)
         // The detail's numbers and yes/no come as text; read the same.

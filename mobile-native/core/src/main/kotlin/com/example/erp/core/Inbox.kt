@@ -412,6 +412,9 @@ object Approvals {
     private val HERE = setOf("approval", "verify", HR_REASON)
     private const val REMARK_SHOWN = 60
 
+    /** A remark as the fingerprint question shows it: made safe ([Inbox.short]) and cut at [REMARK_SHOWN] characters. */
+    fun shownRemark(remark: String): String = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+
     /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
     const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
 
@@ -635,7 +638,7 @@ object Approvals {
 
     /** F1: exactly what the fingerprint signs: who, where, which day and shift, and for a flag what it says. */
     fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = "", checkoutOnly: Boolean = false, cause: String? = null): String {
-        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+        val said = shownRemark(remark)
         return "${verdict.word} ${if (checkoutOnly) "check-out" else "attendance"}: " + listOfNotNull(
             Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
         ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "") +

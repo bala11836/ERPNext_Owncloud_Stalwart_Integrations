@@ -558,6 +558,60 @@ class OneTapClose(Base):
         with self.assertRaises(self.m.domain.RuleError):
             r.fixed_unchanged({}, {'action_choice': 'Phone replaced'})
 
+    def test_a_desk_save_that_leaves_a_choice_as_it_was_is_accepted(self):
+        before = {'action_choice': 'Phone replaced', 'action_choice_by': 'pm@x', 'action_choice_at': NOW}
+        self.m.rules.fixed_unchanged(before, dict(before))  # no RuleError
+
+    def test_a_second_reject_with_another_cause_keeps_the_first_answer(self):
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        name = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')['exception']
+        self.refused(lambda: self.m.service.review_entry('FAE-1', 'Reject', '', cause='Technical'))
+        self.assertEqual(self.m.exc.open_for(self.entries['FAE-1'], 'pm@x', 'Technical'), name)
+        exc = self.exceptions[name]
+        self.assertEqual((len(self.exceptions), exc.state, exc.cause), (1, 'Closed', 'Supervisor'))
+
+    def log_code(self, log, call):
+        log.response.clear()
+        self.frappe.local.response.clear()
+        try:
+            call()
+        except Exception as error:  # the real log refuses through the fake Frappe
+            return getattr(error, 'code', None) or log.response.get('code') or self.frappe.local.response.get('code')
+        raise AssertionError('not refused')
+
+    def test_one_request_id_carries_one_answer(self):
+        import request_log_site as site
+        from erpnext_drive_integrations.custom_hr import api
+        log = site.RealLog(self.frappe).start()
+        self.addCleanup(log.stop)
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        rid = 'p316-reject-000000000001'
+        first = api.review('FAE-1', 'Reject', '', None, rid, cause='Supervisor')
+        again = api.review('FAE-1', 'Reject', '', None, rid, cause='Supervisor')
+        self.assertEqual((again.get('repeated'), again['exception']), (True, first['exception']), 'the stored answer')
+        self.assertEqual(self.log_code(log, lambda: api.review('FAE-1', 'Reject', '', None, rid, cause='Technical')),
+                         'request_id_mismatch')
+        self.assertEqual((self.exceptions[first['exception']].state, self.exceptions[first['exception']].cause),
+                         ('Closed', 'Supervisor'))
+        self.entry('FAE-2')
+        name = self.m.service.review_entry('FAE-2', 'Reject', '')['exception']
+        rid = 'p316-choice-000000000001'
+        answer = api.attendance_exception_review(name, 'Technical', None, 'Closed', 1, rid, action_choice='Phone replaced')
+        again = api.attendance_exception_review(name, 'Technical', None, 'Closed', 1, rid, action_choice='Phone replaced')
+        self.assertEqual((again.get('repeated'), again['state']), (True, answer['state']))
+        self.assertEqual(self.log_code(log, lambda: api.attendance_exception_review(
+            name, 'Technical', None, 'Closed', 1, rid, action_choice='App updated')), 'request_id_mismatch')
+        self.assertEqual(self.exceptions[name].action_choice, 'Phone replaced')
+
+    def test_a_day_stays_recordable_while_open_or_closed_as_the_supervisors_mistake(self):
+        r = self.m.rules
+        self.assertTrue(all(r.day_recordable(s, None) for s in r.NOT_CLOSED))
+        self.assertTrue(r.day_recordable('Closed', 'Supervisor'))
+        for cause in (None, 'Process', 'Technical', 'Other'):
+            self.assertFalse(r.day_recordable('Closed', cause), cause)
+
     def test_the_detail_names_the_follow_up_causes(self):
         name = self.rejected()['exception']
         self.frappe.session.user = 'hr@x'
@@ -967,6 +1021,12 @@ class AttendanceAfterRejection(Base):
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'the admin is no HR')
         self.exceptions[self.name]['state'] = 'Closed'
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'a closed exception allows nothing more')
+        self.exceptions[self.name]['cause'] = 'Technical'
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'nor one closed after a follow-up')
+        self.exceptions[self.name]['cause'] = 'Supervisor'
+        self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'), "P316: closed as the supervisor's mistake")
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pm@x'), 'still never a project manager')
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'still not the admin')
         guard = (HR / 'guards.py').read_text(encoding='utf-8').split('def validate_attendance(')[1].split('\ndef ')[0]
         self.assertIn('attendance_exception.allows_hr_attendance(', guard)
         self.assertLess(guard.index('allows_hr_attendance('), guard.index('frappe.throw('))
@@ -1093,6 +1153,20 @@ class RecordDay(Base):
         self.assertEqual(answer['state'], 'Open', 'the project manager still reviews it')
         self.assertEqual(self.logged[0]['reference_name'], self.name)
         self.assertEqual(self.logged[0]['user'], 'hrx@x')
+
+    def test_hr_still_records_the_day_of_a_rejection_closed_as_the_supervisors_mistake(self):
+        # P316 (proposal, owner to confirm): "The supervisor's mistake" at Reject closes it at once; HR can still
+        # record a day the worker really worked, as before P316. Closed with any other cause: refused as before.
+        exc = self.exceptions[self.name]
+        exc['state'], exc['cause'] = 'Closed', 'Other'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.assertEqual(self.made, [])
+        exc['cause'] = 'Supervisor'
+        self.frappe.session.user = 'pm@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed', 'never a project manager')
+        self.frappe.session.user = 'hrx@x'
+        answer = self.record(revision=1)
+        self.assertEqual((answer['attendance_record'], answer['state']), ('ATT-NEW1', 'Closed'))
 
     def test_hr_links_a_day_already_recorded(self):
         self.frappe.session.user = 'hr@x'

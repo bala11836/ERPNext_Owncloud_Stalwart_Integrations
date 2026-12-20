@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -319,6 +320,9 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     var answer by remember(name) { mutableStateOf<Pair<StatusKind, String>?>(null) }
     // P316: someone else answered it first (`changed`): said with who and when, once it is read again.
     var answeredElsewhere by remember(name) { mutableStateOf(false) }
+    // P316: a note typed for a review the server refused as out of date (`changed`, `exception_closed`): kept on the page
+    // as text the person can copy, since the page is read again and its field starts from the server's value.
+    var lostNote by remember(name) { mutableStateOf<String?>(null) }
     var kept by remember(name) { mutableStateOf<ReviewKept?>(null) }
     var asking by remember(name) { mutableStateOf(false) }
     // Signed and on its way, from the fingerprint's answer until the server's: no second send and Back waits, also in
@@ -333,7 +337,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         asking = true
         val x = page.exception
         val about = listOfNotNull(x.kind.word, x.person.takeIf { x.kind != ExceptionKind.SUPERVISOR }, x.site).joinToString(", ")
-        sign("${what.button}: $about." + (what.args["cause"]?.let { " Why: ${Exceptions.causeWord(it)}." } ?: "") + (what.args["action_choice"]?.let { " What was done: $it." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
+        sign("${what.button}: $about." + (what.args["cause"]?.let { " Why: ${Exceptions.causeWord(it)}." } ?: "") + (Exceptions.doneSaid(what.args["action_choice"], what.args["action_taken"])?.let { " What was done: $it." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
             if (!shown.get()) return@sign
             asking = false
             if (!signed) {
@@ -355,6 +359,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                         ExceptionIds.forget(what.key)
                         kept = null
                         answeredElsewhere = false
+                        lostNote = null
                         answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.done)
                         onSaved()
                         version++
@@ -373,6 +378,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                         ExceptionIds.forget(what.key)
                         kept = null
                         answeredElsewhere = code == "changed" && what.method == Exceptions.REVIEW
+                        if (what.method == Exceptions.REVIEW && code in setOf("changed", "exception_closed")) lostNote = what.args["action_taken"]?.takeIf(String::isNotBlank)
                         answer = if (answeredElsewhere) null else StatusKind.BAD to ((if (what.method == Exceptions.RECORD_DAY) Exceptions.dayRefusal(code) else Exceptions.refusal(code)) ?: result.sentence)
                         if (Exceptions.stale(code)) { onSaved(); version++ }
                     }
@@ -402,6 +408,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                     is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
                     is Part.Shown -> {
                         if (answeredElsewhere) Notice(StatusKind.WARN, Exceptions.answeredBy(now.value.exception))
+                    lostNote?.let { SelectionContainer { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) } }
                         PageBody(now.value, draft, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
                     }
                 }
@@ -495,9 +502,11 @@ private fun PageBody(page: ExceptionPage, draft: Draft?, kept: ReviewKept?, busy
     val title = MaterialTheme.typography.titleMedium
     Text(Exceptions.summary(x), style = title.copy(fontSize = title.fontSize * 20 / 17, lineHeight = title.lineHeight * 27 / 23), color = Look.Ink)
     Status(toneKind(x.state.tone), listOfNotNull(x.state.word, Exceptions.openFor(x)).joinToString(". "))
-    val lines = listOf("Site: ${x.site}") + page.details
+    // What the server flags as wrong (`ExceptionPage.warnings`) always shows, first; then the site and the rest up to three.
+    val plain = listOf("Site: ${x.site}") + page.details.filterNot { it in page.warnings }
+    val shown = plain.take(maxOf(0, 3 - page.warnings.size))
     Panel {
-        lines.take(3).forEachIndexed { index, line ->
+        (page.warnings + shown).forEachIndexed { index, line ->
             if (index > 0) HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
             Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         }
@@ -507,7 +516,7 @@ private fun PageBody(page: ExceptionPage, draft: Draft?, kept: ReviewKept?, busy
     x.cause?.let { Text("Why: ${Exceptions.causeWord(it)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     x.actionChoice?.let { Text("What was done (tapped): $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     x.actionTaken?.takeIf { it != x.actionChoice }?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    val more = lines.drop(3) + listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }, x.correctionReason?.let { "Reason for the record: $it" }) + Exceptions.people(x)
+    val more = plain.drop(shown.size) + listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }, x.correctionReason?.let { "Reason for the record: $it" }) + Exceptions.people(x)
     var open by remember(x.name) { mutableStateOf(false) }
     if (more.isNotEmpty() || x.attendanceRecord != null) {
         // Closed at first; its header row opens and closes it, the chevron turned down while open.

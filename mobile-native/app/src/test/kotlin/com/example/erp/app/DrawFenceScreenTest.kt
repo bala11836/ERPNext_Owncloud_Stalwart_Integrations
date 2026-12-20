@@ -298,7 +298,7 @@ class DrawFenceScreenTest {
         assertTrue("no new signature", signedDocs.isEmpty())
     }
 
-    private fun kept(site: String, name: String, args: Map<String, String>) = JSONObject().put("site", site).put("name", name)
+    private fun kept(site: String, name: String, args: Map<String, String?>) = JSONObject().put("site", site).put("name", name)
         .put("reason", "").put("args", JSONObject(args)).put("corners", JSONArray(square.map { JSONArray().put(it.first).put(it.second) }))
 
     // M1 of the Opus review: a second signed fence never writes over the first; the recovery pass sends each once.
@@ -315,7 +315,7 @@ class DrawFenceScreenTest {
         assertEquals(2, DrawnWaiting.count)
         assertFalse("answered: nothing waits", server.sendDrawn())
         assertNull(stored)
-        assertEquals("D-1 twice (no answer, then again), D-2 once", listOf("D-1", "D-1", "D-2"), proposals().map { it.args["request_id"] }.sorted())
+        assertEquals("D-1 twice (no answer, then again), D-2 once", listOf("D-1", "D-1", "D-2"), proposals().map { it.args["request_id"].orEmpty() }.sorted())
     }
 
     @Test

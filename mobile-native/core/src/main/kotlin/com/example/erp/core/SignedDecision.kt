@@ -190,7 +190,7 @@ object SignedDecision {
 
     /** SD15 (P311): the phone's own codes for a kind with 0 hours (never a server code). */
     const val NOT_KEPT_CODE = "phone_not_kept"
-    const val NOT_KEPT = "No signal, so this was not saved on the phone. When you have signal, open the list again: if it is still there, decide again."
+    const val NOT_KEPT = "This needs signal, so it was not saved on the phone, and no answer came. Open the list again in a few minutes: if it is still there, decide again."
     const val SIGNAL_ONLY_CODE = "phone_signal_only"
     const val SIGNAL_ONLY = "This needs signal. Nothing was decided. Do it again where there is signal."
 

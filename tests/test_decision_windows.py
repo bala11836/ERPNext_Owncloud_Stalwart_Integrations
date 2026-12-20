@@ -180,8 +180,17 @@ class TheSettings(unittest.TestCase):
         self.assertEqual(r.window_hours(r.UNKNOWN, values.get), 0)
         values = a.resolve({'decision_resend_hours_payments': 3})
         self.assertEqual(r.window_hours(r.UNKNOWN, values.get), 3)
-        self.assertEqual(r.window_seconds(r.UNKNOWN, a.resolve({}).get), 120, 'never less than a fresh signature')
-        self.assertEqual(r.window_seconds('leave', a.resolve({}).get), 24 * 3600)
+        self.assertEqual(r.window_seconds(0, a.resolve({}).get), 120, 'never less than a fresh signature')
+        self.assertEqual(r.window_seconds(24, a.resolve({}).get), 24 * 3600)
+
+    def test_a_call_of_a_fixed_kind_takes_the_fewer_hours_of_a_known_document_it_decides(self):
+        read = a.resolve({}).get
+        review = r.PACKAGE + 'custom_hr.pay_privacy.review_request'
+        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Payment Entry', read), 0)
+        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Purchase Order', read), 4)
+        self.assertEqual(r.decision_hours(review, r.APPROVE, 'Field Team Request', read), 24, 'a type of no kind: the call')
+        self.assertEqual(r.decision_hours(review, r.APPROVE, None, read), 24)
+        self.assertEqual(r.MOST_HOURS, max(most for _, _, most, _ in a.DECISION_WINDOWS))
 
     def test_the_window_is_read_from_the_setting(self):
         now = datetime.datetime(2026, 12, 2, 15, 1)  # 4 hours and a minute after the fingerprint

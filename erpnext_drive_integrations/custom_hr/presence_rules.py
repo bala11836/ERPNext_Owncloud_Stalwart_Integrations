@@ -465,10 +465,22 @@ def window_hours(kind, read):
     return int(read(window_setting(kind)))
 
 
-def window_seconds(kind, read):
-    """How old (seconds after the fingerprint, on the server's clock) a decision of `kind` may be when it arrives: its
-    hours, never less than the seconds a fresh signature counts."""
-    return max(int(read('decision_signature_seconds')), window_hours(kind, read) * 3600)
+MOST_HOURS = 72  # the highest any kind may be set to (app_settings.DECISION_WINDOWS); the one-use mark lasts this long
+
+
+def decision_hours(method, action, doctype, read):
+    """The hours a signed decision may arrive late: its kind's (`decision_kind`); when the document it decides is of a
+    known kind too, the fewer of the two, so a call of a fixed kind never carries a stricter document along."""
+    hours = window_hours(decision_kind(method, action, doctype), read)
+    if doctype in DOCUMENT_KINDS:
+        hours = min(hours, window_hours(DOCUMENT_KINDS[doctype], read))
+    return hours
+
+
+def window_seconds(hours, read):
+    """How old (seconds after the fingerprint, on the server's clock) a decision with `hours` may be when it arrives:
+    its hours, never less than the seconds a fresh signature counts."""
+    return max(int(read('decision_signature_seconds')), int(hours) * 3600)
 
 
 # Every call that takes a signed decision (a whitelisted function of ours that reaches a verify, approve or pay guard),

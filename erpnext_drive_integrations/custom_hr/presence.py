@@ -499,8 +499,7 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
     # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
     # `decision_resend_hours`, a document of no kind takes the fewest hours (fail closed).
-    kind = rules.decision_kind(sent['method'], action, doctype or (_local(DECIDES_LOCAL) or (None,))[0])
-    resend = rules.window_hours(kind, setting) * 3600
+    resend = rules.decision_hours(sent['method'], action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting) * 3600
     now = frappe.utils.now_datetime()
     problem = rules.decision_problem(document, sent, now, window, late_save._zone(), resend)
     late = not problem and rules.decision_problem(document, sent, now, window, late_save._zone())
@@ -513,7 +512,8 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
     _set_local(SIGNED_AGE_LOCAL, ((now - rules.signed_moment(document, late_save._zone())).total_seconds(),
                                   sent['method']))
-    once_only(signature, user, sent['request_id'], window, resend, strict)
+    # The one-use mark lasts the longest any kind may be set to, so raising a kind's hours later never outlives it.
+    once_only(signature, user, sent['request_id'], window, rules.MOST_HOURS * 3600, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
         _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
@@ -537,10 +537,9 @@ def recheck_window(action, doctype=None):
     if not found or action not in rules.PHONE_ONLY_ACTIONS:
         return
     age, method = found
-    kind = rules.decision_kind(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0])
-    if age > rules.window_seconds(kind, setting):
-        refuse(_expired_sentence(rules.window_hours(kind, setting) * 3600), 'signature_expired',
-               frappe.ValidationError)
+    hours = rules.decision_hours(method, action, doctype or (_local(DECIDES_LOCAL) or (None,))[0], setting)
+    if age > rules.window_seconds(hours, setting):
+        refuse(_expired_sentence(hours * 3600), 'signature_expired', frappe.ValidationError)
 
 
 MADE_OFFLINE_LOCAL = 'p217_made_offline'

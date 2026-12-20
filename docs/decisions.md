@@ -12282,8 +12282,9 @@ check themselves in keep their existing workflows.
     `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings);
   - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
     the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
-    takes the fewest hours of any kind (fail closed); a later guard of the same request (a bulk call, a hook that
-    pays) is checked against its own kind with the same age;
+    takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
+    takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
+    against its own kind with the same age; the one-use mark lasts the longest any kind may be set to (72 hours);
   - with 0 hours the refusal says the decision needs signal; the code stays `signature_expired`;
   - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
     days without opening the app with the fingerprint; not ended;

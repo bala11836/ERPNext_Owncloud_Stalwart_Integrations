@@ -1303,8 +1303,8 @@ class SignedDecisions(Site):
                                kept.append(ex) or real(key, value, ex=ex, nx=nx)):
             self.app_request(header=self.header())
             presence.guard('verify')
-        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'signed_at may lie a window ahead: twice the window, the '
-                         'resend time and a minute')
+        self.assertEqual(kept, [2 * 120 + 72 * 3600 + 60], 'signed_at may lie a window ahead: twice the window, the '
+                         'longest resend time any kind may be set to (P311) and a minute')
 
     def test_a_decision_refused_after_its_signature_passed_may_be_sent_again_S10(self):
         class Callbacks(list):
@@ -1500,7 +1500,11 @@ class SignedDecisions(Site):
     def test_a_late_resend_compares_modified_as_the_app_got_it_fifth_review_5(self):
         moment = datetime.datetime(2026, 12, 2, 10, 0)  # str() drops the zero microseconds; rules.stamp keeps them
         self.stored({'modified': moment})
-        for doctype in ('Phone Sign-up Request', 'Vendor Onboarding', 'Payment Entry'):
+        # P311: a late approve of a Payment Entry is refused before this check (payments: only with signal).
+        self.late()
+        presence.decides('Payment Entry', 'DOC-1')
+        self.refused('signature_expired', presence.require_signed_decision, 'approve')
+        for doctype in ('Phone Sign-up Request', 'Vendor Onboarding'):
             for form in ({'version': '2026-12-02 10:00:00.000000'}, {'modified': '2026-12-02 10:00:00.000000'},
                          {'modified': '2026-12-02T10:00:00'}, {'version': str(moment)}):
                 self.late(**form)
@@ -1628,7 +1632,8 @@ class SignedDecisions(Site):
                                kept.append(ex) or real(key, value, ex=ex, nx=nx)):
             self.app_request(header=self.header())
             presence.guard('verify')
-        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'a carried-out decision is never carried out again')
+        self.assertEqual(kept, [2 * 120 + 72 * 3600 + 60], 'a carried-out decision is never carried out again, even '
+                         'after the owner raises a kind to its most hours (P311)')
 
     def test_a_payout_that_went_out_before_a_rollback_is_resent_only_with_the_owners_setting(self):
         # Third review, 3: RazorpayX pays on the Payment Entry's submit, keyed by the entry's name, before the request

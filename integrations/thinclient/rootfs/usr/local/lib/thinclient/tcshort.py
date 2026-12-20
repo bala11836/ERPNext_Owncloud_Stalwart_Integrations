@@ -29,7 +29,10 @@ import sys
 from pathlib import Path
 
 INSTALLED = '/usr/local/lib/thinclient/versions.txt'
-REPOSITORY = Path(__file__).resolve().parents[4] / 'versions.txt'   # integrations/thinclient/versions.txt
+_HERE = Path(__file__).resolve().parents
+# integrations/thinclient/versions.txt (this file is integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py;
+# in the image, /usr/local/lib/thinclient/, it reads INSTALLED instead)
+REPOSITORY = (_HERE[5] if len(_HERE) > 5 else _HERE[0]) / 'versions.txt'
 FILE = 'short-version'          # beside "version" in a slot (a stick made by build_stick.sh, a desktop bundle)
 KEY = 'short'                   # in the signed list (latest.json), written by stick_manifest.py
 MAJOR = 'v1'

@@ -1050,7 +1050,9 @@ class DesktopMenuSettings(unittest.TestCase):
         source = (SBIN / 'thinclient-stick').read_text(encoding='utf-8')
         self.assertIn("if menu_settings()['default'] == 'other' or wait > 0:", source, 'the other systems listed')
         grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
-        self.assertIn('if [ -z "$tchidden" ]; then set tcstarted="Thin client"; fi', grub)
+        self.assertIn('if [ -z "$tchidden" ]; then\n  if [ -n "$tcshort" ]; then set tcstarted="Thin client ($tcshort)"; '
+                      'else set tcstarted="Thin client"; fi\nfi', grub, 'P296 follow-up: "Thin client (v1.11)"')
+        self.assertIn('if [ "$pick" = B ]; then set tcshort="$short_b"; else set tcshort="$short_a"; fi', grub)
         self.assertLess(grub.index('set tchidden=1'), grub.index('set tcstarted="Thin client"'))
         # Enter on "Thin client" on the shown screen starts the thin client; our menu only from the hidden one
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1', grub)

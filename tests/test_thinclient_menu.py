@@ -525,6 +525,7 @@ class UpdateFromTheStick(unittest.TestCase):
 
     def test_the_note_is_read_from_the_boot_state_read_only(self):
         # facts(): the installed thin client's boot state is read through a read-only mount, nothing else is opened
+        # (P296 follow-up: and its good slot, read-only, for its short number)
         modes = []
 
         @contextlib.contextmanager
@@ -542,7 +543,8 @@ class UpdateFromTheStick(unittest.TestCase):
                 mock.patch.object(self.mod.tcothers, 'find', lambda devs, run: []), \
                 mock.patch.object(self.mod, 'log', lambda text: None):
             facts = self.mod.facts()
-            self.assertEqual(modes, [('/dev/nvme0n1p5', False)] * 2, 'the boot state and the give-way marker')
+            self.assertEqual(modes, [('/dev/nvme0n1p5', False)] * 3,
+                             'the boot state, the give-way marker and the short number')
             self.assertTrue(facts['newer'])
             self.assertFalse(facts['gave_way'])
             self.assertIn(self.mod.UPDATE, [t for t, _ in self.mod.lines(facts)])
@@ -650,6 +652,21 @@ class TheStagedVersion(unittest.TestCase):
         menu = load_menu()
         self.assertEqual(menu.STAGED_OK, self.mod.STAGED_OK)
         self.assertTrue((ROOT / 'integrations/thinclient/rootfs' / self.mod.STAGED_UNIT.lstrip('/')).is_file())
+
+    def test_a_good_start_notes_the_short_numbers_for_grub(self):
+        # P296 follow-up (owner, 20 December 2026): a desktop that GRUB starts shows "Thin client (v1.12)" for a wait
+        (self.data / 'live').mkdir()
+        (self.data / 'live/version').write_text('20261219-635a278\n')
+        (self.data / 'live-b/short-version').write_text('v1.13 test\n')
+        self.assertEqual(self.mod.short_note(), 0)
+        state = self.mod.read_state(str(self.data / 'grubenv'))
+        self.assertEqual((state['short_a'], state['short_b'], state['version_a']), ('v1.12', 'v1.13 test', 'v1'))
+        (self.data / 'live-b/short-version').unlink()
+        self.assertEqual(self.mod.short_note(), 0)
+        self.assertNotIn('short_b', self.mod.read_state(str(self.data / 'grubenv')), 'not known: taken away')
+        text = (SBIN / 'thinclient-stick').read_text(encoding='utf-8')
+        good = text[text.index('def good():'):text.index("UNTRIED = 'untried'")]
+        self.assertLess(good.index('short_note()'), good.index('seal_refresh()'), 'at each good start')
 
     def test_a_slot_that_fails_its_check_or_its_seal_is_not_tried(self):
         code, _ = self.staged(check=3)

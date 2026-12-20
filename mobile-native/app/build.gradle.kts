@@ -298,7 +298,12 @@ android {
                     it.systemProperty("robolectric.dependency.dir", robolectricJars)
                     it.inputs.file(robolectricPins)
                     it.doFirst {
-                        robolectricPins.readLines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() && !line.startsWith("#") }.forEach { line ->
+                        val pinned = robolectricPins.readLines().map { line -> line.trim() }.filter { line -> line.isNotEmpty() && !line.startsWith("#") }
+                        // A jar in the folder without a pin would be one Robolectric could take unchecked: stop.
+                        val unpinned = File(robolectricJars).listFiles { f -> f.name.startsWith("android-all") && f.name.endsWith(".jar") }.orEmpty().map { f -> f.name }
+                            .filter { jar -> pinned.none { line -> line.endsWith(" $jar") } }
+                        check(unpinned.isEmpty()) { "Robolectric jars in $robolectricJars without a pin in gradle/robolectric-jars.sha256: $unpinned" }
+                        pinned.forEach { line ->
                             val (want, name) = line.split(Regex("\\s+"), limit = 2)
                             val jar = File(robolectricJars, name)
                             check(jar.isFile) { "Robolectric jar $name is not in $robolectricJars (erpRobolectricJars)" }
@@ -311,6 +316,8 @@ android {
                             check(digest.digest().joinToString("") { b -> "%02x".format(b) } == want) { "Robolectric jar $name does not match its pinned SHA-256 (gradle/robolectric-jars.sha256)" }
                         }
                     }
+                } else {
+                    it.doFirst { logger.lifecycle("Robolectric jars: erpRobolectricJars is not set on this machine, so Robolectric downloads them itself, unchecked by our pins.") }
                 }
             }
         }

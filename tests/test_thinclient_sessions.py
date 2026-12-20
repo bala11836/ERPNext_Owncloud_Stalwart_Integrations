@@ -918,6 +918,19 @@ class LocalSendRecord(CallsBase):
         self.assertEqual(self.report(t, file_name='a\x00b.pdf'), {'ok': True})       # control characters go
         self.assertEqual(FRAPPE.store.transfers['c' * 32]['file_name'], 'ab.pdf')
 
+    def test_an_offer_refused_before_the_person_is_asked(self):
+        """Coordinator, 20 December 2026, on the owner's "who sent whom and what": refused offers are recorded too."""
+        t = self.ticket('work')['ticket']
+        self.assertEqual(self.report(t, direction='received', result='refused-type', file_name='tool.exe', sha256='',
+                                     detail='file type not allowed'), {'ok': True})
+        row = FRAPPE.store.transfers['c' * 32]
+        self.assertEqual((row['result'], row['sha256'], row['from_party'], row['detail']),
+                         ('refused: type not allowed', '', 'LS_john ? (192.168.1.20)', 'file type not allowed'))
+        self.assertEqual(self.report(t, id='d' * 32, result='refused-size')['error'], 'ls_bad_request')   # not sent
+        for code in localsend.REFUSED:
+            self.report(t, id=f'{len(FRAPPE.store.transfers):032x}', direction='received', result=code)
+        self.assertEqual(len(FRAPPE.store.transfers), 1 + len(localsend.REFUSED))
+
     def test_an_unverified_full_name_is_never_kept(self):
         t = self.ticket('work')['ticket']
         self.report(t, peer_full_name='The Boss')
@@ -951,7 +964,7 @@ class LocalSendRecord(CallsBase):
         for name in ('user', 'file_name', 'result', 'direction', 'device'):
             self.assertEqual(fields[name].get('in_standard_filter'), 1, name)
         self.assertEqual(fields['at']['fieldtype'], 'Datetime')
-        self.assertEqual(fields['result']['options'].split('\n'),
+        self.assertEqual(fields['result']['options'].split('\n')[:6],
                          ['sent', 'accepted', 'declined', 'cancelled', 'failed', 'virus found'])
         self.assertEqual(sorted(localsend.RESULTS.values()), sorted(fields['result']['options'].split('\n')))
         self.assertFalse({'Attach', 'Attach Image', 'Long Text'} & {f['fieldtype'] for f in fields.values()})

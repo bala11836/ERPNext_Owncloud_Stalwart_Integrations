@@ -12485,6 +12485,10 @@ check themselves in keep their existing workflows.
   Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
   than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
   Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
 - **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
   an id already used by another person or thin client is refused (`ls_id_taken`).
 - **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a

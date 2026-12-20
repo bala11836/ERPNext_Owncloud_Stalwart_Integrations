@@ -145,7 +145,7 @@ thin client, file name, result, direction, and the time; search by file name, na
 | From | `Ravi Kumar ✓ (thinclient-a1b2c3)` (ours: the full name and the thin client), or `LS_john ? (192.168.1.20)` |
 | To | `Priya Shah ✓ (100.64.0.7)` (a colleague on one of our thin clients, over the private network) or `LS_xyz ? (address)` |
 | File | name, size in bytes, SHA-256 fingerprint |
-| Result | `sent`, `accepted`, `declined`, `cancelled`, `failed`, `virus found`, with a short detail (for example "no answer in 60 seconds") |
+| Result | `sent`, `accepted`, `declined`, `cancelled`, `failed`, `virus found`, with a short detail (for example "no answer in 60 seconds"); and for an offer refused before the person is asked (no fingerprint: no file arrived): `refused: type not allowed`, `refused: too large`, `refused: busy`, `refused: receiving off`, `refused: outside the organization`, `refused: nobody signed in` (at most 20 a minute per sender address; the thin client counts the rest and puts the count in that address's next record) |
 | Saved in Drive | for an accepted file received by one of ours: `Personal/Downloads/<name>` of the receiver, and Drive's link when Drive gave the file's id |
 
 **Never** a copy of the file. Transfers between two devices that are not ours are not seen. A transfer between two of
@@ -157,7 +157,8 @@ daily job deletes.
 **The call** `erpnext_drive_integrations.thinclient_sessions.localsend_api.report` POST (JSON): `ticket` (the Work
 session's ticket the thin client already holds for the session log), `id` (32 hex, made by the thin client), `at`
 (unix seconds), `direction` (`sent`, `received`), `result` (sent: `sent`, `declined`, `cancelled`, `failed`;
-received: `accepted`, `declined`, `cancelled`, `failed`, `virus`), `file_name`, `file_size`, `sha256`, `detail`,
+received: `accepted`, `declined`, `cancelled`, `failed`, `virus`, `refused-type`, `refused-size`, `refused-busy`,
+`refused-off`, `refused-outside`, `refused-signed-out`), `file_name`, `file_size`, `sha256`, `detail`,
 `peer_alias`, `peer_address`, `peer_fingerprint`, `peer_verified`, `peer_full_name` (kept only when verified),
 `drive_path`, `drive_link` (https only; kept only for a received, accepted file), and optionally `user` and `device`.
 Answers `{ok}`, or `{ok, duplicate}` for an id already recorded. The person and the thin client come from the ticket

@@ -100,7 +100,7 @@
       "fieldtype": "Select",
       "label": "Result",
       "read_only": 1,
-      "options": "sent\naccepted\ndeclined\ncancelled\nfailed\nvirus found",
+      "options": "sent\naccepted\ndeclined\ncancelled\nfailed\nvirus found\nrefused: type not allowed\nrefused: too large\nrefused: busy\nrefused: receiving off\nrefused: outside the organization\nrefused: nobody signed in",
       "in_list_view": 1,
       "in_standard_filter": 1
     },

@@ -15,10 +15,15 @@ import re
 
 DIRECTIONS = {'sent': 'Sent', 'received': 'Received'}
 # The thin client's result -> the record's (the owner's table: sent, accepted, declined, cancelled, failed, virus found)
+# Offers refused before the person is asked are recorded too (coordinator, 20 December 2026, on the owner's "who sent
+# whom and what"), with the file's name and size from the offer and no fingerprint.
+REFUSED = {'refused-type': 'refused: type not allowed', 'refused-size': 'refused: too large',
+           'refused-busy': 'refused: busy', 'refused-off': 'refused: receiving off',
+           'refused-outside': 'refused: outside the organization', 'refused-signed-out': 'refused: nobody signed in'}
 RESULTS = {'sent': 'sent', 'accepted': 'accepted', 'declined': 'declined', 'cancelled': 'cancelled',
-           'failed': 'failed', 'virus': 'virus found'}
+           'failed': 'failed', 'virus': 'virus found', **REFUSED}
 RESULTS_BY_DIRECTION = {'sent': ('sent', 'declined', 'cancelled', 'failed'),
-                        'received': ('accepted', 'declined', 'cancelled', 'failed', 'virus')}
+                        'received': ('accepted', 'declined', 'cancelled', 'failed', 'virus', *REFUSED)}
 EVENT_ID = re.compile(r'^[0-9a-f]{32}$')
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 FINGERPRINT = re.compile(r'^[0-9A-Za-z+/=_-]{1,128}$')

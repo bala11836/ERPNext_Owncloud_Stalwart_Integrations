@@ -43,7 +43,7 @@ class DeskHandsFilesToDrive(unittest.TestCase):
         self.assertIn("method:'HEAD'", part)
         self.assertLess(part.index("method:'HEAD'"), part.index("method:'PUT'"))
         self.assertIn("/graph/v1.0/me/drive", part)
-        self.assertIn("/Downloads", part)
+        self.assertIn("folder='Downloads'", part)  # P308: the same function saves into Received for LocalSend
         self.assertIn("e.origin!==DESK||e.source!==window.parent", DRIVE.split("if(d.type==='save-download')")[0][-400:])
 
     def test_a_file_name_cannot_leave_the_folder(self):

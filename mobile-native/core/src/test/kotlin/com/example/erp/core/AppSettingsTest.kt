@@ -432,16 +432,30 @@ class AppSettingsTest {
         assertTrue(AppSettings.parse(mapOf("hr_attendance_on_phone" to "yes")).settings.hrAttendanceOnPhone)
     }
 
+    /** P288: off until the owner switches it on; the margin and the keep days as the server's table. */
+    @Test
+    fun b76FenceTimes() {
+        yesNo(AppSettings.FENCE_TIMES)
+        assertFalse(AppSettings.DEFAULTS.fenceTimes)
+        assertTrue(AppSettings.parse(mapOf("fence_times" to "yes")).settings.fenceTimes)
+    }
+
+    @Test
+    fun b77FenceShiftMarginMinutes() = whole(AppSettings.FENCE_SHIFT_MARGIN_MINUTES, 60)
+
+    @Test
+    fun b78FenceKeepDays() = whole(AppSettings.FENCE_KEEP_DAYS, 30)
+
     // P310 (proposal 9, phase 1): each value the phone held a copy of is read from the server's one setting; today's
     // value stays the fallback for a server that does not send it, or sends it wrongly.
     @Test
-    fun b76TasksSoonDays() {
+    fun b79TasksSoonDays() {
         whole(AppSettings.TASKS_SOON_DAYS, 14)
         assertEquals(Tasks.SOON_DAYS, AppSettings.DEFAULTS.tasksSoonDays.toLong())
     }
 
     @Test
-    fun b77FaceCountWindowDays() {
+    fun b80FaceCountWindowDays() {
         whole(AppSettings.FACE_COUNT_WINDOW_DAYS, 14)
         assertEquals(FacePicks.WATCH_DAYS, AppSettings.DEFAULTS.faceCountWindowDays)
     }

@@ -285,6 +285,25 @@ class Discovery(unittest.TestCase):
         with self.assertRaises(ls.Refusal):
             core.set_full_name('Asha Rao')
 
+    def test_the_incoming_offer_carries_the_same_mark_as_the_send_list(self):
+        core = self.core()
+        core.tailnet, core.thin_clients = {'100.64.0.5', '100.64.0.9'}, {'100.64.0.5'}
+
+        def offer(address, full_name='', fp='d' * 64):
+            info = ls.clean_info({'alias': 'LS_asha', 'fingerprint': fp, 'fullName': full_name})
+            core.offer = {'id': 'o1', 'info': info, 'address': address, 'files': [], 'total': 0,
+                          'created': core.clock(), 'decision': None, 'alias': core.alias}
+            one = core.status()['incoming'][0]
+            return one['verified'], one['full_name']
+
+        self.assertEqual(offer('100.64.0.5', 'Asha Rao'), (True, 'Asha Rao'))
+        self.assertEqual(offer('100.64.0.5'), (True, ''), 'no name known yet')
+        core.note_peer(ls.clean_info({'alias': 'LS_asha', 'fingerprint': 'd' * 64, 'fullName': 'Asha Rao'}),
+                       '100.64.0.5', 'private-network')
+        self.assertEqual(offer('100.64.0.5'), (True, 'Asha Rao'), 'the name from its row')
+        for address in ('192.168.1.30', '100.64.0.9', '100.64.0.6'):   # office network; untagged; not in the list
+            self.assertEqual(offer(address, 'Asha Rao'), (False, ''), address)
+
     def test_the_private_networks_thin_clients_by_the_administrators_tag(self):
         tag = ['tag:thinclient']
         status = {'Self': {'HostName': 'thinclient-aaaaaa'}, 'Peer': {

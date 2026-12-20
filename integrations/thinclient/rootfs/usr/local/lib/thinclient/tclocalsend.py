@@ -664,7 +664,8 @@ class Core:
                 'from': {'alias': offer['info']['alias'], 'fingerprint': offer['info']['fingerprint'],
                          'address': offer['address'], 'device_type': offer['info']['device_type']},
                 'files': [{'name': f['name'], 'size': f['size'], 'type': f['type']} for f in offer['files']],
-                'total': offer['total'], 'expires_in': max(0, int(offer['created'] + OFFER_SECONDS - now))}]
+                'total': offer['total'], 'expires_in': max(0, int(offer['created'] + OFFER_SECONDS - now)),
+                **self._offer_mark(offer)}]
             received = [{k: h[k] for k in ('id', 'name', 'size', 'type', 'from_alias', 'time')}
                         for h in sorted(self.held.values(), key=lambda h: h['time'])]
             sending = [self._transfer(t) for t in self.sends.values()]
@@ -677,6 +678,16 @@ class Core:
                 'full_name': self.full_name,
                 'incoming': incoming, 'received': received, 'sending': sending, 'save_failed': failed,
                 'refused_not_recorded': self.refused_not_recorded}
+
+    def _offer_mark(self, offer):
+        """The incoming prompt's mark, as the send list's (owner, 20 December 2026): verified (one of our thin clients,
+        over the private network: the same verified() check as the peer list) with the person's full name, from the
+        offer or the device's row; otherwise unverified and no name. Called with the lock held."""
+        address, info = offer['address'], offer['info']
+        if not self.verified(address):
+            return {'verified': False, 'full_name': ''}
+        row = self.peers.get((info['fingerprint'], address)) or {}
+        return {'verified': True, 'full_name': info.get('full_name') or row.get('full_name') or ''}
 
     def decide(self, offer_id, accept):
         with self.lock:
@@ -907,7 +918,10 @@ class Core:
                 with self.lock:
                     t['to_alias'] = alias or t['to_alias']
             fid = secrets.token_hex(8)
-            body = {'info': self.info(), 'files': {fid: {
+            info = self.info()
+            if self.full_name and self.verified(peer.address):
+                info['fullName'] = self.full_name     # our own thin clients only, as in info_for()
+            body = {'info': info, 'files': {fid: {
                 'id': fid, 'fileName': t['name'], 'size': len(data), 'fileType': mime_for(t['name']),
                 'sha256': hashlib.sha256(data).hexdigest(), 'preview': None}}}
             status, raw, _ = call(peer, 'POST', BASE + 'prepare-upload', body, ctx=self.ctx,

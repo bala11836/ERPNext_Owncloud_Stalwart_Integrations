@@ -154,7 +154,11 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 | `POST /localsend/end` | `{"ended": true}`: the Desk's sign-out; everything held is wiped and sending stops |
 
 - **offer:** `{"id", "from": {"alias", "fingerprint", "address", "device_type"}, "files": [{"name", "size", "type"}],
-  "total": bytes, "expires_in": seconds}`: waiting for Accept or Decline (gone after 60 s).
+  "total": bytes, "expires_in": seconds, "verified": bool, "full_name": text}`: waiting for Accept or Decline (gone
+  after 60 s). `verified` and `full_name` follow the peer row's rule (below): `verified` is true only when the
+  sender's address is one of our thin clients on the private network (the same `verified()` check); `full_name` only
+  then, from the sender's offer or its peer row, else `""`. The Desk's prompt shows the same mark as the send list
+  (owner, 20 December 2026).
 - **file:** `{"id", "name", "size", "type", "from_alias", "time"}`: accepted and fully received, waiting for Drive.
 - **failed:** `{"id", "name", "reason", "time"}`: a received file the Desk could not save; forgotten, listed for 10
   minutes and gone at sign-out.
@@ -166,7 +170,8 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
   an administrator's approval gives); every office-network (multicast) row is `false`, whatever its source address. The Desk shows a green tick (hover "verified") or a yellow question mark
   (hover "unverified"); no extra confirmation step (owner, 20 December 2026). `"full_name"`: only on verified rows
   (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers only for verified
-  callers (one of our thin clients, by the same rule).
+  callers (one of our thin clients, by the same rule), and to the `info` of their `prepare-upload` only when the receiver is one of
+  our thin clients by the same rule, so the receiving Desk can name the sender.
 - **transfer:** `{"id", "to": {"alias", "address"}, "name", "size", "state", "sent": bytes, "message"}`; `state`:
   `waiting` (the other device is asking its person), `accepted` (bytes going), `declined`, `done`, `failed` (`message`
   says why: busy, needs a PIN, no answer, wrong certificate, too large, the connection), `cancelled`.

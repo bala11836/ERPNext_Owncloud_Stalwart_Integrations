@@ -12487,6 +12487,10 @@ check themselves in keep their existing workflows.
   the private network, and no row could ever be verified (the green tick needs a thin client reached over the private
   network). Phones, servers and other nodes have no rule for it; `tests/test_headscale_module.py` checks the rule is
   the thin clients' only way to each other.
+- **The incoming prompt shows the same mark** (owner, 20 December 2026: "go, both as recommended"): the status's
+  incoming offer carries `verified` and `full_name` by the same `verified()` check as the peer list, and a thin
+  client sending to one of our thin clients adds its person's `fullName` to the offer, so the receiving Desk shows
+  "Ravi Kumar ✓ wants to send you …" for a colleague and the alias with a yellow question mark otherwise.
 - **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
   window and file storage on disk, outside the Desk and Drive).
 - **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied

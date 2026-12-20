@@ -1180,6 +1180,10 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   tabs or an address bar of Chromium's own. A link to our own ERP, from a site or from a Desk application's "open in
   new tab", opens in the Desk (the Desk loads that place; any app open there starts again), never in a second window
   and never in the Web browser.
+- **Passkeys by phone on a site (owner, 20 December 2026):** when a site in the Web app (or a page in the Desk) asks
+  for a passkey, Chromium's own prompt offers "Use a phone or tablet": it shows a QR code, the person scans it with the
+  phone that holds the passkey, the phone must be near (Bluetooth), and the site goes on. A site that does not ask for
+  a passkey shows nothing new.
 - **Ending:** there is no Close. Signing out of the Desk asks about unsaved downloads, then wipes. If the Web browser
   ends by itself (its last window closed, Ctrl+W), the session is wiped once every download is saved, and the next
   "Web" starts a new one. No input in the Web window for `web.idle_minutes`: the Desk gets
@@ -1268,6 +1272,19 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 - The support report has the Web app's window and link log: each new and closed window with who opened it (the Desk,
   a page the Desk opened, the strip, a site's window) and its host, every window placed again, every address handed to
   the Desk; never a window's title, an address's path or a page's contents (owner, 16 December 2026, P276).
+- Passkeys by phone work on the sites too (owner, 20 December 2026: "pl make sure the user gets passkey prompt on the
+  Bluetooth if the website supports"). Chromium on Linux has no setting or flag for it: it offers the phone whenever it
+  finds a Bluetooth adapter (Chromium's `device/fido/fido_request_handler_base.cc`: without an adapter the phone option
+  is dropped). The Web browser's sandbox hid the system bus (`/run/dbus`), where Chromium asks BlueZ for the adapter, so
+  its prompt had no phone option; it now sees the system bus (Debian's BlueZ answers any user there; nothing else
+  changes). Tried with Chromium 156 in a Debian 13 container with a virtual Bluetooth adapter (20 December 2026): with
+  the bus hidden the prompt went to "no way to sign in" (`kErrorNoAvailableTransports`); with it, the QR code step
+  (`kCableV2QRCode`) and the Bluetooth scan started. Finishing it needs a real phone, on a thin client. No flag or
+  policy of either window turns passkeys off (tested). The
+  phone and the PC meet through the phone maker's tunnel server over `wss` on 443, one of the Web app's ports. On a PC
+  shared by several desks (P281) the desk has the PC's Bluetooth only while its own sign-in page borrows it; a site in
+  the Web app does not borrow it yet, so there the phone option shows only while the desk holds the Bluetooth (open
+  item for the owner). Bitwarden is not in the image (P306's Bitwarden branch is not used).
 - Copy and paste works both ways (owner, 10 December 2026).
 - The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
   into the Desk or read the clipboard in the background; part of the first version (owner, 10 December 2026).
@@ -1293,6 +1310,7 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 | `rootfs/usr/share/thinclient/consent-extension/background.js` | A keyboard window (Ctrl+N) beside the Desk is closed whatever the Desk window's type |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` | A support request brings the Desk to the front first, so the consent prompt is seen |
 | `rootfs/etc/systemd/system/thinclient-web.service`, `rootfs/usr/local/bin/thinclient-web-browser` | The sandbox (user `tcweb`, its own policy folder, only the session's folders, no home, no printers, no settings) |
+| `rootfs/etc/systemd/system/thinclient-web.service` (`InaccessiblePaths` without `/run/dbus`) | Passkeys by phone on the Web app's sites (20 December 2026): Chromium finds the Bluetooth adapter through BlueZ; tests `test_no_flag_or_policy_turns_off_passkeys_by_phone`, `test_the_web_browser_finds_the_bluetooth_adapter_for_passkeys_by_phone` |
 | `rootfs/usr/share/thinclient/web-extension/` (`background.js`, `tabs.html`, `tabs.js`, `tabs.css`) | P257: the tab strip (the Web browser's first window: Sites and one tab per open site, its title `tcweb-tabs ACTIVE HEIGHT OPEN` for tcwindow); one app window per open site, one second window to an allowed address per site, any other window closed, blocked pages go back; closing the strip ends the Web browser |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` (P257: `activate`, `expect`, `is_open`, `reset_tabs`, `on_open`, `STRIP_APP`, `STRIP_TITLE`, `STRIP_MIN` 24 and `STRIP_MAX` 200 screen pixels) | The strip under the Desk bar (its row high while a site is in front), the site in front under the row, the other sites in the scratchpad; the strip believed only from its own window (its app id); a new site window belongs to the site just opened, or to the site with the same app id, or to the site in front |
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P257: `open_site`, `open_from_strip`), `rootfs/usr/local/bin/thinclient-web-browser` | The Web browser starts on the strip (`#open=SITE` for the Desk's site); a site's window is `chromium --app=<its address>`; an open site comes to the front instead of opening again |

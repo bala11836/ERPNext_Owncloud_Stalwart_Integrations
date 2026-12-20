@@ -149,6 +149,26 @@ class Settings(unittest.TestCase):
         self.assertNotIn('--kiosk', flags)
         self.assertFalse(any(' ' in f for f in flags))
 
+    def test_no_flag_or_policy_turns_off_passkeys_by_phone(self):
+        # Owner, 20 December 2026: "make sure the user gets passkey prompt on the Bluetooth if the website supports".
+        # Chromium 156 on Linux has no switch for the phone (hybrid) passkey prompt: it is on whenever a Bluetooth
+        # adapter is found (device/fido/public/features.cc has no hybrid feature; fido_request_handler_base.cc drops
+        # hybrid only when no adapter is present). So no window may turn it off by a flag or a policy, and the tunnel
+        # the phone and the PC meet through (wss on 443) must stay among the Web app's ports.
+        s = settings()
+        launches = {'desk': tcsettings.chromium_flags(s), 'desk without consent': tcsettings.chromium_flags(s, False),
+                    'web': tcsettings.web_flags(s)}
+        for name, flags in launches.items():
+            off = [f for f in flags if f.startswith(('--disable-features=', '--disable-blink-features='))]
+            for word in ('webauthn', 'webauthentication', 'cable', 'hybrid', 'fido', 'bluetooth', 'passkey'):
+                self.assertFalse(any(word in f.lower() for f in off), f'{name}: {off} turns off {word}')
+            self.assertFalse(any(f.startswith('--disable-bluetooth') for f in flags), name)
+        for name, policy in (('desk', tcsettings.chromium_policy(s)), ('web', tcsettings.web_policy(s))):
+            for key in policy:
+                for word in ('WebAuthn', 'WebAuthentication', 'Bluetooth', 'Passkey', 'SecurityKey'):
+                    self.assertNotIn(word, key, f'{name} policy {key}')
+        self.assertIn(443, s['web']['ports'])
+
     def test_the_settings_become_the_web_files(self):
         files = tcsettings.files(settings(memory_max_mb=900))
         web = {rel for rel, (_t, group) in files.items() if group == 'web'}
@@ -929,6 +949,16 @@ class Definitions(unittest.TestCase):
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()
         self.assertIn('--app="$start"', launcher)
         self.assertIn('/etc/thinclient-web/flags', launcher)
+
+    def test_the_web_browser_finds_the_bluetooth_adapter_for_passkeys_by_phone(self):
+        # Owner, 20 December 2026: a site's passkey prompt offers "use a phone or tablet" only when Chromium finds a
+        # Bluetooth adapter, through BlueZ on the system bus (Debian's BlueZ answers every user on the bus).
+        unit = self.unit('thinclient-web.service')
+        hidden = ' '.join(line for line in unit.splitlines() if line.startswith('InaccessiblePaths='))
+        self.assertNotIn('/run/dbus', hidden)
+        self.assertIn('-/run/user', hidden)                    # the rest stays hidden
+        families = [line for line in unit.splitlines() if line.startswith('RestrictAddressFamilies=')]
+        self.assertIn('AF_UNIX', families[0])
 
     def test_the_root_service_shares_its_mounts(self):
         unit = self.unit('thinclient-web-ctl.service')

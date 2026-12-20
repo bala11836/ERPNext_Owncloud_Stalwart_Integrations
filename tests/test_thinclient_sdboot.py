@@ -322,7 +322,10 @@ class StickMove(unittest.TestCase):
         # P265: the stick's "Remove the thin client from this PC" line follows the PC's firmware entries; never this
         # machine's own in a test.
         installed = lambda: True  # noqa: E731
-        for name, fake in (('mounted', mounted), ('boot_esp', boot_esp), ('installed_here', installed)):
+        # P312: a stick (on a build machine the disk check would see this machine's fixed disk: the PC's own list)
+        case = lambda: 'stick'  # noqa: E731
+        for name, fake in (('mounted', mounted), ('boot_esp', boot_esp), ('installed_here', installed),
+                           ('boot_case', case)):
             patch = mock.patch.object(self.mod, name, fake)
             patch.start()
             self.addCleanup(patch.stop)

@@ -102,6 +102,7 @@ class TheKeyboard(unittest.TestCase):
         self.addCleanup(os.close, self.side)
 
     def test_a_space_held_from_before_counts(self):
+        self.mod.raw(self.side)   # as main(): keys one by one (a terminal's line mode would wait for Enter)
         os.write(self.main, b'   ')
         self.assertTrue(self.mod.space_within(self.side, 3))
 

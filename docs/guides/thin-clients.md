@@ -3496,4 +3496,36 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `web-token.js`), `sway/config`; tests `tests/test_thinclient_desk_screens.py` (`DeskLabel`),
   `tests/test_thinclient_host.py` (`Screen`).
 
+#### 18.12.6 Alt+Tab between the Desk's apps and the Web window
+
+- **Workflow:** Alt+Tab switches between the apps, most recent first, as on Windows: hold Alt, press Tab to move
+  through the list, release Alt to switch. The list is the Desk page's own switcher (built in the Desk page, the ERP
+  app); it includes "Web" while the Web window is open. Alt+Tab pressed while the Web window is in front opens the same
+  switcher on the Desk, with "Web" as the app just left.
+- **How the windows are shown (sway):** one workspace, `desk`. The Desk (the kiosk browser) fills it; the Web app's
+  windows (the tab strip and one app window per open site) float above it, under the Desk bar, and wait in sway's
+  scratchpad while another app is in front. The Desk bar's "Web" button calls the thin client's helper
+  (`POST http://127.0.0.1:8768/web/show {"top": px}`), which shows them; any other app on the Desk bar calls
+  `POST /web/hide`. sway has no key bindings at all, so Alt+Tab reaches the window that has the keyboard: the Desk page
+  when the Desk is in front, a Web window when the Web window is.
+- **The bridge** (one switcher, the Desk page's; no second one in sway):
+  - Desk to Web: the Desk page's switcher shows "Web" when `GET /web/status` says `open: true`; choosing it does what
+    the "Web" button does (`POST /web/show` with `top`, and the page marks Web as the app in front).
+  - Web to Desk: the Web extension's `keys.js` takes Alt+Tab (and Alt+Shift+Tab) in every Web window and asks its
+    background for `to-desk`; the count goes into the strip's title (its sixth word); tcwindow sees the new number and
+    thinclient-web-ctl hides the Web window (pages kept) and adds one to `switched` in `GET /web/status`. sway gives the
+    keyboard to the Desk, Alt still held.
+  - **What the Desk page must do:** keep the last `switched` it saw (the first answer after the page loads is only
+    the start value). When a later `GET /web/status` (the page already asks again on `focus`, which the Desk window
+    gets at that moment) answers a higher `switched`, the Web window was left by Alt+Tab: mark Web as no longer in
+    front (as `appShown` does), put "Web" first in the most-recent list and open the switcher with the next app
+    selected, as if Alt+Tab had been pressed in the Desk; the Tab presses while Alt is still held and the Alt release
+    then reach the Desk page as usual. If Alt is already up when the answer comes, switch straight to the selected app.
+- **Code (image side):** `rootfs/usr/share/thinclient/web-extension/keys.js`, `background.js` (`to-desk`, `st.sw`),
+  `tabs.js` (the title's sixth word), `rootfs/usr/local/lib/thinclient/tcwindow.py` (`STRIP_TITLE`, `take_switch`,
+  `on_switch`), `rootfs/usr/local/sbin/thinclient-web-ctl` (`switch_to_desk`, `status` `switched`),
+  `thinclient-web-helper` (`/web/status` `switched`); tests `tests/test_thinclient_web.py` (`WebKeys`,
+  `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
+  (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
+
 Written with AI assistance (Claude Code).

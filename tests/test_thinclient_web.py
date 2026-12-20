@@ -487,6 +487,18 @@ class RootService(CtlCase):
         with self.assertRaises(tcweb.CtlError):
             self.kiosk('download', {'id': 'h1'})
 
+    def test_alt_tab_in_the_web_window_goes_to_the_desk(self):
+        # 20 December 2026: tcwindow hands on Alt+Tab from a Web window; the Web window is hidden, "switched" goes up
+        self.assertEqual(self.ctl.status()['switched'], 0)
+        self.assertFalse(self.window.on_switch())           # no Web browser: nothing to leave
+        self.kiosk('show')
+        self.assertEqual(self.window.front, 'web')
+        self.assertTrue(self.window.on_switch())
+        self.assertEqual((self.window.front, self.ctl.status()['switched'], self.ctl.status()['open']), ('desk', 1, True))
+        self.kiosk('show')
+        self.window.on_switch()
+        self.assertEqual(self.ctl.status()['switched'], 2)
+
     def test_a_replaced_file_is_refused(self):
         self.kiosk('show')
         self.download('a.pdf', b'one')
@@ -797,7 +809,7 @@ class Helper(CtlCase):
 
     def test_the_whole_contract(self):
         status = json.loads(self.ask('GET', '/web/status')[1])
-        self.assertEqual(set(status), {'available', 'open', 'shown', 'sites', 'unsaved', 'ending'})
+        self.assertEqual(set(status), {'available', 'open', 'shown', 'sites', 'unsaved', 'ending', 'switched'})
         self.assertEqual(set(status['sites'][0]), {'id', 'name', 'url', 'icon'})
         self.assertEqual(json.loads(self.ask('POST', '/web/show', body=b'{"site": "tax", "top": 66}',
                                              headers={'Content-Type': 'application/json'})[1]), {'open': True})
@@ -1066,6 +1078,10 @@ const summary = (st) => ({tabs: st.tabs.map((t) => [t.site, t.win]), active: st.
     const key = async (by) => { w.chrome.runtime.onMessage.fire({cmd: 'step', by}, {id: 'x'}, () => {}); await settle();
                                 return w.store.st.active; };
     out.keys = [await key(1), await key(1), await key(1), await key(-1), await key(-1)];
+    w.chrome.runtime.onMessage.fire({cmd: 'to-desk'}, {id: 'x'}, () => {});   // Alt+Tab (20 December 2026)
+    w.chrome.runtime.onMessage.fire({cmd: 'to-desk'}, {id: 'x'}, () => {});
+    await settle();
+    out.sw = w.store.st.sw;
     // a site's link to a new window from its app window comes in an ordinary window (tabs, address bar): moved
     w.open({id: 4, windowId: 4, openerTabId: 3, url: 'https://sales.example.net/pay'}, 'normal');
     await settle();
@@ -1152,6 +1168,7 @@ class WebExtensionWindows(unittest.TestCase):
         out = self.run_scenario('p276')
         # Alt+PageDown / Alt+PageUp: tiles, tax, gst, round (from tax: gst, tiles, tax; back: tiles, gst)
         self.assertEqual(out['keys'], ['gst', '', 'tax', '', 'gst'])
+        self.assertEqual(out['sw'], 2)
         # the site's second window is never an ordinary window with tabs and an address bar
         self.assertEqual(out['second']['site'], 'gst')
         self.assertEqual(out['secondType'], 'popup')
@@ -1177,7 +1194,10 @@ const press = (o) => { const e = Object.assign({isTrusted: true, ctrlKey: false,
   listeners.forEach((f) => f(e)); return e.stopped; };
 const out = {stopped: [press({ctrlKey: true, key: 'PageDown'}), press({ctrlKey: true, key: 'PageUp'}),
                        press({altKey: true, key: 'PageDown'}), press({ctrlKey: true, shiftKey: true, key: 'PageDown'}),
-                       press({isTrusted: false, ctrlKey: true, key: 'PageDown'}), press({key: 'PageDown'})]};
+                       press({isTrusted: false, ctrlKey: true, key: 'PageDown'}), press({key: 'PageDown'}),
+                       press({altKey: true, key: 'Tab'}), press({altKey: true, shiftKey: true, key: 'Tab'}),
+                       press({altKey: true, key: 'Tab', repeat: true}), press({key: 'Tab'}),
+                       press({isTrusted: false, altKey: true, key: 'Tab'})]};
 out.sent = sent;
 console.log(JSON.stringify(out));
 """
@@ -1197,8 +1217,9 @@ class WebKeys(unittest.TestCase):
                                   timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         out = json.loads(done.stdout)
-        self.assertEqual(out['stopped'], [2, 2, 0, 0, 0, 0])
-        self.assertEqual(out['sent'][:2], [{'cmd': 'step', 'by': 1}, {'cmd': 'step', 'by': -1}])
+        self.assertEqual(out['stopped'], [2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0])
+        self.assertEqual(out['sent'], [{'cmd': 'step', 'by': 1}, {'cmd': 'step', 'by': -1}, {'cmd': 'to-desk'},
+                                       {'cmd': 'to-desk'}])   # a held Alt+Tab (repeat) asks once
 
     def test_every_web_window_has_the_keys(self):
         manifest = json.loads((self.EXT / 'manifest.json').read_text())
@@ -1216,11 +1237,11 @@ class StripPage(unittest.TestCase):
         page = (self.EXT / 'tabs.js').read_text()
         self.assertNotIn('innerHTML', page)
         self.assertNotIn('insertAdjacentHTML', page)
-        self.assertIn("tcweb-tabs ${st.active || '-'} ${h} ${open}", page)
+        self.assertIn("tcweb-tabs ${st.active || '-'} ${h} ${open} ${desk} ${sw}", page)
         html = (self.EXT / 'tabs.html').read_text()
-        self.assertIn('<title>tcweb-tabs - 0 -</title>', html)
+        self.assertIn('<title>tcweb-tabs - 0 - - -</title>', html)
         self.assertNotIn('<script>', html)                 # no inline script (the extension's page policy)
-        self.assertRegex('tcweb-tabs - 0 -', tcwindow.STRIP_TITLE)
+        self.assertRegex('tcweb-tabs - 0 - - -', tcwindow.STRIP_TITLE)
         self.assertEqual(tcwindow.STRIP_APP, tcsettings.WEB_EXTENSION_ID)
         self.assertEqual(tcsettings.WEB_STRIP, f'chrome-extension://{tcsettings.WEB_EXTENSION_ID}/tabs.html')
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()

@@ -12374,3 +12374,18 @@ check themselves in keep their existing workflows.
 - **Where:** guide section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
   `thinclient-desk`, consent extension, `sway/config`; tests `tests/test_thinclient_desk_screens.py`,
   `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### Thin clients: Alt+Tab reaches the Desk page's switcher, also from the Web window (owner, 20 December 2026)
+
+- **Decided** (owner's order for this build, 20 December 2026, "ALL GOES INTO THIS BUILD"; the way decided by the
+  agent): Alt+Tab is the Desk page's own switcher, most recent first, with "Web" in it while the Web window is open.
+  The image adds no switcher of its own: sway keeps no key bindings, so Alt+Tab reaches the Desk page when the Desk is
+  in front. In a Web window the Web extension takes Alt+Tab and asks for the Desk; thinclient-web-ctl hides the Web
+  window and counts it in `/web/status` (`switched`), and the Desk page opens its switcher with "Web" as the app just
+  left.
+- **Considered and not chosen:** a sway binding for Alt+Tab (sway's bindings apply to every window, so the Desk page
+  would never see the key, and a second switcher would compete with the page's); a switcher in the Web window (two
+  lists to keep the same).
+- **Where:** guide section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
+  `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.

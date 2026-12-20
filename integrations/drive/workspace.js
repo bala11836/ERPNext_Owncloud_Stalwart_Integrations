@@ -81,7 +81,9 @@ let told='';const ready=()=>{const signedIn=!!token();if(String(signedIn)===told
    rather than creating another folder"; asked as 'ls-save', answered 'ls-saved'), and its answer
    waits for Drive's virus scan (owner, 20 December 2026, "go, both into this build"): every upload is held "processing"
    until oCIS's antivirus step has run (P273); meanwhile Drive answers 425 Too Early for it, an infected file is deleted
-   (404), a clean one is served (200). Asked every two seconds for 30 seconds; then 'pending'. */
+   (404), a clean one is served (200). Asked every two seconds for 30 seconds; then 'pending'. P311: the answer also
+   carries the file's id from the upload's OC-FileId header (when Drive gives one), for the Desk's link in the LocalSend
+   transfer record. */
 async function scanned(url,auth){for(let i=0;i<15;i++){await new Promise(r=>setTimeout(r,2000));let st=0;try{st=(await fetch(url,{method:'HEAD',headers:auth})).status;}catch(_){}
  if(st===200)return'clean';if(st===404)return'infected';}return'pending';}
 async function saveDownload(d,answer='download-saved',scan=false){const id=String(d.id||'').slice(0,64);const done=(ok,extra)=>reply(answer,Object.assign({id,ok},extra));
@@ -92,7 +94,7 @@ const base='/dav/spaces/'+encodeURIComponent(space)+'/Downloads';const made=awai
 const dot=name.lastIndexOf('.'),stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
 for(let n=1;n<=20;n++){const tryName=n===1?name:stem+' ('+n+')'+ext,url=base+'/'+encodeURIComponent(tryName);/* oCIS ignores If-None-Match, so a taken name is looked for first */
 const seen=(await fetch(url,{method:'HEAD',headers:auth})).status;if(seen===200||(scan&&seen===425))continue;const r=await fetch(url,{method:'PUT',headers:auth,body:d.buffer});
-if(r.ok&&scan){const v=await scanned(url,auth);return v==='infected'?done(false,{reason:'infected',name:tryName}):done(true,{name:tryName,scan:v});}
+if(r.ok&&scan){const v=await scanned(url,auth),fid=String((r.headers&&r.headers.get&&r.headers.get('OC-FileId'))||'').slice(0,200);return v==='infected'?done(false,{reason:'infected',name:tryName}):done(true,Object.assign({name:tryName,scan:v},fid?{fileId:fid}:{}));}
 if(r.ok)return done(true,{name:tryName});return done(false,{reason:'upload-'+r.status});}
 return done(false,{reason:'names-taken'});}catch(_){return done(false,{reason:'error'});}}
 /* P219: "Add a file from Drive" for the web browser of a thin client. The Desk asks this page for the person's

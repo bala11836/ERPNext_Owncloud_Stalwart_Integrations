@@ -686,7 +686,12 @@ function inbox(){const answered=new Set();let shown=null;return{
 const saveText=(d,name)=>d&&d.ok?(d.scan==='pending'?T.checking(name):T.saved(name)):d&&d.reason==='infected'?T.infected:T.notSaved;
 /* A received file Drive could not save is tried this many times in all, a minute apart, before the service is told. */
 const SAVE_TRIES=3;
-return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,meName,MB,SAVE_TRIES};}
+/* P311 (owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"): what the service is
+   told once Drive answered, for the transfer record it reports to the ERP: the receiver's copy (Personal, Downloads,
+   the name Drive gave it, and Drive's link when Drive gave the file's id), or that Drive found a virus. */
+const savedNote=(d,name,drive)=>d&&d.reason==='infected'?{result:'virus'}:{result:'accepted',drive_path:'Personal/Downloads/'+plain(name).slice(0,255),
+ drive_link:d&&typeof d.fileId==='string'&&/^[\x21-\x7e]{1,200}$/.test(d.fileId)?drive+'/f/'+encodeURIComponent(d.fileId):''};
+return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,meName,savedNote,MB,SAVE_TRIES};}
 /* P308-MODEL-END */
 if(thinClient){const LS=localSendModel(),DRIVE='https://drive.example.com';
 /* The local API (docs/guides/thin-client-localsend.md, "The local API for the Desk page"); every call lives here. */
@@ -701,7 +706,7 @@ const lsApi=(()=>{const BASE='http://127.0.0.1:8770/localsend';
   send:async(to,name,buffer)=>String((await (await post('/send?to='+id(to)+'&name='+id(name),buffer)).json())?.id||''),
   transfer:sid=>json('/send/'+id(sid)),cancel:sid=>post('/send/'+id(sid)+'/cancel'),
   answer:(oid,accept)=>post('/incoming/'+id(oid)+'/'+(accept?'accept':'decline')),
-  file:async fid=>(await call('/received/'+id(fid))).arrayBuffer(),saved:fid=>post('/received/'+id(fid)+'/saved'),
+  file:async fid=>(await call('/received/'+id(fid))).arrayBuffer(),saved:(fid,note)=>call('/received/'+id(fid)+'/saved',{method:'POST',body:JSON.stringify(note||{}),headers:{'Content-Type':'application/json'}}),
   failed:(fid,reason)=>call('/received/'+id(fid)+'/failed',{method:'POST',body:JSON.stringify({reason}),headers:{'Content-Type':'application/json'}}),
   end:()=>fetch(BASE+'/end',{method:'POST',cache:'no-store',credentials:'omit',keepalive:true,headers:headers()})};})();
 let conf=LS.settings(null);const box=$('ph-ls-send'),find=$('ph-ls-find'),list=$('ph-ls-list'),note=$('ph-ls-note'),cancelB=$('ph-ls-cancel'),retryB=$('ph-ls-retry'),ask=$('ph-ls-ask'),askText=$('ph-ls-ask-text');
@@ -750,10 +755,11 @@ function answer(accept){const c=offers.current();if(!c)return;offers.answer(c.id
    checked after 30 seconds, or infected (Drive deleted it). An infected file is reported to the service as handled too, so
    its bytes are dropped at once. Any other failure is tried again a minute later, three tries in all; after the last
    the service is told it failed (POST /localsend/received/<id>/failed {reason}) and the person sees "Could not save
-   the file. Nothing was saved." once. */
+   the file. Nothing was saved." once. P311: "saved" carries the receiver's copy in Drive, or "virus", for the transfer
+   record the thin client reports to the ERP. */
 const tries=new Map();
 async function keep(f){if(saving.has(f.id))return;saving.add(f.id);let d={ok:false},name=String(f.name||'file');
- try{const buffer=await lsApi.file(f.id),w=await browsing();d=await toDrive(w,'ls-save',{name,buffer},[buffer],150000);name=String(d.name||name);if(d.ok||d.reason==='infected')await lsApi.saved(f.id).catch(()=>{});}catch(_){d={ok:false,reason:'not-read'};}
+ try{const buffer=await lsApi.file(f.id),w=await browsing();d=await toDrive(w,'ls-save',{name,buffer},[buffer],150000);name=String(d.name||name);if(d.ok||d.reason==='infected')await lsApi.saved(f.id,LS.savedNote(d,name,DRIVE)).catch(()=>{});}catch(_){d={ok:false,reason:'not-read'};}
  if(d.ok||d.reason==='infected'){tries.delete(f.id);toast(LS.saveText(d,name),!d.ok);return;}
  const n=(tries.get(f.id)||0)+1;tries.set(f.id,n);
  if(n<LS.SAVE_TRIES){setTimeout(()=>saving.delete(f.id),60000);return;}

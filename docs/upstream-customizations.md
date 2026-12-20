@@ -2497,11 +2497,14 @@ re-checked on the test site from main before that release, and again for the fin
   passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
   step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
   s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
-  overwritten.
+  overwritten. P311 (owner, 20 December 2026, the LocalSend transfer record): the answer also carries the upload's
+  `OC-FileId` response header, when oCIS sends one, and the Desk turns it into the link `<Drive>/f/<id>` (ownCloud
+  Web's private link) for the record.
 - **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR
   test file ends "infected" and is gone; with the scanner stopped the answer is "pending". **Silent** if oCIS answers a
   processing file with 200 (the Desk would say "Saved" before the scan) or an infected one with something other than
-  404 (it would say "Could not save").
+  404 (it would say "Could not save"). P311: the upload's answer still has `OC-FileId` and `<Drive>/f/<id>` opens the
+  file for its owner; **silent** if not (the record then keeps the path only, without a link).
 - **Tests:** `tests/test_desk_localsend.py` (`VirusScan`).
 
 ### DRIVE-8 Settings that override oCIS defaults

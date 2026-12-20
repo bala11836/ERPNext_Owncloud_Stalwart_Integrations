@@ -15,8 +15,9 @@ discussion that led to a decision is not repeated here.
   marks are counted over, for re-registration and the supervisor review); `number_check_late_hours` (Phone Sign Up
   Settings, 24, 1 to 72: how long a late message from the receiver phone still counts, sent to it as `keep_s`).
   `face_count_window_days` and `number_check_late_hours` are security numbers and owner-only (the owner's rule of 30
-  November 2026; the owner's agent on #458, 20 December 2026), with the same held-value check as the others;
-  `tasks_soon_days` is an admin setting.
+  November 2026; the owner's agent on #458, 20 December 2026); held-value check for the face setting; the sign-up
+  page's security numbers (`number_check_late_hours`, `number_check_tries_day`, `rekey_match_percent`) have none yet:
+  a follow-up, proposed to the owner (their range still applies when read). `tasks_soon_days` is an admin setting.
 - **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
   `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
   `attempt_window_minutes`, and team marking uses `resembles_floor`, all from the stored face download's `limits`
@@ -24,7 +25,8 @@ discussion that led to a decision is not repeated here.
   than before P310; loosening on the phone needs the MD and the owner. Offline team marking uses the same numbers. For
   the "this face is someone else's" refusals a lower line is the stricter one, so there the phone uses at most 0.45.
   The re-registration "not the same person" refusals use `resembles_floor` too (never below 0.30). The receiver phone
-  stores the last `keep_s` and, after a restart, keeps messages for that value (at most 72 hours), else 24 hours.
+  stores the last `keep_s` and, after a restart, once the app is opened, keeps messages for that value (at most 72
+  hours); while the app is still locked after a restart it uses 24 hours (the sealed value cannot be read yet).
 - **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
   December 2026).
 - **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the

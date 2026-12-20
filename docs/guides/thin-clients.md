@@ -3415,4 +3415,16 @@ Owner, 20 December 2026: "go, 1 & 3 as proposed, v1.13. 2 is acceptable."
   `tests/test_thinclient_enrol.py` (`Device`: `test_the_field_shows_the_organizations_address_or_nothing`),
   `tests/test_thinclient_menu.py` (`UpdateFromTheStick`: `test_the_done_text_follows_the_way`).
 
+### 18.12 Changes the owner ordered for this build (20 December 2026)
+
+Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change below names its code and tests.
+
+#### 18.12.1 Num Lock is on when the session starts
+
+- **Workflow:** the person can type numbers on the number pad at once, on the sign-in page and in the Desk.
+- **Logic:** sway turns Num Lock on for every keyboard when the session starts (`xkb_numlock enabled`, sway-input(5),
+  sway 1.10.1 in Debian 13). The person can still turn it off with the Num Lock key; a new session starts with it on.
+- **Code:** `rootfs/usr/share/thinclient/sway/config` (`input type:keyboard xkb_numlock enabled`); test
+  `tests/test_thinclient_sway.py` (`Config.test_locked_down`).
+
 Written with AI assistance (Claude Code).

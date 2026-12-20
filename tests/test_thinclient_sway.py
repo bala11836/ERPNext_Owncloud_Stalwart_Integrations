@@ -77,7 +77,8 @@ class Config(unittest.TestCase):
         lines = config_lines()
         for line in ('xwayland disable', 'swaynag_command -', 'default_border none', 'focus_on_window_activation none',
                      'focus_follows_mouse no', 'floating_modifier none', 'tiling_drag disable',
-                     'workspace desk output *', 'input type:keyboard xkb_options srvrkeys:none'):
+                     'workspace desk output *', 'input type:keyboard xkb_options srvrkeys:none',
+                     'input type:keyboard xkb_numlock enabled'):   # Num Lock on at the start (20 December 2026)
             self.assertIn(line, lines)
 
     def test_one_workspace_and_no_bar_of_its_own(self):

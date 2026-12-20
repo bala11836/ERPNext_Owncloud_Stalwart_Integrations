@@ -12324,3 +12324,11 @@ check themselves in keep their existing workflows.
   setup checklist item 7; `integrations/thinclient/windows/README.txt`; `windows/install-thinclient.ps1`,
   `windows/tcdisk.cs`, `windows/boot-guard.ps1`, `windows/uninstall-thinclient.ps1`, `build_desktop.sh`; tests
   `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: Num Lock on when the session starts (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026, for this build: "ALL GOES INTO THIS BUILD ... FULL SPEED"): sway turns Num Lock
+  on for every keyboard when the kiosk session starts (`input type:keyboard xkb_numlock enabled`). Checked: sway
+  1.10.1-2 in Debian 13 documents the option in sway-input(5).
+- **Where:** `rootfs/usr/share/thinclient/sway/config`; guide `docs/guides/thin-clients.md` section 18.12.1; test
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.

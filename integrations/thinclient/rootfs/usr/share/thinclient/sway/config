@@ -33,6 +33,8 @@ workspace desk output *
 # srvrkeys:none: Ctrl+Alt+F1 to F12 are plain function keys, never a switch to another console (sway switches
 # consoles on the XF86Switch_VT keys only; sway/input/keyboard.c).
 input type:keyboard xkb_options srvrkeys:none
+# Num Lock is on when the session starts (owner's order for this build, 20 December 2026; sway 1.10.1 in Debian 13, sway-input(5): "xkb_numlock enabled|disabled ... Initially enables or disables NumLock on startup").
+input type:keyboard xkb_numlock enabled
 
 # Touchpads (P247; owner, 14 December 2026): as on Windows, a tap clicks, two fingers scroll the "natural" way and the
 # touchpad is ignored while typing. tctouchpad sends "input type:touchpad ..." from the signed settings (touchpad.tap,

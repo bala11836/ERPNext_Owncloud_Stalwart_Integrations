@@ -470,7 +470,12 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
   case, accents ignored, "LS_" not needed); names that start with what was typed come first, then A to Z. A peer is
   verified when the service says `verified: true`; only then is its `full_name` shown and searched. The texts while
   sending ("Waiting for LS_<name> to accept…", "Sent to …", "… declined the file.") keep the LocalSend name, as in
-  the owner's table. The list is the thin client's `GET /localsend/peers`, asked again
+  the owner's table. One row per row of `GET /localsend/peers` (a device on two networks is two rows); a pick sends the
+  row's `to` (`fingerprint@address`) to `POST /localsend/send?to=…`.
+- **The person's full name for our other thin clients:** once after sign-in the Desk sends `POST /localsend/me
+  {"full_name"}` with the name the Desk shows for the person (the ERP's full name); a name with "@" (a person without a
+  full name, whose sign-in is shown) is never sent. Sent again only if the service's status no longer has it, at most
+  once a minute. The list is the thin client's `GET /localsend/peers`, asked again
   every 3 seconds while the box is open (and `POST /localsend/peers/refresh` once when it opens). Enter picks the
   only name left.
 

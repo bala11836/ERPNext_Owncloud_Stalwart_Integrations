@@ -12438,7 +12438,10 @@ check themselves in keep their existing workflows.
      `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
      ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
      text. No extra confirmation before sending to an unverified person. The search matches the full name and the
-     alias. Built from the coordinator's description before `verified` and `full_name` were in the thin client's guide.
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
 - **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
   `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
   P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension

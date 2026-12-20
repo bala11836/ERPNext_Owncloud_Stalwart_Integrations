@@ -58,11 +58,14 @@ def model(expr):
     return node(MODEL + '\nconst m=localSendModel();console.log(JSON.stringify(' + expr + '));')
 
 
-PEERS = [{'alias': 'LS_ravi', 'fingerprint': 'A1'}, {'alias': 'Priya Phone', 'fingerprint': 'B2'},
-         {'alias': 'LS_aravind', 'fingerprint': 'C3'}, {'alias': 'LS_ravi', 'fingerprint': 'A1'},
-         {'alias': 'LS_rená', 'fingerprint': 'D4'}, {'alias': '', 'fingerprint': 'E5'}, {'alias': 'LS_x'},
-         {'alias': 'LS_kumar', 'fingerprint': 'F6', 'verified': True, 'full_name': 'Suresh Kumar'},
-         {'alias': 'LS_fake', 'fingerprint': 'G7', 'verified': False, 'full_name': 'Suresh Kumar'}]
+PEERS = [{'to': 'A1@10.0.0.1', 'alias': 'LS_ravi', 'fingerprint': 'A1'},
+         {'to': 'B2@10.0.0.2', 'alias': 'Priya Phone', 'fingerprint': 'B2'},
+         {'to': 'C3@10.0.0.3', 'alias': 'LS_aravind', 'fingerprint': 'C3'},
+         {'to': 'A1@10.0.0.1', 'alias': 'LS_ravi', 'fingerprint': 'A1'},
+         {'to': 'D4@10.0.0.4', 'alias': 'LS_rená', 'fingerprint': 'D4'}, {'to': 'E5@10.0.0.5', 'alias': ''},
+         {'alias': 'LS_x', 'fingerprint': 'X9'},
+         {'to': 'F6@100.64.0.6', 'alias': 'LS_kumar', 'fingerprint': 'F6', 'verified': True, 'full_name': 'Suresh Kumar'},
+         {'to': 'G7@10.0.0.7', 'alias': 'LS_fake', 'fingerprint': 'G7', 'verified': False, 'full_name': 'Suresh Kumar'}]
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -89,12 +92,16 @@ class Lookup(unittest.TestCase):
         self.assertEqual(view['text'], 'No one found with that name.')
         self.assertTrue(view['find'])
 
-    def test_the_pick_carries_the_fingerprint(self):
+    def test_the_same_device_on_two_addresses_is_two_rows(self):
+        two = [{'to': 'A1@10.0.0.1', 'alias': 'LS_ravi'}, {'to': 'A1@100.64.0.1', 'alias': 'LS_ravi', 'verified': True, 'full_name': 'Ravi Rao'}]
+        self.assertEqual([x['id'] for x in model("m.filter(%s,'ravi')" % json.dumps(two))], ['A1@10.0.0.1', 'A1@100.64.0.1'])
+
+    def test_the_pick_carries_the_rows_to(self):
         self.assertEqual(model("m.filter(%s,'priya')" % json.dumps(PEERS)),
-                         [{'id': 'B2', 'name': 'LS_Priya Phone', 'alias': 'LS_Priya Phone', 'verified': False}])
+                         [{'id': 'B2@10.0.0.2', 'name': 'LS_Priya Phone', 'alias': 'LS_Priya Phone', 'verified': False}])
 
     def test_verified_shows_the_full_name_and_matches_name_and_alias(self):
-        want = [{'id': 'F6', 'name': 'Suresh Kumar', 'alias': 'LS_kumar', 'verified': True}]
+        want = [{'id': 'F6@100.64.0.6', 'name': 'Suresh Kumar', 'alias': 'LS_kumar', 'verified': True}]
         self.assertEqual(model("m.filter(%s,'suresh')" % json.dumps(PEERS)), want)
         self.assertEqual(model("m.filter(%s,'ls_kum')" % json.dumps(PEERS)), want)
 
@@ -272,6 +279,13 @@ class Pinned(unittest.TestCase):
         self.assertIn('.ph-ls-ok{color:#2e7d32}', PAGE)
         self.assertIn('.ph-ls-unknown{color:#b7791f}', PAGE)
         self.assertIn('b.append(mark(m.verified),t)', GLUE)
+
+    def test_my_full_name_goes_once_and_never_a_mail_address(self):
+        self.assertEqual(model("['  Suresh   Kumar ','someone@example.com','',null].map(m.meName)"), ['Suresh Kumar', '', '', ''])
+        self.assertIn("me:full_name=>call('/me',{method:'POST',body:JSON.stringify({full_name})", GLUE)
+        self.assertIn("const myName=LS.meName(($('ph-user')||{}).title||'')", GLUE)
+        self.assertIn("s.full_name===myName||Date.now()-toldName<60000)return;", GLUE)
+        self.assertIn("sending=await lsApi.send(peer.id,", GLUE)
 
     def test_drive_frames_only(self):
         self.assertIn("e.origin===DRIVE&&e.data?.source==='cloud-session'&&driveFrames().some(f=>f.contentWindow===e.source)", GLUE)

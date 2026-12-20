@@ -633,14 +633,17 @@ const fold=s=>plain(s).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerC
    green tick ("verified"); anyone else its LocalSend name, "LS_<name>", with a yellow question mark ("unverified"); no
    extra step before sending to either. Every word typed must be part of the full name or of the LocalSend name (any
    case, accents ignored, "LS_" not needed); names starting with what was typed come first, then A to Z; one row per
-   device (its fingerprint). The texts while sending keep "LS_<name>" (the owner's table). */
+   row of the service (its "to", fingerprint@address, which is what a send names). The texts while sending keep
+   "LS_<name>" (the owner's table). */
 function filter(peers,typed){const seen=new Set(),words=fold(typed).replace(/^ls_/,'').split(/\s+/).filter(Boolean),out=[];
- for(const p of Array.isArray(peers)?peers:[]){const id=p&&typeof p.fingerprint==='string'?p.fingerprint:'';if(!id||seen.has(id)||!plain(p.alias))continue;
+ for(const p of Array.isArray(peers)?peers:[]){const id=p&&typeof p.to==='string'&&/^[^\s@]+@[^\s@]+$/.test(p.to)?p.to:'';if(!id||seen.has(id)||!plain(p.alias))continue;
   const alias=who(p.alias),full=p.verified===true?plain(p.full_name).slice(0,120):'',verified=!!full,shown=verified?full:alias;
   const hays=[fold(alias.slice(3))].concat(verified?[fold(full)]:[]);
   if(!words.every(w=>hays.some(h=>h.includes(w))))continue;seen.add(id);
   out.push({id,name:shown,alias,verified,first:words.length&&hays.some(h=>h.startsWith(words[0]))?0:1});}
  return out.sort((a,b)=>(a.first-b.first)||a.name.localeCompare(b.name)).slice(0,50).map(({id,name,alias,verified})=>({id,name,alias,verified}));}
+/* The person's full name for the service (POST /localsend/me): never a mail address (one with "@" is refused). */
+const meName=n=>{const s=plain(n).replace(/\s+/g,' ').slice(0,120);return s&&!s.includes('@')?s:'';};
 /* The service's status as the Desk uses it, each setting with its default and limits. */
 function settings(s){const n=Number(s&&s.max_mb),cats=(Array.isArray(s&&s.allowed_types)?s.allowed_types:[]).filter(c=>c==='any'||Object.hasOwn(KINDS,c));
  const kinds=cats.length?cats:DEFAULT_TYPES;
@@ -683,7 +686,7 @@ function inbox(){const answered=new Set();let shown=null;return{
 const saveText=(d,name)=>d&&d.ok?(d.scan==='pending'?T.checking(name):T.saved(name)):d&&d.reason==='infected'?T.infected:T.notSaved;
 /* A received file Drive could not save is tried this many times in all, a minute apart, before the service is told. */
 const SAVE_TRIES=3;
-return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,MB,SAVE_TRIES};}
+return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,meName,MB,SAVE_TRIES};}
 /* P308-MODEL-END */
 if(thinClient){const LS=localSendModel(),DRIVE='https://drive.example.com';
 /* The local API (docs/guides/thin-client-localsend.md, "The local API for the Desk page"); every call lives here. */
@@ -693,7 +696,8 @@ const lsApi=(()=>{const BASE='http://127.0.0.1:8770/localsend';
   if(!r.ok){let code='';try{code=String((await r.json())?.error||'');}catch(_){}const e=new Error(code||'failed');e.code=code;throw e;}return r;};
  const json=async(path,init)=>(await call(path,init)).json(),post=(path,body)=>call(path,Object.assign({method:'POST'},body===undefined?{}:{body,headers:{'Content-Type':'application/octet-stream'}}));
  const id=x=>encodeURIComponent(String(x));
- return{status:()=>json('/status'),peers:async()=>{const a=(await json('/peers'))?.peers;return Array.isArray(a)?a:[];},refresh:()=>post('/peers/refresh'),
+ return{status:()=>json('/status'),me:full_name=>call('/me',{method:'POST',body:JSON.stringify({full_name}),headers:{'Content-Type':'application/json'}}),
+  peers:async()=>{const a=(await json('/peers'))?.peers;return Array.isArray(a)?a:[];},refresh:()=>post('/peers/refresh'),
   send:async(to,name,buffer)=>String((await (await post('/send?to='+id(to)+'&name='+id(name),buffer)).json())?.id||''),
   transfer:sid=>json('/send/'+id(sid)),cancel:sid=>post('/send/'+id(sid)+'/cancel'),
   answer:(oid,accept)=>post('/incoming/'+id(oid)+'/'+(accept?'accept':'decline')),
@@ -762,7 +766,11 @@ addEventListener('message',e=>{if(!fromDrive(e))return;const d=e.data;
  if(d.type==='ls-file'||d.type==='ls-saved'){const done=asked.get(d.id);if(done){asked.delete(d.id);done(d);}}});
 /* The service's status every two seconds while it answers (every 30 seconds while it does not). */
 let timer=0;const tokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
-async function poll(){let s=null;try{s=await lsApi.status();}catch(_){}const was=JSON.stringify(conf);conf=LS.settings(s);if(JSON.stringify(conf)!==was)tellAll();
+/* The person's full name (the Desk's own, from the ERP session) goes to the service once after sign-in, and again only if
+   the service no longer has it (it restarted), at most once a minute. */
+const myName=LS.meName(($('ph-user')||{}).title||'');let toldName=0;
+const tellName=s=>{if(!myName||!s||s.signed_in===false||s.full_name===myName||Date.now()-toldName<60000)return;toldName=Date.now();void lsApi.me(myName).catch(()=>{});};
+async function poll(){let s=null;try{s=await lsApi.status();}catch(_){}const was=JSON.stringify(conf);conf=LS.settings(s);if(JSON.stringify(conf)!==was)tellAll();if(conf.up)tellName(s);
  offers.update(conf.up&&Array.isArray(s.incoming)?s.incoming:[]);paintAsk();
  if(conf.up&&Array.isArray(s.received))for(const f of s.received)if(f&&typeof f.id==='string'&&f.id)void keep(f);
  clearTimeout(timer);timer=setTimeout(()=>void poll(),conf.up?2000:30000);}

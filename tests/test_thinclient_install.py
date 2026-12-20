@@ -881,6 +881,56 @@ class Refresh(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.mod.tar_members(str(path))
 
+    def with_short(self, in_slot=True):
+        """The bundle's SHA256SUMS names live/short-version (build_desktop.sh, 20 December 2026)."""
+        short = b'v1.13\n'
+        if in_slot:
+            (self.slot / 'short-version').write_bytes(short)
+        self.members['SHA256SUMS'] += f'{hashlib.sha256(short).hexdigest()}  live/short-version\n'.encode()
+        (self.slot / 'install.tar').write_bytes(make_tar(self.members))
+        return short
+
+    def test_the_short_number_the_bundle_lists_comes_from_the_slot(self):
+        # 20 December 2026: a kept test disk's "Make a new stick" stopped at the install drive ("live/short-version
+        # does not match the bundle's SHA256SUMS"): the slot's file was never copied
+        short = self.with_short()
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual((self.drive / 'live/short-version').read_bytes(), short)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+
+    def test_a_listed_file_the_slot_lacks_is_still_refused(self):
+        self.with_short(in_slot=False)
+        self.assertEqual(self.mod.install(), 3)
+        self.assertFalse((self.drive / 'install.cmd').exists(), 'the installers refuse an incomplete drive')
+
+    def test_every_live_file_a_real_bundle_lists_is_one_a_slot_holds_and_is_copied(self):
+        # Every live/ name build_desktop.sh puts into the bundle (and so into SHA256SUMS; install.tar never carries
+        # live/) is one build_stick.sh puts into the stick's slot A, and fill_install copies each from the slot.
+        import re as re_
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        names = set(re_.findall(r'"\$dest/live/([A-Za-z0-9._-]+)"', build))
+        for line in build.splitlines():
+            if line.startswith('cp ') and line.rstrip().endswith('"$dest/live/"'):
+                names |= set(re_.findall(r'"\$src/([A-Za-z0-9._-]+)"', line))
+        self.assertEqual(names, {'vmlinuz', 'initrd.img', 'filesystem.squashfs', 'short-version'})
+        stick = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        for name in sorted(names):
+            with self.subTest(name=name):
+                self.assertTrue(f'"$work/a/{name}"' in stick or f'"$src/{name}"' in stick, name)
+        sums = ''
+        for name in sorted(names):
+            path = Path(self.mod.file_path(str(self.slot), name))
+            if not path.exists():
+                path.write_bytes(name.encode())
+            sums += f'{hashlib.sha256(path.read_bytes()).hexdigest()}  live/{name}\n'
+        sums += f'{hashlib.sha256(b"v2\n").hexdigest()}  version\n'
+        self.members['SHA256SUMS'] = sums.encode()
+        (self.slot / 'install.tar').write_bytes(make_tar(self.members))
+        self.assertEqual(self.mod.install(), 0)
+        for name in names:
+            self.assertEqual((self.drive / 'live' / name).read_bytes(),
+                             Path(self.mod.file_path(str(self.slot), name)).read_bytes(), name)
+
     def test_a_slot_without_a_bundle_is_left_alone(self):
         (self.slot / 'install.tar').unlink()
         self.assertEqual(self.mod.install(), 0)

@@ -245,6 +245,16 @@ class TheNewStick(unittest.TestCase):
         self.assertIn("with mounted_dev(parts[3], rw=True) as slot_b:", body)
         self.assertIn("write_blob(os.path.join(drive, 'live', ts.RELEASE_MARK), mark)", body)
 
+    def test_the_new_slot_gets_the_short_number_its_install_drive_lists(self):
+        # 20 December 2026: the bundle's SHA256SUMS names live/short-version; the new stick's slot A carries it, as
+        # build_stick.sh's does, so its own TC_INSTALL refresh finds it (fill_install copies it from the slot)
+        text = (SBIN / 'thinclient-make-stick').read_text(encoding='utf-8')
+        body = text[text.index('def write_stick'):text.index('# ---------- the note')]
+        self.assertIn("short_file = os.path.join(src['dir'], ts.tcshort.FILE)", body)
+        self.assertIn("copy(short_file, os.path.join(slot, ts.tcshort.FILE))", body)
+        self.assertLess(body.index('copy(short_file'), body.index('ts.fill_install('))
+        self.assertIn('"$work/a/short-version"', (MODULE / 'build_stick.sh').read_text(encoding='utf-8'))
+
     def test_its_state_is_a_fresh_stick_s(self):
         self.assertEqual(self.mod.fresh_state('v9'),
                          {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': 'v9', 'version_b': '',

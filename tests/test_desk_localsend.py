@@ -6,7 +6,8 @@ The owner's table:
 
 | Situation | Text | Next |
 | Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
-| Accepted | "Saved to Drive › Received: <file>" | — |
+| Accepted | "Saved to Drive → Downloads: <file>" (changed the same day from "Saved to Drive › Received: <file>": "we already
+  have 'Downloads' lets use it rather than creating another folder") | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
 | No match | "No one found with that name." | — |
 | Waiting | "Waiting for LS_<name> to accept…" | Cancel |
@@ -115,8 +116,8 @@ class Texts(unittest.TestCase):
     def test_received_texts_with_the_virus_scan(self):
         out = model("[m.saveText({ok:true,scan:'clean'},'a.pdf'),m.saveText({ok:true,scan:'pending'},'a.pdf'),"
                     "m.saveText({ok:false,reason:'infected'},'a.pdf'),m.saveText({ok:false,reason:'upload-507'},'a.pdf')]")
-        self.assertEqual(out, ['Saved to Drive › Received: a.pdf',
-                               'Saved to Drive › Received: a.pdf (still being checked for viruses)',
+        self.assertEqual(out, ['Saved to Drive → Downloads: a.pdf',
+                               'Saved to Drive → Downloads: a.pdf (still being checked for viruses)',
                                'This file had a virus and was not saved.',
                                'Could not save the file. Nothing was saved.'])
 
@@ -193,7 +194,7 @@ const calls=[];let ANSWERS=__ANSWERS__;const setTimeout=f=>Promise.resolve().the
 const fetch=async(url,o)=>{calls.push([o.method||'GET',url]);const st=(ANSWERS[o.method||'GET']||[]).shift();return{status:st,ok:st>=200&&st<300,json:async()=>({id:'s$p'})};};
 const token=()=>'t',ASKED={},out=[];const reply=(type,extra)=>out.push(Object.assign({type},extra));
 __SAVE__
-(async()=>{await saveDownload({id:'q',name:'a.pdf',buffer:new ArrayBuffer(3)},'Received','ls-saved',true);console.log(JSON.stringify({out,calls}));})();
+(async()=>{await saveDownload({id:'q',name:'a.pdf',buffer:new ArrayBuffer(3)},'ls-saved',true);console.log(JSON.stringify({out,calls}));})();
 """
 
 
@@ -208,7 +209,7 @@ class VirusScan(unittest.TestCase):
     def test_clean(self):
         got = self.run_save([404, 425, 425, 200])
         self.assertEqual(got['out'], [{'type': 'ls-saved', 'id': 'q', 'ok': True, 'name': 'a.pdf', 'scan': 'clean'}])
-        self.assertIn(['MKCOL', '/dav/spaces/s%24p/Received'], got['calls'])
+        self.assertIn(['MKCOL', '/dav/spaces/s%24p/Downloads'], got['calls'])
 
     def test_infected(self):
         got = self.run_save([404, 425, 404])

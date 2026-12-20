@@ -2489,13 +2489,13 @@ re-checked on the test site from main before that release, and again for the fin
 - **Tests:** `tests/test_chat_files.py` (Drive stood in for).
 - **Workaround to retire:** no.
 
-### DRIVE-7f A file received through LocalSend saved into Personal, Received, after the virus scan (P308)
+### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P308)
 
 - **What and why:** a file a person accepts on a thin client (LocalSend, P308) is saved by our Drive page script
-  (`saveDownload` with folder `Received`, asked as `ls-save`) exactly as DRIVE-7a, and the answer waits for oCIS's
+  (`saveDownload`, asked as `ls-save`) exactly as DRIVE-7a, into the same folder `Downloads`, and the answer waits for oCIS's
   virus scan (DRIVE-10; owner, 20 December 2026, "go, both into this build"): the Desk says "Saved" only once the scan
   passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
-  step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Received/<name>` (asked every 2
+  step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
   s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
   overwritten.
 - **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR

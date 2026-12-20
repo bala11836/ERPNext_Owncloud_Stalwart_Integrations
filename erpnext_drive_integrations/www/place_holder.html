@@ -613,7 +613,8 @@ addEventListener('pagehide',()=>{if(window.__cloudSigningOut)end(true);});}}
    default; any folder the person can open, owner, 20 December 2026) opens the lookup here; the names that match what is
    typed show at once; a pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
    Receiving: whatever app is in front, the Desk asks "Accept / Decline"; each accepted file is saved by Drive's page into
-   the person's Personal folder "Received" (made when missing), then the service is told it is saved. The texts are the
+   the person's Personal folder "Downloads", as the Web app's downloads (owner, 20 December 2026: "we already have
+   'Downloads' lets use it rather than creating another folder"), then the service is told it is saved. The texts are the
    owner's table of 20 December 2026. */
 /* P308-MODEL-BEGIN */
 function localSendModel(){
@@ -639,8 +640,8 @@ function settings(s){const n=Number(s&&s.max_mb),cats=(Array.isArray(s&&s.allowe
   types:kinds.includes('any')?['*']:[...new Set(kinds.flatMap(c=>KINDS[c]))]};}
 const T={
  incoming:(from,file,n)=>who(from)+' wants to send you '+plain(file).slice(0,160)+' ('+size(n)+').',
- saved:file=>'Saved to Drive › Received: '+plain(file).slice(0,120),
- checking:file=>'Saved to Drive › Received: '+plain(file).slice(0,120)+' (still being checked for viruses)',
+ saved:file=>'Saved to Drive → Downloads: '+plain(file).slice(0,120),
+ checking:file=>'Saved to Drive → Downloads: '+plain(file).slice(0,120)+' (still being checked for viruses)',
  infected:'This file had a virus and was not saved.',
  notSaved:'Could not save the file. Nothing was saved.',
  none:'No one found with that name.',

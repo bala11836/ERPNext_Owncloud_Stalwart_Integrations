@@ -77,17 +77,18 @@ function find(text,round){if(!token()){reply('found',{round,ok:false,reason:'sig
 let told='';const ready=()=>{const signedIn=!!token();if(String(signedIn)===told)return;told=String(signedIn);reply('ready',{signedIn});};ready();const readyTimer=setInterval(()=>{ready();if(told==='true')clearInterval(readyTimer);},1000);setTimeout(()=>clearInterval(readyTimer),120000);
 /* P190: a file the Desk hands over (a download on a thin client) goes into the person's own Personal space, folder
    Downloads, with their own sign-in held by this page. A name already there is never overwritten. P308: a file received
-   through LocalSend goes the same way into the folder Received (asked as 'ls-save', answered 'ls-saved'), and its answer
+   through LocalSend goes the same way into Downloads (owner, 20 December 2026: "we already have 'Downloads' lets use it
+   rather than creating another folder"; asked as 'ls-save', answered 'ls-saved'), and its answer
    waits for Drive's virus scan (owner, 20 December 2026, "go, both into this build"): every upload is held "processing"
    until oCIS's antivirus step has run (P273); meanwhile Drive answers 425 Too Early for it, an infected file is deleted
    (404), a clean one is served (200). Asked every two seconds for 30 seconds; then 'pending'. */
 async function scanned(url,auth){for(let i=0;i<15;i++){await new Promise(r=>setTimeout(r,2000));let st=0;try{st=(await fetch(url,{method:'HEAD',headers:auth})).status;}catch(_){}
  if(st===200)return'clean';if(st===404)return'infected';}return'pending';}
-async function saveDownload(d,folder='Downloads',answer='download-saved',scan=false){const id=String(d.id||'').slice(0,64);const done=(ok,extra)=>reply(answer,Object.assign({id,ok},extra));
+async function saveDownload(d,answer='download-saved',scan=false){const id=String(d.id||'').slice(0,64);const done=(ok,extra)=>reply(answer,Object.assign({id,ok},extra));
 let name=String(d.name||'').replace(/[\/ -]/g,'_').replace(/^\.+/,'').slice(0,180);if(!name||!(d.buffer instanceof ArrayBuffer))return done(false,{reason:'bad-request'});
 try{const t=token();if(!t)return done(false,{reason:'signed-out'});const auth={...ASKED,Authorization:'Bearer '+t};
 const me=await fetch('/graph/v1.0/me/drive',{headers:auth});if(!me.ok)return done(false,{reason:'no-space'});const space=(await me.json())?.id;if(!space)return done(false,{reason:'no-space'});
-const base='/dav/spaces/'+encodeURIComponent(space)+'/'+folder;const made=await fetch(base,{method:'MKCOL',headers:auth});if(![201,405].includes(made.status))return done(false,{reason:'no-folder'});
+const base='/dav/spaces/'+encodeURIComponent(space)+'/Downloads';const made=await fetch(base,{method:'MKCOL',headers:auth});if(![201,405].includes(made.status))return done(false,{reason:'no-folder'});
 const dot=name.lastIndexOf('.'),stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
 for(let n=1;n<=20;n++){const tryName=n===1?name:stem+' ('+n+')'+ext,url=base+'/'+encodeURIComponent(tryName);/* oCIS ignores If-None-Match, so a taken name is looked for first */
 const seen=(await fetch(url,{method:'HEAD',headers:auth})).status;if(seen===200||(scan&&seen===425))continue;const r=await fetch(url,{method:'PUT',headers:auth,body:d.buffer});
@@ -120,7 +121,7 @@ const max=Math.min(Number(d.max)||0,104857600),parts=webPath(d.path||'');if(!(ma
 try{const t=token();if(!t)return done(false,{reason:'signed-out'});const r=await fetch(webDav(String(d.space),parts),{headers:{...ASKED,Authorization:'Bearer '+t}});if(r.status===404)return done(false,{reason:'not-found'});if(!r.ok)return done(false,{reason:'read-'+r.status});
 if(Number(r.headers.get('Content-Length')||0)>max)return done(false,{reason:'too-large'});const buffer=await r.arrayBuffer();if(buffer.byteLength>max)return done(false,{reason:'too-large'});
 return done(true,{name:parts[parts.length-1],size:buffer.byteLength,buffer},[buffer]);}catch(_){return done(false,{reason:'error'});}}
-addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='save-download')void saveDownload(d);else if(d.type==='ls-save')void saveDownload(d,'Received','ls-saved',true);else if(d.type==='web-files')void webFiles(d);else if(d.type==='web-file')void webFile(d);else if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')void notifications();else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);mode(d.theme);}});
+addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='save-download')void saveDownload(d);else if(d.type==='ls-save')void saveDownload(d,'ls-saved',true);else if(d.type==='web-files')void webFiles(d);else if(d.type==='web-file')void webFile(d);else if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')void notifications();else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);mode(d.theme);}});
 /* The Desk's mode (light, dark, automatic). Drive reads its theme when it starts, so the page is loaded again,
    once per change and never while a file is open in an editor. */
 function mode(theme){if(!['light','dark','auto'].includes(theme))return;try{if(sessionStorage.getItem('cloud-desk-mode')===theme)return;if(document.body.classList.contains('uf-editor')){window.__cloudEditorMode?.(theme==='dark'||(theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches));return;}sessionStorage.setItem('cloud-desk-mode',theme);const key='oc_currentThemeName',want=theme==='auto'?null:(theme==='dark'?'Dark Theme':'Light Theme'),have=localStorage.getItem(key);if(have===want)return;if(want===null)localStorage.removeItem(key);else localStorage.setItem(key,want);location.reload();}catch(_){}}
@@ -432,7 +433,7 @@ let busy=false;new MutationObserver(()=>{if(!busy){busy=true;requestAnimationFra
    default; the Desk passes the name endings, or "*" for any). A press closes the menu and tells the Desk ({source:'cloud-session',type:'ls-send',
    file:{id,name,size}}); the Desk shows the lookup and then asks this page for the file's bytes ('ls-file', answered
    'ls-file' with the bytes moved, never copied). Every Drive call carries the person's own sign-in. Saving a file
-   received is P190's saveDownload ('ls-save', folder Received). */
+   received is P190's saveDownload ('ls-save', folder Downloads). */
 (()=>{'use strict';if(window.self===window.top||window.__ufLocalSend)return;window.__ufLocalSend=true;
 if(new URLSearchParams(location.search).get('embed')==='true')return;
 const DESK='https://erp.example.com',ASKED={'X-Requested-With':'XMLHttpRequest'},OC='http://owncloud.org/ns',CAP=104857600,ITEM='uf-ls-send';

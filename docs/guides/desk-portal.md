@@ -445,8 +445,8 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Situation | Text | Next |
 | --- | --- | --- |
 | Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
-| Accepted | "Saved to Drive › Received: <file>" (shown once Drive's virus scan passed) | — |
-| Accepted, scan not finished after about 30 s (added: "go, both into this build") | "Saved to Drive › Received: <file> (still being checked for viruses)" | — |
+| Accepted | "Saved to Drive → Downloads: <file>" (shown once Drive's virus scan passed; owner, 20 December 2026, replaces "Saved to Drive › Received: <file>") | — |
+| Accepted, scan not finished after about 30 s (added: "go, both into this build") | "Saved to Drive → Downloads: <file> (still being checked for viruses)" | — |
 | Accepted, the file had a virus (added: "go, both into this build") | "This file had a virus and was not saved." | — |
 | Accepted, Drive could not save it | "Could not save the file. Nothing was saved." | — |
 | Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
@@ -478,8 +478,10 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
   folders a file comes from.
 - The file is read from Drive by Drive's own page with the person's sign-in, never a server account, and handed to the
   service in memory; it never touches the PC's disk. A file over `max_mb` is refused before it is read.
-- An accepted file is saved by Drive's page into the person's Personal space, folder **Received** (made when missing; a
-  name already there gets " (2)"), then the service is told (`POST /localsend/received/<id>/saved`) and drops it.
+- An accepted file is saved by Drive's page into the person's Personal space, folder **Downloads**, with the same code
+  as the Web app's downloads (P190's `saveDownload`: made when missing; a name already there gets " (2)", never
+  overwritten; owner, 20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder";
+  replaces a folder "Received"), then the service is told (`POST /localsend/received/<id>/saved`) and drops it.
 - **Virus scan** (owner, 20 December 2026, "go, both into this build"): Drive scans every upload (P273,
   [Virus scanning](virus-scanning.md)): the upload is held "processing" until the scan has run, an infected one is
   deleted. After the upload Drive's page asks for the file every 2 seconds for 30 seconds: 425 (still processing) →
@@ -491,7 +493,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 1. Sending: right-click a file in Drive → **Send to…** → type part of the name → pick it → "Waiting…" until the other
    person accepts → "Sent to …". Declined, failed (Try again) or Cancel otherwise.
 2. Receiving: the question comes over whatever application is in front (the Web window is hidden while it shows) →
-   **Accept** → the file is in Drive, Personal, **Received**.
+   **Accept** → the file is in Drive, Personal, **Downloads**.
 
 **In the code:**
 - Desk: `www/place_holder.html`, block "P308": the model `localSendModel()` between `P308-MODEL-BEGIN` and `-END`
@@ -499,7 +501,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
   `lsApi` only, the dialogs `#ph-ls-send` and `#ph-ls-ask`. The service is asked for `GET /localsend/status` every 2
   seconds while it answers (every 30 seconds otherwise), after the thin client's extension handed over the token.
 - Drive: `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`) and P190's
-  `saveDownload` (folder `Received`, with the scan wait `scanned`).
+  `saveDownload` (Downloads, with the scan wait `scanned`).
 - Messages (`postMessage`; each side checks the other's origin and that the sender is one of its own frames):
 
 | From → to | Message | Meaning |
@@ -507,7 +509,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Desk → Drive | `{source:'cloud-desk', type:'localsend', on, types}` | "Send to…" on or off, and the allowed name endings (`*`: any); sent when Drive says it is ready and when the service's answer changes |
 | Drive → Desk | `{source:'cloud-session', type:'ls-send', file:{id, name, size}}` | "Send to…" pressed on that file |
 | Desk → Drive | `{source:'cloud-desk', type:'ls-file', id, file, max}` → `{type:'ls-file', id, ok, name, size, buffer \| reason}` | the file's bytes (moved, not copied); `too-large` over `max` |
-| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason}` | save into Received; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it |
+| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it |
 
 - **Settings:** none on the Desk. The thin client's `localsend.receive`, `send`, `max_mb` (default 10, 1 to 100),
   `allowed_types` (documents and images) and `peers` decide; the Desk takes `max_mb` out of range as 10 and no types as

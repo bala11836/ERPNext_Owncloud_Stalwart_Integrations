@@ -12410,7 +12410,7 @@ check themselves in keep their existing workflows.
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
   `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
 
-### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive › Received after the virus scan — P308 (owner, 20 December 2026)
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
 
 - **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
   recipient with name ... get this in the current build"; thin clients only):**
@@ -12418,9 +12418,11 @@ check themselves in keep their existing workflows.
      name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
      service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
   2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
-     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Received**
-     (made when missing), then the service is told.
-  3. **The texts** are the owner's table: "Saved to Drive › Received: <file>", "No one found with that name." (agreed
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
      later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
      file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
      send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
@@ -12428,8 +12430,8 @@ check themselves in keep their existing workflows.
      any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
      images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
      refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
-  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive › Received: <file>" only once Drive's scan
-     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive › Received: <file>
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
      (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
      the PC's disk.
 - **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide

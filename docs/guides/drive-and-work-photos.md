@@ -50,8 +50,8 @@ asked, "Recent files could not be loaded." (reopen Drive).
 right-click menu (and a file's own ⋮ menu) on a file of an allowed type (`localsend.allowed_types`: documents and
 images by default) has **Send to…**, in any folder the person can open. It opens the Desk's search box; see
 [The Desk](desk-portal.md), "Sending and taking files with LocalSend".
-A file someone sends and the person accepts is saved in their Personal folder **Received** (made when missing), after
-Drive's virus scan. On a PC the menu item never appears.
+A file someone sends and the person accepts is saved in their Personal folder **Downloads** (as the Web app's downloads),
+after Drive's virus scan. On a PC the menu item never appears.
 
 **A site photo:**
 1. A site person takes a photo in the phone app and picks the site and the kind (Progress, Hindrance, Incident,
@@ -130,7 +130,7 @@ Drive's virus scan. On a PC the menu item never appears.
 | Native client registrations | `deployment/drive-clients.example.json`, `tools/prepare_native_drive_clients.py` |
 | Photo store | `erpnext_drive_integrations/drive_store/` (`api.py`), doctypes **Drive Project Space**, **Drive Photo** |
 | Recent files in the left pane (P268) | `integrations/drive/workspace.js`, block "P268" |
-| "Send to…" and saving files received (P308) | `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`); `saveDownload` with folder `Received` and `scanned` |
+| "Send to…" and saving files received (P308) | `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`); `saveDownload` (Downloads) and `scanned` |
 | Tests | `tests/test_drive_store.py`, `tests/test_rebuild_templates.py`, `tests/test_drive_recent.py`, `tests/test_desk_localsend.py` |
 | Upstream register | DRIVE-1 to DRIVE-10 in `docs/upstream-customizations.md` (P308: DRIVE-1 "LocalSend" and DRIVE-7f) |
 

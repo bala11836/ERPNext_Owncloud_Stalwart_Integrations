@@ -1465,7 +1465,10 @@ gradle checkAll
 
 runs the rules module's unit tests (1351), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2009, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
-`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
+`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
+(a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
+job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
+edit, and with Gradle's downloads kept between runs.
 
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the

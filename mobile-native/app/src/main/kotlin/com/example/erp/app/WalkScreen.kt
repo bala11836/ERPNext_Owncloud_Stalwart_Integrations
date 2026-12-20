@@ -196,8 +196,11 @@ class ServerWalk(
         }
     }
 
+    private val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")
+
     private fun proposed(args: Map<String, String?>): Reply =
-        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"] ?: UUID.randomUUID().toString())
+        // A kept ID that is not one (never made by this app) gets a fresh tracking ID: the server refuses it in words.
+        post("Propose a drawn zone", DrawnFence.PROPOSE, args, args["request_id"]?.takeIf { TRACKING.matches(it) } ?: UUID.randomUUID().toString())
 
     fun kept(): String? = load()
 

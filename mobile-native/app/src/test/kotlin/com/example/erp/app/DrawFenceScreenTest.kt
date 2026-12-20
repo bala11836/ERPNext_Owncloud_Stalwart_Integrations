@@ -300,8 +300,8 @@ class DrawFenceScreenTest {
 
     @Test
     fun aProposalKeptFromBeforeIsSentOnOpening() {
-        val args = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
-        stored = JSONObject().put("D-1", kept("SITE-A", "Yard", args)).toString()
+        val args = DrawnFence.proposeArgs("SITE-A", "Yard", "draw-request-0001", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        stored = JSONObject().put("draw-request-0001", kept("SITE-A", "Yard", args)).toString()
         show(StandIn(square))
         shown("Saved. The zone waits for approval.")
         assertEquals(args, proposals().single().args)
@@ -314,26 +314,26 @@ class DrawFenceScreenTest {
     // M1 of the Opus review: a second signed fence never writes over the first; the recovery pass sends each once.
     @Test
     fun twoWaitingFencesAreBothKeptAndBothSentByTheRecoveryPass() {
-        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
-        val two = DrawnFence.proposeArgs("SITE-B", "Gate", "D-2", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoyfQ", "AQID", "")
-        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
-        assertTrue(server.keepDrawn("D-2", kept("SITE-B", "Gate", two)))
-        assertEquals(setOf("D-1", "D-2"), server.drawnKept()!!.keys)
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "draw-request-0001", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        val two = DrawnFence.proposeArgs("SITE-B", "Gate", "draw-request-0002", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoyfQ", "AQID", "")
+        assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
+        assertTrue(server.keepDrawn("draw-request-0002", kept("SITE-B", "Gate", two)))
+        assertEquals(setOf("draw-request-0001", "draw-request-0002"), server.drawnKept()!!.keys)
         assertEquals(2, DrawnWaiting.count)
         answers += Reply.NoConnection("timeout", sent = true)
         assertTrue("no answer: both still wait", server.sendDrawn())
         assertEquals(2, DrawnWaiting.count)
         assertFalse("answered: nothing waits", server.sendDrawn())
         assertNull(stored)
-        assertEquals("D-1 twice (no answer, then again), D-2 once", listOf("D-1", "D-1", "D-2"), proposals().map { it.args["request_id"].orEmpty() }.sorted())
+        assertEquals("the first twice (no answer, then again), the second once", listOf("draw-request-0001", "draw-request-0001", "draw-request-0002"), proposals().map { it.args["request_id"].orEmpty() }.sorted())
         assertTrue("each sent under its own request ID", proposals().all { it.id == it.args["request_id"] })
     }
 
     // The Opus review of fd78b039 (2): the page and the recovery pass never send a fence at the same time.
     @Test
     fun onlyOneSenderAtATime() {
-        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
-        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "draw-request-0001", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
         var second: Reply? = Reply.NoConnection("not tried")
         during = { during = null; second = server.proposeDrawn(one) }
         assertFalse(server.sendDrawn())
@@ -345,14 +345,14 @@ class DrawFenceScreenTest {
     // The Opus review of fd78b039 (3): a locked safe is never read as "nothing kept": nothing is dropped or written over.
     @Test
     fun aLockedCopyIsNeitherDroppedNorWrittenOver() {
-        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
-        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "draw-request-0001", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        assertTrue(server.keepDrawn("draw-request-0001", kept("SITE-A", "Yard", one)))
         val before = stored
         locked = true
         assertTrue(server.drawnLocked())
-        server.dropDrawn("D-1")
+        server.dropDrawn("draw-request-0001")
         server.dropDrawn(null)
-        assertFalse(server.keepDrawn("D-2", kept("SITE-B", "Gate", one)))
+        assertFalse(server.keepDrawn("draw-request-0002", kept("SITE-B", "Gate", one)))
         server.sendDrawn()
         assertTrue("nothing sent while locked", proposals().isEmpty())
         show(StandIn(square))
@@ -364,10 +364,10 @@ class DrawFenceScreenTest {
     // The Opus review of fd78b039 (small): an entry that cannot be read is never sent and never crashes the app.
     @Test
     fun anUnreadableEntryIsMarkedNotSent() {
-        stored = JSONObject().put("D-1", JSONObject().put("site", "SITE-A").put("args", "not an object")).toString()
+        stored = JSONObject().put("draw-request-0001", JSONObject().put("site", "SITE-A").put("args", "not an object")).toString()
         assertFalse(server.sendDrawn())
         assertTrue(proposals().isEmpty())
-        assertEquals(DrawnFence.SAVED_NOT_KNOWN, JSONObject(stored!!).getJSONObject("D-1").getString("refused"))
+        assertEquals(DrawnFence.SAVED_NOT_KNOWN, JSONObject(stored!!).getJSONObject("draw-request-0001").getString("refused"))
     }
 
     @Test

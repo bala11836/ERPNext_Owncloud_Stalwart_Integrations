@@ -293,6 +293,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
+        // P298: Timber arrives only inside MapLibre; our code logs with android.util.Log as before.
+        disable += "LogNotTimber"
     }
 }
 

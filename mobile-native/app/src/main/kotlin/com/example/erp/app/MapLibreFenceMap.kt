@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.PointF
@@ -142,6 +143,8 @@ internal object MapLibreFenceMap : FenceMap {
     private fun band(margin: List<FenceShape.Corner>): String =
         if (margin.size < 3) empty().toString() else JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(feature("Polygon", JSONArray().put(ring(margin))))).toString()
 
+    // The corner touch box calls performClick on a tap; every corner action is also a 48 dp button on the page.
+    @SuppressLint("ClickableViewAccessibility")
     @Composable
     override fun Show(
         modifier: Modifier, site: SiteMapGot.Ready, start: FenceShape.Corner?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,

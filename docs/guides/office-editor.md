@@ -42,10 +42,11 @@ saves and recovers stuck files.
    **Esc** or **Cancel** closes the window (Esc first closes one of Drive's own menus if one is open in it).
 7. **Keys in spreadsheets** (P275; the same on a PC and a thin client): Alt+Home / Alt+End previous and next sheet;
    Alt+↑ / Alt+↓ as before (drop-down lists, pick from list, a column's filter). **Ctrl+PageUp / Ctrl+PageDown** move
-   between the Desk's tabs (Drive and its open files; thin clients only) instead of switching sheets: the tab switch
-   wins (owner, 20 December 2026, P277: "these both will change with my present request Ctrl+Pg.up/down"; on a PC
-   Chrome keeps these keys for its own tabs). Alt+PageUp / Alt+PageDown switch sheets again, as ONLYOFFICE does
-   (from 16 to 20 December 2026 they were the file keys). **Alt+Tab** in any editor goes to the Desk's application
+   between the Desk's tabs (Drive and its open files; thin clients only), in every editor, taken by the editor's start
+   page before ONLYOFFICE; in spreadsheets the tab switch wins over ONLYOFFICE's sheet keys (owner, 20 December 2026,
+   P277: "these both will change with my present request Ctrl+Pg.up/down"; on a PC Chrome keeps these keys for its
+   own tabs). Alt+PageUp / Alt+PageDown go back to switching sheets, as ONLYOFFICE does, with the "Visible cells"
+   add-on's change on its own branch (from 16 to 20 December 2026 they were the file keys). **Alt+Tab** in any editor goes to the Desk's application
    switcher on a thin client. Details: [visible cells](visible-cells.md), [Desk](desk-portal.md).
 
 **Exceptions:**

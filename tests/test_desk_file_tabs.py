@@ -579,12 +579,14 @@ class DeskGlue(unittest.TestCase):
         self.assertIn('"onDocumentStateChange": onDocumentStateChange,', EDITOR)
         self.assertIn('if (!fileInfo.EditNotificationPostMessage) return;', EDITOR)
 
-    def test_the_other_editors_send_the_keys_as_the_spreadsheet_add_on_does(self):
-        # spreadsheets: P275's add-on; text documents, presentations, PDFs, diagrams: the start page
+    def test_the_editors_send_the_keys_to_the_desk(self):
+        # since 20 December 2026 the start page, in every editor (P275's add-on goes back to ONLYOFFICE's Alt+PageUp /
+        # Alt+PageDown on its own branch)
         body = EDITOR[EDITOR.index('var cloudFileTabKeys = function () {'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
         self.assertIn('cloudInstallViewFilterGuard();\n            cloudFileTabKeys();', EDITOR)
-        self.assertIn("var sheet = /spreadsheeteditor/.test(w.location.pathname), swallow = false;", body)
-        self.assertIn("if (sheet || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
+        # every editor, spreadsheets too (the tab switch wins over ONLYOFFICE's Ctrl+PageUp / Ctrl+PageDown sheet keys)
+        self.assertNotIn('spreadsheeteditor', body)
+        self.assertIn("if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
         self.assertIn("tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });", body)
         self.assertNotIn('!e.altKey ||', body)
         # Alt+Tab in every editor (spreadsheets too) goes to the Desk's switcher, with the release of Alt
@@ -592,6 +594,44 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });", body)
         self.assertIn("if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {", body)
         self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'alt-up' });", body)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_editor_keys_in_every_editor_spreadsheets_too_only_on_a_thin_client(self):
+        part = EDITOR[EDITOR.index('var cloudDeskTabs = false;'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
+        code = r"""
+const out={};const mine={};let parentWin={};
+const window={addEventListener:(t,f)=>{mine[t]=f;},get parent(){return parentWin;}};
+function run(path){const ls={keydown:[],keyup:[]},posted=[];
+ const w={location:{pathname:path},document:{body:{}},top:{postMessage:(m,o)=>posted.push(m)},addEventListener:(t,f)=>ls[t].push(f)};
+ const document={querySelector:()=>({contentWindow:w})};const setInterval=f=>{f();return 1;};const clearInterval=()=>{};
+ eval(PART.replace(/^var cloudDeskTabs = false;[\s\S]*?\}, false\);/,'')+';cloudFileTabKeys();');
+ const fire=(t,ev)=>{const e=Object.assign({altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,stopped:0,prevented:0,preventDefault(){this.prevented++;},stopPropagation(){this.stopped++;},stopImmediatePropagation(){this.stopped++;}},ev);for(const f of ls[t])f(e);return e;};
+ return{posted,fire};}
+var cloudDeskTabs=false;
+eval(PART.slice(0,PART.indexOf('var cloudFileTabKeys')).replace('var cloudDeskTabs = false;',''));
+let pc=run('/spreadsheeteditor/main/index.html');const a=pc.fire('keydown',{key:'PageDown',ctrlKey:true});
+out.pc={posted:pc.posted.length,prevented:a.prevented};
+mine.message({source:{},data:{source:'cloud-desk-tabs',on:true}});out.strangerIgnored=cloudDeskTabs;
+mine.message({source:parentWin,data:{source:'cloud-desk-tabs',on:true}});
+for(const [name,path] of [['sheet','/spreadsheeteditor/main/index.html'],['text','/documenteditor/main/index.html']]){const r=run(path);
+ const e=r.fire('keydown',{key:'PageUp',ctrlKey:true});r.fire('keydown',{key:'PageDown',altKey:true});r.fire('keydown',{key:'Tab',altKey:true});r.fire('keyup',{key:'Alt'});
+ out[name]={posted:r.posted,prevented:e.prevented,stopped:e.stopped};}
+console.log(JSON.stringify(out));""".replace('PART', json.dumps(part))
+        out = node(code)
+        # a PC: the keys stay ONLYOFFICE's (sheets) and the browser's
+        self.assertEqual(out['pc'], {'posted': 0, 'prevented': 0})
+        self.assertFalse(out['strangerIgnored'])
+        for name in ('sheet', 'text'):
+            self.assertEqual(out[name]['posted'], [
+                {'source': 'cloud-editor-keys', 'type': 'file-tab', 'step': -1},
+                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': False},
+                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'alt-up'}], name)
+            self.assertEqual(out[name]['prevented'], 1)
+            self.assertGreaterEqual(out[name]['stopped'], 1)
+
+    def test_drive_tells_the_editor_it_is_on_a_thin_client(self):
+        self.assertIn("f.contentWindow?.postMessage({source:'cloud-desk-tabs',on:true},OFFICE);", DRIVE_TABS)
+        self.assertIn("if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);tellEditors();}", DRIVE_TABS)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_script_and_drive_script_parse(self):

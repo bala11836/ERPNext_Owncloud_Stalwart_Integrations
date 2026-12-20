@@ -192,13 +192,21 @@ div {
         };
 
         /* cloud-integrations (P277; owner, 20 December 2026): Ctrl+PageUp / Ctrl+PageDown move between the Desk's tabs
-           (Drive and its files; they replace Alt+PageUp / Alt+PageDown). In spreadsheets the "Visible cells" add-on
-           does it (P275, scripts/sheetkeys.js; the tab switch wins over ONLYOFFICE's own sheet keys); in the other
-           editors this page does: the keys are taken before ONLYOFFICE sees them and the page around (window.top) is
-           told {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}. In every editor, Alt+Tab and
+           (Drive and its files; they replace Alt+PageUp / Alt+PageDown, which this page no longer takes) in every
+           editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown
+           between sheets (Alt+PageUp / Alt+PageDown switch sheets there, ONLYOFFICE's own): the keys are taken before
+           ONLYOFFICE sees them and the page around (window.top) is told
+           {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}. In every editor, Alt+Tab and
            Alt+Shift+Tab go to the Desk's application switcher, with the release of Alt that follows:
            {source: 'cloud-desk-keys', type: 'app-switch', key: 'tab' | 'alt-up', back}; that release is kept from
-           ONLYOFFICE so its key tips do not come up. Outside the Desk on a thin client nothing listens to them. */
+           ONLYOFFICE so its key tips do not come up. Outside the Desk on a thin client nothing listens to them.
+           Ctrl+PageUp / Ctrl+PageDown are taken only on a thin client (the Desk keeps tabs there): Drive's page says so
+           ({source: 'cloud-desk-tabs', on: true} from window.parent, once the Desk told Drive "file-tabs"); on a PC
+           they stay ONLYOFFICE's (and the browser's), as before. */
+        var cloudDeskTabs = false;
+        window.addEventListener('message', function (e) {
+            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.on === true) cloudDeskTabs = true;
+        }, false);
         var cloudFileTabKeys = function () {
             var tries = 0, timer = setInterval(function () {
                 var frame = document.querySelector('iframe[name="frameEditor"]');
@@ -209,7 +217,7 @@ div {
                 clearInterval(timer);
                 if (w.__cloudFileTabKeys) return;
                 w.__cloudFileTabKeys = true;
-                var sheet = /spreadsheeteditor/.test(w.location.pathname), swallow = false;
+                var swallow = false;
                 var tell = function (data) { try { w.top.postMessage(data, '*'); } catch (x) {} };
                 w.addEventListener('keydown', function (e) {
                     if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -219,8 +227,9 @@ div {
                         tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });
                         return;
                     }
-                    if (sheet || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
+                    if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
                     e.preventDefault();
+                    e.stopPropagation();
                     e.stopImmediatePropagation();
                     tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });
                 }, true);

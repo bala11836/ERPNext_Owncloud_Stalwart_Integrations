@@ -247,10 +247,14 @@ Ctrl+Pg.up/down"):
 | Another file opened | Another tab | — |
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." (unchanged) | Wait |
 | One file more than the limit (default **8**; Drive's tab does not count) | "Close a file first: up to 8 files can be open at once." (only the number changed; it is the setting's) | Close a tab |
-| Ctrl+PageUp / Ctrl+PageDown | The previous / next tab: Drive, then the files, round the end; from the Desk, from Drive and from the editor (in spreadsheets the tab switch wins over ONLYOFFICE's own sheet keys) | — |
+| Ctrl+PageUp / Ctrl+PageDown | The previous / next tab: Drive, then the files, round the end; from the Desk, from Drive and from the editor (every editor, by its start page; in spreadsheets the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown) | — |
 
-Alt+PageUp / Alt+PageDown no longer do anything in the Desk or the editor's start page; in spreadsheets they are
-ONLYOFFICE's own sheet keys again. The row now shows whenever Drive is the application in front, even with no file
+Alt+PageUp / Alt+PageDown no longer do anything in the Desk or the editor's start page; in spreadsheets they go back to
+ONLYOFFICE's own sheet keys with the "Visible cells" add-on's own change (branch p275/sheet-keys-1220; until it ships
+the add-on still sends them as a `file-tab` message). The thin client's Web app uses Ctrl+PageUp / Ctrl+PageDown for
+its own tabs too. The editor takes Ctrl+PageUp / Ctrl+PageDown only on a thin client: Drive's page tells each
+editor frame `{source:'cloud-desk-tabs', on:true}` once the Desk said "file-tabs" (and again when the frame loads); on
+a PC the keys stay ONLYOFFICE's and the browser's, as before. The row now shows whenever Drive is the application in front, even with no file
 open (Drive's tab alone): "always there" (the owner's words). Drive's own page is never turned into a file's page any
 more: a file opened from it always gets a page of its own.
 **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown to the page (in an
@@ -390,8 +394,14 @@ system and the other applications of the Desk bar many times a day.
 | On a PC | Nothing: the computer's own Alt+Tab | — |
 
 - The list holds every application of the Desk bar that opens inside the Desk (Mail and Chat included), most recently
-  shown first; applications not used yet follow in the bar's order. The Web browser is a window of its own on the
-  thin client and is handled by the thin client; Alt+Tab arriving while it is in front breaks nothing in the page.
+  shown first; applications not used yet follow in the bar's order.
+- **Web** (P219's window) is in the list while its window is open (`/web/status` `open`). Choosing it shows the window
+  as the bar's "Web" button does (`POST /web/show {top}`, the same code). Alt+Tab pressed in the Web window: the thin
+  client hides the window, gives the Desk the keyboard with Alt still held and raises `/web/status` `switched` by one
+  (image of 20 December 2026). The Desk notices on its next status read (at once when it gets the focus) or on the next
+  key that reaches it: Web is no longer in front, and the strip opens with Web as the most recent, so letting go of Alt
+  lands on the application before it. If Alt was let go before the Desk noticed, the strip switches by itself after 3
+  seconds or at the first mouse move without Alt; Escape there shows the Web window again.
 - An application in a frame has the keyboard, so its page passes Alt+Tab, Alt+Shift+Tab and the release of Alt to the
   Desk: `{source:'cloud-desk-keys', type:'app-switch', key:'tab' | 'alt-up', back}` to `window.top`. Sent by Drive
   (`integrations/drive/workspace.js`, after the Desk's "file-tabs", so thin clients only), Mail
@@ -410,18 +420,15 @@ system and the other applications of the Desk bar many times a day.
 | Thin client, two or more desks, version known | "Desk 2 · Thin client v1.13" |
 | Thin client, one desk, version known | "Thin client v1.13" |
 | Thin client, version not known | "Desk 2 · Thin client" or "Thin client" |
+| A test version | "Desk 2 · Thin client v1.14 test" |
 | A PC | no line |
 
-- **How the values reach the page:** the same way as P219's thin-client mark, on the Desk's start address as URL query
-  parameters: `?thinclient=1&tc_desk=2&tc_version=v1.13`. `tc_desk` is the desk's number (a whole number 1 to 99),
-  sent by the thin client **only when the computer runs two or more desks**; `tc_version` is "v" and numbers with dots
-  (`v1.13`), sent when known. Anything else is ignored. The page keeps them like the mark (localStorage `tc_desk` /
-  `tc_version`, and the cookies `cloud_tc_desk` / `cloud_tc_version`, a year, so they survive a sign-out), takes them
-  out of the address, and replaces both whenever an address with `thinclient=1` arrives (one missing is removed);
-  `thinclient=0` removes them. The sign-in keeps them: `www/place_holder.py` (`thin_client_details`) adds them to the
-  address after sign-in, as it does the mark.
-- Code: `www/place_holder.html` (`TC_KEYS`, `tcInfo`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py`
-  (`ThinClientLine`).
+- **How the values reach the page** (matching the thin client's image of 20 December 2026): the same route as P219's
+  Web-app token. The thin client's consent extension (`web-token.js`) sets `window.thinclientInfo = {tc_desk,
+  tc_version}` in the Desk's page and fires the event `thinclient-info`. `tc_desk` is "1" to "9" only when the PC runs
+  two or more desks, else ""; `tc_version` is like "v1.13" or "v1.14 test", else "". The page reads them at load and
+  again on the event, checks their form, and leaves out a part that is empty.
+- Code: `www/place_holder.html` (`tcLine`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py` (`ThinClientLine`).
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

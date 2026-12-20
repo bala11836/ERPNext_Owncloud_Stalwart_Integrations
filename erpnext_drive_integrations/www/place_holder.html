@@ -83,20 +83,14 @@ const $=id=>document.getElementById(id),root=document.documentElement,body=docum
    agreed with the thin client) and in a cookie, because every sign-out clears this site's storage. It is taken out of
    the address; "?thinclient=0" removes it. Only a marked browser ever calls the thin client's helper (127.0.0.1):
    on any other computer Chrome would ask the person about the local network. */
-/* P277 (owner, 20 December 2026): the start address also carries which desk this is and the thin client's version,
-   the same way: "?thinclient=1&tc_desk=2&tc_version=v1.13". tc_desk is a whole number from 1 to 99, sent only when the
-   computer runs two or more desks; tc_version is "v" and numbers with dots ("v1.13"), sent when known. Each is kept
-   like the mark (localStorage "tc_desk" / "tc_version" and the cookies "cloud_tc_desk" / "cloud_tc_version"); an
-   address with "thinclient=1" replaces both (one missing is removed), "thinclient=0" removes them. */
-const TC_KEYS={tc_desk:/^[1-9][0-9]?$/,tc_version:/^v[0-9]{1,4}(\.[0-9]{1,4}){0,3}$/},tcInfo={};
-const thinClient=(()=>{const C='cloud_thinclient',jar=()=>document.cookie.split(/;\s*/);try{const q=new URLSearchParams(location.search),v=q.get('thinclient');if(v==='1'){localStorage.setItem('thinclient','1');document.cookie=C+'=1; path=/; max-age=34560000; secure; samesite=lax';}else if(v==='0'){localStorage.removeItem('thinclient');document.cookie=C+'=; path=/; max-age=0; secure; samesite=lax';}
-if(v==='1'||v==='0')for(const[k,ok]of Object.entries(TC_KEYS)){const got=v==='1'?q.get(k):null;if(got&&ok.test(got)){localStorage.setItem(k,got);document.cookie='cloud_'+k+'='+got+'; path=/; max-age=34560000; secure; samesite=lax';}else{localStorage.removeItem(k);document.cookie='cloud_'+k+'=; path=/; max-age=0; secure; samesite=lax';}}
-let moved=false;for(const k of['thinclient',...Object.keys(TC_KEYS)])if(q.has(k)){q.delete(k);moved=true;}if(moved){const rest=q.toString();history.replaceState(history.state,'',location.pathname+(rest?'?'+rest:'')+location.hash);}const marked=localStorage.getItem('thinclient')==='1'||jar().includes(C+'=1');if(marked)localStorage.setItem('thinclient','1');
-if(marked)for(const[k,ok]of Object.entries(TC_KEYS)){let got=localStorage.getItem(k)||'';if(!got){const c=jar().find(x=>x.startsWith('cloud_'+k+'='));got=c?c.slice(('cloud_'+k+'=').length):'';if(ok.test(got))localStorage.setItem(k,got);}if(ok.test(got))tcInfo[k]=got;}
-return marked;}catch(_){return false;}})();
-/* The person's menu on a thin client: "Desk N · Thin client v1.N" on one line at the top ("Desk N" only with two or
-   more desks, the version only when known). */
-if(thinClient){const l=$('ph-tc-line');if(l){l.textContent=(tcInfo.tc_desk?'Desk '+tcInfo.tc_desk+' · ':'')+'Thin client'+(tcInfo.tc_version?' '+tcInfo.tc_version:'');l.hidden=false;}}
+const thinClient=(()=>{const C='cloud_thinclient';try{const q=new URLSearchParams(location.search),v=q.get('thinclient');if(v==='1'){localStorage.setItem('thinclient','1');document.cookie=C+'=1; path=/; max-age=34560000; secure; samesite=lax';}else if(v==='0'){localStorage.removeItem('thinclient');document.cookie=C+'=; path=/; max-age=0; secure; samesite=lax';}if(q.has('thinclient')){q.delete('thinclient');const rest=q.toString();history.replaceState(history.state,'',location.pathname+(rest?'?'+rest:'')+location.hash);}const marked=localStorage.getItem('thinclient')==='1'||document.cookie.split(/;\s*/).includes(C+'=1');if(marked)localStorage.setItem('thinclient','1');return marked;}catch(_){return false;}})();
+/* P277 (owner, 20 December 2026): the person's menu on a thin client starts with "Desk N · Thin client v1.N". The
+   values come from the thin client the way the Web app's token does (P219): its consent extension sets
+   window.thinclientInfo = {tc_desk, tc_version} in this page and fires the event "thinclient-info". tc_desk is "1" to
+   "9" only when the PC runs two or more desks, else ""; tc_version is like "v1.13" or "v1.14 test", or "". A part that
+   is empty is left out; read at load and again on the event. */
+function tcLine(info){const d=info&&typeof info.tc_desk==='string'&&/^[1-9]$/.test(info.tc_desk)?info.tc_desk:'',v=info&&typeof info.tc_version==='string'&&/^v1\.[1-9][0-9]{0,4}( test)?$/.test(info.tc_version)?info.tc_version:'';return(d?'Desk '+d+' · ':'')+'Thin client'+(v?' '+v:'');}
+if(thinClient){const l=$('ph-tc-line'),paintTc=()=>{if(l){l.textContent=tcLine(window.thinclientInfo);l.hidden=false;}};paintTc();addEventListener('thinclient-info',paintTc);}
 const apps=JSON.parse($('ph-app-data').textContent).filter(a=>!a.external),manifest=new Map(apps.map(a=>[a.id,a])),frames=new Map(),container=$('ph-frames'),strip=$('ph-apps');
 /* P170 (owner, 2 December 2026): the Frappe app's five Desk controls are shown as icons in this top bar, only while
    that app is open (Reload first). The Frappe frame reports its controls; a click asks that frame to run one. */
@@ -368,7 +362,7 @@ addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-s
    the strip without switching. An application in a frame has the keyboard, so its page tells the Desk
    ({source:'cloud-desk-keys', type:'app-switch', key:'tab', back} and key:'alt-up', to window.top): Drive, Mail, Chat,
    Documents, the business system and the editor. The strip takes the keyboard while it is open, so the next keys reach
-   the Desk itself. The Web browser is a window of its own, handled by the thin client. */
+   the Desk itself. The Web browser is a window of its own: it is in the list while it is open (see webForSwitch). */
 function appSwitchModel(){
 const mru=[];let open=null;
 return{
@@ -386,23 +380,43 @@ return{
  done(){if(!open)return'';const id=open.list[open.at];open=null;return id||'';},
  cancel(){open=null;}};}
 /* P277-SWITCH-END */
+/* The Web app (P219) joins the switcher while its window is open: the Web block below fills webForSwitch with
+   open(), front(), show() (as its "Web" button does: POST /web/show), leave() (the thin client already hid it) and
+   tells shown() and cameBack(). Alt+Tab in the Web window: the thin client hides the window, gives the Desk the
+   keyboard with Alt still held and counts it in /web/status "switched" (image of 20 December 2026); the Desk then
+   opens the strip with Web as the most recent, so letting go of Alt lands on the application before it. */
+const webForSwitch={};
 if(thinClient){
-const switcher=appSwitchModel(),box=$('ph-switcher');let current=body.classList.contains('ph-active')?fromHash().id:'',later=0;
-const ids=()=>apps.map(a=>a.id).filter(id=>manifest.has(id));
+const switcher=appSwitchModel(),box=$('ph-switcher');let current=body.classList.contains('ph-active')?fromHash().id:'',later=0,idle=0,afterWeb=false;
+const webOpen=()=>!!(webForSwitch.open&&webForSwitch.open()),webFront=()=>!!(webForSwitch.front&&webForSwitch.front());
+const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[])];
+const front=()=>webFront()?'web':current;
 switcher.known(ids());if(manifest.has(current))switcher.used(current);
 appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});
-const iconOf=id=>{const own=strip.querySelector('[data-app-id="'+CSS.escape(id)+'"] svg, [data-app-id="'+CSS.escape(id)+'"] img')||$('ph-status').querySelector('[data-status="'+CSS.escape(id)+'"] svg');if(own)return own.cloneNode(true);const i=document.createElement('i');i.setAttribute('aria-hidden','true');i.textContent=((manifest.get(id)?.name||id).trim()[0]||'?').toUpperCase();return i;};
+webForSwitch.shown=()=>switcher.used('web');
+const nameOf=id=>id==='web'?'Web':(manifest.get(id)?.name||id);
+const iconOf=id=>{const q=CSS.escape(id),own=id==='web'?$('ph-web')?.querySelector('svg'):(strip.querySelector('[data-app-id="'+q+'"] svg, [data-app-id="'+q+'"] img')||$('ph-status').querySelector('[data-status="'+q+'"] svg'));if(own)return own.cloneNode(true);const i=document.createElement('i');i.setAttribute('aria-hidden','true');i.textContent=(nameOf(id).trim()[0]||'?').toUpperCase();return i;};
 function paintSwitch(){const st=switcher.open;if(!st){box.hidden=true;box.replaceChildren();return;}box.replaceChildren();
- st.list.forEach((id,i)=>{const b=document.createElement('button'),name=document.createElement('span');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===st.at));b.tabIndex=-1;name.textContent=manifest.get(id)?.name||id;b.append(iconOf(id),name);
+ st.list.forEach((id,i)=>{const b=document.createElement('button'),name=document.createElement('span');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===st.at));b.tabIndex=-1;name.textContent=nameOf(id);b.append(iconOf(id),name);
   b.addEventListener('pointerdown',e=>{e.preventDefault();switcher.pick(i);finishSwitch();});box.append(b);});
  box.hidden=false;box.focus({preventScroll:true});}
-function stepSwitch(back){const opening=!switcher.open;if(!switcher.step(back,current))return;clearTimeout(later);
+/* A key that reaches this page while the Web window was in front: the thin client switched away from it. */
+function fromWeb(){if(!webFront())return false;if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}
+function stepSwitch(back){const came=fromWeb();switcher.known(ids());const opening=!switcher.open;if(!switcher.step(back,came?'web':front()))return;clearTimeout(later);clearTimeout(idle);
  /* a quick Alt+Tab swaps without the strip flashing up */
  if(opening){box.tabIndex=-1;box.focus({preventScroll:true});later=setTimeout(paintSwitch,150);}else paintSwitch();}
-function finishSwitch(){clearTimeout(later);const id=switcher.done();paintSwitch();if(id&&id!==current)show(id);else if(id)frames.get(id)?.focus();}
-function cancelSwitch(){clearTimeout(later);switcher.cancel();paintSwitch();}
+function finishSwitch(){clearTimeout(later);clearTimeout(idle);const id=switcher.done();paintSwitch();if(!id){afterWeb=false;return;}
+ if(id==='web'){afterWeb=false;if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}
+ const back=afterWeb;afterWeb=false;if(back||id!==front())show(id);else frames.get(id)?.focus();}
+function cancelSwitch(){clearTimeout(later);clearTimeout(idle);switcher.cancel();paintSwitch();if(afterWeb){afterWeb=false;if(webForSwitch.show)webForSwitch.show();}}
+/* Alt+Tab in the Web window, seen in /web/status: the strip opens at once, Web the most recent. If Alt was let go
+   before the status was read, no key comes: the strip then switches by itself after 3 seconds, or at the first move of
+   the mouse without Alt. */
+webForSwitch.cameBack=()=>{if(switcher.open)return;switcher.used('web');afterWeb=true;switcher.known(ids());if(!switcher.step(false,'web'))return;paintSwitch();idle=setTimeout(finishSwitch,3000);};
+document.addEventListener('pointermove',e=>{if(switcher.open&&!e.altKey&&idle)finishSwitch();},true);
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();stepSwitch(e.shiftKey);return;}
- if(switcher.open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelSwitch();}},true);
+ if(switcher.open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelSwitch();return;}
+ if(switcher.open)clearTimeout(idle);},true);
 document.addEventListener('keyup',e=>{if(switcher.open&&(e.key==='Alt'||!e.altKey)){e.preventDefault();finishSwitch();}},true);
 /* the same keys from a page inside one of the Desk's frames */
 addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-desk-keys'||d.type!=='app-switch'||(d.key!=='tab'&&d.key!=='alt-up'))return;
@@ -461,6 +475,7 @@ if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){
 const WEB='http://127.0.0.1:8768',DRIVE='https://drive.example.com',MB=1048576;
 const EVERY=Math.max(2,Math.min(60,W.downloads_check_seconds))*1000,MAX=Math.max(1,Math.min(100,Number(W.handover_max_mb)||100))*MB;
 let current=false,sent=false,openedAt=0,firstLook=true;   // P231: the web window is the app in front; shown; when opened
+let switched=null;   // P277: /web/status "switched" last seen
 const state={available:false,open:false,sites:[],unsaved:[],waiting:0},jobs=new Map(),fails=new Map(),later=new Map(),stored=new Set(),asked=new Map();
 /* The thin client hands this page a token for this start (its browser extension sets window.thinclientWebToken);
    every call to the helper carries it. Without it the call goes without, and the helper decides. */
@@ -496,6 +511,9 @@ state.available=s?.available===true;state.open=s?.open===true;
    loaded while the web window shows (a reload) takes it as the app in front, at its first look only (later, an
    answer sent before a hide arrived must not undo it). */
 const first=firstLook;firstLook=false;
+/* P277 (20 December 2026): Alt+Tab in the Web window. The thin client hid it and counts it ("switched" only goes up):
+   the Web window is no longer the app in front, and the Desk's switcher opens with Web as the most recent. */
+if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;current=false;sent=false;mark(false);if(was||state.open)if(typeof webForSwitch==='object')webForSwitch.cameBack?.();}switched=s.switched;}
 if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}
 else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}
 state.sites=(Array.isArray(s?.sites)?s.sites:[]).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string').slice(0,30);
@@ -530,8 +548,12 @@ const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom
 const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');
 function mark(on){if(on){button.setAttribute('aria-current','page');for(const a of strip.querySelectorAll('a[aria-current]'))a.removeAttribute('aria-current');markStatus('');}else button.removeAttribute('aria-current');}
 function place(force){const want=current&&!covered();if(!force&&want===sent)return;sent=want;void (want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{sent=!want;if(want)say('The web browser did not open: '+e.message,true);});}
-async function openWeb(site){current=true;mark(true);closePops();sent=true;openedAt=Date.now();try{await post('/web/show',Object.assign(site?{site}:{},{top:barTop()}));state.open=true;}catch(e){sent=false;say('The web browser did not open: '+e.message,true);}}
+async function openWeb(site){current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();try{await post('/web/show',Object.assign(site?{site}:{},{top:barTop()}));state.open=true;}catch(e){sent=false;say('The web browser did not open: '+e.message,true);}}
 appShown.push(()=>{if(!current)return;current=false;mark(false);place();});
+/* P277: the Web app in the Desk's Alt+Tab switcher (block P277-SWITCH): it is listed while its window is open; choosing
+   it shows the window as the "Web" button does; a key that reaches the Desk while it was in front means the thin
+   client already hid it (leave). */
+if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});
 button.addEventListener('click',e=>{if(!current){e.stopImmediatePropagation();void openWeb('');}},true);
 new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});
 addEventListener('resize',()=>{if(sent)place(true);});

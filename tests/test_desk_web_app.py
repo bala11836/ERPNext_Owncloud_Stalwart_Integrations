@@ -131,8 +131,7 @@ class TheMark(unittest.TestCase):
         # every sign-out sends Clear-Site-Data "storage", which empties localStorage, so a cookie keeps the mark too
         self.assertIn("document.cookie=C+'=1; path=/; max-age=34560000; secure; samesite=lax'", MARK)
         self.assertIn("else if(v==='0'){localStorage.removeItem('thinclient');", MARK)
-        # the mark (and, since P277 of 20 December 2026, tc_desk and tc_version) is taken out of the address
-        self.assertIn("for(const k of['thinclient',...Object.keys(TC_KEYS)])if(q.has(k)){q.delete(k);moved=true;}", SCRIPT)
+        self.assertIn("q.delete('thinclient')", MARK)
 
     def test_the_mark_comes_before_the_deep_link_code_takes_the_address(self):
         self.assertLess(SCRIPT.index('const thinClient='), SCRIPT.index("new URLSearchParams(location.search).get('open')"))

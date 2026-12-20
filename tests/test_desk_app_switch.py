@@ -8,7 +8,8 @@
 On a PC the computer keeps Alt+Tab and the menu has no such line. The applications in frames (Drive, Mail, Chat,
 Documents, the business system, the editor) pass Alt+Tab, Alt+Shift+Tab and the release of Alt to the Desk:
 {source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}. The thin client hands the Desk tc_desk and
-tc_version the way it hands it the P219 mark: on the start address, "?thinclient=1&tc_desk=2&tc_version=v1.13".
+tc_version as window.thinclientInfo with the event "thinclient-info" (its consent extension, as P219's token). The Web
+window is in the list while it is open.
 Written with AI assistance.
 """
 import json
@@ -24,7 +25,6 @@ PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(enc
 SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
 SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
 SWITCH = SCRIPT[SCRIPT.index('/* P277-SWITCH-END */'):SCRIPT.index('/* P236 (owner, 13 December 2026)')]
-MARK = SCRIPT[SCRIPT.index('const TC_KEYS='):SCRIPT.index('const apps=JSON.parse(')]
 
 
 def node(code):
@@ -90,7 +90,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps))
 
 class SwitchGlue(unittest.TestCase):
     def test_thin_clients_only(self):
-        self.assertTrue(SWITCH.lstrip('/* P277-SWITCH-END */\n').startswith('if(thinClient){'))
+        self.assertIn('const webForSwitch={};\nif(thinClient){', SWITCH)
         self.assertLess(SCRIPT.index('const thinClient=(()=>{'), SCRIPT.index('/* P277-SWITCH-BEGIN */'))
 
     def test_keys_on_the_desk(self):
@@ -106,7 +106,8 @@ class SwitchGlue(unittest.TestCase):
         self.assertIn("if(!found)return;if(d.key==='tab')stepSwitch(d.back===true);else if(switcher.open)finishSwitch();", SWITCH)
 
     def test_the_strip_names_and_icons_as_text_and_copies(self):
-        self.assertIn("name.textContent=manifest.get(id)?.name||id;", SWITCH)
+        self.assertIn("const nameOf=id=>id==='web'?'Web':(manifest.get(id)?.name||id);", SWITCH)
+        self.assertIn("name.textContent=nameOf(id);", SWITCH)
         self.assertIn("b.setAttribute('aria-selected',String(i===st.at));", SWITCH)
         self.assertIn('return own.cloneNode(true);', SWITCH)
         self.assertNotIn('innerHTML', SWITCH)
@@ -115,7 +116,7 @@ class SwitchGlue(unittest.TestCase):
 
     def test_the_most_recent_follows_the_desks_one_show(self):
         self.assertIn("appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});", SWITCH)
-        self.assertIn("if(id&&id!==current)show(id);", SWITCH)
+        self.assertIn("const back=afterWeb;afterWeb=false;if(back||id!==front())show(id);else frames.get(id)?.focus();}", SWITCH)
 
     def test_every_application_in_a_frame_passes_the_keys_on(self):
         msg = 'cloud-desk-keys'
@@ -129,70 +130,64 @@ class SwitchGlue(unittest.TestCase):
             self.assertRegex(text, r"e(vent)?\.key ?=== ?'Tab' ?&& ?e(vent)?\.altKey ?&& ?!e(vent)?\.ctrlKey ?&& ?!e(vent)?\.metaKey", path)
 
 
+class WebInTheSwitcher(unittest.TestCase):
+    """The Web window (P219) in the switcher, matching the thin client's image of 20 December 2026: listed while its
+    window is open (/web/status "open"); chosen, it is shown as the "Web" button does (POST /web/show {top}); Alt+Tab in
+    the Web window hides it and raises /web/status "switched", and the Desk opens the strip with Web the most recent."""
+
+    WEB = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app on a thin client.'):]
+
+    def test_listed_while_its_window_is_open(self):
+        self.assertIn("const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[])];", SWITCH)
+        self.assertIn("if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});", self.WEB)
+
+    def test_chosen_it_shows_as_the_web_button_does(self):
+        self.assertIn("if(id==='web'){afterWeb=false;if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}", SWITCH)
+        self.assertIn("async function openWeb(site){current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();try{await post('/web/show'", self.WEB)
+
+    def test_alt_tab_in_the_web_window_counted_by_the_thin_client(self):
+        self.assertIn("if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;current=false;sent=false;mark(false);if(was||state.open)webForSwitch.cameBack?.();}switched=s.switched;}".replace("webForSwitch.cameBack", "if(typeof webForSwitch==='object')webForSwitch.cameBack"), self.WEB)
+        # the status is read again whenever the Desk gets the focus back
+        self.assertIn("addEventListener('focus',()=>void tick(true));", self.WEB)
+        self.assertIn("webForSwitch.cameBack=()=>{if(switcher.open)return;switcher.used('web');afterWeb=true;switcher.known(ids());if(!switcher.step(false,'web'))return;paintSwitch();idle=setTimeout(finishSwitch,3000);};", SWITCH)
+
+    def test_a_key_reaching_the_desk_while_web_was_in_front(self):
+        self.assertIn("function fromWeb(){if(!webFront())return false;if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}", SWITCH)
+        self.assertIn("if(!switcher.step(back,came?'web':front()))return;", SWITCH)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_web_the_most_recent_letting_go_lands_on_the_app_before_it(self):
+        code = SWITCH_MODEL + """const m=appSwitchModel();m.known(['mail','drive','web']);m.used('drive');m.used('web');
+m.step(false,'web');const a=m.done();console.log(JSON.stringify([a]));"""
+        self.assertEqual(node(code), ['drive'])
+
+
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class ThinClientLine(unittest.TestCase):
-    def probe(self, search, store=None, cookies=''):
-        code = r"""
-const store=Object.assign({},STORE);const localStorage={getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v);},removeItem:k=>{delete store[k];}};
-let jar=COOKIES;const document={get cookie(){return jar;},set cookie(v){const [kv]=v.split(';');const [k]=kv.split('=');const rest=jar?jar.split('; ').filter(x=>!x.startsWith(k+'=')):[];if(!/max-age=0/.test(v))rest.push(kv);jar=rest.join('; ');}};
-const location={search:SEARCH,pathname:'/place_holder',hash:'#drive'};let address='';const history={state:null,replaceState:(s,t,u)=>{address=u;}};
-const line={hidden:true,textContent:''};const $=id=>id==='ph-tc-line'?line:null;
-""".replace('STORE', json.dumps(store or {})).replace('COOKIES', json.dumps(cookies)).replace('SEARCH', json.dumps(search))
-        code += MARK + "console.log(JSON.stringify({thin:thinClient,line:line.hidden?null:line.textContent,address,store,jar}));"
+    """The values come from the thin client's consent extension as window.thinclientInfo = {tc_desk, tc_version} and the
+    event "thinclient-info" (the image of 20 December 2026), the same route as P219's token."""
+
+    def line(self, info):
+        code = SCRIPT[SCRIPT.index('function tcLine('):]
+        code = code[:code.index('\n')] + f"\nconsole.log(JSON.stringify(tcLine({json.dumps(info)})));"
         return node(code)
 
-    def test_desk_and_version_from_the_start_address(self):
-        out = self.probe('?thinclient=1&tc_desk=2&tc_version=v1.13&x=1')
-        self.assertTrue(out['thin'])
-        self.assertEqual(out['line'], 'Desk 2 · Thin client v1.13')
-        self.assertEqual(out['address'], '/place_holder?x=1#drive')
-        self.assertEqual((out['store']['tc_desk'], out['store']['tc_version']), ('2', 'v1.13'))
-        self.assertIn('cloud_tc_desk=2', out['jar'])
+    def test_both_parts(self):
+        self.assertEqual(self.line({'tc_desk': '2', 'tc_version': 'v1.13'}), 'Desk 2 · Thin client v1.13')
+        self.assertEqual(self.line({'tc_desk': '3', 'tc_version': 'v1.14 test'}), 'Desk 3 · Thin client v1.14 test')
 
-    def test_one_desk_no_desk_number_unknown_version_none(self):
-        self.assertEqual(self.probe('?thinclient=1&tc_version=v1.13')['line'], 'Thin client v1.13')
-        self.assertEqual(self.probe('?thinclient=1&tc_desk=3')['line'], 'Desk 3 · Thin client')
-        self.assertEqual(self.probe('?thinclient=1')['line'], 'Thin client')
-
-    def test_a_new_start_address_replaces_what_was_kept(self):
-        out = self.probe('?thinclient=1', {'thinclient': '1', 'tc_desk': '2', 'tc_version': 'v1.12'})
-        self.assertEqual(out['line'], 'Thin client')
-        self.assertNotIn('tc_desk', out['store'])
-
-    def test_kept_after_a_reload_and_after_sign_out_from_the_cookie(self):
-        self.assertEqual(self.probe('', {'thinclient': '1', 'tc_desk': '2', 'tc_version': 'v1.13'})['line'],
-                         'Desk 2 · Thin client v1.13')
-        out = self.probe('', {}, 'cloud_thinclient=1; cloud_tc_desk=4; cloud_tc_version=v1.14')
-        self.assertEqual(out['line'], 'Desk 4 · Thin client v1.14')
+    def test_an_empty_part_is_left_out(self):
+        self.assertEqual(self.line({'tc_desk': '', 'tc_version': 'v1.13'}), 'Thin client v1.13')
+        self.assertEqual(self.line({'tc_desk': '2', 'tc_version': ''}), 'Desk 2 · Thin client')
+        self.assertEqual(self.line(None), 'Thin client')
 
     def test_values_not_in_their_form_are_ignored(self):
-        self.assertEqual(self.probe('?thinclient=1&tc_desk=0&tc_version=1.13')['line'], 'Thin client')
-        self.assertEqual(self.probe('?thinclient=1&tc_desk=2x&tc_version=v1.13<b>')['line'], 'Thin client')
+        self.assertEqual(self.line({'tc_desk': '10', 'tc_version': '1.13'}), 'Thin client')
+        self.assertEqual(self.line({'tc_desk': 2, 'tc_version': 'v1.13<b>'}), 'Thin client')
 
-    def test_a_pc_shows_no_line(self):
-        out = self.probe('?tc_desk=2&tc_version=v1.13')
-        self.assertFalse(out['thin'])
-        self.assertIsNone(out['line'])
-
-    def test_thinclient_0_removes_them(self):
-        out = self.probe('?thinclient=0', {'thinclient': '1', 'tc_desk': '2'}, 'cloud_tc_desk=2')
-        self.assertFalse(out['thin'])
-        self.assertNotIn('tc_desk', out['store'])
-        self.assertNotIn('cloud_tc_desk', out['jar'])
-
-    def test_the_details_survive_the_sign_in(self):
-        code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
-        found = re.search(r'THIN_CLIENT_DETAILS = .*?return out\n', code, re.S).group(0)
-        space = {'re': re}
-        exec(found, space)
-        details = space['thin_client_details']
-        self.assertEqual(details({'tc_desk': '2', 'tc_version': 'v1.13'}), '&tc_desk=2&tc_version=v1.13')
-        self.assertEqual(details({'tc_version': 'v1.13'}), '&tc_version=v1.13')
-        self.assertEqual(details({'tc_desk': '2&x=1', 'tc_version': 'v1'}), '&tc_version=v1')
-        self.assertEqual(details({}), '')
-        self.assertIn("back += thin_client_details(frappe.form_dict)", code)
-        # the same forms as the page
-        self.assertIn("const TC_KEYS={tc_desk:/^[1-9][0-9]?$/,tc_version:/^v[0-9]{1,4}(\\.[0-9]{1,4}){0,3}$/}", SCRIPT)
+    def test_read_at_load_and_on_the_event_thin_clients_only(self):
+        self.assertIn("if(thinClient){const l=$('ph-tc-line'),paintTc=()=>{if(l){l.textContent=tcLine(window.thinclientInfo);l.hidden=false;}};paintTc();addEventListener('thinclient-info',paintTc);}", SCRIPT)
+        self.assertNotIn("q.get('tc_desk')", SCRIPT)   # not on the address (changed to the image's route, 20 December 2026)
 
     def test_the_line_is_at_the_top_of_the_menu(self):
         self.assertIn('<div id="ph-user-menu" class="ph-pop" role="menu" hidden><p class="ph-tc" id="ph-tc-line" hidden></p><p class="ph-who">', PAGE)

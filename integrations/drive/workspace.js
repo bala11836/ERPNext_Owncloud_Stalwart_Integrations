@@ -277,7 +277,7 @@ const tries=setInterval(()=>{if(hook())clearInterval(tries);},250);setTimeout(()
 const fromEditor=w=>{const mine=[...document.querySelectorAll('iframe')].map(f=>f.contentWindow);for(let i=0;w&&i<6;i++){if(mine.includes(w))return true;let p=null;try{p=w.parent;}catch(_){return false;}if(!p||p===w)return false;w=p;}return false;};
 addEventListener('message',e=>{const d=e.data;
  if(e.origin===DESK&&e.source===window.parent&&d?.source==='cloud-desk'){
-  if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);}
+  if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);tellEditors();}
   else if(d.type==='new-tabs'&&!on){newTabs=true;hook();}
   else if(d.type==='open-here'&&typeof d.path==='string'&&d.path===asked){asked='';allow=d.path;if(router)Promise.resolve(router.push(d.path)).catch(()=>{});}
   else if(d.type==='open-elsewhere'&&d.path===asked)asked='';
@@ -298,7 +298,10 @@ window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pat
  if(u.origin===location.origin&&(EDIT.test(u.pathname)||/^\/f\/[^/?#]+$/.test(u.pathname))){if(window.__ufOpenFile(p))return null;
   let up=null;try{up=window.parent!==window?window.parent.__ufOpenFile:null;}catch(_){}if(typeof up==='function'&&up(p))return null;}}catch(_){}
  return open0.apply(window,arguments);};
-let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
+/* P277 (20 December 2026): the editor in this page takes Ctrl+PageUp / Ctrl+PageDown for the Desk's tabs only on a thin
+   client: once the Desk keeps file tabs, each editor frame is told so, and again whenever it loads. */
+const toldFrames=new WeakSet();const tellEditors=()=>{if(!on)return;for(const f of document.querySelectorAll('iframe')){const tell=()=>{try{f.contentWindow?.postMessage({source:'cloud-desk-tabs',on:true},OFFICE);}catch(_){}};if(!toldFrames.has(f)){toldFrames.add(f);f.addEventListener?.('load',tell);}tell();}};
+let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();tellEditors();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();
 /* P275 (owner, 16 December 2026, "agreed, go"): the Open dialog over the editor (Drive's "Open" in the file menu, its
    modal `.open-with-app-modal` holding Drive's file list in embed mode) covers about 75% of the screen (87% of its

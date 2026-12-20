@@ -12281,21 +12281,26 @@ check themselves in keep their existing workflows.
      is unchanged except its number, which comes from the setting. A value an admin already saved stays.
   3. **The ▦ button and its tiles are removed.**
   4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
-     (owner: "these both will change with my present request Ctrl+Pg.up/down"). In spreadsheets the tab switch wins over
-     ONLYOFFICE's own sheet keys ("Visible cells" 1.3.0). Alt+PageUp / Alt+PageDown are no longer handled by the Desk
-     or the editor's start page; in spreadsheets they are ONLYOFFICE's sheet keys again.
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). The editor's start page takes them in
+     every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
+     Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
+     ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
   5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
      screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
      a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
-     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). On a PC the computer keeps Alt+Tab.
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
+     it is open (shown as the "Web" button does); Alt+Tab in it comes back through `/web/status` `switched` and opens
+     the strip with Web the most recent (matching the thin client's image of 20 December 2026). On a PC the computer
+     keeps Alt+Tab.
   6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
-     more desks, the version only when known). The values ride on the Desk's start address like P219's mark:
-     `?thinclient=1&tc_desk=2&tc_version=v1.13` (`tc_desk` sent by the thin client only with two or more desks), kept
-     in the browser like the mark and carried through the sign-in.
+     more desks, the version only when known). The values come from the thin client's consent extension as
+     `window.thinclientInfo = {tc_desk, tc_version}` with the event `thinclient-info`, the route of P219's Web-app token
+     (`tc_desk` "1" to "9" only with two or more desks, else ""; `tc_version` like "v1.13" or "v1.14 test").
 - **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
   tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
   "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
-  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again. P281's desk
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again (the add-on's
+  part on its own branch). P281's desk
   label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
   menu says "Desk N" is for the image side and the owner.
 - **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
@@ -12304,8 +12309,8 @@ check themselves in keep their existing workflows.
   the test site yet.
 - **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
   menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
-  `appSwitchModel`, `TC_KEYS`), `www/place_holder.py` (`thin_client_details`), `portal/file_tabs.py`, Desk File Tab
+  `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
   Settings; `integrations/drive/workspace.js` (renamed `workspace-20261220-p277c.js`), `integrations/onlyoffice/editor-wopi.ejs`,
-  `plugins/visiblecells/scripts/sheetkeys.js`, Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
-  `tests/test_desk_app_switch.py`, `tests/onlyoffice_visiblecells.test.js`. AI-assisted by Claude Code.
+  `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.

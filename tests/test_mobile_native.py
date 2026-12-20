@@ -1945,7 +1945,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
-        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        # b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
+        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (missed) ONCE_MORE + it else it }', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
         said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
@@ -1957,6 +1958,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(callback.index(refuse), callback.index(said))
         self.assertLess(callback.index(said), callback.index('else -> onDone(photo)'))
         self.assertEqual(callback.count('onDone('), 1)
+        # b136 (O48): the online check-in's photo goes on only with a step answered before the photo and still usable.
+        self.assertIn('val shotAt = SystemClock.elapsedRealtime()', before)
+        # The rule itself (`handOn`, `StepWatch.hands`) is unit-tested (HandOnTest, core o47_o48).
+        stepped = 'step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT'
+        self.assertIn(stepped, callback)
+        self.assertLess(callback.index(refuse), callback.index(stepped))
+        self.assertEqual(callback.count('onStepped('), 0)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 

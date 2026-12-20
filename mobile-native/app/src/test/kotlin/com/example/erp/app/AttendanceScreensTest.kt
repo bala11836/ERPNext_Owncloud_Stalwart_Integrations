@@ -31,6 +31,7 @@ import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.Cue
+import com.example.erp.core.HeldStep
 import com.example.erp.core.CueAnswer
 import com.example.erp.core.Format
 import com.example.erp.core.HrRead
@@ -136,6 +137,10 @@ class AttendanceScreensTest {
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
         var cuesAsked = 0
+        /** b136: the phone's steady clock the step's time is counted on (ms). */
+        var steadyNow = 0L
+        /** b136: the camera of the online check-in in a test (null: the step first, then [cued], as a stand-in does). */
+        var steppedBy: ((StepAsk, (FaceShot?) -> Unit) -> Unit)? = null
         /** What happens while the camera is open for the step (a clock changed meanwhile, in a test). */
         var onCamera: () -> Unit = {}
         /** The phone's time the screen reads; a test may move it on (while the camera is open). */
@@ -207,6 +212,11 @@ class AttendanceScreensTest {
                     onCamera()
                     done(photo?.let { FaceShot(it, verdict.takeIf { who != null }, cue.takeIf { cueDone }) })
                 }
+
+                override fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    steppedBy?.let { return it(ask, done) }
+                    super.stepped(ask, who, done)
+                }
             },
             refresh = { refreshed++ },
             more = { site -> more += site },
@@ -222,6 +232,7 @@ class AttendanceScreensTest {
                     if (holdKey) FingerprintQuestion.close = { keyClosed++; done(KeyOutcome.Cancelled) } else done(keyOutcome)
                 },
                 held = { keyHeld },
+                steady = { steadyNow },
                 // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
                 signLate = { what, late, text, done ->
                     if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
@@ -3137,13 +3148,129 @@ class AttendanceScreensTest {
 
     @Test
     fun o34_aStepOrSignatureRefusalSaysWhy() {
-        val script = Script(Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired")), signing = true)
+        // b136 (O47): the server's `cue_expired` gives a new step and a new photo by themselves, twice; the third is said.
+        val expired = Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired"))
+        val script = Script(expired, expired, expired, signing = true)
         showOwn(script, me)
         tap("Take a selfie and check in, with your fingerprint")
         shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertEquals("the first step and 2 new ones", 3, script.cuesAsked)
+        assertEquals(3, script.photos)
+        assertEquals(3, script.sent.size)
         script.answers.addFirst(Reply.Answer(417, "Mismatch.", mapOf("code" to "signature_mismatch")))
         tap("Take a selfie and check in, with your fingerprint")
         shown("What was signed is not what arrived. Nothing was recorded. Check in again.")
-        assertEquals("each tap a new step", 2, script.cuesAsked)
+        assertEquals("each tap a new step", 4, script.cuesAsked)
+    }
+
+    /** b136 (O47, O48): one `cue_expired`, then a new step and a new photo by themselves: checked in with no second tap. */
+    @Test
+    fun o47_anExpiredStepIsRenewedByItselfAndTheNewPhotoIsSent() {
+        val script = Script(Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired")), checkedIn, signing = true)
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(2, script.cuesAsked)
+        assertEquals("a new photo for the new step", 2, script.photos)
+        assertEquals(2, script.sent.size)
+        absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+    }
+
+    /** b136 (review 6c, O48): a photo naming an older step, or none, is never signed or sent. */
+    @Test
+    fun o48_aPhotoWithAnOlderStepOrNoneIsRefused() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { held ->
+                val older = HeldStep(held!!.step, held.askedAtMs, held.gotAtMs)
+                done(FaceShot("data:image/jpeg;base64,AAAA", null, held.step.cue, older))
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.STEP_NOT_SEEN)
+        script.steppedBy = { ask, done -> ask.ask(false) { done(FaceShot("data:image/jpeg;base64,AAAA", null, Cue.BLINK, null)) } }
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.STEP_NOT_SEEN)
+        assertTrue(script.keySigned.isEmpty())
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** b136 (review 4): the person's "Again" after failed face checks is not one of the 2 automatic new steps. */
+    @Test
+    fun o47_thePersonsAgainIsNotCounted() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { _ ->
+                ask.ask(true) { _ -> ask.ask(true) { _ -> ask.ask(true) { _ ->
+                    ask.ask(false) { _ -> ask.ask(false) { last -> done(FaceShot("data:image/jpeg;base64,AAAA", null, last!!.step.cue, last)) } }
+                } } }
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(6, script.cuesAsked)
+        assertEquals(1, script.sent.size)
+    }
+
+    /** b136 (review 4): no new step left after failed face checks: the face's reason is said, not the step's. */
+    @Test
+    fun o47_closedAfterFailedFaceChecksSaysTheFacesReason() {
+        val script = Script(checkedIn, signing = true)
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { _ ->
+                ask.faceFailed("No good live face was seen.")
+                ask.ask(false) { _ -> ask.ask(false) { _ -> ask.ask(false) { none -> if (none == null) done(null) } } }
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("No good live face was seen. Nothing was sent.")
+        absent("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertEquals(3, script.cuesAsked)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** b136b: a failed face check, then an accepted photo, then the steps run out: the step's sentence, not the old face reason. */
+    @Test
+    fun o47_aRunOutAfterAnAcceptedPhotoSaysTheStepsReason() {
+        val script = Script(checkedIn, signing = true)
+        onFingerprint = { script.steadyNow += 40_000 }
+        var first = true
+        script.steppedBy = { ask, done ->
+            ask.ask(false) { held ->
+                if (held == null) done(null)
+                else if (first) {
+                    first = false
+                    ask.faceFailed("No good live face was seen.")
+                    ask.ask(true) { again -> done(FaceShot("data:image/jpeg;base64,AAAA", null, again!!.step.cue, again)) }
+                } else done(FaceShot("data:image/jpeg;base64,AAAA", null, held.step.cue, held))
+            }
+        }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        absent("No good live face was seen. Nothing was sent.")
+        assertEquals(4, script.cuesAsked)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    /** b136 (O46, O47): the step ran out on the phone during the fingerprint: nothing is sent; a new step and photo, at most twice. */
+    @Test
+    fun o47_aStepRunOutOnThePhoneIsNeverSent() {
+        val script = Script(checkedIn, signing = true)
+        // Each fingerprint takes the step's whole time.
+        onFingerprint = { script.steadyNow += 40_000 }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        assertTrue("nothing sent with a step run out", script.sent.isEmpty())
+        assertEquals(3, script.cuesAsked)
+        // The fingerprint quick again: the new step's photo is sent.
+        onFingerprint = {}
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(1, script.sent.size)
     }
 }

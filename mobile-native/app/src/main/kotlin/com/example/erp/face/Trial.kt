@@ -596,6 +596,19 @@ internal fun medianDistance(src: DoubleArray, dst: DoubleArray, m: DoubleArray):
 }
 
 
+/** b136 (O45): what a frame does before the online check-in's step: [WAIT] reads nothing, [TAKE] adds the given step. */
+internal enum class StepGate { GO, WAIT, TAKE }
+
+/**
+ * b136 (O45): with a step watch ([watching]) and no step yet ([cue] null) at the straight-on look, a frame waits (no
+ * reading, so no photo) until the step is [given]; then the step joins the plan. Otherwise nothing changes.
+ */
+internal fun stepGate(watching: Boolean, cue: Step?, given: Step?, step: Step): StepGate = when {
+    !watching || cue != null || step != Step.LOOK -> StepGate.GO
+    given == null -> StepGate.WAIT
+    else -> StepGate.TAKE
+}
+
 enum class Step(val say: String) {
     POSITION("Hold the phone in front of your face."),
     STRAIGHT("Look straight at the phone."),
@@ -667,8 +680,24 @@ class Session(
     // P172 (O30): the own check-in's step (blink once, turn left, turn right), asked after the straight-on reading (LOOK,
     // which gives the photo) and followed by the last straight-on reading (AGAIN), which must be the same face: the
     // photo comes from before the step, and AGAIN binds it. Attendance only; null: nothing is asked (the trial).
-    private val cue: Step? = null,
+    cue: Step? = null,
+    // b136 (O45): the online check-in's step, asked only once one steady, good face is in view ([stepWatch] says when,
+    // [askStep] asks; the answer comes through [giveStep]). Until it is given nothing is read, so the photo is always of
+    // a reading after the step's answer. [waitWords]: what the panel says while the answer is on its way.
+    private val stepWatch: com.example.erp.core.StepWatch? = null,
+    private val askStep: (() -> Unit)? = null,
+    private val waitWords: String = "Hold still",
 ) {
+    @Volatile private var cue: Step? = cue
+    // b136: the step given by the screen (main thread), taken into the plan on the next frame (the face thread).
+    @Volatile private var given: Step? = null
+
+    /** b136: the server's step arrived; it is asked from the next frame on. */
+    fun giveStep(step: Step) { given = step }
+
+    /** b136 (O48): when the first reading the photo may come from was made (the steady clock), or null before any. */
+    @Volatile var firstReadingAt: Long? = null
+        private set
     /** The live step's moves as the server names them (`face_enrol` `live_step`). */
     val liveActions: List<String> get() = liveActionsOf(plan)
 
@@ -784,7 +813,7 @@ class Session(
         }
         if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
             val shot = r.real to (enrolShot(bitmap, f) ?: EnrolShot(photoUrl(bitmap), emptyList()))
-            if (reals.size == 1) firstShot = shot else latestShot = shot
+            if (reals.size == 1) { firstShot = shot; firstReadingAt = android.os.SystemClock.elapsedRealtime() } else latestShot = shot
             val best = listOfNotNull(firstShot, latestShot).maxBy { it.first }
             bestPhoto = best.second.photo
             bestPoints = best.second.points.takeIf { it.size == 5 }
@@ -800,6 +829,7 @@ class Session(
         bestReal = null
         firstShot = null
         latestShot = null
+        firstReadingAt = null
         reals.clear()
         faces.clear()
         auraList = null
@@ -873,6 +903,18 @@ class Session(
         sharp += f.sharp; bright += f.bright
         if (f.calm && frames % 2 == 0) keep(f)
         if (eyesOpen && f.blink > 0.5f) { blinks++; eyesOpen = false } else if (f.blink < 0.2f) eyesOpen = true
+        // b136 (O45): no step yet: wait for a steady face, ask the step, and read nothing until it is given.
+        val step = given
+        when (stepGate(stepWatch != null, cue, step, plan[index])) {
+            StepGate.GO -> Unit
+            StepGate.WAIT -> { waitForStep(stepWatch!!, f, now); return }
+            StepGate.TAKE -> {
+                cue = step
+                plan += listOf(step!!, Step.AGAIN)
+                stepStart = now
+                timeouts = 0
+            }
+        }
         when (plan[index]) {
             Step.POSITION -> position(f, now)
             Step.STRAIGHT -> straight(f, bitmap, now)
@@ -1016,6 +1058,22 @@ class Session(
         }
     }
 
+    /**
+     * b136 (O45): before the step: one good face looking straight (no problem, eyes open) for half a second asks it. A
+     * good face waiting for the answer never runs the step's clock out; anything else is said as at [look].
+     */
+    private fun waitForStep(watch: com.example.erp.core.StepWatch, f: Frame, now: Long) {
+        val p = problem(f)
+        val straight = abs(f.yaw) <= 12 && abs(f.pitch) <= 12 && f.blink <= 0.4f
+        if (watch.frame(p == null && straight, android.os.SystemClock.elapsedRealtime())) askStep?.invoke()
+        when {
+            p != null -> { tell(p, now); show(p, false); timeout(now) }
+            !straight -> { tell(Step.LOOK.say, now); show(Step.LOOK.say, false); timeout(now) }
+            else -> { stepStart = now; show(waitWords, true) }
+        }
+        emitGuide(f, p, now)
+    }
+
     /** After the moves: one more straight-on reading, which must be the face read before and live. */
     private fun again(f: Frame, bitmap: Bitmap, now: Long) {
         val p = problem(f)
@@ -1133,7 +1191,8 @@ class Session(
         val changed = firstLast != null && !(firstLast >= SAME_SESSION)
         val live = Rules.live(register, fail != null || changed, flat, reals, stepUp, extraBlink)
         this.live = live // (plan of 1 Dec, addition 7)
-        cueSeen = cue != null && live && fail == null && !changed && cue.name in passed
+        val asked = cue
+        cueSeen = asked != null && live && fail == null && !changed && asked.name in passed
         if (changed) failTitle = "The face changed during the check. Try again."
         val how = when {
             register -> "moves"

@@ -293,6 +293,8 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     enum class Kind(val label: String, val file: String?) { HEART("Heart", "af_heart"), BELLA("Bella", "af_bella"), PHONE("Phone's voice", null) }
 
     @Volatile var kind = Kind.HEART
+    // b136: read at every sentence: a phone set quiet (silent, vibrate, media volume 0) hears nothing.
+    private val app = context.applicationContext
     private val tts = TextToSpeech(context, this)
     @Volatile private var ttsReady = false
     val kokoro = Kokoro(context)
@@ -383,6 +385,11 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         val turn = latest.incrementAndGet()
         val file = kind.file
         if (closed) return
+        // b136 (owner's review): never aloud where the phone is set quiet: no step, no worker's name, no fallback voice.
+        if (com.example.erp.app.soundOff(app)) {
+            stop()
+            return
+        }
         if (file == null || !kokoro.ready) {
             stop()
             if (ttsReady) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)
@@ -401,7 +408,9 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         stop()
         if (closed) return
         val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // b136: the media volume, as the phone's own voice and the "Sound is off" line use it; the system-sound
+            // volume used before is silent on many phones (no voice heard in the MD's tests).
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(24_000)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())

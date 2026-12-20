@@ -33,6 +33,13 @@ import com.example.erp.app.FaceShot
 import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
 import com.example.erp.app.SettingsInUse
+import com.example.erp.app.SoundOff
+import com.example.erp.app.StepAsk
+import com.example.erp.core.Attendance
+import com.example.erp.core.StepWatch
+import com.example.erp.core.HeldStep
+import android.os.SystemClock
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.erp.core.Capture
 import com.example.erp.core.Cue
 import com.example.erp.core.CaptureStep
@@ -63,7 +70,7 @@ import com.example.erp.core.TeamCapture
  * server checks the selfie again.
  */
 @Composable
-fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit, cue: Cue? = null) {
+fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit, cue: Cue? = null, step: StepAsk? = null) {
     val context = LocalContext.current
     remember { FaceKit.start(context); true }
     val state by FaceKit.status.collectAsState()
@@ -94,15 +101,77 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
     // speakResult false: the result is said here, by the rules below. record false: no attempts record (the face
     // points and every person's score) outside the trial's own page (second review, 1 Dec).
-    fun newSession() = Session(false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false, cue = cue?.let(::stepOf))
+    // b136 (O45-O48): the online check-in's step, asked by the session once it holds a steady face ([step]).
+    val watch = remember { StepWatch() }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    // Review 3: once the camera closed, a late ask or answer asks, counts and changes nothing.
+    val asker = remember { StepAsker(watch) }
+    DisposableEffect(Unit) { onDispose { asker.alive = false } }
+    var stepCue by remember { mutableStateOf<Cue?>(null) }
+    var slow by remember { mutableStateOf<Float?>(null) }
+    lateinit var renew: () -> Unit
+    fun newSession(renewing: Boolean = false): Session = Session(
+        false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false,
+        // The session asks on the face thread; the step is asked on the main thread.
+        cue = cue?.let(::stepOf), stepWatch = watch.takeIf { step != null }, askStep = { main.post { renew() } },
+        waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still",
+    ).also { s ->
+        // Again with a step still usable: the new session reads after it at once (its readings come after its answer).
+        watch.held?.takeIf { step != null && it.usable(SystemClock.elapsedRealtime()) }?.let { s.giveStep(stepOf(it.step.cue)) }
+    }
     var session by remember { mutableStateOf(newSession()) }
+    // b136 (O45, O47): the step asked (the session's steady face, or the held one ran out): a new session waits for it.
+    renew = renew@{
+        if (!asker.alive || step == null) return@renew
+        if (stepCue != null) {
+            session.cancel()
+            session = newSession(renewing = true)
+        }
+        asker.ask(step, { held ->
+            stepCue = held.step.cue
+            session.giveStep(stepOf(held.step.cue))
+        }) { onDone(null) }
+    }
+    /** "Again" (review 4): a step it has to ask for is the person's, not one of the automatic new steps. */
+    fun again(s: Session) {
+        s.cancel()
+        asker.personAgain = watch.held?.usable(SystemClock.elapsedRealtime()) != true
+        session = newSession()
+    }
+    // O47, O49: the held step's time, looked at four times a second while the camera is open.
+    if (step != null) LaunchedEffect(Unit) {
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            slow = watch.held?.slowShare(now)
+            if (watch.held != null && !session.done && watch.frame(true, now)) renew()
+            kotlinx.coroutines.delay(250)
+        }
+    }
     key(session) {
         val s = session
         val check = rememberCheck(s, selfie, who, people, face, run)
+        val shownCue = cue ?: stepCue
+        // b136 (O48): an accepted capture of the online check-in goes on at once (the fingerprint follows), with the step
+        // answered before its first reading; a step run out meanwhile: a new step and a new capture by themselves.
+        if (step != null) LaunchedEffect(check.good) {
+            // Review 4: a failed capture's reason, said if the camera closes without a photo.
+            if (check.good == false) step.faceFailed(if (check.live) check.decision?.words ?: NO_LIVE_FACE else NO_LIVE_FACE)
+            if (check.good != true) return@LaunchedEffect
+            val answer = shotOf(check, face, shownCue) ?: return@LaunchedEffect
+            val held = handOffStep(check, watch, s.firstReadingAt, shownCue, SystemClock.elapsedRealtime())
+            if (held != null) onDone(FaceShot(answer.photo, answer.verdict, answer.cue, held))
+            else if (watch.frame(true, SystemClock.elapsedRealtime())) renew()
+        }
         FaceCapture(
-            s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { s.cancel(); session = newSession() }, failed = {},
-            card = { _ -> FaceCard(check, people, face, run, onAgain = { s.cancel(); session = newSession() }, onDone = onDone, cue = cue) },
-            outcome = check.good, outcomeText = check.headline,
+            s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { again(s) }, failed = {},
+            card = { _ -> FaceCard(check, people, face, run, onAgain = { again(s) }, onDone = onDone, cue = shownCue, stepped = step != null) },
+            // b136: a capture to take again is no refusal: no red ring and no buzz.
+            outcome = check.good.takeIf { check.live || it != false }, outcomeText = check.headline,
+            below = if (step == null) null else { ink ->
+                // O49: little time left: a slim line, no number, no alarm colour.
+                slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp), color = ink, trackColor = Color.Transparent) }
+                SoundOff(ink)
+            },
         )
     }
 }
@@ -189,7 +258,7 @@ internal fun ForgetWhenGone(key: Any, team: TeamCheck?) {
 }
 
 /** What one finished capture means, decided once, and the supervisor's pick when the server did not recognise anyone. */
-private class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?) {
+internal class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?) {
     val attempt: String = team?.attempt ?: java.util.UUID.randomUUID().toString()
     var live by mutableStateOf(false)
     var photo: String? = null
@@ -330,15 +399,65 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
     return check
 }
 
+/** b136 (review 4): what the panel says of a capture with no good live face. */
+internal const val NO_LIVE_FACE = "No good live face was seen."
+
+/**
+ * b136 (review 3, 4): the camera's asks for the online step. None once the camera closed ([alive] false): nothing is
+ * asked and nothing counted, and an answer that comes after it changes nothing. [personAgain]: the next ask follows the
+ * person's "Again", so it is not one of the automatic new steps.
+ */
+internal class StepAsker(private val watch: StepWatch) {
+    @Volatile var alive = true
+    @Volatile var personAgain = false
+
+    fun ask(step: StepAsk, answer: (HeldStep) -> Unit, none: () -> Unit) {
+        if (!alive) return
+        val byPerson = personAgain
+        personAgain = false
+        step.ask(byPerson) { held ->
+            if (!alive) return@ask
+            watch.got(held)
+            if (held == null) none() else answer(held)
+        }
+    }
+}
+
+/**
+ * b136 (O48): the step an accepted capture of the online check-in goes on with: the held step answered before the
+ * capture's first reading, still usable and the step the session asked; null otherwise (then no hand-off).
+ */
+internal fun handOffStep(check: Check, watch: StepWatch, firstReadingAt: Long?, cue: Cue?, nowMs: Long): HeldStep? {
+    if (check.good != true) return null
+    return firstReadingAt?.let { watch.hands(it, nowMs) }?.takeIf { it.step.cue == cue }
+}
+
+/** The capture's answer: the photo, what the face check said and the step seen; null while there is none to hand on. */
+private fun shotOf(check: Check, face: Boolean, cue: Cue?): FaceShot? {
+    val d = check.decision
+    val photo = check.photo
+    val seen = cue?.takeIf { check.cueSeen }
+    val good = check.good == true
+    val toPm = d != null && (d.outcome == FaceOutcome.TO_PM || d.outcome == FaceOutcome.TO_PM_AND_HR || d.handMark)
+    return when {
+        !check.live || photo == null -> null
+        !face -> FaceShot(photo, cue = seen)
+        d == null || check.picked == null || check.asking -> null
+        // How the worker was chosen goes with the save (T5): built by the rules (`TeamCapture`), never here.
+        else -> FaceShot(photo, FaceVerdict(good, check.picked, d.words, toPm, mark = check.mark.takeIf { good && !check.own }), cue = seen)
+    }
+}
+
 /** What a finished capture means, said on the trial's result card, with the one way on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit, cue: Cue?) {
+internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit, cue: Cue?, stepped: Boolean = false) {
     val d = check.decision
     val good = check.good == true
-    Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
-    Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else if (check.good == false) RED else Color.Black)
-    val toPm = d != null && (d.outcome == FaceOutcome.TO_PM || d.outcome == FaceOutcome.TO_PM_AND_HR || d.handMark)
+    // b136: the red cross only for a real refusal of a live face; while checking, and for a capture to take again, none.
+    val refused = check.good == false && check.live
+    if (good || refused) Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
+    Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else if (refused) RED else Color.Black)
     when {
         !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)
         !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Color.Black)
@@ -354,16 +473,9 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
         else -> Text(d.words, fontSize = 17.sp, color = Color.Black)
     }
     check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
-    val photo = check.photo
-    val seen = cue?.takeIf { check.cueSeen }
-    val answer: FaceShot? = when {
-        !check.live || photo == null -> null
-        !face -> FaceShot(photo, cue = seen)
-        d == null || check.picked == null || check.asking -> null
-        // How the worker was chosen goes with the save (T5): built by the rules (`TeamCapture`), never here.
-        else -> FaceShot(photo, FaceVerdict(good, check.picked, d.words, toPm, mark = check.mark.takeIf { good && !check.own }), cue = seen)
-    }
-    if (answer != null && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {
+    val answer = shotOf(check, face, cue)
+    // b136: an accepted online check-in went on by itself; no "Use this" to tap.
+    if (answer != null && !(stepped && good) && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {
         Button(onClick = { onDone(answer) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (good) "Use this" else "Done", fontSize = 18.sp) }
     }
     OutlinedButton(onClick = onAgain, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Again", fontSize = 18.sp) }

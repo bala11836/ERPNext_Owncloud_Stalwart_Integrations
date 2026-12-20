@@ -5,6 +5,7 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +21,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,12 +41,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Approvals
 import com.example.erp.core.Format
@@ -293,7 +302,8 @@ private fun ColumnScope.Sheet(
                 // Reject on the left, Approve on the right, in every place in the app; nothing chosen for him.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     RejectButton({ choices[r.name] = Verdict.REJECT }, Modifier.weight(1f))
-                    MainButton("Approve", { choices[r.name] = Verdict.APPROVE }, Modifier.weight(1f))
+                    // Neither looks chosen before the tap (designer: Approve outlined until chosen).
+                    OutlineButton("Approve", { choices[r.name] = Verdict.APPROVE }, Modifier.weight(1f))
                 }
             } else {
                 SmallAction("Undo", { choices.remove(r.name) })
@@ -320,8 +330,12 @@ private fun ColumnScope.Sheet(
                 if (title != null) SectionHeader(title)
                 if (part === own) Text("The company system approves these one at a time. Tap a name to open it.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 for (r in part) {
-                    if (wide) Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2, full = false, picked = picked == r.name, onPick = { picked = r.name }) {}
-                    else Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2) { controls(r) }
+                    val pick = if (wide) ({ picked = r.name }) else null
+                    when {
+                        // The designer's compact row (72 dp, divider): the ready ones, and every row of the tablet's list.
+                        part === ready || wide -> ReadyRow(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2, picked = wide && picked == r.name, onPick = pick) { if (!wide) controls(r) }
+                        else -> Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2, warnedBar = part === warned) { controls(r) }
+                    }
                 }
             }
             other?.let { OutlineButton("Choose another site", it) }
@@ -329,17 +343,31 @@ private fun ColumnScope.Sheet(
     }
     if (wide) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
-            list(Modifier.weight(0.4f))
+            // The designer's tablet: the list and the fingerprint bar at the left, a line, the worker at the right.
+            Column(Modifier.weight(0.4f)) {
+                list(Modifier.weight(1f))
+                Bar(decided, warned.isNotEmpty(), sending, trouble, rows, sites, choices, seenEnd, onSend)
+            }
+            VerticalDivider(thickness = Look.LineWidth, color = Look.Line)
             Column(Modifier.weight(0.6f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                rows.firstOrNull { it.name == picked }?.let { r -> Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2) { controls(r) } }
+                rows.firstOrNull { it.name == picked }?.let { r -> Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2, warnedBar = groupOf(r) == 0) { controls(r) } }
             }
         }
     } else {
         list(Modifier.weight(1f))
+        Bar(decided, warned.isNotEmpty(), sending, trouble, rows, sites, choices, seenEnd, onSend)
     }
-    // The fixed bar: always in view, with the reasons in words while the button waits.
-    if (decided.isEmpty() && warned.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+}
+
+/** The fixed bar: always in view, with the reasons in words while the button waits (designer: top line, 10 dp, 56 dp button). */
+@Composable
+private fun Bar(
+    decided: List<Pair<SheetReview.Row, Verdict>>, anyWarned: Boolean, sending: Boolean, trouble: String?, rows: List<SheetReview.Row>, sites: List<TeamSite>,
+    choices: Map<String, Verdict>, seenEnd: Boolean, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit,
+) {
+    if (decided.isEmpty() && !anyWarned) return
+    HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (sending) {
             Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
             return@Column
@@ -352,31 +380,43 @@ private fun ColumnScope.Sheet(
         if (reject > 0) Text(SheetReview.REJECT_FINAL, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
         val waits = SheetReview.waits(SheetReview.unchosen(rows, sites, choices), seenEnd)
         for (w in waits) Status(StatusKind.WAIT, w)
-        MainButton(SheetReview.button(decided.size - reject, reject), { onSend(decided) }, enabled = waits.isEmpty() && decided.isNotEmpty())
+        // The bottom bar's words follow the phone's text size up to 1.15 (the bar rule); the fingerprint mark before them.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
+            Button(
+                { onSend(decided) }, Modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = waits.isEmpty() && decided.isNotEmpty(),
+                shape = RoundedCornerShape(Look.Touch / 2),
+                // While it waits it stays readable (the designer's high-contrast inactive button, never faded words).
+                colors = ButtonDefaults.buttonColors(disabledContainerColor = Look.Soft, disabledContentColor = Look.Ink),
+            ) {
+                Icon(painterResource(R.drawable.ic_fingerprint), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+                Text(SheetReview.button(decided.size - reject, reject), style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 
 /** Reject: the cross icon and the word, 48 dp, in the danger colour; never the icon alone. */
 @Composable
 private fun RejectButton(onClick: () -> Unit, modifier: Modifier = Modifier) = OutlinedButton(
-    onClick, modifier.heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Touch / 2), border = BorderStroke(2.dp, Look.Bad),
+    onClick, modifier.heightIn(min = 48.dp).widthIn(min = 88.dp), shape = RoundedCornerShape(Look.Touch / 2), border = BorderStroke(Look.LineWidth, Look.Bad),
     colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.Bad),
 ) {
-    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(18.dp))
     Text("Reject", style = MaterialTheme.typography.labelLarge)
 }
 
 /**
- * One worker's row: name, day, the entry page's own warnings, the photo on request, the choice in words. [full] false
- * (the tablet's list): no photo and no buttons; tapping it shows the worker at the right with both.
+ * One worker's card: name, day, the entry page's own warnings, the photo on request, the choice in words. [warnedBar]:
+ * the designer's 4 dp warning bar at its left edge ("Look at these first").
  */
 @Composable
 private fun Worker(
-    r: SheetReview.Row, sites: List<TeamSite>, choice: Verdict?, load: PhotoLoad, chosen: Boolean = true, full: Boolean = true,
-    picked: Boolean = false, onPick: (() -> Unit)? = null, below: @Composable () -> Unit,
+    r: SheetReview.Row, sites: List<TeamSite>, choice: Verdict?, load: PhotoLoad, chosen: Boolean = true, warnedBar: Boolean = false,
+    below: @Composable () -> Unit,
 ) = Panel(
-    (if (choice == Verdict.REJECT) Modifier.border(2.dp, Look.Bad, RoundedCornerShape(Look.Corner)) else if (picked) Modifier.border(2.dp, Look.Accent, RoundedCornerShape(Look.Corner)) else Modifier)
-        .then(if (onPick != null) Modifier.clickable(onClick = onPick) else Modifier),
+    (if (choice == Verdict.REJECT) Modifier.border(2.dp, Look.Bad, RoundedCornerShape(Look.Corner)) else Modifier)
+        .then(if (warnedBar) Modifier.clip(RoundedCornerShape(Look.Corner)).warnBar(Look.Warn) else Modifier),
 ) {
     Text(Inbox.short(r.page.employeeName), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     Text(
@@ -387,11 +427,55 @@ private fun Worker(
     // The entry page's own warnings (one list for both pages), and that some could not be read.
     for (c in warnings) Status(StatusKind.WARN, c)
     // P315 (owner): a photo flag per row; the photo itself only on request, in memory only.
-    if (full && r.hasPhoto) EntryPhoto(r.name, true, load)
+    if (r.hasPhoto) EntryPhoto(r.name, true, load)
     if (chosen) when (choice) {
         null -> Status(StatusKind.WAIT, "Not chosen yet")
         Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
         else -> Status(StatusKind.OK, "Will be approved")
     }
     below()
+}
+
+/** The designer's 4 dp bar at the left edge of a warned worker's card. */
+private fun Modifier.warnBar(color: androidx.compose.ui.graphics.Color) = drawWithContent {
+    drawContent()
+    drawRect(color, size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height))
+}
+
+/**
+ * The designer's compact row (72 dp, 12 x 16 dp, a line under it): a ready worker on the phone, and every row of the
+ * tablet's list ([onPick]: tapping it shows the worker at the right; it never changes a choice). A rejected one gets the
+ * danger tint and a 2 dp danger edge besides its words.
+ */
+@Composable
+private fun ReadyRow(
+    r: SheetReview.Row, sites: List<TeamSite>, choice: Verdict?, load: PhotoLoad, chosen: Boolean, picked: Boolean, onPick: (() -> Unit)?,
+    action: @Composable () -> Unit,
+) = Column(
+    Modifier.fillMaxWidth()
+        .then(if (choice == Verdict.REJECT) Modifier.background(Look.BadSoft).border(2.dp, Look.Bad) else if (picked) Modifier.border(2.dp, Look.Accent) else Modifier)
+        .then(if (onPick != null) Modifier.clickable(onClick = onPick) else Modifier),
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(Inbox.short(r.page.employeeName), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            Text(
+                listOfNotNull(Format.date(r.page.attendanceDate), Approvals.shiftLabel(r.page, sites)?.let(Inbox::short), r.page.status?.lowercase()).joinToString(", "),
+                style = MaterialTheme.typography.bodyLarge, color = Look.Ink,
+            )
+            for (c in SheetReview.warnings(r, sites)) Status(StatusKind.WARN, c)
+            if (chosen) when (choice) {
+                null -> Status(StatusKind.WAIT, "Not chosen yet")
+                Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
+                else -> Status(StatusKind.OK, "Will be approved")
+            }
+        }
+        action()
+    }
+    // The photo on request (phone); on the tablet it shows at the right.
+    if (onPick == null && r.hasPhoto) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { EntryPhoto(r.name, true, load) }
+    HorizontalDivider(thickness = Look.LineWidth, color = Look.Line)
 }

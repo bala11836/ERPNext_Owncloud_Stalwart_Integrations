@@ -1300,7 +1300,7 @@ class MobileNativeTests(unittest.TestCase):
         # P315 (owner, 20 Dec 2026): a warned entry is sent only with an explicit choice; the button waits for every
         # choice and the end of the list, with its reasons in words.
         self.assertIn('Group.WARNED -> choices[r.name]?.let { r to it }', rules)
-        self.assertIn('enabled = waits.isEmpty() && decided.isNotEmpty())', page)
+        self.assertIn('enabled = waits.isEmpty() && decided.isNotEmpty(),', page)
         self.assertNotIn('SheetReview.mine(', page)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)

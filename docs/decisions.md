@@ -12423,3 +12423,30 @@ check themselves in keep their existing workflows.
   `integrations/thinclient/README.md` ("LocalSend" and the settings table); `tclocalsend.py`, `thinclient-localsend`,
   `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
   `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
+
+## Thin client: LocalSend reports every send and receive to the ERP (P311, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+  requried", "only admin", then "go, add it to this build"):** each thin client reports every LocalSend send and
+  receive to the ERP as it happens (the time, from, to, the file's name, size and SHA-256 fingerprint, the result,
+  the receiver's copy in Drive), and keeps the report while the ERP is unreachable, sending it later; each report has
+  its own id, so a resend makes no duplicate. No copy of the file. The ERP's record, who reads it (System Manager)
+  and its retention (1 year by default, 30 days to 10 years) are on the ERP branch `p311/localsend-log`.
+- **How the thin client proves who and where — the Work session's ticket (P236), not the Desk page.** The service
+  asks `thinclient-profile-ctl` for the open Work session's ticket (new root-only verb `work-ticket`) and sends each
+  report itself with it. Why: the ticket is the ERP's own signature for the person and the thin client, so the
+  report cannot claim anyone else; the service runs as long as the PC runs, so a report made just before a sign-out,
+  with the Desk closed or before a restart still goes, where reports handed to the Desk page would wait for the same
+  person to sign in on the same PC again. The Desk's only part is to say where Drive saved a received file (the
+  `/saved` call's body). The alternative considered: the Desk page fetching the reports from a new local endpoint and
+  posting them with the person's ERP sign-in (it proves the person, but not the thin client, and loses what happens
+  while nobody has the Desk open).
+- **Kept on TC_DATA** (`/run/thinclient-data/localsend/reports.json`, 0600; in memory when the PC has none), at most
+  2000 reports (the oldest go first), dropped after 30 days unsent; resent with a wait growing from 15 seconds to 5
+  minutes. The unit may now write `/run/thinclient-data`.
+- **Where:** `tclocalsend.py` (`Core._report`, `Journal`, `post_report`), `thinclient-localsend` (`Reporter`),
+  `thinclient-profile-ctl` (`work-ticket`), `thinclient-localsend.service`; guide
+  `docs/guides/thin-client-localsend.md` (sections 4 and 5), `integrations/thinclient/README.md`; tests
+  `tests/test_thinclient_localsend.py` (`Reports`, the record in `Protocol`), `tests/test_thinclient_personal.py`.
+  AI-assisted by Claude Code.
+- **Not checked:** on a real thin client or against the ERP; a FAT32 TC_DATA made by Windows.

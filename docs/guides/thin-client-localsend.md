@@ -55,13 +55,16 @@ sends to them.
 | `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
 | The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
 | Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
+| Every send and receive is reported to the ERP: the time, from, to, the file's name, size and SHA-256 fingerprint, the result and the receiver's copy in Drive; never a copy of the file; admins only; kept 1 year by default (an ERP setting). Transfers between two devices that are not ours are not seen. | Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; "copy not requried", "only admin", then "go, add it to this build". | "LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311" |
+| The thin client reports with the Work session's ticket (P236), which proves the person and the thin client; reports wait on TC_DATA while the ERP cannot be reached. | Design (P311): the ticket is the ERP's own signature for who and where; the service runs as long as the PC, so a report made just before a sign-out or a restart still goes. | same |
 | A PIN (LocalSend's optional "PIN required") is not offered: the Desk's Accept question stands in for it. Sending to a device that asks for a PIN fails with a message. | Design (P308): keeps the first version small. | same |
 
 ## 5. In the code
 
 **Files:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-localsend` (the service),
 `rootfs/usr/local/lib/thinclient/tclocalsend.py` (the protocol's messages, names, the peer list, the firewall rule),
-`rootfs/etc/systemd/system/thinclient-localsend.service`; settings in `tcsettings.py` (`localsend` group). Tests:
+`rootfs/etc/systemd/system/thinclient-localsend.service`; P311's reports: `tclocalsend.Journal`, `post_report`,
+the service's `Reporter`, `thinclient-profile-ctl`'s `work-ticket`; settings in `tcsettings.py` (`localsend` group). Tests:
 `tests/test_thinclient_localsend.py`.
 
 **The protocol** ([LocalSend protocol v2](https://github.com/localsend/protocol)): UDP multicast 224.0.0.167 port
@@ -128,7 +131,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
-| `POST /localsend/received/<file_id>/saved` | `{"id": file_id, "saved": true}`: Drive stored it; the bytes are dropped |
+| `POST /localsend/received/<file_id>/saved` `{"result": "accepted", "drive_path": text, "drive_link": "https://…"}` or `{"result": "virus"}` (P311; an empty body counts as accepted without a path) | `{"id": file_id, "saved": true}`: Drive stored it (or found a virus and deleted it); the bytes are dropped, and the transfer record gets the result and the receiver's copy in Drive |
 | `POST /localsend/received/<file_id>/failed` `{"reason": text}` | `{"id": file_id, "failed": true}`: Drive did not store it; the bytes are forgotten at once (nothing stays held) and the file is listed in `save_failed`, so the Desk shows "Could not save the file. Nothing was saved." `reason` (up to 200 characters) is for the log, never shown |
 | `POST /localsend/me` `{"full_name": text}` | `{"full_name": text}`: the signed-in person's full name, which the Desk knows (never a mail address: one with "@" is refused, `bad-request`); sent once after sign-in, forgotten at sign-out. Our other thin clients see it, never the office network |
 | `GET /localsend/peers` | `{"peers": [peer]}`, newest first, only those `localsend.peers` allows; the Desk filters for its search box |
@@ -158,6 +161,42 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive
 "Received", then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
+
+### The transfer record (P311)
+
+Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+requried", "only admin", then "go, add it to this build". The ERP's side (the record, who may read it, the retention)
+is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend transfer record".
+
+- **What is reported, once per file, when it is finished:**
+
+| Direction | Result | When |
+|:--|:--|:--|
+| received | `declined` | the person declined, or did not answer in 60 seconds (detail says which) |
+| received | `cancelled` | the sender cancelled, or the person signed out, before or during the transfer |
+| received | `failed` | the sender stopped sending (2 minutes), Drive did not save it (`/failed`), not saved within 10 minutes, or signed out before it was saved |
+| received | `accepted` | Drive saved it (`/saved`), with the receiver's copy in Drive |
+| received | `virus` | Drive found a virus and deleted it (`/saved` `{"result": "virus"}`) |
+| sent | `sent`, `declined`, `failed`, `cancelled` | the transfer's end state (`done` is reported as `sent`) |
+
+  Each report: a new `id` (32 hex), `at` (the PC's time), `direction`, `result`, `file_name`, `file_size`, `sha256`
+  (computed from the bytes; for a file never received, the sender's announced one or empty), `detail`, and the other
+  device: `peer_alias`, `peer_address`, `peer_fingerprint`, `peer_verified` (one of our thin clients over the private
+  network), `peer_full_name` (verified only). Never the file's bytes. Files refused before the person is asked (type,
+  size, busy, rate) are not reported.
+- **Who and where:** the service asks `thinclient-profile-ctl` (verb `work-ticket`, root only) for the open Work
+  session's ticket, person and thin client name every 2 seconds, and adds them to each report as it is made, so a
+  report keeps the session it happened in (also across a sign-out). A report made before the Desk's ticket came
+  through waits for that person's ticket.
+- **Kept until the ERP has it:** the reports wait in `reports.json` (0600) under `localsend/` on the data partition
+  (TC_DATA, `/run/thinclient-data`; in memory, `/run/thinclient/localsend-reports`, when the PC has none), so a
+  restart or a power cut loses nothing. At most 2000 (the oldest go first); a report not sent within 30 days is
+  dropped. They are sent in order to the ERP's `erpnext_drive_integrations.thinclient_sessions.localsend_api.report`
+  (POST, JSON, the report with `ticket`, `user`, `device`), from the Desk's own address (`/etc/thinclient/desk-origin`);
+  while the ERP does not answer, the wait grows from 15 seconds to 5 minutes. A refusal (400, 403, 404, 409) drops the
+  report; anything else is tried again. The ERP's id check makes a resend harmless.
+- **Not checked yet:** a real ERP and a real thin client (only the unit tests and the fake peer on one machine); that
+  the service can make its folder on a FAT32 TC_DATA made by Windows.
 
 **Settings** (in the signed settings, group `localsend`; checked when signed and again when applied, written to
 `/etc/thinclient/localsend.json`, which the service reads every few seconds: nothing restarts. Left out of the signed

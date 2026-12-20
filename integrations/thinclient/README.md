@@ -1098,6 +1098,11 @@ open protocol, version 2 (no LocalSend code is copied): `thinclient-localsend` (
 - **Limits:** one incoming transfer at a time, 20 requests a minute per address, 16 office-network requests at once,
   at most 2 x `max_mb` waiting for the Desk, held files dropped after 10 minutes and at sign-out; root with only
   `CAP_NET_ADMIN` and `CAP_DAC_READ_SEARCH`, a read-only system, `MemoryMax=400M`.
+- **The transfer record (P311; owner, 20 December 2026: "LS: server need to keep a track of who sent whom and
+  what"):** every finished send and receive (time, the other device, the file's name, size and SHA-256, the result,
+  the receiver's copy in Drive; never the file) is reported to the ERP with the Work session's ticket
+  (`thinclient-profile-ctl`'s root-only `work-ticket`). Reports wait on TC_DATA (`localsend/reports.json`) while the
+  ERP cannot be reached, at most 2000, for 30 days. Details in the guide's section 5.
 - **The Desk's calls, the refusal codes and the types:** [the guide](../../docs/guides/thin-client-localsend.md).
 - **Tests:** `tests/test_thinclient_localsend.py` (a thin client against a fake peer over HTTPS on one machine). Not
   covered by them: multicast on a real office network and real LocalSend apps; those are checked on the test site.

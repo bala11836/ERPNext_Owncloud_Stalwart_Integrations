@@ -14,6 +14,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import os
 import re
 import secrets
 import socket
@@ -21,6 +22,8 @@ import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, quote, urlsplit
 
 MULTICAST = '224.0.0.167'
@@ -50,6 +53,13 @@ TAILNET_IFACE = 'tailscale0'
 TAILNET_NETS = (ipaddress.ip_network('100.64.0.0/10'), ipaddress.ip_network('fd7a:115c:a1e0::/48'))
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
 TOKEN_HEADER = 'X-Thinclient-Web-Token'
+# P311 (owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"): every send and receive
+# is reported to the ERP with the Work session's ticket; the reports wait on the data partition while it cannot be
+# reached.
+REPORT_API = '/api/method/erpnext_drive_integrations.thinclient_sessions.localsend_api.report'
+REPORTS_MAX = 2000              # reports kept while the ERP does not answer; the oldest go first
+REPORT_DAYS = 30                # a report not sent within this many days is dropped
+REPORT_SEND_SECONDS = (15, 30, 60, 120, 300)   # the wait before the next try while the ERP does not answer
 
 # The file types (localsend.allowed_types). A file's category is decided by its name's extension; the MIME type the
 # sender gives must be empty, application/octet-stream, or one of the category's (an entry ending in / or . is a
@@ -341,6 +351,7 @@ class Core:
         self.save_failed = {}       # id -> a received file the Desk could not save (forgotten; only its name is kept)
         self.rate = {}              # address -> request times in the last minute
         self.refresh = threading.Event()
+        self.record = None          # P311: called with each finished send or receive (the daemon queues it)
 
     # ----- settings -----
 
@@ -362,6 +373,45 @@ class Core:
 
     def info(self, announce=None):
         return our_info(self.alias, self.fp, self.port, announce)
+
+    # ----- P311: the transfer record -----
+
+    def _peer_facts(self, address, fp, alias):
+        """The other device as the record shows it: verified (one of our thin clients, over the private network) with
+        its full name, or only its LocalSend name and address."""
+        row = self.peers.get((fp, address)) or {}
+        verified = self.verified(address)
+        return {'peer_alias': _text(alias or row.get('alias'), 80), 'peer_address': address or '',
+                'peer_fingerprint': fp or '', 'peer_verified': verified,
+                'peer_full_name': (row.get('full_name') or '') if verified else ''}
+
+    def _report(self, direction, result, name, size, sha, peer, detail='', drive=None):
+        """One finished send or receive, handed to the daemon (never a copy of the file). Called with the lock held."""
+        if self.record is None:
+            return
+        event = {'id': secrets.token_hex(16), 'at': int(self.wall()), 'direction': direction, 'result': result,
+                 'file_name': name, 'file_size': int(size), 'sha256': sha or '', 'detail': _text(detail, 200),
+                 **peer, 'drive_path': '', 'drive_link': ''}
+        if drive:
+            event.update(drive_path=_text(drive.get('drive_path'), 400), drive_link=_text(drive.get('drive_link'), 500))
+        try:
+            self.record(event)
+        except Exception:   # noqa: BLE001 - the record never stops a transfer
+            pass
+
+    def _report_offer(self, offer, result, detail):
+        peer = self._peer_facts(offer['address'], offer['info']['fingerprint'], offer['info']['alias'])
+        for f in offer['files']:
+            self._report('received', result, f['name'], f['size'], f.get('sha256'), peer, detail)
+
+    def _drop_session(self, result, detail):
+        """The accepted incoming transfer ends before every file arrived: the files still missing are recorded."""
+        s, self.session = self.session, None
+        if s is None:
+            return
+        for fid, f in s['files'].items():
+            if fid not in s['done']:
+                self._report('received', result, f['name'], f['size'], f.get('sha256'), s['peer'], detail)
 
     def counted(self, address):
         """False when this address sent too many requests in the last minute."""
@@ -461,12 +511,19 @@ class Core:
             if self.offer is offer:
                 self.offer = None
             if offer['decision'] != 'accept' or self.alias != offer['alias']:
+                result, detail = {'decline': ('declined', 'declined by the person'),
+                                  'cancel': ('cancelled', 'the sender cancelled'),
+                                  'signout': ('cancelled', 'signed out before answering'),
+                                  None: ('declined', f'no answer in {OFFER_SECONDS} seconds')}.get(
+                    offer['decision'], ('cancelled', 'signed out before answering'))
+                self._report_offer(offer, result, detail)
                 raise Refusal(403, 'declined', 'the person did not accept')
             self.note_peer(info, address)
             tokens = {f['id']: secrets.token_urlsafe(16) for f in files}
             self.session = {'id': secrets.token_urlsafe(12), 'address': address, 'from': info['alias'],
                             'files': {f['id']: f for f in files}, 'tokens': tokens, 'done': set(),
-                            'last': self.clock(), 'busy': set()}
+                            'last': self.clock(), 'busy': set(),
+                            'peer': self._peer_facts(address, info['fingerprint'], info['alias'])}
             return {'sessionId': self.session['id'], 'files': tokens}
 
     def upload(self, query, address, rfile, length):
@@ -505,7 +562,8 @@ class Core:
                 hid = secrets.token_hex(8)
                 self.held[hid] = {'id': hid, 'name': f['name'], 'size': f['size'], 'type': f['type'],
                                   'from_alias': s['from'], 'time': int(self.wall()), 'data': bytes(data),
-                                  'kept': self.clock()}
+                                  'kept': self.clock(), 'sha256': hashlib.sha256(data).hexdigest(),
+                                  'peer': s['peer']}
                 s['done'].add(fid)
                 if len(s['done']) == len(s['files']):
                     self.session = None
@@ -518,9 +576,9 @@ class Core:
         with self.lock:
             if self.session is not None and self.session['address'] == address and \
                     hmac.compare_digest(self.session['id'], sid):
-                self.session = None
-            if self.offer is not None and self.offer['address'] == address:
-                self.offer['decision'] = 'decline'
+                self._drop_session('cancelled', 'the sender cancelled')
+            if self.offer is not None and self.offer['address'] == address and self.offer['decision'] is None:
+                self.offer['decision'] = 'cancel'
                 self.lock.notify_all()
 
     # ----- the Desk's side -----
@@ -561,10 +619,22 @@ class Core:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
             return self.held[hid]['data']
 
-    def saved(self, hid):
+    def saved(self, hid, note=None):
+        """The Desk is done with a received file: Drive stored it (P311: `note` says where, for the record:
+        {"result": "accepted", "drive_path", "drive_link"}), or Drive found a virus ({"result": "virus"})."""
+        note = note if isinstance(note, dict) else {}
         with self.lock:
-            if self.held.pop(hid, None) is None:
+            held = self.held.pop(hid, None)
+            if held is None:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
+            if note.get('result') == 'virus':
+                self._report('received', 'virus', held['name'], held['size'], held.get('sha256'), held['peer'],
+                             'Drive found a virus and deleted it')
+            else:
+                link = note.get('drive_link') if isinstance(note.get('drive_link'), str) else ''
+                self._report('received', 'accepted', held['name'], held['size'], held.get('sha256'), held['peer'],
+                             drive={'drive_path': note.get('drive_path') if isinstance(note.get('drive_path'), str)
+                                    else '', 'drive_link': link if link.startswith('https://') else ''})
         return {'id': hid, 'saved': True}
 
     def failed(self, hid, reason):
@@ -576,6 +646,8 @@ class Core:
                 raise Refusal(404, 'unknown', 'this file is no longer here')
             self.save_failed[hid] = {'id': hid, 'name': held['name'], 'reason': _text(reason, 200),
                                      'time': int(self.wall()), 'kept': self.clock()}
+            self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+                         'not saved in Drive: ' + _text(reason, 150))
         return {'id': hid, 'failed': True}
 
     def set_full_name(self, value):
@@ -592,15 +664,20 @@ class Core:
     def end(self):
         """Sign-out or nobody signed in: everything held goes, what is going out stops."""
         with self.lock:
-            if self.offer is not None:
-                self.offer['decision'] = 'decline'
-            self.offer = self.session = None
+            if self.offer is not None and self.offer['decision'] is None:
+                self.offer['decision'] = 'signout'
+            self.offer = None
+            self._drop_session('cancelled', 'signed out')
+            for held in self.held.values():
+                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+                             'signed out before it was saved in Drive')
             self.held.clear()
             self.save_failed.clear()
             self.full_name = ''
             for t in self.sends.values():
                 if t['state'] in ('waiting', 'accepted'):
-                    t['state'], t['message'] = 'cancelled', 'signed out'
+                    t['cancel'] = True
+                    self._set(t, 'cancelled', 'signed out')
             self.sends.clear()
             self.lock.notify_all()
         return {'ended': True}
@@ -609,9 +686,11 @@ class Core:
         now = self.clock()
         with self.lock:
             if self.session is not None and now - self.session['last'] > SESSION_IDLE_SECONDS:
-                self.session = None
+                self._drop_session('failed', 'the sender stopped sending')
             for hid in [h for h, v in self.held.items() if now - v['kept'] > HELD_SECONDS]:
-                del self.held[hid]
+                held = self.held.pop(hid)
+                self._report('received', 'failed', held['name'], held['size'], held.get('sha256'), held['peer'],
+                             f'not saved in Drive within {HELD_SECONDS // 60} minutes')
             for hid in [h for h, v in self.save_failed.items() if now - v['kept'] > HELD_SECONDS]:
                 del self.save_failed[hid]
             for key in [k for k, p in self.peers.items() if now - p['seen'] > PEER_SECONDS]:
@@ -677,7 +756,7 @@ class Core:
                 raise Refusal(409, 'busy', 'wait until the files being sent are done')
             t = {'id': secrets.token_hex(8), 'peer': peer, 'to_alias': alias, 'name': name.strip(),
                  'size': len(data), 'state': 'waiting', 'sent': 0, 'message': '', 'changed': self.clock(),
-                 'cancel': False}
+                 'cancel': False, 'sha256': hashlib.sha256(data).hexdigest()}
             self.sends[t['id']] = t
         if run:
             threading.Thread(target=self.send, args=(t, data), daemon=True).start()
@@ -695,6 +774,11 @@ class Core:
 
     def _set(self, t, state, message):
         t['state'], t['message'], t['changed'] = state, message, self.clock()
+        if state in ('done', 'declined', 'failed', 'cancelled') and not t.get('reported'):
+            t['reported'] = True      # P311: once per transfer, at its end
+            peer = self._peer_facts(t['peer'].address, t['peer'].fp, t['to_alias'])
+            self._report('sent', 'sent' if state == 'done' else state, t['name'], t['size'], t.get('sha256'), peer,
+                         message)
 
     def _probe(self, peer):
         """An address typed in: ask the device itself (register over HTTPS, then HTTP) for its name and fingerprint."""
@@ -1041,12 +1125,12 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                     return self._json(200, core.failed(parts[3], self._body().get('reason', '')))
                 if parts == ['', 'localsend', 'me']:
                     return self._json(200, core.set_full_name(self._body().get('full_name')))
+                if len(parts) == 5 and parts[:3] == ['', 'localsend', 'received'] and parts[4] == 'saved':
+                    return self._json(200, core.saved(parts[3], self._body()))
                 self._drop_body()
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'incoming'] and parts[4] in ('accept',
                                                                                                     'decline'):
                     return self._json(200, core.decide(parts[3], parts[4] == 'accept'))
-                if len(parts) == 5 and parts[:3] == ['', 'localsend', 'received'] and parts[4] == 'saved':
-                    return self._json(200, core.saved(parts[3]))
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'send'] and parts[4] == 'cancel':
                     return self._json(200, core.cancel_send(parts[3]))
                 if parts == ['', 'localsend', 'peers', 'refresh']:
@@ -1060,3 +1144,104 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                 return self._json(exc.status, exc.body())
 
     return Handler
+
+
+# ---------- P311: the reports to the ERP, kept until it has them ----------
+
+def reports_dir(data, run):
+    """Where the reports wait: the data partition (TC_DATA) when it is mounted, so a restart or a power cut loses
+    nothing; else memory."""
+    return os.path.join(data, 'localsend') if os.path.ismount(data) else os.path.join(run, 'localsend-reports')
+
+
+class Journal:
+    """The reports waiting for the ERP, in order, kept in a file (reports.json, 0600). Each carries its own id, so
+    sending one twice changes nothing on the ERP. At most REPORTS_MAX (the oldest go first); a report not sent within
+    REPORT_DAYS is dropped. A report made before the Desk's ticket came through waits for the same person's ticket."""
+
+    def __init__(self, folder, wall=time.time):
+        self.folder, self.wall = folder, wall
+        self.path = os.path.join(folder, 'reports.json')
+        self.lock = threading.Lock()
+        self.dropped = 0
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                items = json.load(handle)
+        except (OSError, ValueError):
+            items = []
+        self.items = [i for i in items if isinstance(i, dict) and isinstance(i.get('id'), str)] \
+            if isinstance(items, list) else []
+
+    def _save(self):
+        os.makedirs(self.folder, mode=0o700, exist_ok=True)
+        tmp = self.path + '.tmp'
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump(self.items, handle)
+        os.replace(tmp, self.path)
+
+    def add(self, event, user, ticket, device):
+        with self.lock:
+            self.items.append(dict(event, user=user or '', ticket=ticket or '', device=device or ''))
+            while len(self.items) > REPORTS_MAX:
+                self.items.pop(0)
+                self.dropped += 1
+            self._save()
+
+    def attach(self, user, ticket, device=''):
+        """The person's Work ticket arrived: reports of theirs made before it get it."""
+        if not user or not ticket:
+            return 0
+        with self.lock:
+            n = 0
+            for item in self.items:
+                if not item.get('ticket') and item.get('user') == user:
+                    item['ticket'], item['device'] = ticket, item.get('device') or device
+                    n += 1
+            if n:
+                self._save()
+            return n
+
+    def waiting(self):
+        with self.lock:
+            return len(self.items)
+
+    def send(self, post):
+        """Send the ready reports in order until one fails. post(item) returns 'ok', 'drop' (refused for good) or
+        'retry'. Returns (sent, still waiting)."""
+        sent = 0
+        cutoff = self.wall() - REPORT_DAYS * 86400
+        with self.lock:
+            before = len(self.items)
+            self.items = [i for i in self.items if i.get('at', 0) >= cutoff]
+            self.dropped += before - len(self.items)
+            ready = [i for i in self.items if i.get('ticket')]
+        for item in ready:
+            outcome = post(item)
+            if outcome == 'retry':
+                break
+            with self.lock:
+                self.items = [i for i in self.items if i['id'] != item['id']]
+                sent += 1
+        with self.lock:
+            if sent or len(self.items) != before:
+                self._save()
+            return sent, len(self.items)
+
+
+def post_report(origin, item, timeout=10, opener=None):
+    """One report to the ERP: 'ok', 'drop' (refused for good: a bad or old ticket, another person, a bad value) or
+    'retry' (no answer, a server error, too many requests)."""
+    if not origin:
+        return 'retry'
+    request = urllib.request.Request(origin + REPORT_API, data=json.dumps(item).encode('utf-8'), method='POST',
+                                     headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
+    try:
+        with (opener or urllib.request.urlopen)(request, timeout=timeout) as answer:
+            data = json.loads(answer.read(65536).decode('utf-8') or '{}')
+    except urllib.error.HTTPError as exc:
+        return 'drop' if exc.code in (400, 403, 404, 409, 410, 417) else 'retry'
+    except (OSError, ValueError):
+        return 'retry'
+    message = data.get('message') if isinstance(data, dict) else None
+    return 'ok' if isinstance(message, dict) and message.get('ok') else 'drop'

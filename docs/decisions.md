@@ -4,6 +4,42 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Drive: recent files in the left pane — P268 (owner, 20 December 2026)
+
+- **Why:** the owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+  anywhere", then "need this, add now" (for today's build). The first version (P275, 16 December 2026) showed the list
+  only in the editor's Open dialog; Drive's own left pane had none. Asked first on 15 December 2026: "it has space on
+  left pane. can you show recent or most used files on left as per the user?"
+- **Decision (the screen table as told to the owner, 20 December 2026):**
+
+  | Situation | What shows | Next |
+  | --- | --- | --- |
+  | Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it (on a thin client in a new Desk file tab after Drive's fixed first tab; on a PC in a new browser tab) |
+  | None yet | "No recent files yet." | — |
+  | Can't load | "Recent files could not be loaded." | reopen Drive |
+
+- **What the list holds:** the same source as P275: Drive's own search (`mtime:"last 7 days"`, widened to 30 days,
+  this year and last year until ten are found), folders left out. Drive keeps no record of who opened a file and its
+  search has no "changed by", so the list is the files the person can reach (own, shared and spaces) that changed
+  last, by whoever; "opened" is not counted (as on 16 December, P275). The time is the hour for today, else the day
+  and month (and the year before this year).
+- **Where it shows:** under Drive's left-pane entries (Personal, Shares, Spaces, Deleted files, Preferences),
+  inside the Desk and on its own, also on the Preferences copy of the pane; not in Drive's file pickers (the Open
+  dialog keeps P275's "Files changed recently"), not at phone width (Drive draws no left pane there), and hidden while
+  the pane is folded. Asked again on a new page or when the person comes back to the window, at most once a minute;
+  a later failure keeps the list already shown.
+- **How a click opens:** Drive's own link `/f/<file id>` through `window.open`, the way Drive's page already opens a
+  file in a new window; P277's block hands that to the Desk (a file tab on a thin client, a new browser tab on a PC),
+  so the list follows whatever the file tabs do.
+- **How Drive is extended:** a block of our own script inside ownCloud Web (`workspace.js`, register DRIVE-1), the
+  way all our Drive changes are made; ownCloud Web's code is not changed. Alternatives set aside: an ownCloud Web
+  extension app (a build of our own against Web's extension API for one list, a second way to carry); a panel of the
+  Desk beside Drive (outside Drive's left pane, and no Desk panel exists for Drive).
+- **Where:** `integrations/drive/workspace.js` (block "P268", before P275's), script name
+  `workspace-20261220-erp.js` (joined with P277's change for the build of 20 December 2026) in `integrations/drive/config/web-with-picker.json`; test `tests/test_drive_recent.py`;
+  guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
+  Claude Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from

@@ -39,7 +39,7 @@ Render the example domain and deploy these public files through the native oCIS 
 | config/app-registry.yaml | Office MIME registry (default app ONLYOFFICE); DOCX/XLSX/PPTX creation enabled, ODF creation disabled |
 | config/csp.yaml | Native Web CSP; only the retained portal origin is included in the example |
 | config/apps.yaml | Native external-app registry |
-| workspace.js | Serve as `/assets/apps/cloud-workspace/workspace-20261218-p277b.js` |
+| workspace.js | Serve as `/assets/apps/cloud-workspace/workspace-20261220-erp.js` |
 | mail-picker.js | Serve as `/assets/apps/office-mail-picker/bridge.js` |
 
 The native oCIS Web config and app-registry environment variables must point to these mounted files. Preserve upstream CSP directives when adapting hosts; frame ancestors, WOPI hosts and cross-window message origins must match the intended installation.
@@ -66,6 +66,10 @@ screen (87% of the width and height), lets Esc close it like its Cancel button, 
 changed recently in its left pane (Drive's own search, newest first, opened through `/f/<file id>` in a new tab);
 see `docs/guides/office-editor.md`.
 
+Recent files in Drive's left pane (P268): under the pane's entries, "Recent" lists the ten files changed last
+(the same search as the Open dialog's list), each with its name and time; a click opens `/f/<file id>` through
+`window.open`, which the file-tabs block hands to the Desk; see `docs/guides/drive-and-work-photos.md`.
+
 The workspace adapter hides duplicate Drive chrome in editors, retains filename/actions, slims TXT/Markdown headers and checks exact editor origins before processing messages. The attachment bridge never transfers an OIDC token to Mail. The native Office hostname remains required for WOPI/editing even without an Office launcher.
 
 Preview sizes: oCIS makes thumbnails only in the sizes listed in `THUMBNAILS_RESOLUTIONS` and serves the next larger one for any other request. The stack setting `CI_DRIVE_OCIS_THUMBNAILS_RESOLUTIONS` keeps the upstream default list and adds `256x256` for the photo store's previews (P74); without it a 256 px request returns a 1080 px image.
@@ -76,6 +80,7 @@ Per-owner worker credentials and application data remain private. Editing-format
 
 - `tests/test_rebuild_templates.py`
 - `tests/test_drive_open_dialog.py` (the Open dialog over the editor, P275)
+- `tests/test_drive_recent.py` (recent files in Drive's left pane, P268)
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

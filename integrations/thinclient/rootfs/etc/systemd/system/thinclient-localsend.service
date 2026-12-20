@@ -21,7 +21,8 @@ Restart=always
 RestartSec=5
 # Root with every capability dropped but these two: the firewall rule (CAP_NET_ADMIN) and reading the kiosk's token
 # for the Desk's calls (CAP_DAC_READ_SEARCH, reading only). A read-only system; the vault and /run/thinclient for the
-# certificate. Received files stay in memory, capped.
+# certificate; P311: the data partition (TC_DATA) for the transfer reports waiting for the ERP. Received files stay
+# in memory, capped.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
 AmbientCapabilities=
 NoNewPrivileges=yes
@@ -37,7 +38,7 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-ReadWritePaths=-/run/thinclient -/run/thinclient-vault
+ReadWritePaths=-/run/thinclient -/run/thinclient-vault -/run/thinclient-data
 MemoryMax=400M
 MemorySwapMax=0
 TasksMax=128

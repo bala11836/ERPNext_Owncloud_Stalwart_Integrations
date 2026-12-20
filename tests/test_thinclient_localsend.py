@@ -532,6 +532,112 @@ class Protocol(unittest.TestCase):
             b.start_send('127.0.0.1:1', 'a.pdf', b'x')
         self.assertEqual(exc.exception.code, 'not-signed-in')
 
+    # ----- P311: the transfer record -----
+
+    def recorded(self, core):
+        events = []
+        core.record = events.append
+        return events
+
+    def test_a_received_file_is_recorded_with_its_drive_copy(self):
+        a = self.start('a')
+        events = self.recorded(a)
+        data = b'%PDF-1.4 hello'
+        self.desk(a, True)
+        _status, answer = self.prepare(a, self.one(data=data))
+        self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], data)
+        self.assertEqual(events, [], 'nothing until the Desk saved it')
+        hid = a.status()['received'][0]['id']
+        a.saved(hid, {'result': 'accepted', 'drive_path': 'Personal/Downloads/report.pdf',
+                      'drive_link': 'https://drive.example.com/f/1'})
+        [e] = events
+        self.assertEqual((e['direction'], e['result'], e['file_name'], e['file_size'], e['sha256']),
+                         ('received', 'accepted', 'report.pdf', len(data), hashlib.sha256(data).hexdigest()))
+        self.assertEqual((e['peer_alias'], e['peer_address'], e['peer_fingerprint'], e['peer_verified']),
+                         ('Phone', '127.0.0.1', 'c' * 64, False))
+        self.assertEqual((e['drive_path'], e['drive_link']), ('Personal/Downloads/report.pdf',
+                                                              'https://drive.example.com/f/1'))
+        self.assertRegex(e['id'], r'^[0-9a-f]{32}$')
+        self.assertNotIn(data, json.dumps(e).encode(), 'never a copy of the file')
+
+    def test_declined_unanswered_virus_failed_and_signed_out(self):
+        a = self.start('a')
+        events = self.recorded(a)
+        self.desk(a, False)
+        self.prepare(a, self.one())
+        ls.OFFER_SECONDS = 1
+        self.prepare(a, self.one(name='late.pdf'))
+        self.assertEqual([(e['result'], e['file_name'], e['detail']) for e in events],
+                         [('declined', 'report.pdf', 'declined by the person'),
+                          ('declined', 'late.pdf', 'no answer in 1 seconds')])
+        events.clear()
+        for name in ('virus.pdf', 'refused.pdf', 'held.pdf'):
+            data = name.encode()
+            self.desk(a, True)
+            _status, answer = self.prepare(a, self.one(name=name, data=data))
+            self.upload(a, answer['sessionId'], 'f1', answer['files']['f1'], data)
+        held = {r['name']: r['id'] for r in a.status()['received']}
+        a.saved(held['virus.pdf'], {'result': 'virus'})
+        a.failed(held['refused.pdf'], 'upload-507')
+        a.end()
+        self.assertEqual([(e['result'], e['file_name']) for e in events],
+                         [('virus', 'virus.pdf'), ('failed', 'refused.pdf'), ('failed', 'held.pdf')])
+        self.assertEqual(events[2]['detail'], 'signed out before it was saved in Drive')
+
+    def test_offers_refused_before_the_person_is_asked_are_recorded_and_capped(self):
+        """Coordinator, 20 December 2026, on the owner's "who sent whom and what": a refused offer is recorded too."""
+        a = self.start('a', max_mb=1)
+        events = self.recorded(a)
+        self.assertEqual(self.prepare(a, self.one(name='tool.exe', mime=''))[0], 403)
+        self.assertEqual(self.prepare(a, self.one(data=b'x' * (1024 * 1024 + 1)))[0], 403)
+        a.settings = settings(receive=False)
+        self.prepare(a, self.one(name='off.pdf'))
+        a.settings = settings(peers='organization')
+        self.prepare(a, self.one(name='outside.pdf'))
+        a.settings = settings()
+        a.alias = ''
+        self.prepare(a, self.one(name='nobody.pdf'))
+        a.alias = 'LS_a'
+        self.assertEqual([(e['result'], e['file_name'], e['sha256'], e['peer_alias'], e['peer_address']) for e in events],
+                         [('refused-type', 'tool.exe', '', 'Phone', '127.0.0.1'),
+                          ('refused-size', 'report.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-off', 'off.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-outside', 'outside.pdf', '', 'Phone', '127.0.0.1'),
+                          ('refused-signed-out', 'nobody.pdf', '', 'Phone', '127.0.0.1')])
+        self.assertEqual(events[1]['file_size'], 1024 * 1024 + 1)
+        self.assertEqual(events[0]['detail'], 'file type not allowed')
+        events.clear()
+        body = {'info': {'alias': 'Flood', 'fingerprint': 'd' * 64}, 'files': self.one(name='x.exe', mime='')}
+        a.counted = lambda address: True                     # the protocol's own limit (also 20) set aside here
+        for _ in range(ls.REFUSED_PER_MINUTE + 5):
+            with self.assertRaises(ls.Refusal):
+                a.prepare_upload(body, '10.0.0.9')
+        self.assertEqual(len(events), ls.REFUSED_PER_MINUTE)
+        self.assertEqual(a.status()['refused_not_recorded'], 5)
+        a.refused_times['10.0.0.9'] = []                    # a minute later
+        with self.assertRaises(ls.Refusal):
+            a.prepare_upload(body, '10.0.0.9')
+        self.assertTrue(events[-1]['detail'].endswith('; 5 more refused from this address were not recorded'))
+        a.counted = lambda address: False                    # too many requests (429): not recorded
+        n = len(events)
+        with self.assertRaises(ls.Refusal) as caught:
+            a.prepare_upload(body, '10.0.0.8')
+        self.assertEqual((caught.exception.code, len(events)), ('too-many', n))
+
+    def test_a_send_is_recorded_once_at_its_end(self):
+        a, b = self.start('a'), self.start('b')
+        events = self.recorded(b)
+        b.note_peer(ls.clean_info({'alias': 'LS_a', 'fingerprint': a.fp, 'port': a.port}), '127.0.0.1')
+        self.desk(a, False)
+        self.wait(b, b.start_send(a.fp, 'notes.txt', b'hello')['id'])
+        self.desk(a, True)
+        tid = b.start_send(a.fp, 'notes.txt', b'hello')['id']
+        self.wait(b, tid)
+        b.cancel_send(tid)                                    # already done: no second record
+        self.assertEqual([(e['direction'], e['result'], e['peer_alias'], e['peer_fingerprint']) for e in events],
+                         [('sent', 'declined', 'LS_a', a.fp), ('sent', 'sent', 'LS_a', a.fp)])
+        self.assertEqual(events[1]['sha256'], hashlib.sha256(b'hello').hexdigest())
+
     def test_sign_out_wipes(self):
         a = self.start('a')
         self.desk(a, True)
@@ -650,6 +756,112 @@ class LocalApi(unittest.TestCase):
                      '/localsend/peers/refresh', '/localsend/send?to=', '/localsend/send/<id>',
                      '/localsend/send/<id>/cancel', '/localsend/end'):
             self.assertIn(call, GUIDE, call)
+
+
+class Reports(unittest.TestCase):
+    """P311 (owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"): the reports wait on
+    the data partition until the ERP has them."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.now = 1_800_000_000
+        self.journal = ls.Journal(os.path.join(self.tmp, 'localsend'), wall=lambda: self.now)
+
+    def event(self, n, at=None):
+        return {'id': f'{n:032x}', 'at': self.now if at is None else at, 'direction': 'sent', 'result': 'sent',
+                'file_name': f'{n}.pdf', 'file_size': 1, 'sha256': '', 'detail': ''}
+
+    def test_kept_across_a_restart_and_sent_later_in_order(self):
+        self.journal.add(self.event(1), 'ann@example.com', 'v1.t.s', 'thinclient-abcdef')
+        self.journal.add(self.event(2), 'ann@example.com', 'v1.t.s', 'thinclient-abcdef')
+        path = os.path.join(self.tmp, 'localsend', 'reports.json')
+        self.assertEqual(oct(os.stat(path).st_mode & 0o777) if os.name == 'posix' else '0o600', '0o600')
+        again = ls.Journal(os.path.join(self.tmp, 'localsend'), wall=lambda: self.now)     # the service restarted
+        self.assertEqual(again.waiting(), 2)
+        self.assertEqual(again.send(lambda item: 'retry'), (0, 2))                         # the ERP is away
+        posted = []
+        self.assertEqual(again.send(lambda item: posted.append(item['id']) or 'ok'), (2, 0))
+        self.assertEqual(posted, [f'{1:032x}', f'{2:032x}'])
+        self.assertEqual(ls.Journal(os.path.join(self.tmp, 'localsend')).waiting(), 0)
+
+    def test_capped_the_oldest_go_first(self):
+        maximum, ls.REPORTS_MAX = ls.REPORTS_MAX, 3
+        self.addCleanup(setattr, ls, 'REPORTS_MAX', maximum)
+        for n in range(5):
+            self.journal.add(self.event(n), 'ann@example.com', 'v1.t.s', '')
+        self.assertEqual([i['id'][-1] for i in self.journal.items], ['2', '3', '4'])
+        self.assertEqual(self.journal.dropped, 2)
+
+    def test_a_refused_report_is_dropped_and_an_old_one_expires(self):
+        self.journal.add(self.event(1), 'ann@example.com', 'v1.t.s', '')
+        self.journal.add(self.event(2, at=self.now - (ls.REPORT_DAYS + 1) * 86400), 'ann@example.com', 'v1.t.s', '')
+        self.assertEqual(self.journal.send(lambda item: 'drop'), (1, 0))
+
+    def test_a_report_waits_for_its_persons_ticket(self):
+        self.journal.add(self.event(1), 'ann@example.com', '', '')
+        self.journal.add(self.event(2), 'bob@example.com', '', '')
+        self.assertEqual(self.journal.send(lambda item: 'ok'), (0, 2))
+        self.assertEqual(self.journal.attach('ann@example.com', 'v1.ann.s', 'thinclient-abcdef'), 1)
+        posted = []
+        self.assertEqual(self.journal.send(lambda item: posted.append(item) or 'ok'), (1, 1))
+        self.assertEqual((posted[0]['user'], posted[0]['ticket'], posted[0]['device']),
+                         ('ann@example.com', 'v1.ann.s', 'thinclient-abcdef'))
+
+    def test_the_post(self):
+        import io
+        import urllib.error
+
+        class Answer(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        seen = []
+
+        def opener(status=200, body=b'{"message": {"ok": true}}', error=None):
+            def call(request, timeout=None):
+                seen.append((request.full_url, json.loads(request.data)))
+                if error:
+                    raise error
+                if status != 200:
+                    raise urllib.error.HTTPError(request.full_url, status, 'no', {}, io.BytesIO(b'{}'))
+                return Answer(body)
+            return call
+        item = dict(self.event(1), ticket='v1.t.s', user='ann@example.com', device='thinclient-abcdef')
+        self.assertEqual(ls.post_report(ORIGIN, item, opener=opener()), 'ok')
+        self.assertEqual(seen[0], (ORIGIN + '/api/method/erpnext_drive_integrations.thinclient_sessions.'
+                                   'localsend_api.report', item))
+        for status in (400, 403, 409):
+            self.assertEqual(ls.post_report(ORIGIN, item, opener=opener(status)), 'drop', status)
+        for status in (429, 500, 502):
+            self.assertEqual(ls.post_report(ORIGIN, item, opener=opener(status)), 'retry', status)
+        self.assertEqual(ls.post_report(ORIGIN, item, opener=opener(error=OSError('down'))), 'retry')
+        self.assertEqual(ls.post_report('', item), 'retry')
+
+    def test_the_service_attaches_the_session_current_when_it_happened(self):
+        service = load_service()
+        reporter = service.Reporter(self.journal, lambda: ORIGIN)
+        reporter.update({}, 'ann@example.com')                        # signed in; the Desk's ticket not yet through
+        reporter.record(self.event(1))
+        reporter.update({'ticket': 'v1.ann.s', 'user': 'ann@example.com', 'device': 'thinclient-abcdef'},
+                        'ann@example.com')
+        reporter.record(self.event(2))
+        reporter.update({'ticket': 'v1.ann.s', 'user': 'ann@example.com'}, 'bob@example.com')   # a stale answer
+        reporter.record(self.event(3))
+        self.assertEqual([(i['user'], i['ticket']) for i in self.journal.items],
+                         [('ann@example.com', 'v1.ann.s'), ('ann@example.com', 'v1.ann.s'), ('bob@example.com', '')])
+
+    def test_the_place_and_the_unit(self):
+        self.assertEqual(ls.reports_dir(self.tmp, '/run/thinclient'), '/run/thinclient/localsend-reports')
+        unit = (RFS / 'etc/systemd/system/thinclient-localsend.service').read_text(encoding='utf-8')
+        self.assertIn('ReadWritePaths=-/run/thinclient -/run/thinclient-vault -/run/thinclient-data', unit)
+        source = SERVICE.read_text(encoding='utf-8')
+        self.assertIn("core.record = reporter.record", source)
+        self.assertIn("client.call('work-ticket')", source)
+        for text in ('localsend_api.report', 'work-ticket', 'reports.json', 'TC_DATA'):
+            self.assertIn(text, GUIDE, text)
 
 
 if __name__ == '__main__':

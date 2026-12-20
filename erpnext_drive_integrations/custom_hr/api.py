@@ -74,10 +74,13 @@ def bootstrap():
             no_location_face_required=bool(doc.get('poor_gps_site')),
             work_from_home_today=wfh_today,
             shifts=service.site_shifts(doc)))
+    # P288: whether this person's key phone notes site entries and exits (switch, own check-in, agreement version 6).
+    from erpnext_drive_integrations.custom_hr import fence_times
     # P284: the person's sign-in username (the phone key's user name at the sign-in service), so the app tells the
     # same person from a different one; None until their next sign-in through the sign-in service.
     from erpnext_drive_integrations.portal.signin_name import signin_user
     return dict(user=user,signin_user=signin_user(user),full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+        fence_times=fence_times.applies(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
@@ -778,6 +781,38 @@ def phone_heartbeat(network=None):
     return presence.heartbeat(network)
 
 
+# P288 (owner, 17 December 2026): site fence entry and exit times to support a missed check-in claim; see
+# fence_times.py and docs/guides/fence-times.md.
+@frappe.whitelist(methods=['POST'])
+def fence_event(site=None, kind=None, at=None, clock_offset_s=None, accuracy_m=None, request_id=None, mock=None):
+    """The key phone entered (`kind` `entered`) or left (`left`) the fence of the person's own `site` at `at` (the
+    phone's ISO time; `clock_offset_s` as a late save; `accuracy_m` optional; `mock` 1 when the phone said the location
+    was made up). No position is sent. Also under the send-only token. Kept once per request ID. Answers `name` only.
+    Refusals: fence_times_off, phone_only, mock_location, not_allowed, agreement_needed, not_your_site, outside_shift,
+    fence_invalid, time_invalid, time_future, too_old_to_save, clock_invalid, request_id_needed, request_id_mismatch."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.record(site, kind, at, clock_offset_s, accuracy_m, request_id, mock)
+
+
+@frappe.whitelist(methods=['POST'])
+def fence_claim(day=None, reason=None, request_id=None):
+    """"I was at the site but missed my check-in": the person's own Attendance Request (On Duty, `day`) as a draft
+    with `reason` (5 to 1,000 letters), for their approver to decide. Answers `name`, `day` and `events` (the person's
+    own fence times of that day). Refusals: fence_times_off, not_allowed, agreement_needed, day_invalid, day_too_old, reason_needed,
+    reason_too_long, checked_in_that_day, duplicate, request_id_needed, request_id_mismatch, and Frappe HR's own."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.claim(day, reason, request_id)
+
+
+@frappe.whitelist(methods=['GET'])
+def fence_day(employee=None, day=None):
+    """A person's fence times of one `day` under review (their missed check-in claim still waits), for HR and their
+    shift request approver on record. Answers `employee`, `day`, `claim` and `events` (site, site_label, kind, at,
+    accuracy_m, received_at). Refusals: not_found, day_invalid, day_too_old, not_allowed, not_under_review."""
+    from erpnext_drive_integrations.custom_hr import fence_times
+    return fence_times.day(employee, day)
+
+
 # The send-only token (BG-1b; owner, 6 December 2026): see send_token.py and docs/guides/device-and-presence.md.
 @frappe.whitelist(methods=['POST'])
 def send_token_issue():
@@ -1084,7 +1119,8 @@ def hr_attendance_correct(name, status, modified=None, reason=None, request_id=N
 @frappe.whitelist(methods=['GET'])
 def hr_employee_contact(employee):
     """An employee's emergency contact, addresses, mobile and personal mail with `modified`, `own` and `owner_record`,
-    read as HR."""
+    read as HR; with the linked account `user_id`, `link_counts`, `linked_by`, `link_source` (stamp, history, maker,
+    changed, unstamped), `user_enabled`, `user_other_records` and `may_relink` (#391)."""
     return hr_writes.contact(employee)
 
 
@@ -1097,3 +1133,82 @@ def hr_employee_contact_save(employee, modified=None, values=None, reason=None, 
                             lambda: hr_writes.contact_save(employee, modified, values, reason),
                             employee, reference_doctype=hr_writes.EMPLOYEE,
                             content=dict(employee=employee, modified=modified, values=values, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_employee_relink(employee, modified=None, reason=None, user_id=None, request_id=None):
+    """The HR Head (an account the owner named in hr_link_trusted_users, or the Administrator) stamps a staff
+    record's link to its user again, so it counts for HR's requests (#391, link_untrusted); any status; `user_id` is
+    the account the page showed. Answers employee, user_id. Refusals: not_allowed (not a trusted account), own_record,
+    owner_record, not_found, no_user_linked, changed (another `modified` or `user_id`), reason_needed, refused, the
+    signature's."""
+    return request_log.once('hr_employee_relink', request_id,
+                            lambda: hr_writes.relink(employee, modified, reason, user_id),
+                            employee, reference_doctype=hr_writes.EMPLOYEE,
+                            content=dict(employee=employee, modified=modified, reason=reason, user_id=user_id))
+
+
+# ---------- HR's requests for other people from the key phone (Q6 on #383; custom_hr/hr_requests.py) ----------
+# Every write: HR only, never one's own or an owner's record, a signed decision, a reason, once per `request_id`.
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
+    """HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another employee, as a
+    draft the person's approver on record decides (HR when they have none). Refusals: kind_unknown, not_allowed,
+    own_record, owner_record, not_found, you_are_their_approver, no_one_else_decides (nobody but the caller could ever
+    decide it: no approver on record and no other HR person who did not shape who approves), history_off (the change
+    history of employees, users, departments or that kind of request is off, so who approves or who changed it cannot
+    be checked), no_employee (the caller's
+    user has no employee record: a day off or attendance request), link_untrusted (the caller's employee record was linked
+    by someone other than the HR Head or the admin), leave_type_needed, shift_type_needed, dates_needed,
+    dates_invalid, day_invalid, field_managed, wfh_not_approved, duplicate, payroll_done, reason_needed,
+    reason_too_long, refused (Frappe HR's own sentence), the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_make', request_id,
+                            lambda: hr_requests.make(employee, doctype, payload, reason),
+                            lambda answer: answer.get('name'), reference_doctype=doctype,
+                            content=dict(employee=employee, doctype=doctype, payload=payload, reason=reason))
+
+
+@frappe.whitelist(methods=['GET'])
+def hr_request_outcome(doctype, name):
+    """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
+    `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
+    refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it;
+    history_off when who approves cannot be checked; no_employee when the caller's user has no employee record; link_untrusted when its link was not set by the HR Head
+    or the admin).
+    Refusals: kind_unknown, not_allowed."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return hr_requests.outcome(doctype, name)
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_decide(doctype, name, decision, modified=None, reason=None, request_id=None):
+    """The person's approver on record (the leave approver for a Compensatory Leave Request, the shift request approver
+    for an Attendance Request; HR when they have none, and for a Shift Assignment; the same on the Desk's Submit and
+    Discard) approves (submits) or rejects (the draft kept, discarded, the reason a Comment) a waiting request. A caller
+    neither HR nor the approver gets not_allowed whether or not an approver exists. Refusals: kind_unknown, not_allowed,
+    not_their_approver, self_appointed_approver (the caller changed who approves the person: the approver field or the
+    department, or the department rows that supply the approvers), history_off, no_employee, link_untrusted, raised_by_you, own_record, owner_record,
+    not_pending, decision_unknown, changed, duplicate,
+    payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_decide', request_id,
+                            lambda: hr_requests.decide(doctype, name, decision, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, decision=decision, modified=modified, reason=reason))
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_request_cancel(doctype, name, modified=None, reason=None, request_id=None):
+    """HR withdraws a draft request (kept, discarded; only the one who asked for it, under any account) or the one who
+    decides it cancels a submitted one (the approver on record, HR when none; never one who shaped it; the same on the
+    Desk's Cancel; Frappe's Cancel permission decides too); answers `already` true when it was closed already.
+    Refusals: kind_unknown, not_allowed, own_record, owner_record, not_their_approver, self_appointed_approver,
+    raised_by_you, history_off, no_employee, link_untrusted,
+    changed, payroll_done, reason_needed, reason_too_long, refused, the signature's."""
+    from erpnext_drive_integrations.custom_hr import hr_requests
+    return request_log.once('hr_request_cancel', request_id,
+                            lambda: hr_requests.cancel(doctype, name, modified, reason),
+                            name, reference_doctype=doctype,
+                            content=dict(doctype=doctype, name=name, modified=modified, reason=reason))

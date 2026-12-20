@@ -5,6 +5,14 @@ import org.junit.Test
 
 /** P297 (#426) on the owner's main reports 0a9857c26983, merged with #418 fd05fb30087d (additive): every feature treats both as known. */
 class AppHomeContractTest {
+    // P315 on the owner's main a64b2fc5 reports e48a71ca195e (additive): also known everywhere, and by face registration and site times.
+    @Test fun theOneStepSheetContractIsKnownEverywhere() {
+        val c = "e48a71ca195e"
+        for (set in listOf(SignIn.KNOWN_CONTRACTS, AdminPhone.ADMIN_CONTRACTS, BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS, LeaveSend.CONTRACTS, HrWrites.CONTRACTS, HrRequests.CONTRACTS, FaceRegistration.CONTRACTS, FenceTimes.CONTRACTS)) {
+            assertTrue(c in set)
+        }
+    }
+
     @Test fun theAppHomeContractIsKnownEverywhere() {
         for (c in listOf("0a9857c26983", "fd05fb30087d")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)

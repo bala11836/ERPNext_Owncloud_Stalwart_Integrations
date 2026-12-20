@@ -52,6 +52,25 @@ class Ranges(unittest.TestCase):
                          ['example.com', 'b.example.org'])
         self.assertEqual(a.check(a.BY_KEY['chat_pinned_rooms'], '#site-a:chat.example.com'), ['#site-a:chat.example.com'])
 
+    def test_p310_each_value_held_twice_is_one_setting_with_its_default_range_and_refusal(self):
+        # P310 (proposal 9, phase 1): one default (today's value), one range, refused outside it on save, and sent to the
+        # phone in bootstrap's settings, so phone and server can no longer disagree.
+        from erpnext_drive_integrations.custom_hr import face_settings
+        self.assertEqual(a.resolve({})['tasks_soon_days'], 7)
+        self.assertEqual(a.check(a.BY_KEY['tasks_soon_days'], '30'), 30)
+        for raw in (0, 31, '7.5', True):
+            with self.subTest(raw=raw), self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY['tasks_soon_days'], raw)
+        window = face_settings.BY_KEY['face_count_window_days']
+        self.assertEqual((window.default, window.low, window.high, window.owner_only), (7, 7, 30, False))
+        self.assertEqual(face_settings.resolve({})['face_count_window_days'], 7)
+        for raw in (6, 31):
+            with self.subTest(raw=raw), self.assertRaises(face_settings.SettingError):
+                face_settings.resolve({'face_count_window_days': raw})
+        face = face_settings.resolve({'face_count_window_days': '14'})
+        out = a.phone_values(a.resolve({'tasks_soon_days': 10}), face, roles_that_exist=set())
+        self.assertEqual((out['tasks_soon_days'], out['face_count_window_days']), (10, 14))
+
     def test_a_role_that_does_not_exist_is_refused_on_save(self):
         with self.assertRaises(a.SettingError) as caught:
             a.check(a.BY_KEY['chat_announcement_posters'], 'HR User\nNobody', existing_roles={'HR User'})

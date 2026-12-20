@@ -467,7 +467,7 @@ internal fun handMarkCounter(count: (String) -> Boolean, marks: (String) -> List
     val who = Attendance.handMarkedEmployee(item.args)?.takeIf { item.method == Attendance.SAVE_CAPTURE } ?: return@saved null
     if (!count(who)) return@saved null
     val n = limit()
-    reregisterWords("This worker", n).takeIf { com.example.erp.core.FacePicks.reregistrationDue(marks(who), now(), n) }
+    reregisterWords("This worker", n).takeIf { com.example.erp.core.FacePicks.reregistrationDue(marks(who), now(), n, SettingsInUse.now.faceCountWindowDays) }
 }
 
 /**

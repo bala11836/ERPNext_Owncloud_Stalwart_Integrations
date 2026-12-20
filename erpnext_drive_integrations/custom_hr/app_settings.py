@@ -107,6 +107,10 @@ SETTINGS = (
     Setting('payslips', 'yes', 'yes_no', 'Payslips in the app', ''),
     Setting('tasks_small_step_fingerprint', 'no', 'yes_no', 'Fingerprint for a small task step', ''),
     Setting('tasks_count', list(TASK_COUNTS), 'choices', 'What the Tasks number counts', '', choices=TASK_COUNTS),
+    # P310 (proposal 9, phase 1): one number for the server's task groups and the app's, held twice before.
+    Setting('tasks_soon_days', 7, 'number', 'Days that count as "due soon" and "this week" for tasks',
+            'the server\'s task numbers and groups and the app\'s lists; also the due date the app suggests for a new '
+            'task', 1, 30),
     Setting('chat_one_to_one', 'no', 'yes_no', 'One-to-one chats', APP_ONLY),
     Setting('chat_announcement_posters', ['HR User'], 'roles', 'Roles that post announcements',
             'a role that does not exist on the site is left out'),

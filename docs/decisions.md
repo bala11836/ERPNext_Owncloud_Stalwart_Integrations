@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app settings, phase 1: each value held twice becomes one setting — P310 (owner and MD, 20 December 2026)
+
+- **Decision (owner, #225, 20 December 2026: "Agree. Phase 2 comes later, as its own item."; the MD agreed the same
+  day):** every value that the phone and the server each held their own copy of is now one admin setting on the
+  server, with today's value as its default and a range checked on save; the phone reads it from the answer it
+  already gets and keeps today's value only as its fallback.
+- **New settings:** `tasks_soon_days` (Phone App Settings, 7, 1 to 30: "due soon", "this week" and the due date the
+  app suggests for a new task); `face_count_window_days` (Field Face Settings, 7, 7 to 30: the rolling days hand
+  marks are counted over, for re-registration and the supervisor review); `number_check_late_hours` (Phone Sign Up
+  Settings, 24, 1 to 72: how long a late message from the receiver phone still counts, sent to it as `keep_s`). None
+  is owner-only.
+- **Settings that existed but the phone did not read:** the phone's own face engine now uses `match_line`,
+  `match_margin`, `reregistration_attempts`, `reregistration_days`, `reregistration_min_hours` and
+  `attempt_window_minutes`, and team marking uses `resembles_floor`, all from bootstrap's `settings`.
+- **Why:** a value held twice can disagree the day someone changes one copy (proposal 9, the MD's audit of 19
+  December 2026).
+- **Left out on purpose:** values whose server copy is site config, not an admin setting (`minimum_angles`, the
+  boundary's `point_accuracy_m`), the alert sounds per kind (a table, not one value), and every security limit (P311
+  or the MD's decision). These are phase 2.
+- **Where:** `custom_hr/app_settings.py`, `custom_hr/face_settings.py`, `phone_app/signup_rules.py`,
+  `team_tasks/rules.py`, `custom_hr/face_offline.py`, `phone_app/number_check.py`; the app's `AppSettings`, `Tasks`,
+  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables. AI-assisted by Claude Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from

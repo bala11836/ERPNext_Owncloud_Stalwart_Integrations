@@ -41,10 +41,11 @@ import kotlin.math.sqrt
 const val POINTS = 468 // MediaPipe's face points without the iris
 // AuraFace decides. 0.30 -> 0.40 on 29 Nov (synthetic strangers reached 0.32 against masked faces); 0.40 -> 0.45 on
 // 30 Nov (ravi reached 0.44 against asha's face; no two different people reached 0.45).
-const val MATCH_AURA = 0.45
+// P310: the server's `match_line` (Field Face Settings, owner only), 0.45 until the server's settings arrive.
+val MATCH_AURA: Double get() = com.example.erp.app.SettingsInUse.now.matchLine
 // As the server (custom_hr/face.py `margin`): a match also needs this gap over the next person or stranger, so two
 // look-alikes are never decided by the phone. Without it: "Not sure", and a person decides (30 Nov).
-const val MARGIN = 0.05
+val MARGIN: Double get() = com.example.erp.app.SettingsInUse.now.matchMargin // P310: the server's `match_margin`
 // The photos of one registration must all be one person: two straight-on photos of one face score well above this.
 const val SAME_SESSION = 0.6
 // A re-registration must still look like the person (30 Nov): different people scored at most 0.44 and mostly under

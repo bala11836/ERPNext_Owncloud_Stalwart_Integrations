@@ -174,6 +174,14 @@ class Attempts(unittest.TestCase):
         self.assertFalse(s['reregistration_open'])
         self.assertEqual(s['attempts_needed'], 4)
 
+    def test_the_hand_marks_window_is_the_setting_p310(self):
+        # Three hand marks 10, 9 and 1 days ago: outside the default 7 days two do not count; with 14 all three do.
+        marks = [at(m * 24 * 60) for m in (10, 9, 1)]
+        self.assertFalse(face_offline.standing(NOW, [], [], [], rules(), hand_marks=marks)['reregistration_open'])
+        self.assertTrue(face_offline.standing(NOW, [], [], [], rules(face_count_window_days=14),
+                                              hand_marks=marks)['reregistration_open'])
+        self.assertEqual(face_offline.phone_limits(rules(face_count_window_days=14))['face_count_window_days'], 14)
+
 
 class Picks(unittest.TestCase):
     def test_the_sops_table(self):

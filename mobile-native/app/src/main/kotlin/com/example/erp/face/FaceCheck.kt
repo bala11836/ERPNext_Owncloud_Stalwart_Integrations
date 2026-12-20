@@ -256,7 +256,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             // Without signal the worker's face is the one held on this phone (X3); the trial's store otherwise.
             live = true, recognised = recognised, picked = target, own = check.own,
             score = run?.phone?.takeIf { run.server == null && !check.own }?.score(template, target) ?: person?.let { Rules.score(template, it) },
-            picks = person?.let { FacePicks.picksSince(times, it.made, System.currentTimeMillis()) } ?: 0, limit = settings.picksBeforeBlock, floor = REREG_FLOOR,
+            picks = person?.let { FacePicks.picksSince(times, it.made, System.currentTimeMillis()) } ?: 0, limit = settings.picksBeforeBlock, floor = settings.resemblesFloor, // P310: the server's resembles_floor
             failedChecks = failedChecks, after = settings.failedChecksMarkByHand,
         )
     }

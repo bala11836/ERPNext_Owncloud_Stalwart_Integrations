@@ -36,7 +36,7 @@ ACTIONS = {
     'move_due': (PENDING, None),
 }
 NEEDS_REASON = ('wait', 'reopen', 'cancel', 'move_due')
-SOON_DAYS = 7
+SOON_DAYS = 7  # the default; the admin setting `tasks_soon_days` (Phone App Settings, 1 to 30) decides (P310)
 
 
 class RuleError(Exception):
@@ -201,9 +201,9 @@ def days_late(task, today):
     return (today - due).days
 
 
-def due_soon(task, today):
+def due_soon(task, today, soon_days=SOON_DAYS):
     due = task.get('due_date')
-    return task.get('state') in PENDING and bool(due) and today <= due < today + datetime.timedelta(days=SOON_DAYS)
+    return task.get('state') in PENDING and bool(due) and today <= due < today + datetime.timedelta(days=soon_days)
 
 
 def waits_for_check(task):
@@ -212,16 +212,16 @@ def waits_for_check(task):
 
 # --- the numbers ---------------------------------------------------------------------------------------------------
 
-def _count(tasks, today):
+def _count(tasks, today, soon_days=SOON_DAYS):
     pending = [t for t in tasks if t.get('state') in PENDING]
-    return {'open': len(pending), 'due_soon': sum(1 for t in pending if due_soon(t, today)),
+    return {'open': len(pending), 'due_soon': sum(1 for t in pending if due_soon(t, today, soon_days)),
             'overdue': sum(1 for t in pending if days_late(t, today))}
 
 
-def my_tasks(who, tasks, today):
+def my_tasks(who, tasks, today, soon_days=SOON_DAYS):
     """The person's own list in the groups both screens show. `tasks` may hold anything: only theirs are used."""
     mine = [t for t in tasks if who['user'] and t.get('responsible') == who['user']]
-    week_end = today + datetime.timedelta(days=SOON_DAYS)
+    week_end = today + datetime.timedelta(days=soon_days)
     groups = {'overdue': [], 'today': [], 'this_week': [], 'later': [], 'to_confirm': []}
     for t in mine:
         if t.get('state') not in PENDING:
@@ -240,7 +240,7 @@ def my_tasks(who, tasks, today):
     far = datetime.date.max
     for key in groups:
         groups[key].sort(key=lambda t: (t.get('due_date') or far, t.get('name') or ''))
-    return {'groups': groups, 'counts': dict(_count(mine, today), to_confirm=len(groups['to_confirm']))}
+    return {'groups': groups, 'counts': dict(_count(mine, today, soon_days), to_confirm=len(groups['to_confirm']))}
 
 
 def given_by_me(who, tasks):
@@ -248,7 +248,7 @@ def given_by_me(who, tasks):
             and t.get('responsible') != who['user'] and (t.get('state') in PENDING or waits_for_check(t))]
 
 
-def board(who, tasks, today, project=None, department=None, user=None):
+def board(who, tasks, today, project=None, department=None, user=None, soon_days=SOON_DAYS):
     """The team board for this person: only what their level opens, cut by the chosen filters.
 
     Returns the four numbers, the grid (projects by departments; for one department, projects by people), the bars
@@ -286,11 +286,11 @@ def board(who, tasks, today, project=None, department=None, user=None):
         p = people.setdefault(t.get('responsible') or '', {'user': t.get('responsible') or '', 'open': 0,
                                                            'due_soon': 0, 'overdue': 0})
         p['open'] += 1
-        p['due_soon'] += 1 if due_soon(t, today) else 0
+        p['due_soon'] += 1 if due_soon(t, today, soon_days) else 0
         p['overdue'] += 1 if days_late(t, today) else 0
     by_person = sorted(people.values(), key=lambda p: (p['user'] != '', -p['overdue'], -p['open'], p['user']))
 
-    numbers = _count(seen, today)
+    numbers = _count(seen, today, soon_days)
     numbers.update(unassigned=len(unassigned), to_confirm=len(to_confirm),
                    needs_me=len(unassigned) + len(to_confirm))
     return {'level': who['level'], 'numbers': numbers,

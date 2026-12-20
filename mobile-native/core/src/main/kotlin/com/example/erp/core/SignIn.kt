@@ -395,6 +395,8 @@ object SignIn {
         "0a9857c26983",
         // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
         "fd05fb30087d",
+        // 20 Dec 2026 (additive): 45c1662f4a50, P310: the task calls read the setting tasks_soon_days; nothing else changes.
+        "45c1662f4a50",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

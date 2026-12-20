@@ -330,7 +330,7 @@ fun TeamScreen(
         }
         send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what, doc = key, captureId = draft.id("capture|$key")), onward) {
             // K15 counts saved hand marks only (counted in send(), T31).
-            val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
+            val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration, settings.faceCountWindowDays)
             noteKind = StatusKind.OK
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
                 (if (reregister) " " + reregisterWords(target.employeeName, settings.handMarksBeforeReregistration) else "")

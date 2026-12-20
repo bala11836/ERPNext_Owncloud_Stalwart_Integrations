@@ -78,6 +78,9 @@ object ReceiverInbox : HeardQueue {
     /** The word an SMS of ours begins with (the last check-in's). Replaced in tests. */
     internal var word: (Context) -> String = { ServerReceiver.of(it).word }
 
+    /** How long a message may wait (the last check-in's `keep_s`, P310). Replaced in tests. */
+    internal var keepMs: (Context) -> Long = { ServerReceiver.of(it).keepMs }
+
     /** Sends what waits, off the caller's thread. Replaced in tests. */
     internal var send: (Context) -> Unit = { context -> worker.execute { ServerReceiver.of(context).handOver() } }
 
@@ -108,7 +111,7 @@ object ReceiverInbox : HeardQueue {
         val one = NumberReceiver.heard(sender, parts, word(a), at, UUID.randomUUID().toString()) ?: return
         synchronized(this) {
             load(a)
-            items = NumberReceiver.keep(items, one, at)
+            items = NumberReceiver.keep(items, one, at, keepMs(a))
             keep(a)
         }
         if (canSend(a)) send(a)
@@ -116,7 +119,7 @@ object ReceiverInbox : HeardQueue {
 
     override fun all(): List<Heard> = synchronized(this) {
         app?.let(::load)
-        items = NumberReceiver.keep(items, null, app?.let(now) ?: System.currentTimeMillis())
+        items = NumberReceiver.keep(items, null, app?.let(now) ?: System.currentTimeMillis(), app?.let(keepMs) ?: NumberReceiver.KEEP_MS)
         count = items.size
         items
     }
@@ -140,7 +143,7 @@ object ReceiverInbox : HeardQueue {
         if (loaded || !Session.isOpen) return
         val sealed = Safe(context, FILE).get(NAME)
         val kept = sealed?.let(::decode).orEmpty()
-        if (kept.isNotEmpty()) items = NumberReceiver.keep(kept.filter { k -> items.none { it.requestId == k.requestId } } + items, null, now(context))
+        if (kept.isNotEmpty()) items = NumberReceiver.keep(kept.filter { k -> items.none { it.requestId == k.requestId } } + items, null, now(context), keepMs(context))
         loaded = true
     }
 

@@ -1,5 +1,6 @@
 package com.example.erp.face
 
+import com.example.erp.app.SettingsInUse
 import java.util.Locale
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -39,16 +40,17 @@ class Failure(val label: String, val aura: FloatArray, val at: Long)
 const val WRONG_FACE = "Wrong face found"
 val DELETE_REASONS = listOf("Employment ended", WRONG_FACE)
 
-const val FAILS_NEEDED = 3 // failed checks that open re-registration (MD, 30 Nov)
-const val FAIL_DAYS = 7L // within this many days (MD, 30 Nov)
+// P310: the server's re-registration settings (Field Face Settings); until they arrive, the MD's numbers of 30 Nov.
+val FAILS_NEEDED: Int get() = SettingsInUse.now.reregistrationAttempts // failed checks that open re-registration (3)
+val FAIL_DAYS: Long get() = SettingsInUse.now.reregistrationDays.toLong() // within this many days (7)
 // From the first to the last failed check at least this long (MD, 30 Nov): a check again after about an hour, so
 // three failures cannot be gathered in two minutes (a mask, then "Again" twice).
-const val FAIL_SPREAD_MS = 60 * 60_000L
+val FAIL_SPREAD_MS: Long get() = SettingsInUse.now.reregistrationMinHours * 3_600_000L // `reregistration_min_hours` (1)
 // Failed tries closer than this to the one before are one attendance attempt (MD, 30 Nov: "Again" pressed three times
 // is one attempt). 10 minutes: the MD, 30 Nov.
-const val ATTEMPT_GAP_MS = 10 * 60_000L
+val ATTEMPT_GAP_MS: Long get() = SettingsInUse.now.attemptWindowMinutes * 60_000L // `attempt_window_minutes` (10)
 // The new face against the faces that failed: the same person on other days (the match line; MD, 30 Nov).
-const val FAIL_MATCH = MATCH_AURA
+val FAIL_MATCH: Double get() = MATCH_AURA
 
 /** Waiting for the PM. [ownScore]: a re-registration, the new face against the person's current (or deleted) one.
  *  [lookAlike]: a new name whose face is close to another person (from the floor to the match line). */

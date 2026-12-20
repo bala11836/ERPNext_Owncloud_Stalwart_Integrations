@@ -348,6 +348,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `payslips` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
 | `tasks_small_step_fingerprint` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `tasks_count` | list of texts | each one of `"overdue"`, `"today"`, `"to_confirm"`; never empty | `["overdue", "today", "to_confirm"]` |
+| `tasks_soon_days` | whole number | 1 to 30 (P310: "due soon" and "this week" are today and the next days up to this many, on the server and in the app; also the due date the app suggests for a new task) | `7` |
 | `late_signature_kinds` | list of texts | each one of `"correction"`, `"check_out"`, `"tasks"`; never empty (P217, S10: the saves the app may send on their late signature alone; one left out waits for the open app) | `["correction", "check_out", "tasks"]` |
 | `decision_signature_seconds` | whole number | 30 to 600 | `120` |
 | `decision_resend_hours` | whole number | 1 to 72 (P217, S10: how long after the fingerprint the app may still send a signed decision again by itself, after a lost answer or no signal; the app reads it from here and never assumes 24) | `24` |
@@ -389,6 +390,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `picks_before_block` | whole number | 1 to 20 | `5` |
 | `failed_checks_mark_by_hand` | whole number | 1 to 5 | `5` |
 | `hand_marks_before_reregistration` | whole number | 3 to 5 | `3` |
+| `face_count_window_days` | whole number | 7 to 30 (P310: the rolling days hand marks are counted over, for re-registration and the supervisor review) | `7` |
 | `hand_mark_review_percent` | whole number | 5 to 15 | `10` |
 | `days_without_sync_stop` | whole number | 1 to 3 | `2` |
 | `days_without_contact_wipe` | whole number | 1 to 30 | `7` |
@@ -1836,8 +1838,9 @@ worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone;
 - `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
   `reregistration_days`, `reregistration_min_hours`, `attempt_window_minutes`, `picks_before_block`,
   `failed_checks_mark_by_hand` (failed checks **in a row of a capture session** since P155),
-  `hand_marks_before_reregistration` (P155; in a rolling 7 days),
-  `days_without_sync_stop`, `days_without_contact_wipe`, `capture_per_hour`, `identify_per_hour`.
+  `hand_marks_before_reregistration` (P155; within `face_count_window_days`),
+  `days_without_sync_stop`, `days_without_contact_wipe`, `capture_per_hour`, `identify_per_hour`, and since P310
+  `face_count_window_days` (the rolling days hand marks are counted over; 7 by default).
   `failed_checks_minutes` is gone (P155: no minutes window).
 
 `device_id` in every call is the app's own install identifier (16 to 80 of `A-Z a-z 0-9 _ -`), the same for the
@@ -2666,6 +2669,7 @@ answers:
 | `silent_after_s` | after this much silence the admin is told that this receiver is not checking in |
 | `word` | the fixed word (`VERIFY`): **hand over only SMS that begin with it, one space and an 8-character code, at most 500 characters, in any case, and drop every other on the phone** (RV-S2, 10 December 2026; the server reads nothing else, and looks up only that code) |
 | `state` | `testing`: the admin has not sent this number its test message yet, no check is sent to it; `confirmed`: in use |
+| `keep_s` | P310: keep a message that waits (no answer yet) at most this long, then drop it: the server stops matching it then too (`number_check_late_hours`, 24 hours by default, 1 to 72; an older server leaves it out, and the app keeps 24 hours) |
 
 `number_check_receive` takes `sender` (as the phone shows it), `text` (the whole SMS, unchanged) and `received_at`
 (when the SMS arrived on the phone; optional, please send it, as `2026-12-05T06:10:00Z`: UTC, whole seconds, RV-S5;

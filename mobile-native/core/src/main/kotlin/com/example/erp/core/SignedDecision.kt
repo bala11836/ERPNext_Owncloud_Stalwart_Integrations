@@ -38,6 +38,12 @@ package com.example.erp.core
  * |      | same while it runs)                          | once, never sent again: [USED_LOST] ([USED_LOST_CODE])             |
  * | SD13 | a decision page opened again while the       | [holds]: [KEPT] and no button (every decision screen, as the       |
  * |      | outbox still keeps its signed decision       | approval page)                                                     |
+ * | SD14 | P311: how long a decision is kept            | its kind's hours from the start answer ([DecisionWindows]); a call |
+ * |      |                                              | or document type of no kind, or no table: the fewest hours         |
+ * | SD15 | P311: a kind with 0 hours meets no signal, a | never kept: told [NOT_KEPT] ([onlyWithSignal]); `signature_expired`|
+ * |      | lost answer or a busy server; or is refused  | told [SIGNAL_ONLY]: the app's own codes, never the server's words  |
+ * |      | `signature_expired`                          |                                                                    |
+ * | SD16 | P311: before the fingerprint                 | the page says [NEEDS_SIGNAL] or [keptFor] ([beforeDeciding])       |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -73,11 +79,12 @@ object SignedDecision {
 
     fun resends(method: String): Boolean = method in METHODS && method !in NOT_RESENT
 
-    /** SD7: how long a kept decision is sent again: the start answer's `decision_resend_hours` (B72, default 24). */
+    /** SD7: the hours of a call of no kind by default (`decision_resend_hours`); SD14 decides by kind. */
     const val RESEND_HOURS = 24
     const val RESEND_MS = RESEND_HOURS * 3_600_000L
 
-    fun resendMs(settings: AppSettings): Long = settings.decisionResendHours * 3_600_000L
+    /** SD14 (P311): how long a kept decision [method] with [args] is sent again: its kind's hours in [windows]. */
+    fun resendMs(windows: DecisionWindows, method: String, args: Map<String, String?>): Long = windows.hours(method, args) * 3_600_000L
 
     /** SD3: the exact body: the arguments' JSON with sorted keys (core [Attendance.json]). */
     fun body(args: Map<String, String?>): String = Attendance.json(args.toSortedMap())
@@ -168,7 +175,34 @@ object SignedDecision {
         in STALE_CODES -> STALE
         USED -> "This approval is still being carried out. Wait a moment; the list is read again."
         USED_LOST_CODE -> USED_LOST
+        NOT_KEPT_CODE -> NOT_KEPT
+        SIGNAL_ONLY_CODE -> SIGNAL_ONLY
         else -> null
+    }
+
+    /** SD16 (P311): before the fingerprint, how a decision of a kind with [hours] behaves without signal. */
+    const val NEEDS_SIGNAL = "Needs signal: this is sent only while the phone has signal."
+
+    fun keptFor(hours: Int): String =
+        "Without signal, your decision is kept on the phone and sent by itself for up to $hours ${if (hours == 1) "hour" else "hours"}."
+
+    fun beforeDeciding(hours: Int): String = if (hours <= 0) NEEDS_SIGNAL else keptFor(hours)
+
+    /** SD15 (P311): the phone's own codes for a kind with 0 hours (never a server code). */
+    const val NOT_KEPT_CODE = "phone_not_kept"
+    const val NOT_KEPT = "No signal, so this was not saved on the phone. When you have signal, open the list again: if it is still there, decide again."
+    const val SIGNAL_ONLY_CODE = "phone_signal_only"
+    const val SIGNAL_ONLY = "This needs signal. Nothing was decided. Do it again where there is signal."
+
+    /**
+     * SD15 (P311): [reply] of a decision whose kind has [hours]. With 0: an answer the outbox would keep is [NOT_KEPT]
+     * (it may have been carried out, so the list is read again), `signature_expired` is [SIGNAL_ONLY]; else unchanged.
+     */
+    fun onlyWithSignal(reply: Reply, hours: Int): Reply = when {
+        hours > 0 -> reply
+        keeps(reply) -> Reply.Answer(NOT_SIGNED_STATUS, NOT_KEPT, mapOf("code" to NOT_KEPT_CODE))
+        reply is Reply.Answer && reply.fields["code"] == EXPIRED_CODE -> Reply.Answer(reply.status, SIGNAL_ONLY, mapOf("code" to SIGNAL_ONLY_CODE))
+        else -> reply
     }
 
     /** SD4: the phone's own answer when its key did not sign; nothing was sent (never a server code). */

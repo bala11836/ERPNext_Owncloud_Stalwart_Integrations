@@ -837,6 +837,16 @@ class OneCode(unittest.TestCase):
         for code in tcenrol.REFUSALS:
             self.assertIn(f'`{code}`', guide, code)
 
+    def test_no_sample_address_on_the_page(self):
+        # 20 December 2026 (texts decided for the owner): the first-start page's errors show no sample address
+        for code, text in tcenrol.REFUSALS.items():
+            self.assertNotIn('example', text, code)
+        self.assertEqual(tcenrol.REFUSALS['server'], 'The server address is not a plain address.')
+        self.assertTrue(tcenrol.REFUSALS['not-settings-server'].endswith(
+            "(often the private-network server), or hold the sheet's QR code in front of the camera."))
+        self.assertTrue(tcenrol.REFUSALS['other-login-server'].endswith(
+            "Type the address of your organization's private-network server."))
+
 
 class FirstStart(unittest.TestCase):
     """thinclient-enrol's first start with one code: the vault is a folder, the network, the vault's own step and

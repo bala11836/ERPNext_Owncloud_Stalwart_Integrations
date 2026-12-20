@@ -1470,7 +1470,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 |:--|:--|:--|
 | `code-format` | The enrolment code has 24 letters and digits. | Type the whole code (dashes and spaces may be left out). |
 | `code-typo` | The enrolment code has a typing mistake. | Check each character against the sheet. Nothing was fetched. |
-| `server` | The server address is not a plain address. | Type only the address, such as `vpn.example.com`. |
+| `server` | The server address is not a plain address. | Type only the address (a host name, no `https://` and no path). |
 | `unreachable` | The server could not be reached. | The PC has a network (P248 checks that first): check the address, and that the company's server is up and reachable from this network. |
 | `not-found` | This server has no enrolment for thin clients. | The address is wrong, or the company has not published `enrol.json` (SOP, step 1). |
 | `not-settings-server` | This address is not the company's settings server. | Type the settings server's address from the sheet (often the private-network server), not the ERP's, or scan the QR code. |
@@ -3426,5 +3426,15 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   sway 1.10.1 in Debian 13). The person can still turn it off with the Num Lock key; a new session starts with it on.
 - **Code:** `rootfs/usr/share/thinclient/sway/config` (`input type:keyboard xkb_numlock enabled`); test
   `tests/test_thinclient_sway.py` (`Config.test_locked_down`).
+
+#### 18.12.2 The first-start page's error texts have no sample address
+
+- **Logic** (texts decided by the coordinating agent for the owner, 20 December 2026; the owner can still object):
+  the page shows no sample address (`vpn.example.com`) in its errors. "The server address is not a plain address.";
+  "... from your administrator's sheet (often the private-network server), or hold the sheet's QR code in front of
+  the camera."; "... Type the address of your organization's private-network server." The rest of each text is
+  unchanged.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`: `server`, `not-settings-server`,
+  `other-login-server`); test `tests/test_thinclient_enrol.py` (`test_no_sample_address_on_the_page`).
 
 Written with AI assistance (Claude Code).

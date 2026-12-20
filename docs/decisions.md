@@ -12332,3 +12332,12 @@ check themselves in keep their existing workflows.
   1.10.1-2 in Debian 13 documents the option in sway-input(5).
 - **Where:** `rootfs/usr/share/thinclient/sway/config`; guide `docs/guides/thin-clients.md` section 18.12.1; test
   `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+### Thin clients: the first-start page's errors without a sample address (20 December 2026)
+
+- **Decided** (texts decided by the coordinating agent for the owner, for this build; the owner can still object):
+  `server` "The server address is not a plain address."; `not-settings-server` drops ", such as vpn.example.com" from
+  its bracket; `other-login-server` ends "Type the address of your organization's private-network server." (no sample,
+  "company's" becomes "organization's"). Follows 18.11's finding 3 (the field's sample address removed).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide section 18.12.2; test
+  `tests/test_thinclient_enrol.py`. AI-assisted by Claude Code.

@@ -76,15 +76,23 @@ function find(text,round){if(!token()){reply('found',{round,ok:false,reason:'sig
 /* P53: the Desk holds a search until the app says it is ready, and asks again once it is signed in. */
 let told='';const ready=()=>{const signedIn=!!token();if(String(signedIn)===told)return;told=String(signedIn);reply('ready',{signedIn});};ready();const readyTimer=setInterval(()=>{ready();if(told==='true')clearInterval(readyTimer);},1000);setTimeout(()=>clearInterval(readyTimer),120000);
 /* P190: a file the Desk hands over (a download on a thin client) goes into the person's own Personal space, folder
-   Downloads, with their own sign-in held by this page. A name already there is never overwritten. */
-async function saveDownload(d){const id=String(d.id||'').slice(0,64);const done=(ok,extra)=>reply('download-saved',Object.assign({id,ok},extra));
+   Downloads, with their own sign-in held by this page. A name already there is never overwritten. P308: a file received
+   through LocalSend goes the same way into Downloads (owner, 20 December 2026: "we already have 'Downloads' lets use it
+   rather than creating another folder"; asked as 'ls-save', answered 'ls-saved'), and its answer
+   waits for Drive's virus scan (owner, 20 December 2026, "go, both into this build"): every upload is held "processing"
+   until oCIS's antivirus step has run (P273); meanwhile Drive answers 425 Too Early for it, an infected file is deleted
+   (404), a clean one is served (200). Asked every two seconds for 30 seconds; then 'pending'. */
+async function scanned(url,auth){for(let i=0;i<15;i++){await new Promise(r=>setTimeout(r,2000));let st=0;try{st=(await fetch(url,{method:'HEAD',headers:auth})).status;}catch(_){}
+ if(st===200)return'clean';if(st===404)return'infected';}return'pending';}
+async function saveDownload(d,answer='download-saved',scan=false){const id=String(d.id||'').slice(0,64);const done=(ok,extra)=>reply(answer,Object.assign({id,ok},extra));
 let name=String(d.name||'').replace(/[\/ -]/g,'_').replace(/^\.+/,'').slice(0,180);if(!name||!(d.buffer instanceof ArrayBuffer))return done(false,{reason:'bad-request'});
 try{const t=token();if(!t)return done(false,{reason:'signed-out'});const auth={...ASKED,Authorization:'Bearer '+t};
 const me=await fetch('/graph/v1.0/me/drive',{headers:auth});if(!me.ok)return done(false,{reason:'no-space'});const space=(await me.json())?.id;if(!space)return done(false,{reason:'no-space'});
 const base='/dav/spaces/'+encodeURIComponent(space)+'/Downloads';const made=await fetch(base,{method:'MKCOL',headers:auth});if(![201,405].includes(made.status))return done(false,{reason:'no-folder'});
 const dot=name.lastIndexOf('.'),stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
 for(let n=1;n<=20;n++){const tryName=n===1?name:stem+' ('+n+')'+ext,url=base+'/'+encodeURIComponent(tryName);/* oCIS ignores If-None-Match, so a taken name is looked for first */
-if((await fetch(url,{method:'HEAD',headers:auth})).status===200)continue;const r=await fetch(url,{method:'PUT',headers:auth,body:d.buffer});
+const seen=(await fetch(url,{method:'HEAD',headers:auth})).status;if(seen===200||(scan&&seen===425))continue;const r=await fetch(url,{method:'PUT',headers:auth,body:d.buffer});
+if(r.ok&&scan){const v=await scanned(url,auth);return v==='infected'?done(false,{reason:'infected',name:tryName}):done(true,{name:tryName,scan:v});}
 if(r.ok)return done(true,{name:tryName});return done(false,{reason:'upload-'+r.status});}
 return done(false,{reason:'names-taken'});}catch(_){return done(false,{reason:'error'});}}
 /* P219: "Add a file from Drive" for the web browser of a thin client. The Desk asks this page for the person's
@@ -113,7 +121,7 @@ const max=Math.min(Number(d.max)||0,104857600),parts=webPath(d.path||'');if(!(ma
 try{const t=token();if(!t)return done(false,{reason:'signed-out'});const r=await fetch(webDav(String(d.space),parts),{headers:{...ASKED,Authorization:'Bearer '+t}});if(r.status===404)return done(false,{reason:'not-found'});if(!r.ok)return done(false,{reason:'read-'+r.status});
 if(Number(r.headers.get('Content-Length')||0)>max)return done(false,{reason:'too-large'});const buffer=await r.arrayBuffer();if(buffer.byteLength>max)return done(false,{reason:'too-large'});
 return done(true,{name:parts[parts.length-1],size:buffer.byteLength,buffer},[buffer]);}catch(_){return done(false,{reason:'error'});}}
-addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='save-download')void saveDownload(d);else if(d.type==='web-files')void webFiles(d);else if(d.type==='web-file')void webFile(d);else if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')void notifications();else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);mode(d.theme);}});
+addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='save-download')void saveDownload(d);else if(d.type==='ls-save')void saveDownload(d,'ls-saved',true);else if(d.type==='web-files')void webFiles(d);else if(d.type==='web-file')void webFile(d);else if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')void notifications();else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);mode(d.theme);}});
 /* The Desk's mode (light, dark, automatic). Drive reads its theme when it starts, so the page is loaded again,
    once per change and never while a file is open in an editor. */
 function mode(theme){if(!['light','dark','auto'].includes(theme))return;try{if(sessionStorage.getItem('cloud-desk-mode')===theme)return;if(document.body.classList.contains('uf-editor')){window.__cloudEditorMode?.(theme==='dark'||(theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches));return;}sessionStorage.setItem('cloud-desk-mode',theme);const key='oc_currentThemeName',want=theme==='auto'?null:(theme==='dark'?'Dark Theme':'Light Theme'),have=localStorage.getItem(key);if(have===want)return;if(want===null)localStorage.removeItem(key);else localStorage.setItem(key,want);location.reload();}catch(_){}}
@@ -415,4 +423,64 @@ const place=()=>{const pane=document.getElementById('web-nav-sidebar'),nav=pane?
   b.addEventListener('click',()=>{window.open(location.origin+'/f/'+encodeURIComponent(f.id),'_blank');cancelIn(document)?.click();});li.append(b);ul.append(li);}
  box.append(ul);nav.after(box);};
 let busy=false;new MutationObserver(()=>{if(!busy){busy=true;requestAnimationFrame(()=>{busy=false;place();});}}).observe(document.documentElement,{childList:true,subtree:true});place();
+})();
+/* P308 (owner, 20 December 2026: "you're building context menu for sending a file. give a small lookup there for the
+   sender to find recipient with name ... get this in the current build"): LocalSend on a thin client, Drive's half.
+   Only after the Desk says LocalSend is on ({source:'cloud-desk',type:'localsend',on:true,types}; the Desk says it only
+   on a thin client whose LocalSend service answers and may send) does Drive's right-click menu (and a row's own menu)
+   on a file get "Send to…": any file the person can open in Drive, in any space and folder (owner, 20 December 2026: no
+   send-folder limit), of a kind the thin client's setting allows (localsend.allowed_types: documents and images by
+   default; the Desk passes the name endings, or "*" for any). A press closes the menu and tells the Desk ({source:'cloud-session',type:'ls-send',
+   file:{id,name,size}}); the Desk shows the lookup and then asks this page for the file's bytes ('ls-file', answered
+   'ls-file' with the bytes moved, never copied). Every Drive call carries the person's own sign-in. Saving a file
+   received is P190's saveDownload ('ls-save', folder Downloads). */
+(()=>{'use strict';if(window.self===window.top||window.__ufLocalSend)return;window.__ufLocalSend=true;
+if(new URLSearchParams(location.search).get('embed')==='true')return;
+const DESK='https://erp.example.com',ASKED={'X-Requested-With':'XMLHttpRequest'},OC='http://owncloud.org/ns',CAP=104857600,ITEM='uf-ls-send';
+const token=()=>{try{for(const s of[localStorage,sessionStorage]){const k=Object.keys(s).find(x=>x.startsWith('oc_oAuth.user:'));if(k){const u=JSON.parse(s.getItem(k)||'null');return u?.access_token&&!(u.expires_at&&u.expires_at*1000<Date.now()+5000)?u.access_token:'';}}}catch(_){}return '';};
+/* P308-DRIVE-PURE-BEGIN */
+/* The allowed kinds: "*" (any), ".pdf" or "pdf" (the name's ending, any case) or a content type ("image/png", "image/*").
+   The thin client decides a file's kind by its name's ending, so the name decides here too. */
+function lsTypeOk(name,type,types){const ext=(/\.([A-Za-z0-9]{1,10})$/.exec(String(name||''))||[])[1]?.toLowerCase()||'',ct=String(type||'').toLowerCase().split(';')[0].trim();
+ return(Array.isArray(types)?types:[]).some(t=>{t=String(t||'').toLowerCase().trim();if(!t)return false;if(t==='*')return true;if(t.includes('/'))return t.endsWith('/*')?ct.startsWith(t.slice(0,-1)):ct===t;return ext!==''&&ext===t.replace(/^\./,'');});}
+/* P308-DRIVE-PURE-END */
+let on=false,types=[],target=null;const known=new Map();
+const auth=()=>{const t=token();return t?{...ASKED,Authorization:'Bearer '+t}:null;};
+const props=xml=>new DOMParser().parseFromString(xml,'application/xml');
+/* What the menu's file is: null unless it may be sent. Its space is the first part of its id (<space>!<item>); its path
+   in that space comes from Drive's own lookup by id (meta-path-for-user). Asked once per file for 30 seconds. */
+function look(id){if(known.has(id))return known.get(id);const job=(async()=>{const h=auth();if(!on||!h)return null;const sp=id.includes('!')?id.slice(0,id.indexOf('!')):'';if(!sp)return null;
+ const m=await fetch('/remote.php/dav/meta/'+encodeURIComponent(id),{method:'PROPFIND',headers:{...h,Depth:'0','Content-Type':'application/xml'},body:'<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="'+OC+'"><d:prop><oc:meta-path-for-user/></d:prop></d:propfind>'});
+ if(!m.ok)return null;const path=props(await m.text()).getElementsByTagNameNS(OC,'meta-path-for-user')[0]?.textContent||'';
+ const parts=path.split('/').filter(Boolean);if(!parts.length||parts.some(p=>p==='.'||p==='..'))return null;const url='/dav/spaces/'+encodeURIComponent(sp)+'/'+parts.map(encodeURIComponent).join('/');
+ const r=await fetch(url,{method:'PROPFIND',headers:{...h,Depth:'0','Content-Type':'application/xml'},body:'<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="'+OC+'"><d:prop><d:resourcetype/><d:getcontentlength/><d:getcontenttype/></d:prop></d:propfind>'});
+ if(!r.ok)return null;const x=props(await r.text());if(x.getElementsByTagNameNS('DAV:','collection').length)return null;
+ const name=parts[parts.length-1],type=x.getElementsByTagNameNS('DAV:','getcontenttype')[0]?.textContent||'';if(!lsTypeOk(name,type,types))return null;
+ return{id,name,size:Number(x.getElementsByTagNameNS('DAV:','getcontentlength')[0]?.textContent||0)||0,url};})().catch(()=>null);
+ known.set(id,job);setTimeout(()=>{if(known.get(id)===job)known.delete(id);},30000);return job;}
+/* The file a menu is for: the row (list or tiles) right-clicked, or whose own menu button was pressed. */
+const pickRow=e=>{const row=e.target?.closest?.('[data-item-id]');target=row?{id:String(row.getAttribute('data-item-id')||'')}:null;if(target&&target.id)void look(target.id);};
+document.addEventListener('contextmenu',pickRow,true);document.addEventListener('click',e=>{if(e.target?.closest?.('[data-item-id]'))pickRow(e);},true);
+const close=menu=>{const i=menu.closest('[data-tippy-root]')?._tippy;if(i)i.hide();else menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));};
+/* "Send to…" in Drive's open menu, copied from the look of the menu's first item; a menu kept from an earlier file loses
+   that file's item first. */
+async function paint(){if(!on||!target)return;const was=target;for(const old of document.querySelectorAll('#oc-files-context-menu .'+ITEM))if(old.dataset.file!==was.id)old.remove();
+ const menus=[...document.querySelectorAll('#oc-files-context-menu')].filter(m=>!m.querySelector('.'+ITEM));if(!menus.length)return;
+ const f=await look(was.id);if(!f||was!==target)return;
+ for(const menu of menus){if(menu.querySelector('.'+ITEM))continue;const list=menu.querySelector('ul');if(!list)continue;const model=list.querySelector('li'),btn=model?.querySelector('button');
+  const li=document.createElement('li'),b=document.createElement('button');li.className=((model?.className||'')+' '+ITEM).trim();li.dataset.file=f.id;b.type='button';b.className=btn?.className||'';b.setAttribute('role','menuitem');
+  const label=document.createElement('span');label.className='oc-files-context-action-label';label.textContent='Send to…';b.append(label);
+  b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();close(menu);window.parent.postMessage({source:'cloud-session',type:'ls-send',file:{id:f.id,name:f.name,size:f.size}},DESK);});
+  li.append(b);list.append(li);}}
+new MutationObserver(()=>{if(on&&target)void paint();}).observe(document.documentElement,{childList:true,subtree:true});
+/* The Desk asks for the file's bytes, at most its limit. */
+async function bytes(d){const id=String(d.id||'').slice(0,64),done=(ok,extra,moved)=>window.parent.postMessage(Object.assign({source:'cloud-session',type:'ls-file',id,ok},extra),DESK,moved||[]);
+ const max=Math.min(Number(d.max)||0,CAP);if(!(max>0)||typeof d.file!=='string')return done(false,{reason:'bad-request'});
+ try{const f=await look(d.file),h=auth();if(!h)return done(false,{reason:'signed-out'});if(!f)return done(false,{reason:'not-found'});if(f.size>max)return done(false,{reason:'too-large'});
+  const r=await fetch(f.url,{headers:h});if(!r.ok)return done(false,{reason:'read-'+r.status});const buffer=await r.arrayBuffer();if(buffer.byteLength>max)return done(false,{reason:'too-large'});
+  return done(true,{name:f.name,size:buffer.byteLength,buffer},[buffer]);}catch(_){return done(false,{reason:'error'});}}
+const clean=(a,n,len)=>(Array.isArray(a)?a:[]).filter(x=>typeof x==='string'&&x.trim()&&x.length<=len).map(x=>x.trim()).slice(0,n);
+addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;
+ if(d.type==='localsend'){on=d.on===true;types=clean(d.types,100,100);known.clear();}
+ else if(d.type==='ls-file'&&on)void bytes(d);});
 })();

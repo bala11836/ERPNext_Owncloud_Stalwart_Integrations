@@ -1187,7 +1187,10 @@ class DesktopMenuHidden(unittest.TestCase):
         tail = self.cfg[self.cfg.rindex('\nsubmenu "$tcstarted"'):]
         sub = tail[:tail.index('\n}\n')]
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', sub)
-        self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', 'tc_thinclient'])
+        self.assertEqual(re.findall(r'^  (\S+)', sub, re.M), ['#', 'set', 'if', 'fi', '#', '#', 'if', 'tc_thinclient'])
+        # Enter on the shown "Thin client" line (20 December 2026): GRUB drops the wait at a key press; the hidden
+        # submenu then starts at once instead of waiting for a key
+        self.assertIn('  if [ -z "$tchidden" ]; then set timeout=0; fi\n  tc_thinclient', sub)
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
                       sub)
         self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')

@@ -127,8 +127,8 @@ object FaceNumbers {
     val matchLine: Double get() = maxOf(MATCH_LINE, limits?.matchLine ?: MATCH_LINE)
     val matchMargin: Double get() = maxOf(MATCH_MARGIN, limits?.matchMargin ?: MATCH_MARGIN)
 
-    /** Raising the floor loosens (more picked names pass), so only a lower one is followed; always below [matchLine]. */
-    val resemblesFloor: Double get() = minOf(RESEMBLES_FLOOR, limits?.resemblesFloor ?: RESEMBLES_FLOOR, matchLine)
+    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed; never above [matchLine]. */
+    val resemblesFloor: Double get() = minOf(maxOf(RESEMBLES_FLOOR, limits?.resemblesFloor ?: RESEMBLES_FLOOR), matchLine)
     val reregistrationAttempts: Int get() = maxOf(REREGISTRATION_ATTEMPTS, limits?.reregistrationAttempts ?: REREGISTRATION_ATTEMPTS)
 
     /** Fewer days count fewer failed attempts: only a shorter window is followed. */

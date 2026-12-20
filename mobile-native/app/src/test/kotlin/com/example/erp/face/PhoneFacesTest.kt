@@ -253,6 +253,16 @@ class PhoneFacesTest {
         assertEquals(4, FAILS_NEEDED)
     }
 
+    /** P310: a wipe (sign-out, withdrawal, key erase) puts the face engine back on the values fixed before. */
+    @Test
+    fun aWipeForgetsTheStoredFaceNumbers() {
+        limits = JSONObject(limits).put("match_line", 0.5).toString()
+        registeredWithFaces()
+        assertEquals(0.5, MATCH_AURA, 0.0)
+        PhoneFaces.wipe(app)
+        assertEquals(0.45, MATCH_AURA, 0.0)
+    }
+
     /** Cleanup 2.65 c, h: the held faces are sealed as plain numbers (core HeldFaces), never as a JSON text. */
     @Test
     fun theHeldFacesAreSealedAsPlainNumbersAndAnEarlierJsonFileIsStillRead() {

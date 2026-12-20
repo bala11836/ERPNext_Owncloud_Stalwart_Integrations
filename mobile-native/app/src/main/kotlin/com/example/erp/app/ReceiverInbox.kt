@@ -90,7 +90,7 @@ object ReceiverInbox : HeardQueue {
     internal var answeredKeep: Long? = null // null: no check-in answered in this process (tests set it back)
     private const val KEEP = "keep_ms"
     internal var keepMs: (Context) -> Long = { c ->
-        answeredKeep ?: maxOf(Safe(c, FILE).get(KEEP)?.toLongOrNull() ?: 0L, NumberReceiver.KEEP_MS)
+        answeredKeep ?: maxOf((Safe(c, FILE).get(KEEP)?.toLongOrNull() ?: 0L).coerceAtMost(72 * 3_600_000L), NumberReceiver.KEEP_MS)
     }
 
     override fun answered(keepMs: Long) {

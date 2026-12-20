@@ -506,6 +506,7 @@ object PhoneFaces {
         if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
         wipes++
         upAtAnswer = null
+        FaceNumbers.stored = null // P310: back to the values fixed before, with every wipe
         if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()

@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: the full round runs on two runners, never skips silently and says whether it kept its promise — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, all three"):** the test harness splits a round over `TC_RUNNERS` runners
+  (default 2; own work folder, tools container and disks each) by recorded time; a case whose setting is missing is a
+  FAIL naming it, and only a case named in `TC_OPT_OUT` (agreed with the owner) is "not run" for that; four slow cases
+  end their waits on final states instead of deadlines; a full round prints its time against `TC_TARGET_MIN` (50) and,
+  when met with no FAIL and nothing not run, "Target met: P306 step 3 is due (working-agreements rule)." The build lock
+  is for builds only: the Windows case holds the one Windows PC's lock, the desk cases and the multi-desk PC a
+  virtual-PC place with their memory. A read-only `tc-delete-check` lists what still depends on a folder before it is
+  deleted on the build machine.
+- **Why:** on 20 December 2026 the build took 6 minutes as promised, but the full round took 2 h 7 min against about
+  50: one virtual PC at a time, half an hour waiting for the disk, four cases waiting out deadlines, and three groups
+  "not run" for want of a setting that looked like passes in the totals. Two rounds at once waited on each other at the
+  build lock. A folder was deleted after a check of open files and processes only, while a checkout borrowed its git
+  objects and a setting pointed into it.
+- **Replaces:** "a case without its setting is not run" (P303), and the outside cases under the build lock.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 16, "The full round keeps its promise");
+  `integrations/thinclient/testing/` (`tccases.py`, `tcpc.py`, `tclib.py`, `tcdisk.sh`, `tc-round.sh`,
+  `tc-delete-check`, README); tests `tests/test_thinclient_testing.py`.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from

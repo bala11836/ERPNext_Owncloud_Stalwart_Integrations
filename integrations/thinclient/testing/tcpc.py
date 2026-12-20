@@ -88,8 +88,8 @@ class Box:
     def disk(self, name, kind, grubenv=None, timeout=900):
         p = self.run(['bash', '/t/tcdisk.sh', name, kind], timeout, check=False,
                      env={'GRUBENV': grubenv} if grubenv else None)
-        if p.returncode == 4:
-            raise tclib.NotRun(p.stdout.strip().replace('NOT RUN: ', ''))
+        if p.returncode == 4:   # a setting or older version is missing: a FAIL naming it (P306), not "not run"
+            raise tclib.Missing(p.stdout.strip().replace('MISSING: ', ''))
         if p.returncode != 0:
             raise RuntimeError(f'disk {name} ({kind}): {(p.stderr or p.stdout).strip()[-400:]}')
         return p.stdout
@@ -239,6 +239,15 @@ class PC:
         def check():
             return tclib.ocr_match(self.read_screen(label), [text])[0]
         return bool(tclib.wait_for(check, deadline * self.factor, every))
+
+    def wait_screen_any(self, texts, deadline, label, every=3.0):
+        """Screenshots until the reading shows one of texts (checked in the order given: put a screen whose text
+        holds another's first, e.g. "No new USB stick found" before "Found"); that text, or None at the deadline. A
+        case that waits for one screen ends as soon as a final screen that rules it out is shown (P306)."""
+        def check():
+            seen = self.read_screen(label)
+            return next((t for t in texts if tclib.ocr_match(seen, [t])[0]), None)
+        return tclib.wait_for(check, deadline * self.factor, every) or None
 
     # ---------------------------------------------------------------- console and the test shell
     def wait(self, pattern, deadline, count=1, since=None, fail=r'Kernel panic|end Kernel panic'):

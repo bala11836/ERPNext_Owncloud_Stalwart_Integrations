@@ -2926,6 +2926,72 @@ These are build-time constants, not settings: they follow the owner's decisions 
 4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
    schedule.
 
+### The full round keeps its promise (P306, step 1)
+
+Owner, 20 December 2026 ("go, all three"): the build kept its promise (6 minutes) but the full round took 2 h 7 min
+against about 50. The harness now runs the round on two runners, never skips silently, waits less in four cases, and
+says at the end whether the round kept its promise.
+
+**Workflow**
+
+- **The tester** runs `testing/tc-round.sh full VERSION_DIR` as before. The cases go to `TC_RUNNERS` runners (default
+  2), each with its own work folder, tools container and disks; the log names each runner's cases and its estimate.
+- **At the end** the round prints its own counts, the cases that failed or were not run by name, and its time against
+  `TC_TARGET_MIN` (default 50). Within the target with no FAIL and nothing not run it prints
+  `Target met: P306 step 3 is due (working-agreements rule).`; the tester then raises step 3 with the owner.
+- **A setting that is missing** makes its case FAIL, naming the setting. When the owner agrees a case is not run on
+  this machine, its name goes in `TC_OPT_OUT` and the agreement in the private records.
+- **Before deleting a folder** on the build machine, the operator runs `testing/tc-delete-check FOLDER`; it lists what
+  still depends on the folder and deletes nothing.
+
+**Logic**
+
+- **No silent skips** (owner, 20 December 2026; replaces "a case without its setting is not run" of P303): three
+  groups were "not run" for want of a setting and looked like passes in the totals. "Not run" now means only that a
+  resource was not there in time (KVM, memory, disk, a place, the Windows PC), or an opt-out by name.
+- **Parallel by default:** the units (the full round's groups, or the names given to `run`) are split over the
+  runners by recorded time, longest first, each to the runner with the least so far. A group stays on one runner. The
+  disk guard stays: a case waits for the disk to fall under its limit (another runner's disks go when its case ends),
+  then is "not run".
+- **Less waiting, the same checks:** a wait ends when a final state rules out what it waits for (no Linux start began;
+  the firmware found nothing more to start; make-stick's "no stick found" or "could not be made"); the third-level
+  try in `desk-windows` comes before the long wait for desks that cannot start in a virtual PC; a fixed sleep became
+  the console line it stood for; a menu line is picked by its number and its screen checked. The testing README has
+  the table, case by case.
+- **The build lock is for builds only** (20 December 2026, after two rounds at once waited on each other there): the
+  Windows case holds the one Windows PC's own lock; the desk cases and the multi-desk PC take a virtual-PC place with
+  their memory (the memory holder grows the memory when it is short); the desk chroot works in the run's own folder.
+- **The target line** counts an opt-out as not run: a round that left cases out has not shown the whole set.
+
+**Code and settings**
+
+| Where | What |
+|:--|:--|
+| `testing/tccases.py` | `Run.run_units` (runners), `split_units`, `recorded_secs`/`save_secs` (`TC_WORK/case-times.json`), `NEEDS` and `Run.missing` (FAIL naming the setting), `Run.opted_out`, `Run.wait_for_disk`, `round_verdict` and `summary_lines`, `started_then`, `third_level`, `EXTERNAL_LOCKS` |
+| `testing/tcpc.py` | `PC.wait_screen_any`; a missing older version from the disk step is `tclib.Missing` |
+| `testing/tclib.py` | `Missing`; the new settings' defaults |
+| `testing/tc-delete-check` | what still depends on a folder (processes and mounts, git alternates, settings, scripts and links, the harness's records) |
+
+| Setting | Default | Range and who sets it |
+|:--|:--|:--|
+| `TC_RUNNERS` | 2 | 1 and up; the tester, by the machine's processors and memory |
+| `TC_TARGET_MIN` | 50 | the round's promise in minutes; changed only with the owner |
+| `TC_DISK_WAIT` | 1800 | seconds; 0 = no wait |
+| `TC_OPT_OUT` | empty | case or group names; only with the owner's agreement, recorded privately |
+| `TC_RESOURCE_WAIT` | 3600 | seconds the Windows case waits for the Windows PC |
+| `TC_DESK_MEMORY_MB` | 4096 | the desk cases' memory (plus `TC_MEM_MARGIN_MB`) |
+| `TC_DELETE_CHECK_ROOTS` | empty | the machine's working folders for `tc-delete-check` (private records) |
+
+Tests: `tests/test_thinclient_testing.py` (no silent skips and the opt-out, the split and the runners' own folders,
+the disk guard, the end-of-round lines, the outside cases' locks, `tc-delete-check`).
+
+**Setup checklist**
+
+1. In the machine's settings: `TC_RUNNERS`, `TC_PLACES` at least as many, and the private case settings; any case
+   the owner agreed to leave out in `TC_OPT_OUT`.
+2. `TC_DELETE_CHECK_ROOTS`: the machine's working folders.
+3. Not yet measured: a full round with these changes on the build machine (step 2 of P306).
+
 ## 17. Build once: the release is the files that were tested (P303)
 
 Owner, 19 December 2026 ("go, all six as recommended", decisions 1 and 2 of the fast-builds design; built on the

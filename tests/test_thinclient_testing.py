@@ -397,7 +397,8 @@ class CasesTest(unittest.TestCase):
         os.makedirs(vd)
         open(os.path.join(vd, 'stick.img'), 'w').close()
         cfg = dict(tclib.DEFAULTS, TC_WORK=os.path.join(d, 'w'), TC_RESULTS=os.path.join(d, 'r'),
-                   TC_LOCK_DIR=os.path.join(d, 'locks'), TC_QEMU_IMAGE='x', TC_MEM_WAIT='0')
+                   TC_LOCK_DIR=os.path.join(d, 'locks'), TC_QEMU_IMAGE='x', TC_MEM_WAIT='0', TC_DISK_WAIT='0',
+                   TC_BUILD_LOCK=os.path.join(d, 'build.lock'))
         run = tccases.Run(cfg, vd)
         return run
 
@@ -418,10 +419,64 @@ class CasesTest(unittest.TestCase):
         line = Path(run.results).read_text()
         self.assertIn('\tnot run\tmemory: 100 MB available', line)
 
-    def test_external_case_without_its_command_is_not_run(self):
+    def test_external_case_without_its_command_fails_naming_it(self):
+        """P306: no silent skips. A missing setting is a FAIL that names it (20 December 2026: three groups were "not
+        run" for want of a setting and looked like passes in the totals)."""
         run = self.run_with()
-        run.run_case('windows')
-        self.assertIn('\twindows\tnot run\tTC_WINDOWS_CMD is not set', Path(run.results).read_text())
+        with mock.patch.object(tclib, 'resource_problems', return_value=[]):
+            for case in ('windows', 'hpc', 'desk-cases', 'update', 'reset-old', 'menu-stick-tc-newer'):
+                run.run_case(case)
+        text = Path(run.results).read_text()
+        self.assertIn('\twindows\tFAIL\tmissing: TC_WINDOWS_CMD is not set', text)
+        self.assertIn('\thpc\tFAIL\tmissing: TC_HPC_CMD is not set', text)
+        self.assertIn('\tdesk-cases\tFAIL\tmissing: TC_DESKCASE is not set', text)
+        self.assertIn('\tupdate\tFAIL\tmissing: TC_OLD_P296_VERSION_DIR is not set', text)
+        self.assertIn('\treset-old\tFAIL\tmissing: TC_OLD_P296_VERSION_DIR', text)
+        self.assertIn('\tmenu-stick-tc-newer\tFAIL\tmissing: TC_OLD_VERSION_DIR', text)
+        self.assertNotIn('\tnot run\t', text)
+        self.assertEqual(run.pool.busy(), [])
+        # a folder named that has no stick.img is missing too
+        run.cfg['TC_OLD_VERSION_DIR'] = os.path.dirname(run.version_dir)
+        self.assertIn('no stick.img', run.missing('menu-stick-tc-newer'))
+
+    def test_only_an_opt_out_by_name_is_not_run(self):
+        run = self.run_with()
+        run.cfg['TC_OPT_OUT'] = 'windows, desk'          # a case and a group, by name
+        with mock.patch.object(tclib, 'resource_problems', return_value=[]):
+            for case in ('windows', 'desk-cases', 'hpc'):
+                run.run_case(case)
+        rows = [ln.split('\t')[1:3] for ln in Path(run.results).read_text().splitlines()]
+        self.assertEqual(rows, [['windows', 'not run'], ['desk-cases', 'not run'], ['hpc', 'FAIL']])
+        self.assertIn('opted out by name in TC_OPT_OUT', Path(run.results).read_text())
+
+    def test_the_disk_layer_reports_a_missing_older_version_as_missing(self):
+        sys.path.insert(0, str(MODULE))
+        import tcpc
+        box = tcpc.Box('n', 'img', '/w0', '/v0')
+        done = subprocess.CompletedProcess([], 4, 'MISSING: TC_OLD_VERSION_DIR (no older version)\n', '')
+        with mock.patch.object(box, 'run', return_value=done):
+            with self.assertRaises(tclib.Missing) as cm:
+                box.disk('x', 'tc-old')
+        self.assertEqual(str(cm.exception), 'TC_OLD_VERSION_DIR (no older version)')
+        self.assertIn('MISSING: TC_OLD_VERSION_DIR', (TESTING / 'tcdisk.sh').read_text())
+
+    @unittest.skipUnless(shutil.which('bash'), 'bash')
+    def test_outside_cases_never_take_the_build_lock(self):
+        """P306: two rounds at once waited on the build lock (builds only). The Windows case holds the one Windows
+        PC's lock; the build lock may be held by a build meanwhile."""
+        run = self.run_with()
+        run.cfg['TC_WINDOWS_CMD'] = 'exit 0'
+        build = tclib.try_lock(run.cfg['TC_BUILD_LOCK'])   # a build is running
+        self.addCleanup(os.close, build)
+        with mock.patch.object(tclib, 'resource_problems', return_value=[]):
+            run.run_case('windows')
+        self.assertIn('\twindows\tPASS\texit 0', Path(run.results).read_text())
+        self.assertEqual(tccases.EXTERNAL_LOCKS['windows'], 'windows-pc')
+        held = tclib.try_lock(os.path.join(run.cfg['TC_LOCK_DIR'], 'windows-pc.lock'))
+        self.assertIsNotNone(held)                          # given back at the end
+        os.close(held)
+        src = (TESTING / 'tccases.py').read_text()
+        self.assertEqual(src.count("cfg['TC_BUILD_LOCK']"), 1, 'only the memory holder may name the build lock')
 
     def test_harness_error_needs_a_look_not_fail(self):
         run = self.run_with()
@@ -440,7 +495,118 @@ class CasesTest(unittest.TestCase):
         with mock.patch.object(tclib, 'resource_problems', return_value=[]), \
                 mock.patch.object(tclib, 'mem_available_mb', return_value=99999):
             run.run_case('addon-off')
-        self.assertIn('\taddon-off\tnot run\tno test add-on', Path(run.results).read_text())
+        self.assertIn('\taddon-off\tFAIL\tmissing: the test add-on', Path(run.results).read_text())
+
+    # ---------------------------------------------------------------- P306: runners, the split, the disk guard
+    def test_split_is_even_by_recorded_time(self):
+        secs = {'a': 600, 'b': 500, 'c': 300, 'd': 200, 'e': 100}
+        plan = tccases.split_units([['e'], ['a'], ['b'], ['c', 'd']], 2, secs)
+        loads = [sum(tccases.unit_secs(u, secs) for u in share) for share in plan]
+        self.assertEqual(sorted(loads), [700, 1000])     # the best split of these: a+e, b+(c, d)
+        self.assertEqual(plan[0][0], ['a'])                  # the longest first
+        self.assertEqual(sorted(c for share in plan for u in share for c in u), ['a', 'b', 'c', 'd', 'e'])
+        self.assertEqual(tccases.split_units([['a']], 2, secs), [[['a']], []])
+        # the whole full round on two runners: within 10 % of half, by the default times; a group stays together
+        units = tccases.full_units()
+        plan = tccases.split_units(units, 2, tccases.DEFAULT_SECS)
+        loads = [sum(tccases.unit_secs(u, tccases.DEFAULT_SECS) for u in share) for share in plan]
+        self.assertLess(max(loads) - min(loads), 0.1 * sum(loads))
+        self.assertIn(tccases.GROUPS['menu'], [u for share in plan for u in share])
+
+    def test_recorded_times_win_over_the_defaults(self):
+        run = self.run_with()
+        os.makedirs(run.cfg['TC_WORK'], exist_ok=True)
+        tccases.save_secs(run.cfg, [('grub-enter', 70, 'done'), ('hpc', 0, 'not run'), ('windows', 5, 'not run')])
+        secs = tccases.recorded_secs(run.cfg)
+        self.assertEqual(secs['grub-enter'], 70)
+        self.assertEqual(secs['windows'], tccases.DEFAULT_SECS['windows'])
+
+    def test_runners_have_their_own_work_folders_and_containers(self):
+        run = self.run_with()
+        seen = []
+
+        def serial(self, names):
+            seen.append((self.index, self.work, self.box.name, self.box.work, tuple(names)))
+        with mock.patch.object(tccases.Run, 'run_serial', serial), \
+                mock.patch.object(tccases.Run, 'release_unchanged', lambda self: None):
+            run.run_units([['q1-stick-start'], ['q2-menu-uefi'], ['q3-nokey-disk']])
+        self.assertEqual(len(seen), 2)                       # TC_RUNNERS default 2
+        self.assertEqual(sorted(s[0] for s in seen), [1, 2])
+        self.assertEqual(len({s[1] for s in seen}), 2)
+        self.assertEqual(len({s[2] for s in seen}), 2)
+        for i, work, _, boxwork, _ in seen:
+            self.assertEqual(work, os.path.join(run.work, f'r{i}'))
+            self.assertEqual(boxwork, work)
+        self.assertEqual(sorted(c for s in seen for c in s[4]), ['q1-stick-start', 'q2-menu-uefi', 'q3-nokey-disk'])
+        seen.clear()
+        with mock.patch.object(tccases.Run, 'run_serial', serial), \
+                mock.patch.object(tccases.Run, 'release_unchanged', lambda self: None):
+            run.run_units([['q1-stick-start'], ['q2-menu-uefi']], runners=1)
+        self.assertEqual([s[4] for s in seen], [('q1-stick-start', 'q2-menu-uefi')])
+
+    def test_runner_results_reach_the_one_file_and_this_runs_counts(self):
+        run = self.run_with()
+        child = tccases.Run(run.cfg, None, parent=run, index=2)
+        child.result('x', tclib.PASS, 'ok')
+        run.result('y', tclib.FAIL, 'no')
+        self.assertEqual(run.statuses, [('x', tclib.PASS), ('y', tclib.FAIL)])
+        self.assertEqual(child.results, run.results)
+        self.assertIn('r2 x: PASS', Path(run.log).read_text())
+
+    def test_disk_guard_waits_for_space(self):
+        run = self.run_with()
+        run.cfg['TC_DISK_WAIT'] = '60'
+        values = iter([90, 90, 80, 80])
+        with mock.patch.object(tclib, 'disk_percent', side_effect=lambda p: next(values)), \
+                mock.patch.object(tclib, 'wait_for', side_effect=lambda check, d, every: check() or check()):
+            self.assertEqual(run.wait_for_disk('c'), 80)
+        self.assertIn('disk at 90% (limit 85%): waiting up to 60 s', Path(run.log).read_text())
+
+    # ---------------------------------------------------------------- P306: the end of a full round
+    def test_round_verdict(self):
+        ok = [('a', tclib.PASS), ('b', tclib.PASS)]
+        lines = tccases.round_verdict(ok, 49 * 60 + 5, 50)
+        self.assertEqual(lines[0], 'full round: 49 min 5 s (target 50 min)')
+        self.assertEqual(lines[-1], 'Target met: P306 step 3 is due (working-agreements rule).')
+        self.assertTrue(tccases.round_verdict(ok, 50 * 60, 50)[-1].startswith('Target met'))
+        self.assertIn('over the target by 77.0 min', tccases.round_verdict(ok, 127 * 60, 50)[-1])
+        lines = tccases.round_verdict(ok + [('hpc', tclib.FAIL)], 40 * 60, 50)
+        self.assertIn('FAIL: hpc', lines)
+        self.assertTrue(lines[-1].startswith('Target not met: a FAIL'))
+        lines = tccases.round_verdict(ok + [('windows', tclib.NOT_RUN)], 40 * 60, 50)
+        self.assertIn('not run: windows', lines)
+        self.assertNotIn(tccases.TARGET_MET, lines)
+
+    def test_summary_counts_this_run_only(self):
+        run = self.run_with()
+        tclib.append_result(run.results, 'old', tclib.FAIL, 'an earlier run')
+        run.result('a', tclib.PASS)
+        run.cfg['TC_TARGET_MIN'] = '30'
+        lines = tccases.summary_lines(run, 29 * 60, full=True)
+        self.assertTrue(lines[0].startswith('this run: PASS 1, FAIL 0, needs a look 0, not run 0'))
+        self.assertEqual(lines[-1], tccases.TARGET_MET)
+        self.assertNotIn(tccases.TARGET_MET, tccases.summary_lines(run, 31 * 60, full=True))
+        self.assertNotIn(tccases.TARGET_MET, tccases.summary_lines(run, 60, full=False))
+
+    def test_started_then_ends_when_no_start_begins(self):
+        class P:
+            factor = 1.0
+
+            def __init__(self, answers):
+                self.answers, self.asked, self.said = list(answers), [], []
+
+            def wait(self, pattern, deadline):
+                self.asked.append((pattern, deadline))
+                return self.answers.pop(0)
+
+            def say(self, msg):
+                self.said.append(msg)
+        p = P([None])
+        self.assertIsNone(tccases.started_then(p, 'kiosk', 300))
+        self.assertEqual(len(p.asked), 1)                  # not the full 300 s
+        p = P(['Image check, slot A: verified v', 'Started thinclient-kiosk'])
+        self.assertEqual(tccases.started_then(p, 'kiosk', 300), 'Started thinclient-kiosk')
+        self.assertGreater(p.asked[1][1], 290)
 
     def test_settings_on_a_case_pc_reach_the_pc(self):
         run = self.run_with()
@@ -537,6 +703,74 @@ class ScriptsTest(unittest.TestCase):
         link = re.search(r'^\s*(.*)\) ln ', build, re.M).group(1)
         self.assertNotIn('install.tar', link)
         self.assertNotIn('boot.tar', link)
+
+
+@unittest.skipUnless(HAVE_FCNTL, 'Linux only')
+class DeleteCheckTest(unittest.TestCase):
+    """tc-delete-check (P306): before a folder is deleted, what still depends on it; read-only."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader('tcdeletecheck', str(TESTING / 'tc-delete-check'))
+        spec = importlib.util.spec_from_loader('tcdeletecheck', loader)
+        cls.dc = importlib.util.module_from_spec(spec)
+        loader.exec_module(cls.dc)
+
+    def tree(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        gone = os.path.join(d, 'old-round')
+        os.makedirs(os.path.join(gone, 'repo', 'objects'))
+        os.makedirs(os.path.join(gone, 'test', 'v1'))
+        os.makedirs(os.path.join(d, 'old-round2'))            # a longer name: must not count
+        return d, gone
+
+    def test_finds_alternates_settings_and_links(self):
+        d, gone = self.tree()
+        info = os.path.join(d, 'next', 'repo', '.git', 'objects', 'info')
+        os.makedirs(info)
+        Path(info, 'alternates').write_text(os.path.join(gone, 'repo', 'objects') + '\n')
+        Path(d, 'tc.conf').write_text(f'TC_WORK={d}/w\nTC_OLD_VERSION_DIR={gone}/test/v1\nTC_X={d}/old-round2\n')
+        os.symlink(os.path.join(gone, 'test', 'v1'), os.path.join(d, 'latest'))
+        os.makedirs(os.path.join(d, 'w', 'test', 'v2'))
+        Path(d, 'w', 'test', 'v2', 'release-dir').write_text(gone + '\n')
+        Path(d, 'w', 'big.img').write_bytes(gone.encode())    # not a record: not read
+        found = self.dc.check([gone], [d], harness=[os.path.join(d, 'w')], proc=os.path.join(d, 'noproc'))
+        self.assertEqual(sorted(k for k, _ in found), ['git alternates', 'harness record', 'names it', 'symlink'],
+                         found)
+        text = ' '.join(w for _, w in found)
+        self.assertIn('tc.conf:2 (TC_OLD_VERSION_DIR=...)', text)
+        self.assertNotIn('TC_X', text)
+
+    def test_nothing_depends_and_it_never_deletes(self):
+        d, gone = self.tree()
+        Path(d, 'tc.conf').write_text(f'TC_WORK={d}/w\n')
+        before = sorted(str(p) for p in Path(d).rglob('*'))
+        self.assertEqual(self.dc.check([gone], [d], proc=os.path.join(d, 'noproc')), [])
+        args = ['--config', os.path.join(d, 'none.env'), '--root', d, gone]
+        with mock.patch.object(self.dc, 'processes', return_value=[]):
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(self.dc.main(args), 0, out.getvalue())
+            Path(d, 'tc.conf').write_text(f'TC_OLD_VERSION_DIR={gone}\n')
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(self.dc.main(args), 1)
+        self.assertIn('do not delete it yet', out.getvalue())
+        self.assertEqual(sorted(str(p) for p in Path(d).rglob('*')), before)
+
+    def test_a_process_or_mount_inside_it_counts(self):
+        d, gone = self.tree()
+        proc = os.path.join(d, 'proc')
+        os.makedirs(os.path.join(proc, '42', 'fd'))
+        os.makedirs(os.path.join(proc, 'self'))
+        Path(proc, '42', 'comm').write_text('qemu\n')
+        os.symlink(os.path.join(gone, 'test', 'v1', 'stick.img'), os.path.join(proc, '42', 'fd', '7'))
+        os.symlink('/', os.path.join(proc, '42', 'root'))
+        Path(proc, 'self', 'mounts').write_text(f'tmpfs {gone}/test/v1 tmpfs rw 0 0\n')
+        found = self.dc.processes([gone], proc)
+        self.assertEqual([k for k, _ in found], ['process', 'mount'])
+        self.assertIn('pid 42 (qemu): open file', found[0][1])
 
 
 class AddonWiringTest(unittest.TestCase):

@@ -40,6 +40,34 @@ discussion that led to a decision is not repeated here.
   guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
   Claude Code.
 
+### ERP image: Insights built before our app; the release refuses an image other than the recorded one — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, set up 1 and 2 for erp build"):** the fast build method (P306: build
+  once, a cached base, tests sized to the change, no silent skips) applied to the ERP image.
+  1. `deployment/erp/Dockerfile.addon` patches and builds the Insights frontend, then fetches the face models, and
+     only then copies our app. Those layers depend only on the core image, the patch script and the model list, so a
+     change to our app reuses them from the build cache. `NODE_OPTIONS` is unchanged. A test keeps the order.
+  2. `tools/erp_image_record.py record` writes the built image's digest (image ID), commit, site, time, core image and
+     Dockerfile hash right after its checks pass; `verify` in the release step refuses (exit 1) an image rebuilt or
+     retagged since, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record
+     is a refusal, not a skip.
+- **Measured on the test VM** (3 cores, 7 GB; same render of `f26d2d45`, same core `erp-core-test:9fc05e7`):
+  one changed app file rebuilt in **82 s** with the old order (Insights `yarn build` 19 s, face models fetched again
+  29 s, pip 4 s, export 26 s) and **20 s** with the new one. With nothing cached, 492 s (old) and 501 s (new), of which
+  431 s is the face-model download. The two orders give the same files: 37,790 files under the bench's apps, assets
+  and face models, the 273 built Insights files among them, with the same hashes, owners and modes.
+- **Why:** every change to our app rebuilt Insights and downloaded the face models again; and the release step
+  compared the image only with a note written in the same preparation, with no tie to what the test site tested.
+- **What it does not do yet:** the test image and the production image cannot have the same digest. Each is built
+  from its own site's render (host names, branding and public client identifiers are written into the files) on its
+  own core image. So production is tied to the tested commit (or one with the same files) and Dockerfile, and to the
+  one image built in its preparation. The same digest on both sites needs a site-neutral image; that is the owner's
+  decision. The saving also needs the build cache to survive: Coolify's cleanup at 80 percent disk prunes it.
+- **Where:** `deployment/erp/Dockerfile.addon`, `tools/erp_image_record.py`, `tests/test_erp_image_record.py`,
+  `tests/test_rebuild_templates.py`; `deployment/README.md`; guide
+  [operations: build and deploy](guides/operations-build-and-deploy.md); register INSIGHTS-1. AI-assisted by Claude
+  Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from

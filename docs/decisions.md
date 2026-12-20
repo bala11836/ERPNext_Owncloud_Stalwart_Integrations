@@ -12490,7 +12490,7 @@ check themselves in keep their existing workflows.
   `server` "The server address is not a plain address."; `not-settings-server` drops ", such as vpn.example.com" from
   its bracket; `other-login-server` ends "Type the address of your organization's private-network server." (no sample,
   "company's" becomes "organization's"). Follows 18.11's finding 3 (the field's sample address removed).
-- **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide section 18.12.2; test
+- **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide `docs/guides/thin-clients.md` section 18.12.2; test
   `tests/test_thinclient_enrol.py`. AI-assisted by Claude Code.
 
 ### Thin client Web app: Ctrl+PageUp / Ctrl+PageDown switch its tabs (owner, 20 December 2026)
@@ -12499,7 +12499,7 @@ check themselves in keep their existing workflows.
   Ctrl+PageUp / Ctrl+PageDown move between the Web app's tabs, read by the Web extension's content script `keys.js` in
   every Web window. **Replaces** P276's Alt+PageUp / Alt+PageDown (16 December 2026), which were extension commands:
   Chromium does not give an extension a key that is its own shortcut, so the new keys are read in the page.
-- **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide section 18.12.3; tests `tests/test_thinclient_web.py`.
+- **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide `docs/guides/thin-clients.md` section 18.12.3; tests `tests/test_thinclient_web.py`.
   AI-assisted by Claude Code.
 
 ### Thin clients: "Thin client menu" on the 5-second screen next to another system (20 December 2026)
@@ -12509,7 +12509,7 @@ check themselves in keep their existing workflows.
   line, "Thin client menu", last, which opens our start menu (`tc_menu=1`, no `tc_wait=`). "Boot in 5 s." stays.
 - **Changes** the 20 December 2026 entry "the 5-second start screen next to another system", where "on such a PC our
   menu is reached from a stick or with the admin's 0": it is now also reached from this line.
-- **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
+- **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide `docs/guides/thin-clients.md` section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
   `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
 
 ### Thin clients: the desk's number and the version in the Desk page's user menu, not on a label (owner, 20 December 2026)
@@ -12522,7 +12522,7 @@ check themselves in keep their existing workflows.
   in storage; the extension gives fresh values at every page load (a version changes with an update), from the same
   helper and the same Desk-origin check as P219's token.
 - **Replaces:** the 19 December 2026 label "D1", "D2" left of the page's user icon ("go, iii and iv as proposed").
-- **Where:** guide section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
   `thinclient-desk`, consent extension, `sway/config`; tests `tests/test_thinclient_desk_screens.py`,
   `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
 
@@ -12537,7 +12537,7 @@ check themselves in keep their existing workflows.
 - **Considered and not chosen:** a sway binding for Alt+Tab (sway's bindings apply to every window, so the Desk page
   would never see the key, and a second switcher would compete with the page's); a switcher in the Web window (two
   lists to keep the same).
-- **Where:** guide section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
   `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
   `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
 

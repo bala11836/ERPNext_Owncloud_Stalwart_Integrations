@@ -673,7 +673,9 @@ function inbox(){const answered=new Set();let shown=null;return{
  answer(id){answered.add(id);if(shown&&shown.id===id)shown=null;},current:()=>shown};}
 /* Drive's answer for a received file, as the text shown. */
 const saveText=(d,name)=>d&&d.ok?(d.scan==='pending'?T.checking(name):T.saved(name)):d&&d.reason==='infected'?T.infected:T.notSaved;
-return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,MB};}
+/* A received file Drive could not save is tried this many times in all, a minute apart, before the service is told. */
+const SAVE_TRIES=3;
+return{who,size,filter,settings,T,sendView,pick,sendStep,inbox,saveText,MB,SAVE_TRIES};}
 /* P308-MODEL-END */
 if(thinClient){const LS=localSendModel(),DRIVE='https://drive.example.com';
 /* The local API (docs/guides/thin-client-localsend.md, "The local API for the Desk page"); every call lives here. */
@@ -688,6 +690,7 @@ const lsApi=(()=>{const BASE='http://127.0.0.1:8770/localsend';
   transfer:sid=>json('/send/'+id(sid)),cancel:sid=>post('/send/'+id(sid)+'/cancel'),
   answer:(oid,accept)=>post('/incoming/'+id(oid)+'/'+(accept?'accept':'decline')),
   file:async fid=>(await call('/received/'+id(fid))).arrayBuffer(),saved:fid=>post('/received/'+id(fid)+'/saved'),
+  failed:(fid,reason)=>call('/received/'+id(fid)+'/failed',{method:'POST',body:JSON.stringify({reason}),headers:{'Content-Type':'application/json'}}),
   end:()=>fetch(BASE+'/end',{method:'POST',cache:'no-store',credentials:'omit',keepalive:true,headers:headers()})};})();
 let conf=LS.settings(null);const box=$('ph-ls-send'),find=$('ph-ls-find'),list=$('ph-ls-list'),note=$('ph-ls-note'),cancelB=$('ph-ls-cancel'),retryB=$('ph-ls-retry'),ask=$('ph-ls-ask'),askText=$('ph-ls-ask-text');
 const toast=(text,bad)=>{let b=$('ph-saved');if(!b){b=document.createElement('div');b.id='ph-saved';b.setAttribute('role','status');b.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483000;max-width:360px;padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3)';document.body.append(b);}
@@ -728,10 +731,16 @@ function paintAsk(){const c=offers.current();if(c){if(askText.textContent!==c.te
 function answer(accept){const c=offers.current();if(!c)return;offers.answer(c.id);paintAsk();void lsApi.answer(c.id,accept).catch(()=>{if(accept)toast(LS.T.notSaved,true);});}
 /* Drive answers once its virus scan has run (owner, 20 December 2026, "go, both into this build"): clean, still being
    checked after 30 seconds, or infected (Drive deleted it). An infected file is reported to the service as handled too, so
-   its bytes are dropped at once; anything else that failed is tried again a minute later while the service holds it. */
+   its bytes are dropped at once. Any other failure is tried again a minute later, three tries in all; after the last
+   the service is told it failed (POST /localsend/received/<id>/failed {reason}) and the person sees "Could not save
+   the file. Nothing was saved." once. */
+const tries=new Map();
 async function keep(f){if(saving.has(f.id))return;saving.add(f.id);let d={ok:false},name=String(f.name||'file');
- try{const buffer=await lsApi.file(f.id),w=await browsing();d=await toDrive(w,'ls-save',{name,buffer},[buffer],150000);name=String(d.name||name);if(d.ok||d.reason==='infected')await lsApi.saved(f.id).catch(()=>{});}catch(_){}
- toast(LS.saveText(d,name),!d.ok);if(!d.ok&&d.reason!=='infected')setTimeout(()=>saving.delete(f.id),60000);}
+ try{const buffer=await lsApi.file(f.id),w=await browsing();d=await toDrive(w,'ls-save',{name,buffer},[buffer],150000);name=String(d.name||name);if(d.ok||d.reason==='infected')await lsApi.saved(f.id).catch(()=>{});}catch(_){d={ok:false,reason:'not-read'};}
+ if(d.ok||d.reason==='infected'){tries.delete(f.id);toast(LS.saveText(d,name),!d.ok);return;}
+ const n=(tries.get(f.id)||0)+1;tries.set(f.id,n);
+ if(n<LS.SAVE_TRIES){setTimeout(()=>saving.delete(f.id),60000);return;}
+ tries.delete(f.id);void lsApi.failed(f.id,String(d.reason||'error').slice(0,60)).catch(()=>{});toast(LS.T.notSaved,true);}
 $('ph-ls-accept').addEventListener('click',()=>answer(true));$('ph-ls-decline').addEventListener('click',()=>answer(false));
 ask.addEventListener('cancel',e=>e.preventDefault());
 addEventListener('message',e=>{if(!fromDrive(e))return;const d=e.data;

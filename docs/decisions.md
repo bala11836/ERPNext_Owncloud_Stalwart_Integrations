@@ -12445,8 +12445,9 @@ check themselves in keep their existing workflows.
 - **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
   `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
   being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
-  The local API has no call to say a save failed: a failed save is tried again while the service holds the file (10
-  minutes), then it is dropped by the service.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
 - **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
   `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
   `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register

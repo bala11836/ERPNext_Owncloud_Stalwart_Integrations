@@ -486,7 +486,9 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
   [Virus scanning](virus-scanning.md)): the upload is held "processing" until the scan has run, an infected one is
   deleted. After the upload Drive's page asks for the file every 2 seconds for 30 seconds: 425 (still processing) →
   wait; 200 → clean; 404 → deleted as infected. An infected file is also reported as handled to the service, so its
-  bytes go at once. A failed save is tried again a minute later while the service still holds the file (10 minutes).
+  bytes go at once. A failed save is tried again a minute later, three tries in all; after the last the service is told
+  (`POST /localsend/received/<id>/failed` with `{reason}`, Drive's short reason) and drops the file, and the person
+  sees "Could not save the file. Nothing was saved." once.
 - The Desk's sign-out ends LocalSend (`POST /localsend/end`): everything held is wiped and sending stops.
 
 **Workflow:**

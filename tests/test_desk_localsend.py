@@ -235,7 +235,7 @@ class Pinned(unittest.TestCase):
         for call in ["BASE='http://127.0.0.1:8770/localsend'", "json('/status')", "json('/peers')", "post('/peers/refresh')",
                      "'/send?to='+id(to)+'&name='+id(name)", "json('/send/'+id(sid))", "'/send/'+id(sid)+'/cancel'",
                      "'/incoming/'+id(oid)+'/'+(accept?'accept':'decline')", "call('/received/'+id(fid))",
-                     "'/received/'+id(fid)+'/saved'", "BASE+'/end'", "'X-Thinclient-Web-Token'"]:
+                     "'/received/'+id(fid)+'/saved'", "'/received/'+id(fid)+'/failed'", "body:JSON.stringify({reason})", "BASE+'/end'", "'X-Thinclient-Web-Token'"]:
             self.assertIn(call, GLUE)
         self.assertNotIn('http://', GLUE.replace('http://127.0.0.1:8770', ''))
 
@@ -243,6 +243,12 @@ class Pinned(unittest.TestCase):
         for part in ['<h2 id="ph-ls-title">Send to…</h2>', 'placeholder="Type a name"', '>Cancel</button>',
                      '>Try again</button>', '>Decline</button>', '>Accept</button>']:
             self.assertIn(part, PAGE)
+
+    def test_a_failed_save_is_told_after_the_last_try(self):
+        self.assertIn('const SAVE_TRIES=3;', MODEL)
+        keep = GLUE[GLUE.index('async function keep'):]
+        self.assertLess(keep.index('if(n<LS.SAVE_TRIES){setTimeout(()=>saving.delete(f.id),60000);return;}'), keep.index('lsApi.failed('))
+        self.assertLess(keep.index('lsApi.failed('), keep.index('toast(LS.T.notSaved,true)'))
 
     def test_drive_frames_only(self):
         self.assertIn("e.origin===DRIVE&&e.data?.source==='cloud-session'&&driveFrames().some(f=>f.contentWindow===e.source)", GLUE)

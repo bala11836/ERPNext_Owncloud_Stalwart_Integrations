@@ -98,12 +98,12 @@ package com.example.erp.core
  * | B76 | fence_times                      | no                 | yes         | 1               | 2             | "nein"     |
  * | B77 | fence_shift_margin_minutes       | 30                 | 60          | 0, 180          | -1, 181       | "30"       |
  * | B78 | fence_keep_days                  | 45                 | 30          | 1, 90           | 0, 91         | "45"       |
- * | B79 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
- * | B80 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
+ * | B83 | tasks_soon_days                  | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
+ * | B84 | face_count_window_days           | 7                  | 14          | 7, 30           | 6, 31         | "7"        |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
- * `mail_company_domains`, left out while empty. The server-only numbers are not read here (P4). B79, B80 (P310,
+ * `mail_company_domains`, left out while empty. The server-only numbers are not read here (P4). B83, B84 (P310,
  * proposal 9 phase 1): values the phone and the server each held before, now read from the server's one setting.
  * `location_max_age_minutes`: a fresh place before every capture;
  * `photo_max_side_px`: every photo's long side; `key_unused_days`: sign in again after that long unused (owner-only;
@@ -111,7 +111,7 @@ package com.example.erp.core
  * `trace_visible_to` are the server's, shown only. `same_network_rule` and `same_network_check_minutes` (round 8): while
  * the rule is on, the key phone sends `phone_heartbeat` that often (`Heartbeat`).
  *
- * The face rows (B23, B53 to B57, B80) are the server's own names (P155; the owner, #225, 1 December 2026; API.md
+ * The face rows (B23, B53 to B57, B84) are the server's own names (P155; the owner, #225, 1 December 2026; API.md
  * "What every answer to a phone carries"): the server sends them in `bootstrap.settings` (with the other face numbers,
  * under their own names) and in the face download's `limits`; this `parse` reads them from `bootstrap.settings`. The
  * face engine's match line, margin, floor and re-registration numbers are not read here but from the stored face
@@ -412,8 +412,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val FENCE_SHIFT_MARGIN_MINUTES = Whole("fence_shift_margin_minutes", "B77", "Site entry and exit times are recorded before and after a shift for", 30, 0, 180, "minutes")
         val FENCE_KEEP_DAYS = Whole("fence_keep_days", "B78", "Site entry and exit times are kept for", 45, 1, 90, "days")
         // P310 (proposal 9, phase 1): one setting on the server for each value the phone held a copy of; ranges as the server's.
-        val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B79", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
-        val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B80", "Faces: days hand marks are counted over", 7, 7, 30, "days")
+        val TASKS_SOON_DAYS = Whole("tasks_soon_days", "B83", "Tasks: days that count as \"due soon\" and \"this week\"", 7, 1, 30, "days")
+        val FACE_COUNT_WINDOW_DAYS = Whole("face_count_window_days", "B84", "Faces: days hand marks are counted over", 7, 7, 30, "days")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,

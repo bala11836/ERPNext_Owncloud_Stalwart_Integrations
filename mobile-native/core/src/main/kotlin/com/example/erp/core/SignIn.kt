@@ -408,12 +408,28 @@ object SignIn {
         "3e67820e6eab",
         // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
         "272004e00d84",
+        // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
+        // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
+        // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
+        // 19 Dec 2026: 84283ae39460, #391 with the owner's main b75b0c49 (#361 P238, #393) merged in; additive, both sides kept.
+        // 20 Dec 2026 (additive): fc2bda881496, #391 (HR's requests) merged with the owner's main 6621fdd9; both sides kept.
+        "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
+        // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
+        "16a549d1e82a",
+        // P291 (#419), the approver's role, on #391: 0fa4b2bb04ff (18 Dec 2026); 2f58301064fe (19 Dec 2026, on #391 at e03bffd5).
+        // 20 Dec 2026 (additive): c6c9bc675119, P291 (#419) on #391 at faacd011 (the owner's main 6621fdd9); both sides kept.
+        "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
+        // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
+        "020a21ee72f5",
         // 20 Dec 2026 (additive): 45c1662f4a50, P310: the task calls read the setting tasks_soon_days; nothing else changes.
         "45c1662f4a50",
         // 20 Dec 2026 (additive): 6fb98e0d2abf, P310 merged with the owner's main 2f9786dc; both sides kept.
         "6fb98e0d2abf",
         // 20 Dec 2026 (additive): 274a0b14753c, P310 merged with the owner's main 83b6feab (272004e00d84); both sides kept.
         "274a0b14753c",
+        // 20 Dec 2026 (additive): 3318ed07602a, P310 merged with the owner's main 399fd2dd (020a21ee72f5); both sides kept.
+        "3318ed07602a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

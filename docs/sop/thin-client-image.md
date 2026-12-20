@@ -57,8 +57,11 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 
 1. Make the stick image of the version (`stick_in_container.sh --out <folder>/out --version <version>`; for a try, no
    `--authkey-file`; optional `--menu-seconds N` for installed desktops' menu, `--install-mb N` for TC_INSTALL). It
-   prints the **install bundle's fingerprint** (the SHA-256 of `SHA256SUMS`): write it in the release record, build the same commit once more with the **test profile** (reserved addresses, `boot.serial_log`
-   true, and `boot.software_render` true so sway draws with the processor in the virtual PC, which has no GPU; see the private companion) if the profile differs, and run
+   prints the **install bundle's fingerprint** (the SHA-256 of `SHA256SUMS`): write it in the release record, and test **these same files** (P303, build once; owner, 19 December 2026): never build the commit a second
+   time with a test profile. Record the six files' SHA-256 as the tested set (`release_scan.py sums`) and run the
+   cleanliness scan (`release_scan.py scan`). The round's stick is a test stick: a copy of the six files, a list signed
+   with the throwaway test key, `--no-xz`, and the test add-on laid on it (`test_addon.py build` and `apply`: the test
+   key's public part, the test shell, the software renderer, in memory only; guide section 17). For a quick look, run
    `sudo integrations/thinclient/qemu_stick_test.sh --out <folder>/out --version <version>`. It starts a virtual PC
    with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
@@ -79,7 +82,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 
 ### 3. Roll out (owner's go)
 
-1. **The sticks:** write `latest.json` and its signature for the version with
+1. **Before signing (P303):** compare the six files with the tested set (`release_scan.py compare <folder> <tested
+   set>`) and run the cleanliness scan (`release_scan.py scan <folder> --profile <production profile>`); either one
+   refusing stops the release: bring it to the owner, never re-sign or rebuild to make it pass. **After signing**, run
+   the release check (guide section 17, step 6): the signed list with the production public keys only, the files
+   served locally, and the release stick started in a virtual PC without the test add-on ("verified <version>", no
+   test shell). The sticks: write `latest.json` and its signature for the version with
    `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
    key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
    `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files,

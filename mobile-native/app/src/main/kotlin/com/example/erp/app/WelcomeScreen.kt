@@ -189,7 +189,7 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
             }
             if (facts.keyFor != null) Small("This phone's key signs in as ${facts.keyFor}.")
             // By the user ID only: a display name that equals another person's user name must not hide this.
-            if (facts.account.isNotBlank() && !facts.user.equals(facts.keyFor, ignoreCase = true)) {
+            if (facts.account.isNotBlank() && facts.keyFor?.let { Account.samePerson(facts.user, it) } != true) {
                 Small("This phone holds the work of ${facts.account}. If someone else signs in, it is erased first.")
             }
         },

@@ -1050,6 +1050,9 @@ claims are switched on at every migrate, and unticking them is refused.
 
 ### `waiting` (GET): the Desk link
 
+P297 (MD, 18 December 2026): with the send-only token (the locked phone's background check) `waiting` answers only
+`{count, items: [{mark}]}`: how many wait and each one's mark, no other field. The open app gets the full answer.
+
 Each of `items` now also carries `path`: where the thing opens in the Desk (`/desk/<document-type>/<ID>`, the ID
 URL-encoded), for a thing the app has no screen of its own for (point 4.1). An attendance entry waits with `reason`
 `approval`, `verify` or `returned` by its state, and since 2 December 2026 `hr_confirm` while it waits for HR's
@@ -2360,6 +2363,14 @@ contract fingerprint:
   `frappe.client`, and the phone calls it with GET. Other skip reasons: `report_card`, `dynamic_filters`,
   `filters_invalid`, `no_method`, `no_card`, `no_doctype`. `money` marks a figure with a currency; alerts, the locked screen and the stored
   copy carry no amounts.
+- `erpnext_drive_integrations.phone_app.api.app_home` (GET or POST; P297; never with the send-only token): the
+  phone's home in one answer, `{cockpit, inbox, alerts, ttl_s}`. `cockpit` is `cockpit_cards`' answer, each
+  `get_result` card whose function is Count with its count as `value` (null: unreadable); `inbox` is `waiting`'s answer;
+  `alerts` is `{unread}` (the bell's unread notices). Each part has a `version`; with `versions` (a JSON object of
+  part to version, at most 2,048 characters) an unchanged part answers `{unchanged: true, version}`. The Inbox and
+  the bell are kept up to `ttl_s` seconds and dropped when they change (the phone then gets the data message
+  `home_changed`, no other field); the counts are kept 10 seconds. Codes:
+  `not_available`, `not_signed_in`.
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 
@@ -2912,6 +2923,28 @@ What the app does with it:
 - Do not hide a new alert because of a removal it came after: an alert is shown as it comes, and `waiting` corrects
   the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
+
+### `alert_id`: one alert, shown once (P299, 17 December 2026)
+
+The name is `alert_id`, not `event_id`: chat pushes carry `event_id`, and the app reads a push with `event_id` as a
+chat message.
+
+Since P299 the server tries a message again when Google did not take it (no network, Google busy) for up to an
+hour. If Google took a try but its answer was lost, the phone can get the same message twice. So **every message**
+(every kind, a `remove` included) carries `alert_id` in `data`: up to 32 characters of hex text, the same in every
+try of one alert and different for each new alert (for a waiting record it is fixed by the record, so even a second
+send job for it carries the same id). It says nothing about the thing.
+
+What the app does with it:
+- Keep the `alert_id`s it has handled in the last two days (a short list is enough).
+- A message whose `alert_id` is in that list is a repeat: drop it, show and ring nothing. A message without
+  `alert_id` (queued before this release) is handled as before.
+- `alert_id` does not replace `mark` and `seq`: a repeat is dropped first, then the rules above apply.
+
+The messages are data only (no notification block), so there is no `android.notification.tag`; the app's own
+notification id per mark keeps one banner per thing. An alert that asks for a decision (`approval`, `verify`,
+`approve_on_phone`) or says an entry was `returned` now lives a day at Google instead of an hour (a phone switched
+off for longer still gets it when it comes back); `remove` and `send_wake` a day too, every other kind an hour.
 
 ## Site boundary (P177)
 

@@ -1,6 +1,9 @@
 #!/bin/bash
-# Called by build.sh through mmdebstrap's customize hook (P166): turns the freshly installed Debian into the
-# kiosk. $1 is the new system's root folder, $2 build.sh's work folder (with render/ and build.env).
+# Stage 2 of the thin-client image (P166; split by P303): turns a copy of the cached Debian base (stage 1,
+# customize-base.sh) into the kiosk. Called by build.sh at every build, with /proc, /sys and /dev mounted in the copy.
+# $1 is the system's root folder (the copy), $2 build.sh's work folder (with render/ and build.env).
+# Stage 2 may not run apt, dpkg or mmdebstrap and may not change what is installed: build.sh stops the build when
+# /var/lib/dpkg/status or the kernel modules differ from the base's afterwards ("move that step to the base").
 set -euo pipefail
 root=$1 work=$2
 # shellcheck disable=SC1091
@@ -33,26 +36,6 @@ fi
 mkdir -p "$root/etc/chromium/native-messaging-hosts"
 cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/chromium/native-messaging-hosts/"
 
-echo "== the private-network client (P194; the publisher's static build, pinned and checked)"
-python3 - "$TC_TAILSCALE_URL" "$TC_TAILSCALE_SHA256" "$work/tailscale.tgz" <<'FETCH'
-import hashlib, sys, urllib.request
-url, want, dest = sys.argv[1:]
-with urllib.request.urlopen(url, timeout=120) as response, open(dest, 'wb') as out:
-    out.write(response.read())
-got = hashlib.sha256(open(dest, 'rb').read()).hexdigest()
-if got != want:
-    sys.exit(f'tailscale download: SHA-256 {got} is not the pinned {want}')
-print('tailscale download checked against the pinned SHA-256')
-FETCH
-mkdir -p "$work/tailscale"
-tar -xzf "$work/tailscale.tgz" -C "$work/tailscale" --strip-components=1
-install -m 755 "$work/tailscale/tailscale" "$root/usr/bin/tailscale"
-install -m 755 "$work/tailscale/tailscaled" "$root/usr/sbin/tailscaled"
-mkdir -p "$root/usr/share/doc/tailscale"
-printf 'Tailscale %s, BSD-3-Clause, https://github.com/tailscale/tailscale (static build from the publisher)\n' \
-  "$(basename "$TC_TAILSCALE_URL")" > "$root/usr/share/doc/tailscale/copyright"
-rm -rf "$work/tailscale" "$work/tailscale.tgz"
-
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
 # 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here
 # (systemd-networkd and resolved take over), but without the folders it prints errors at every start.
@@ -72,10 +55,6 @@ chmod 755 "$root/usr/local/sbin/thinclient-web-ctl" "$root/usr/local/sbin/thincl
   "$root/usr/local/bin/thinclient-web-browser"
 chmod 644 "$root/usr/share/thinclient/sway/config"
 chmod 755 "$root/usr/local/lib/thinclient/tctouchpad"   # P247: sway and thinclient-settings set the touchpad with it
-# sway (owner, 11 December 2026) runs without Xwayland: an X11 program would bypass the Web browser's security context.
-if in_root dpkg-query -W -f='${Status}' xwayland 2>/dev/null | grep -q 'install ok installed'; then
-  echo "customize.sh: xwayland must not be in the image (sway runs with xwayland disable)" >&2; exit 1
-fi
 in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --shell /usr/sbin/nologin \
   --groups video,render tcweb
 chmod 644 "$root/etc/thinclient-web/hosts"
@@ -98,24 +77,6 @@ in_root systemctl enable thinclient-power.service
 
 echo "== the host for desk VMs (P281): the host screen's user and each desk's QEMU user"
 chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
-in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P281)" >&2; exit 1; }
-in_root test -e /usr/lib/x86_64-linux-gnu/qemu/ui-gtk.so || { echo "customize.sh: QEMU's screen (qemu-system-gui) is missing (P281)" >&2; exit 1; }
-# QEMU's optional parts the desks and the build VM never load, taken out so their flaws cannot apply (owner, 18 December
-# 2026, PP23's correction): the other audio outputs (PipeWire, PulseAudio, JACK, SDL, OSS, D-Bus; the desks use ALSA),
-# USB redirection over the network and the smart-card reader (the desks take whole USB devices, hw-usb-host), the other
-# screens (SDL, curses, D-Bus, EGL headless; the desks use GTK), the braille display, s390x and UEFI variables (direct
-# kernel boot), the network bridge helper (setuid; the desks use QEMU's user network) and the external GPU process.
-# Kept: ALSA, GTK and OpenGL, the virtio graphics (virgl when the PC has a render node), USB host passthrough.
-QEMU_MODULES=/usr/lib/x86_64-linux-gnu/qemu
-for m in audio-pipewire audio-pa audio-jack audio-sdl audio-oss audio-dbus hw-usb-redirect hw-usb-smartcard \
-         ui-sdl ui-curses ui-dbus ui-egl-headless chardev-baum hw-s390x-virtio-gpu-ccw hw-uefi-vars; do
-  rm -f "$root$QEMU_MODULES/$m.so"
-done
-rm -f "$root/usr/lib/qemu/qemu-bridge-helper" "$root/usr/lib/qemu/vhost-user-gpu"
-for m in audio-alsa ui-gtk ui-opengl hw-usb-host hw-display-virtio-vga hw-display-virtio-vga-gl hw-display-virtio-gpu \
-         hw-display-virtio-gpu-gl hw-display-virtio-gpu-pci hw-display-virtio-gpu-pci-gl; do
-  in_root test -e "$QEMU_MODULES/$m.so" || { echo "customize.sh: QEMU's $m is missing (P281)" >&2; exit 1; }
-done
 in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin \
   --groups video,render tchost
 for n in 1 2 3 4; do
@@ -132,7 +93,6 @@ echo "== the build VM (P279): on demand, the admin only; its check, QEMU's user 
 chmod 755 "$root/usr/local/sbin/thinclient-buildvm"
 in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuild
 in_root useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tcbuildproxy
-in_root test -x /usr/bin/qemu-system-x86_64 || { echo "customize.sh: QEMU is missing (P279)" >&2; exit 1; }
 # Only the check runs at start; the socket is enabled for one start by the check when every condition holds, the VM
 # itself only by a connection.
 in_root systemctl enable thinclient-buildvm-check.service
@@ -175,10 +135,10 @@ in_root systemctl enable thinclient-stick-boot.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P287: the admins' SSH, only through thinclient-ssh (private-network address, key only); Debian's own SSH service
-# never starts, and the host keys the package made at build time are removed: every PC makes its own.
+# never starts; the host keys the package made at build time are removed in the base (customize-base.sh): every PC
+# makes its own.
 in_root systemctl disable ssh.service ssh.socket 2>/dev/null || true
 in_root systemctl mask ssh.service ssh.socket
-rm -f "$root"/etc/ssh/ssh_host_*
 in_root systemctl enable thinclient-ssh.service
 # P194: the signed settings file (at start and every few minutes).
 in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
@@ -199,62 +159,6 @@ in_root systemctl set-default graphical.target
 in_root systemctl mask getty@.service serial-getty@.service autovt@.service console-getty.service \
   container-getty@.service debug-shell.service ctrl-alt-del.target
 
-
-echo "== kernel modules the thin client never uses"
-for kernel_dir in "$root"/usr/lib/modules/*; do
-  # A dropped folder must not hold anything a needed driver depends on. depmod run after the drop would quietly
-  # leave such a dependency out, and the driver would fail only on real hardware (the first office PC lost its
-  # screen that way: cec.ko). So check the full dependency chains in Debian's own modules.dep before dropping.
-  python3 - "$kernel_dir" $TC_DROP_MODULE_DIRS <<'PY'
-import os, re, sys
-kernel_dir, drops = sys.argv[1], sys.argv[2:]
-deps = {}
-for line in open(os.path.join(kernel_dir, 'modules.dep')):
-    mod, _, rest = line.partition(':')
-    deps[mod.strip()] = rest.split()
-# The drivers the thin client cannot do without: screen, network, keyboard and mouse, USB, Bluetooth.
-# Their own dependencies (acpi video, wmi, cec, i2c and the rest) are checked through modules.dep's full chains.
-needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|bluetooth|usb/(host|core))/'
-                    r'|drivers/hid/(hid\.ko|hid-generic\.ko|usbhid/)'
-                    r'|drivers/input/(evdev|mousedev|serio/|keyboard/atkbd|mouse/psmouse)|net/bluetooth/)')
-dropped = lambda m: any(m == d or m.startswith(d + '/') for d in drops)
-broken, orphans = set(), set()
-for mod, chain in deps.items():
-    if dropped(mod):
-        continue
-    lost = [d for d in chain if dropped(d)]
-    if lost and needed.match(mod):
-        broken.update(f'  {mod} needs {d}' for d in lost)
-    elif lost:
-        orphans.add(mod)
-if broken:
-    print('a needed driver depends on a module in drop_module_dirs:', file=sys.stderr)
-    print('\n'.join(sorted(broken)[:20]), file=sys.stderr)
-    sys.exit(1)
-# Modules that could only load with a dropped one (a MIDI keyboard needs sound) go too, so nothing is half there.
-for mod in sorted(orphans):
-    os.remove(os.path.join(kernel_dir, mod))
-print(f'module check: {sum(1 for m in deps if needed.match(m))} needed drivers keep every dependency; '
-      f'{len(orphans)} other modules removed with the dropped folders')
-PY
-  for d in $TC_DROP_MODULE_DIRS; do
-    rm -rf "${kernel_dir:?}/$d"
-  done
-  in_root depmod -a "$(basename "$kernel_dir")"
-done
-
-if [ "$TC_DROP_WIFI_FIRMWARE" = yes ]; then
-  echo "== Wi-Fi firmware (no Wi-Fi drivers in the image; Bluetooth and network-card firmware stay)"
-  fw="$root/usr/lib/firmware"
-  find "$fw" \( -name 'iwlwifi-*' -o -path '*/intel/iwlwifi/*' -o -path '*/ath9k_htc/*' -o -path '*/ath10k/*' \
-    -o -path '*/ath11k/*' -o -path '*/ath12k/*' -o -path '*/ath6k/*' -o -path '*/rtlwifi/*' -o -path '*/rtw88/*' \
-    -o -path '*/rtw89/*' -o -path '*/mediatek/WIFI_*' -o -path '*/mediatek/mt7996/*' -o -name 'mt7601u.bin*' \
-    -o -path '*/brcm/brcmfmac*' -o -name 'htc_*.fw*' -o -name 'ar9271.fw*' -o -name 'ar7010*.fw*' \
-    -o -name 'ar5523.bin*' \) \( -type f -o -type l \) -delete
-  find "$fw" -xtype l -delete
-  find "$fw" -type d -empty -delete
-fi
-
 echo "== start-up image (live-boot)"
 # Its file times are the kernel package's own time, not the build's or the commit's (P240): mkinitramfs sets every
 # newer file time to SOURCE_DATE_EPOCH and sorts, so two builds with the same packages and files make the same
@@ -265,16 +169,9 @@ in_root env SOURCE_DATE_EPOCH="$initrd_epoch" update-initramfs -u -k all
 echo "== package list"
 in_root dpkg-query -W -f '${Package}\t${Version}\n' | sort > "$work/packages.txt"
 
-echo "== trim"
-# Chromium's interface languages: keep only the profile's language and English (US, and GB, which en-IN and
-# other English regions use).
-lang_pak="$root/usr/lib/chromium/locales"
-if [ -d "$lang_pak" ]; then
-  find "$lang_pak" -name '*.pak' ! -name 'en-US.pak' ! -name 'en-GB.pak' ! -name "$TC_LANGUAGE.pak" -delete
-fi
-rm -f "$root/etc/apt/sources.list" "$root"/etc/apt/sources.list.d/*
-rm -rf "$root"/var/lib/apt/lists/* "$root"/var/cache/apt/* "$root"/var/cache/debconf/*-old "$root"/tmp/* \
-  "$root"/var/tmp/*
+echo "== clean-up"
+# (Chromium's languages, apt's lists and caches: trimmed in the base, customize-base.sh.)
+rm -rf "$root"/var/cache/debconf/*-old "$root"/tmp/* "$root"/var/tmp/*
 find "$root/var/log" -type f -delete
 # P296: /var/log/journal exists only once thinclient-journal mounted the journal file from TC_DATA there (Storage=auto);
 # a folder left in the image would make journald write the log into memory under another cap

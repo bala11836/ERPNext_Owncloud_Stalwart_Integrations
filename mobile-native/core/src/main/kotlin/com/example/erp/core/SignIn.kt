@@ -400,6 +400,9 @@ object SignIn {
         // without "check in first" for a first registration while the deciding project manager has no confirmed face;
         // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
         "d594da4ad1f9",
+        // 20 Dec 2026 (additive): 095d0b0bb415, P315: `review_many` takes a decision per entry, `approvals` sends
+        // `has_photo`, a `changed` refusal also `decided_by_name`.
+        "095d0b0bb415",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

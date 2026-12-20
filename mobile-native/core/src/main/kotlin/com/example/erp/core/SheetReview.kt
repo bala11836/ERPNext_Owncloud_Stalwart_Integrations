@@ -1,7 +1,8 @@
 package com.example.erp.core
 
 /**
- * A whole attendance sheet approved in one signed step (`review_many`, API.md "review and review_many"; b72).
+ * A whole attendance sheet decided in one signed step (`review_many`, API.md "review and review_many"; b72; P315,
+ * owner and MD 20 Dec 2026 on #225: each worker approved or rejected in the same step).
  *
  * Read live with `approvals` for one site, never from a kept copy; only online: a decision is never sent later
  * (Outbox C15, SendClass.NEVER). One request ID per sheet as the person saw it, so a resend after a lost answer is
@@ -12,16 +13,22 @@ package com.example.erp.core
  * |-----|---------------------------------------------------------|--------------------------------------------------------------|
  * | S1  | `approvals` rows                                        | read as the entry page is; a damaged row: the sheet is damaged |
  * | S2  | rows I may not decide, or without a revision            | shown, never counted, never sent                             |
- * | S3  | the call                                                | names as {name, revision}, decision Approve, the request ID  |
- * | S4  | the same sheet again                                    | the same ID key; another revision or entry: another key      |
- * | S5  | all done                                                | each `done` is approved; the summary counts them             |
+ * | S3  | the call (P315)                                         | names as {name, revision, decision}, no decision at the top  |
+ * |     |                                                         | (an older server refuses the whole call: nothing decided)    |
+ * | S4  | the same sheet again                                    | the same ID key; another revision, entry or choice: another  |
+ * | S5  | all done                                                | each `done` is its decision; the summary counts both         |
  * | S6  | partial                                                 | per entry: done, or its refusal in plain words               |
  * | S7  | every refusal code and rule                             | `changed`, `not_allowed`, `refused` with `rule`; unknown too |
  * | S8  | no connection, lost answer, refusal at the top          | nothing claimed; a lost answer keeps the ID                  |
  * | S9  | a 2xx answer without a readable list, or entries missing | each sent entry without a result: "cannot tell"; never OK   |
  * | S10 | the warnings                                            | the entry page's own list; a field `approvals` lacks: not known |
  * | S11 | the sheet not read                                      | no connection, not allowed, damaged, refused: each its own words |
- * | S12 | warned entries (MD, 9 Dec, option A)                    | never in "Approve all" (also "not known"); decided one by one |
+ * | S12 | the groups (P315)                                       | warned: an explicit choice each; ready: approved unless      |
+ * |     |                                                         | rejected; zones, check-out away, warnings not known: own page |
+ * | S16 | the look rule (owner, 20 Dec 2026)                      | sent only once every warned one has a choice and the list was |
+ * |     |                                                         | seen to its end; the reasons in words while it waits         |
+ * | S17 | the fingerprint question                                | the site, both counts, each rejected worker (3, then "and N  |
+ * |     |                                                         | more")                                                       |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
  * |     |                                                         | never counted as refused or approved; the zone words only     |
  * |     |                                                         | for `review_one_by_one`                                       |
@@ -44,8 +51,11 @@ object SheetReview {
         "other_team_mark", "outside_fence", "checkout_outside_fence", "outside_zones",
     )
 
-    /** One row of `approvals`, read as the entry page is. [warningsKnown]: every field of [WARNING_FIELDS] was sent. */
-    data class Row(val page: EntryPage, val warningsKnown: Boolean) {
+    /**
+     * One row of `approvals`, read as the entry page is. [warningsKnown]: every field of [WARNING_FIELDS] was sent.
+     * [hasPhoto]: the row's `has_photo` flag (P315; no thumbnails), or the entry's own `photo`.
+     */
+    data class Row(val page: EntryPage, val warningsKnown: Boolean, val hasPhoto: Boolean = page.hasPhoto) {
         val name get() = page.name
         val revision get() = page.revision
     }
@@ -54,7 +64,13 @@ object SheetReview {
      * One entry's answer: [done] by the server's `code`; [told] false when no readable answer came for it; [onItsOwn]
      * (S13): the server left it out of the batch, to be approved on its own page.
      */
-    data class Result(val name: String, val done: Boolean, val sentence: String, val told: Boolean = true, val onItsOwn: Boolean = false)
+    data class Result(
+        val name: String, val done: Boolean, val sentence: String, val told: Boolean = true, val onItsOwn: Boolean = false,
+        val verdict: Verdict = Verdict.APPROVE,
+    )
+
+    /** S12: where a row stands on the sheet. */
+    enum class Group { WARNED, READY, OWN_PAGE, NOT_MINE }
 
     /** The sheet as read: [rows], or [trouble] in words; [again] when reading again by itself may help. */
     data class Read(val rows: List<Row>?, val trouble: String? = null, val again: Boolean = false)
@@ -72,7 +88,16 @@ object SheetReview {
      * S15 (R14, MD 13 Dec: never "open it on the web"): `approvals` answers at most [MOST] and has no paging, so a full
      * answer may not be the whole sheet. Every entry shown is decided as shown; the rest come with the next reading.
      */
-    const val MORE_WAIT = "More entries may wait at this site: the company system sends 200 at a time. Decide these, then read the sheet again for the rest."
+    const val MORE_WAIT = "Decide these 200 first. The rest come next."
+
+    /** S16: the button waits until the list was seen to its end (a list that fits on the screen counts as seen). */
+    const val SCROLL_FIRST = "Scroll to the end to see everyone first."
+
+    /** Above the bar while a worker will be rejected. */
+    const val REJECT_FINAL = "A rejected day cannot be changed later. HR is told about each one."
+
+    /** Under the fingerprint's own reason when it was cancelled or failed. */
+    const val CHOICES_KEPT = "Nothing was sent. Your choices are kept."
 
     /** S15: the answer was full, so more may wait. */
     fun mayHaveMore(rows: List<Row>): Boolean = rows.size >= MOST
@@ -85,7 +110,8 @@ object SheetReview {
         val fields = if (zones) WARNING_FIELDS else WARNING_FIELDS - "outside_zones"
         return (answer as? List<*>)?.map { r ->
             val row = (r as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: return null
-            Row(Attendance.entryPage(row) ?: return null, fields.all { it in row })
+            val page = Attendance.entryPage(row) ?: return null
+            Row(page, fields.all { it in row }, page.hasPhoto || yes(row["has_photo"]))
         }
     }
 
@@ -103,56 +129,100 @@ object SheetReview {
     /** S10: the entry page's warnings, and that some could not be read. */
     fun warnings(row: Row, sites: List<TeamSite>): List<String> = Approvals.cautions(row.page, sites) + listOfNotNull(WARNINGS_NOT_KNOWN.takeUnless { row.warningsKnown })
 
-    /** S2: the rows this step decides: mine, each with the revision I saw, at most [MOST]. */
+    /** S2: the rows I may decide, each with the revision I saw, at most [MOST]. */
     fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }.distinctBy { it.name }.take(MOST)
 
     /**
-     * S12 (MD, 9 Dec 2026, option A): "Approve all" takes only the entries with no warning at all. An entry whose
-     * warnings are not known counts as warned.
+     * S12: a warned row needs an explicit choice; a ready row is approved unless rejected. The server approves an entry
+     * outside every zone, or checked out away from the site, only on its own (P215, P313); an entry whose warnings are
+     * not all known is opened alone too, to see them.
      */
-    fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }
+    fun group(row: Row, sites: List<TeamSite>): Group = when {
+        !row.page.canReview || row.revision == null -> Group.NOT_MINE
+        !row.warningsKnown || row.page.outsideZones || row.page.checkoutOutsideFence -> Group.OWN_PAGE
+        warnings(row, sites).isNotEmpty() -> Group.WARNED
+        else -> Group.READY
+    }
 
-    /** S12: the entries I may decide that carry a warning: each opens on its own page, with all its warnings. */
-    fun oneByOne(rows: List<Row>, sites: List<TeamSite>): List<Row> =
-        rows.filter { it.page.canReview && it.revision != null && warnings(it, sites).isNotEmpty() }.distinctBy { it.name }
+    /** S12: what the step sends: each ready row (Approve unless rejected) and each warned row with a choice. */
+    fun decided(rows: List<Row>, sites: List<TeamSite>, choices: Map<String, Verdict>): List<Pair<Row, Verdict>> = mine(rows).mapNotNull { r ->
+        when (group(r, sites)) {
+            Group.READY -> r to (choices[r.name] ?: Verdict.APPROVE)
+            Group.WARNED -> choices[r.name]?.let { r to it }
+            else -> null
+        }
+    }
 
-    /** What the fingerprint signs: how many, at which site. */
-    fun question(count: Int, site: String): String = "Approve $count attendance ${if (count == 1) "entry" else "entries"}: ${Inbox.short(site)}"
+    /** S16: the warned rows still without a choice. */
+    fun unchosen(rows: List<Row>, sites: List<TeamSite>, choices: Map<String, Verdict>): Int =
+        mine(rows).count { group(it, sites) == Group.WARNED && it.name !in choices }
 
-    /** S3: the call's fields. */
-    fun args(rows: List<Row>, requestId: String): Map<String, String?> = mapOf(
-        "names" to rows.joinToString(",", "[", "]") { Attendance.json(mapOf("name" to it.name, "revision" to it.revision)) },
-        "decision" to Verdict.APPROVE.server,
+    /** S16: why the button waits, in words; empty when it may be used. */
+    fun waits(unchosen: Int, seenEnd: Boolean): List<String> = listOfNotNull(
+        "Choose Approve or Reject for the $unchosen at the top first.".takeIf { unchosen > 0 },
+        SCROLL_FIRST.takeIf { !seenEnd },
+    )
+
+    /** The main button's words. */
+    fun button(approve: Int, reject: Int): String = when {
+        reject == 0 -> "Approve $approve with your fingerprint"
+        approve == 0 -> "Reject $reject with your fingerprint"
+        else -> "Approve $approve, reject $reject, with your fingerprint"
+    }
+
+    /** S17: what the fingerprint signs: the site, both counts and each rejected worker (3, then "and N more"). */
+    fun question(site: String, approve: Int, rejected: List<String>): String {
+        val names = rejected.take(3).joinToString(", ") { Inbox.short(it) } + if (rejected.size > 3) " and ${rejected.size - 3} more" else ""
+        return "${Inbox.short(site)}: " + listOfNotNull(
+            "approve $approve".takeIf { approve > 0 },
+            "reject ${rejected.size} ($names)".takeIf { rejected.isNotEmpty() },
+        ).joinToString(", ")
+    }
+
+    /** S3: the call's fields: a decision per entry, none at the top (an older server then refuses it all). */
+    fun args(decided: List<Pair<Row, Verdict>>, requestId: String): Map<String, String?> = mapOf(
+        "names" to decided.joinToString(",", "[", "]") { (r, v) -> Attendance.json(mapOf("name" to r.name, "revision" to r.revision, "decision" to v.server)) },
         "request_id" to requestId,
     )
 
-    /** S4: which request ID a retry uses: one per site and exactly these entries at these revisions. */
-    fun idKey(site: String, rows: List<Row>): String = (listOf("review_many", site) + rows.map { "${it.name}@${it.revision}" }.sorted()).joinToString("\n")
+    /** S4: which request ID a retry uses: one per site and exactly these entries at these revisions with these choices. */
+    fun idKey(site: String, decided: List<Pair<Row, Verdict>>): String =
+        (listOf("review_many", site) + decided.map { (r, v) -> "${r.name}@${r.revision}:${v.server}" }.sorted()).joinToString("\n")
 
     /** S5 to S7, S9: one result per entry [sent]; an entry the answer does not tell about (or cannot be read) is not told. */
-    fun results(answer: Any?, sent: List<String>): List<Result> {
+    fun results(answer: Any?, sent: List<Pair<String, Verdict>>): List<Result> {
+        val verdicts = sent.toMap()
         val told = HashMap<String, Result>()
         for (r in answer as? List<*> ?: emptyList<Any?>()) {
             r as? Map<*, *> ?: continue
             val name = (r["name"] as? String)?.trim() ?: continue
             val code = (r["code"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val verdict = verdicts[name] ?: Verdict.APPROVE
             told[name] = when {
-                code == "done" && r["ok"] != false -> Result(name, true, "Approved.")
+                code == "done" && r["ok"] != false -> Result(name, true, if (verdict == Verdict.REJECT) "Rejected." else "Approved.", verdict = verdict)
                 // S13 (P215): left out of the batch on purpose; its own page approves it.
                 code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
                 r["skipped"] == true -> Result(name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
-                else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String))
+                code == "changed" && decidedBy(r) != null -> Result(name, false, decidedBy(r)!!, verdict = verdict)
+                else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String, verdict), verdict = verdict)
             }
         }
-        return sent.map { told[it] ?: Result(it, false, NOT_TOLD, told = false) }
+        return sent.map { (name, verdict) -> told[name] ?: Result(name, false, NOT_TOLD, told = false, verdict = verdict) }
+    }
+
+    /** P315: someone else decided it first; who (`decided_by_name`) and, when it can be read, when. */
+    private fun decidedBy(r: Map<*, *>): String? {
+        val by = (r["decided_by_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val at = Attendance.time(r["decided_at"] as? String)?.let { " on ${Format.dayTime(it)}" }.orEmpty()
+        return "Already decided by ${Inbox.short(by)}$at. Nothing was sent for this worker."
     }
 
     private val NO_TRACE = Trace("", "", 0, emptyList())
 
     /** S7: one entry's refusal in plain words: the rule's own code first (P158), then the three codes; the same table as `review`. */
-    fun entrySentence(code: String, rule: String?, error: String?): String {
+    fun entrySentence(code: String, rule: String?, error: String?, verdict: Verdict = Verdict.APPROVE): String {
         val refused = SaveResult(Outcome.REFUSED, readable(error) ?: "The company system did not accept this one, and gave no reason.", NO_TRACE)
-        return Approvals.said(Verdict.APPROVE, refused, rule?.takeIf { it.isNotEmpty() && it != "refused" } ?: code).sentence
+        return Approvals.said(verdict, refused, rule?.takeIf { it.isNotEmpty() && it != "refused" } ?: code).sentence
     }
 
     /** All went through: only then is the summary good news (S9: never for an empty list). */
@@ -160,17 +230,27 @@ object SheetReview {
 
     /** S5, S6, S9: the summary over the entries. */
     fun summary(results: List<Result>): String {
-        val done = results.count { it.done }
+        val approved = results.count { it.done && it.verdict != Verdict.REJECT }
+        val rejected = results.count { it.done && it.verdict == Verdict.REJECT }
+        if (results.isEmpty()) return "Nothing was approved."
+        // The texts table (QS20, QS21): always "Done:" with the counts, then a line of its own for the rest.
+        val counts = listOfNotNull("$approved approved".takeIf { approved > 0 || rejected == 0 }, "$rejected rejected".takeIf { rejected > 0 }).joinToString(", ")
         val own = results.count { it.onItsOwn }
         val not = results.count { !it.done && it.told && !it.onItsOwn }
         val unknown = results.count { !it.told }
         return listOfNotNull(
-            "$done approved.".takeIf { done > 0 },
-            "$not not approved: see why below.".takeIf { not > 0 },
+            "Done: $counts.",
+            "$not not decided: see why below.".takeIf { not > 0 },
             "$own to approve on ${if (own == 1) "its" else "their"} own: open ${if (own == 1) "it" else "each"} below.".takeIf { own > 0 },
             // b77: plain words, right for one and for many.
             "$unknown with no answer: the app cannot tell whether ${if (unknown == 1) "it was" else "they were"} approved. Read the sheet again.".takeIf { unknown > 0 },
-        ).joinToString(" ").ifEmpty { "Nothing was approved." }
+        ).joinToString("\n")
+    }
+
+    private fun yes(v: Any?): Boolean = when (v) {
+        is Boolean -> v
+        is Number -> v.toInt() != 0
+        else -> v?.toString()?.trim() in setOf("1", "true")
     }
 
     /** S8: the whole call failed or was refused at the top: the same table as one decision. */

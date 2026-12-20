@@ -1,33 +1,57 @@
 package com.example.erp.app
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Approvals
 import com.example.erp.core.Format
 import com.example.erp.core.Inbox
+import com.example.erp.core.Outcome
 import com.example.erp.core.Recovery
 import com.example.erp.core.Said
 import com.example.erp.core.SheetReview
 import com.example.erp.core.TeamSite
+import com.example.erp.core.Verdict
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,11 +60,14 @@ import kotlinx.coroutines.withContext
 /** What came back for the whole sheet: per entry, or one sentence for the whole call. */
 private class SheetAnswer(val results: List<SheetReview.Result>?, val said: Said?)
 
+private typealias PhotoLoad = (String, (ImageBitmap?) -> Unit) -> Unit
+
 /**
- * b72: a whole site's attendance sheet approved in one signed step (core `SheetReview`). Read live, only online, never
- * queued: a decision is never sent later. The count and the site are in the fingerprint question; the answer says per
- * entry what was approved and what was not, and why. MD, 9 Dec 2026 (option A): "Approve all" takes only the entries
- * with no warning; each warned one (also "warnings not known") opens on its own page through [onOne].
+ * b72, P315: a whole site's attendance decided in one signed step (core `SheetReview`). Read live, only online, never
+ * queued. Warned workers each need an explicit choice; the others are approved unless rejected in their row; the
+ * button waits, with its reasons in words, until every warned worker has a choice and the list was seen to its end
+ * (owner, 20 Dec 2026). The fingerprint question names the site, both counts and the rejected workers. Workers the
+ * server takes only one at a time open on their own page through [onOne].
  */
 @Composable
 internal fun SheetPage(
@@ -55,11 +82,14 @@ internal fun SheetPage(
     var readCount by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<SheetReview.Read?>(null) }
     var loaded by remember { mutableStateOf(false) }
-    var seen by remember { mutableStateOf(false) }
+    val choices = remember { mutableStateMapOf<String, Verdict>() }
     var asking by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var answer by remember { mutableStateOf<SheetAnswer?>(null) }
+    // QC4: the sheet read again by itself after an answer; null while not read or when that reading failed.
+    var fresh by remember { mutableStateOf<SheetReview.Read?>(null) }
+    var lastSent by remember { mutableStateOf<List<Pair<SheetReview.Row, Verdict>>>(emptyList()) }
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
@@ -76,44 +106,52 @@ internal fun SheetPage(
     LaunchedEffect(site, readCount) {
         val chosen = site ?: return@LaunchedEffect
         loaded = false
-        seen = false
+        choices.clear()
         read = withContext(Dispatchers.IO) { server.sheet(chosen.name) }
         loaded = true
     }
+    val photoScope = rememberCoroutineScope()
+    val load: PhotoLoad = { name, done -> photoScope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }
 
-    fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {
-        if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
+    fun send(chosen: TeamSite, decided: List<Pair<SheetReview.Row, Verdict>>) {
+        if (busy || decided.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
         asking = true
+        val approve = decided.count { it.second == Verdict.APPROVE }
+        val rejected = decided.filter { it.second == Verdict.REJECT }.map { it.first.page.employeeName }
         // b77: one answer per question. In the app MainActivity.sign (askOnce) never throws and answers once; this copy
         // only guards a page given another sign (the tests' fakes): a throw frees the page, a later answer sends nothing.
         val answered = AtomicBoolean(false)
         try {
-            sign(SheetReview.question(mine.size, chosen.label)) { signed, why ->
+            sign(SheetReview.question(chosen.label, approve, rejected)) { signed, why ->
                 if (!answered.compareAndSet(false, true)) return@sign
                 if (!shown.get()) return@sign
                 asking = false
                 if (!signed) {
                     tapped.set(false)
-                    trouble = why
+                    trouble = why ?: SheetReview.CHOICES_KEPT
                     return@sign
                 }
-                val key = SheetReview.idKey(chosen.name, mine)
+                val key = SheetReview.idKey(chosen.name, decided)
                 val id = InboxIds.of(key)
                 sending = true
+                lastSent = decided
                 scope.launch {
                     try {
-                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(mine, id)) }
+                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(decided, id)) }
                         // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
-                        val got = if (result.outcome == com.example.erp.core.Outcome.SAVED) {
-                            SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), mine.map { it.name }), null)
+                        val got = if (result.outcome == Outcome.SAVED) {
+                            SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), decided.map { it.first.name to it.second }), null)
                         } else {
                             SheetAnswer(null, SheetReview.whole(result, code))
                         }
                         if (got.said?.keepId != true) InboxIds.forget(key)
+                        fresh = null
                         answer = got
                         // Something may have changed (done, or not told): the list is read again.
                         if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
+                        // QC4: one reading by itself; if it fails, the old list stays and "Read the sheet again" reads.
+                        if (got.results != null) scope.launch { fresh = withContext(Dispatchers.IO) { server.sheet(chosen.name) }.takeIf { it.rows != null } }
                     } finally {
                         sending = false
                         tapped.set(false)
@@ -129,111 +167,231 @@ internal fun SheetPage(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val otherSite = { site = null; read = null; loaded = false; trouble = null }
+    Column(Modifier.fillMaxSize().padding(Look.Gap)) {
+        // Tablets from 840 dp use the full width for the 40 / 60 split; phones keep the reading width.
+        val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
+        Column((if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(max = 640.dp)).weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
-            Text("Approve a whole sheet", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Text("Approve a site's attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val chosen = site
-            val list = sites
+            val list = sites.orEmpty()
             val got = answer
-            when {
-                got != null -> {
-                    val said = got.said
-                    if (said != null) {
-                        if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
-                        if (said.keepId && !said.kept && chosen != null) MainButton("Try again", { answer = null; read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) } })
-                    } else {
-                        val results = got.results.orEmpty()
-                        Notice(if (SheetReview.allDone(results)) StatusKind.OK else StatusKind.WARN, SheetReview.summary(results))
-                        val byName = read?.rows.orEmpty().associateBy { it.name }
-                        for (r in results) Panel {
-                            Text(byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                            Status(if (r.done) StatusKind.OK else if (r.told && !r.onItsOwn) StatusKind.BAD else StatusKind.WARN, r.sentence)
-                            // S13 (P215): kept in the list with its own page, where it is approved alone.
-                            if (r.onItsOwn) OutlineButton("Open ${byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name)}", { onOne(r.name) })
+            val rows = read?.rows
+            if (got == null && chosen != null && loaded && rows != null) {
+                Sheet(chosen, rows, list, choices, sending, trouble, load, { if (!busy) onOne(it) }, { send(chosen, it) }, otherSite.takeIf { list.size > 1 && !busy })
+                return@Column
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    got != null -> Answer(
+                        got, read?.rows.orEmpty(), chosen, list, lastSent.isNotEmpty(), onOne,
+                        again = { answer = null; if (chosen != null) send(chosen, lastSent) },
+                        readAgain = {
+                            answer = null
+                            val kept = fresh
+                            fresh = null
+                            if (kept != null) { choices.clear(); read = kept } else readCount++
+                        },
+                        next = { s -> answer = null; fresh = null; trouble = null; read = null; loaded = false; site = s },
+                        back = back,
+                    )
+                    sites == null -> Status(StatusKind.WAIT, "Reading your sites.")
+                    chosen == null -> {
+                        if (list.isEmpty()) {
+                            Notice(StatusKind.INFO, "You approve attendance at no site, or your sites could not be read.")
+                            OutlineButton("Read again", { sites = null; sitesCount++ })
+                        } else {
+                            SectionHeader("Choose a site")
+                        }
+                        for (s in list) OutlineButton(Inbox.short(s.label), { site = s })
+                    }
+                    !loaded -> Status(StatusKind.WAIT, "Getting the sheet…")
+                    else -> {
+                        val failed = read
+                        if (failed?.again != false) {
+                            // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                            AutoRecover(true) { readCount++ }
+                            Notice(StatusKind.NONE, "${failed?.trouble ?: SheetReview.NO_CONNECTION} ${Recovery.BY_ITSELF}")
+                            QuietRetry { readCount++ }
+                        } else {
+                            // Not allowed, damaged or refused: reading again by itself would not help.
+                            RefusalNotice(failed.trouble ?: SheetReview.NOT_GIVEN)
+                            OutlineButton("Read the sheet again", { readCount++ })
                         }
                     }
-                    OutlineButton("Read the sheet again", { answer = null; readCount++ })
-                    OutlineButton("Back to the list", back)
                 }
-                list == null -> Status(StatusKind.WAIT, "Reading your sites.")
-                chosen == null -> {
-                    if (list.isEmpty()) {
-                        Notice(StatusKind.INFO, "You approve attendance at no site, or your sites could not be read.")
-                        OutlineButton("Read again", { sites = null; sitesCount++ })
-                    }
-                    for (s in list) OutlineButton(Inbox.short(s.label), { site = s })
-                }
-                !loaded -> Status(StatusKind.WAIT, "Reading the sheet.")
-                read?.rows == null -> {
-                    val failed = read
-                    if (failed?.again != false) {
-                        // b42: read again by itself; the quiet "Try again" once the tries slowed down.
-                        AutoRecover(true) { readCount++ }
-                        Notice(StatusKind.NONE, "${failed?.trouble ?: SheetReview.NO_CONNECTION} ${Recovery.BY_ITSELF}")
-                        QuietRetry { readCount++ }
-                    } else {
-                        // Not allowed, damaged or refused: reading again by itself would not help.
-                        RefusalNotice(failed.trouble ?: SheetReview.NOT_GIVEN)
-                        OutlineButton("Read the sheet again", { readCount++ })
-                    }
-                }
-                else -> Sheet(chosen, read?.rows.orEmpty(), list, sending, trouble, seen, { seen = it }, { if (!busy) onOne(it) }) { approve(chosen, it) }
+                // b80 (cleanup 3.52 c): with several sites, another one is chosen here, not only by Back and opening again.
+                if (got == null && chosen != null && list.size > 1 && !busy) OutlineButton("Choose another site", otherSite)
             }
-            // b80 (cleanup 3.52 c): with several sites, another one is chosen here, not only by Back and opening again.
-            if (got == null && chosen != null && list.orEmpty().size > 1 && !busy) OutlineButton("Choose another site", { site = null; read = null; loaded = false; trouble = null })
         }
     }
 }
 
+/** The answer: the summary, each worker in words, then the next site or back to the Inbox. */
 @Composable
-private fun Sheet(
-    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
-    onOne: (String) -> Unit, onApprove: (List<SheetReview.Row>) -> Unit,
+private fun Answer(
+    got: SheetAnswer, rows: List<SheetReview.Row>, chosen: TeamSite?, sites: List<TeamSite>, canResend: Boolean, onOne: (String) -> Unit,
+    again: () -> Unit, readAgain: () -> Unit, next: (TeamSite) -> Unit, back: () -> Unit,
 ) {
-    val clean = SheetReview.clean(rows, sites)
-    val warned = SheetReview.oneByOne(rows, sites)
-    val others = rows.filter { it !in clean && it !in warned }
-    Text(Inbox.short(site.label), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    // S15 (R14): a full answer may not be the whole sheet: said, never a web pointer.
-    if (SheetReview.mayHaveMore(rows)) Notice(StatusKind.INFO, SheetReview.MORE_WAIT)
-    if (clean.isEmpty() && warned.isEmpty()) {
-        Notice(StatusKind.OK, "Nothing at this site waits for your approval.")
-        return
-    }
-    Text(
-        listOfNotNull(
-            "${clean.size} to approve together.".takeIf { clean.isNotEmpty() },
-            "${warned.size} with a warning to decide one by one.".takeIf { warned.isNotEmpty() },
-            "${others.size} you cannot decide here; they are left out.".takeIf { others.isNotEmpty() },
-        ).joinToString(" "),
-        style = MaterialTheme.typography.bodyLarge, color = Look.Ink,
-    )
-    for (r in clean + others) Entry(r, sites, mine = r in clean)
-    if (warned.isNotEmpty()) {
-        SectionHeader("Decide these one by one")
-        for (r in warned) Entry(r, sites, mine = true) { OutlineButton("Open ${Inbox.short(r.page.employeeName)}", { onOne(r.name) }) }
-    }
-    when {
-        clean.isEmpty() -> Unit
-        sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
-        else -> {
-            trouble?.let { Notice(StatusKind.WARN, it) }
-            SwitchRow("I have looked at every entry above", "Needed before you can approve.", seen, onSeen)
-            if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })
+    val said = got.said
+    if (said != null) {
+        if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
+        if (said.keepId && !said.kept && chosen != null && canResend) MainButton("Try again", again)
+    } else {
+        val results = got.results.orEmpty()
+        val all = SheetReview.allDone(results)
+        Notice(if (all) StatusKind.OK else StatusKind.WARN, SheetReview.summary(results))
+        val view = LocalView.current
+        // A short buzz for done, a different one when some were not decided.
+        if (all) LaunchedEffect(got) { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK) }
+        else RefusalBuzz(System.identityHashCode(got).toString())
+        val byName = rows.associateBy { it.name }
+        for (r in results) Panel {
+            val who = byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name)
+            Text(who, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            val kind = when {
+                r.done -> if (r.verdict == Verdict.REJECT) StatusKind.BAD else StatusKind.OK
+                r.told && !r.onItsOwn -> StatusKind.BAD
+                else -> StatusKind.WARN
+            }
+            Status(kind, r.sentence)
+            // S13 (P215): kept in the list with its own page, where it is approved alone.
+            if (r.onItsOwn) OutlineButton("Open $who", { onOne(r.name) })
         }
+        val after = chosen?.let { c -> sites.dropWhile { it.name != c.name }.drop(1).firstOrNull() ?: sites.firstOrNull { it.name != c.name } }
+        if (after != null) MainButton("Next: ${Inbox.short(after.label)}", { next(after) })
     }
+    OutlineButton("Read the sheet again", readAgain)
+    OutlineButton("Back to the Inbox", back)
 }
 
 @Composable
-private fun Entry(r: SheetReview.Row, sites: List<TeamSite>, mine: Boolean, below: @Composable () -> Unit = {}) = Panel {
+private fun ColumnScope.Sheet(
+    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, choices: MutableMap<String, Verdict>, sending: Boolean, trouble: String?,
+    load: PhotoLoad, onOne: (String) -> Unit, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit, other: (() -> Unit)?,
+) {
+    val groups = rows.distinctBy { it.name }.groupBy { SheetReview.group(it, sites) }
+    val warned = groups[SheetReview.Group.WARNED].orEmpty()
+    val ready = groups[SheetReview.Group.READY].orEmpty()
+    val own = groups[SheetReview.Group.OWN_PAGE].orEmpty()
+    val notMine = groups[SheetReview.Group.NOT_MINE].orEmpty()
+    val decided = SheetReview.decided(rows, sites, choices)
+    // S16: the list counts as seen once it could not scroll further (also when it fits). Each reading brings its own
+    // scroll state, so the short "Getting the sheet…" page never counts.
+    val scroll = remember(rows) { ScrollState(0) }
+    var seenEnd by remember(rows) { mutableStateOf(false) }
+    LaunchedEffect(scroll) { snapshotFlow { scroll.canScrollForward }.collect { if (!it) seenEnd = true } }
+    // Tablets from 840 dp (owner's rule): the list at the left (40 %), the chosen worker's details at the right (60 %).
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
+    var picked by remember(rows) { mutableStateOf((warned + ready + own + notMine).firstOrNull()?.name) }
+    val groupOf = { r: SheetReview.Row -> if (r in warned) 0 else if (r in ready) 1 else if (r in own) 2 else 3 }
+    /** The row's decision buttons (warned, ready), its Open button (own page) or why it cannot be decided here. */
+    val controls: @Composable (SheetReview.Row) -> Unit = { r ->
+        when (groupOf(r)) {
+            0 -> if (choices[r.name] == null) {
+                // Reject on the left, Approve on the right, in every place in the app; nothing chosen for him.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RejectButton({ choices[r.name] = Verdict.REJECT }, Modifier.weight(1f))
+                    MainButton("Approve", { choices[r.name] = Verdict.APPROVE }, Modifier.weight(1f))
+                }
+            } else {
+                SmallAction("Undo", { choices.remove(r.name) })
+            }
+            // Its own Reject button: tapping the row never changes the choice.
+            1 -> if (choices[r.name] == Verdict.REJECT) SmallAction("Undo", { choices.remove(r.name) }) else RejectButton({ choices[r.name] = Verdict.REJECT })
+            2 -> OutlineButton("Open ${Inbox.short(r.page.employeeName)}", { onOne(r.name) })
+            else -> Status(StatusKind.NONE, "You cannot decide this one here.")
+        }
+    }
+    val choiceOf = { r: SheetReview.Row -> if (groupOf(r) == 1) choices[r.name] ?: Verdict.APPROVE else choices[r.name] }
+    val list: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(Inbox.short(site.label), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            if (ready.isNotEmpty() || warned.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ready.isNotEmpty()) Pill(StatusKind.OK, "${ready.size} ready")
+                if (warned.isNotEmpty()) Pill(StatusKind.WARN, "${warned.size} to look at")
+            }
+            // S15 (R14): a full answer may not be the whole sheet: said, never a web pointer.
+            if (SheetReview.mayHaveMore(rows)) Notice(StatusKind.INFO, SheetReview.MORE_WAIT)
+            if (warned.isEmpty() && ready.isEmpty() && own.isEmpty()) Notice(StatusKind.OK, "Nothing at this site waits for your approval.")
+            for ((title, part) in listOf("Look at these first" to warned, "Ready to approve" to ready, "Approve these on their own page" to own, null to notMine)) {
+                if (part.isEmpty()) continue
+                if (title != null) SectionHeader(title)
+                if (part === own) Text("The company system approves these one at a time. Tap a name to open it.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                for (r in part) {
+                    if (wide) Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2, full = false, picked = picked == r.name, onPick = { picked = r.name }) {}
+                    else Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2) { controls(r) }
+                }
+            }
+            other?.let { OutlineButton("Choose another site", it) }
+        }
+    }
+    if (wide) {
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
+            list(Modifier.weight(0.4f))
+            Column(Modifier.weight(0.6f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                rows.firstOrNull { it.name == picked }?.let { r -> Worker(r, sites, choiceOf(r), load, chosen = groupOf(r) < 2) { controls(r) } }
+            }
+        }
+    } else {
+        list(Modifier.weight(1f))
+    }
+    // The fixed bar: always in view, with the reasons in words while the button waits.
+    if (decided.isEmpty() && warned.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (sending) {
+            Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
+            return@Column
+        }
+        trouble?.let {
+            Notice(StatusKind.WARN, it)
+            if (it != SheetReview.CHOICES_KEPT) Status(StatusKind.NONE, SheetReview.CHOICES_KEPT)
+        }
+        val reject = decided.count { it.second == Verdict.REJECT }
+        if (reject > 0) Text(SheetReview.REJECT_FINAL, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
+        val waits = SheetReview.waits(SheetReview.unchosen(rows, sites, choices), seenEnd)
+        for (w in waits) Status(StatusKind.WAIT, w)
+        MainButton(SheetReview.button(decided.size - reject, reject), { onSend(decided) }, enabled = waits.isEmpty() && decided.isNotEmpty())
+    }
+}
+
+/** Reject: the cross icon and the word, 48 dp, in the danger colour; never the icon alone. */
+@Composable
+private fun RejectButton(onClick: () -> Unit, modifier: Modifier = Modifier) = OutlinedButton(
+    onClick, modifier.heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Touch / 2), border = BorderStroke(2.dp, Look.Bad),
+    colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.Bad),
+) {
+    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+    Text("Reject", style = MaterialTheme.typography.labelLarge)
+}
+
+/**
+ * One worker's row: name, day, the entry page's own warnings, the photo on request, the choice in words. [full] false
+ * (the tablet's list): no photo and no buttons; tapping it shows the worker at the right with both.
+ */
+@Composable
+private fun Worker(
+    r: SheetReview.Row, sites: List<TeamSite>, choice: Verdict?, load: PhotoLoad, chosen: Boolean = true, full: Boolean = true,
+    picked: Boolean = false, onPick: (() -> Unit)? = null, below: @Composable () -> Unit,
+) = Panel(
+    (if (choice == Verdict.REJECT) Modifier.border(2.dp, Look.Bad, RoundedCornerShape(Look.Corner)) else if (picked) Modifier.border(2.dp, Look.Accent, RoundedCornerShape(Look.Corner)) else Modifier)
+        .then(if (onPick != null) Modifier.clickable(onClick = onPick) else Modifier),
+) {
     Text(Inbox.short(r.page.employeeName), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     Text(
         listOfNotNull(Format.date(r.page.attendanceDate), Approvals.shiftLabel(r.page, sites)?.let(Inbox::short), r.page.status?.lowercase()).joinToString(", "),
         style = MaterialTheme.typography.bodyLarge, color = Look.Ink,
     )
+    val warnings = SheetReview.warnings(r, sites)
     // The entry page's own warnings (one list for both pages), and that some could not be read.
-    for (c in SheetReview.warnings(r, sites)) Status(StatusKind.WARN, c)
-    if (!mine) Status(StatusKind.NONE, "You cannot decide this one here.")
+    for (c in warnings) Status(StatusKind.WARN, c)
+    // P315 (owner): a photo flag per row; the photo itself only on request, in memory only.
+    if (full && r.hasPhoto) EntryPhoto(r.name, true, load)
+    if (chosen) when (choice) {
+        null -> Status(StatusKind.WAIT, "Not chosen yet")
+        Verdict.REJECT -> Status(StatusKind.BAD, "Will be rejected")
+        else -> Status(StatusKind.OK, "Will be approved")
+    }
     below()
 }

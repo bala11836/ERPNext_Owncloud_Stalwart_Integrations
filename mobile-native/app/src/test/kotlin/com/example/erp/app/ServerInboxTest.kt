@@ -538,9 +538,9 @@ class ServerInboxTest {
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
-        waitFor("Approve a whole sheet")
-        tap("Approve a whole sheet")
-        waitFor("Decide these one by one")
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Approve these on their own page")
         absent("Approve all")
         tap("Open Worker Two")
         waitFor("I have looked at everything above")
@@ -549,7 +549,7 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
-    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a whole sheet". */
+    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a site's attendance". */
     @Test
     fun b80_noWholeSheetButtonWithoutAnAttendanceApproval() {
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
@@ -557,7 +557,7 @@ class ServerInboxTest {
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Attendance to verify")
-        absent("Approve a whole sheet")
+        absent("Approve a site's attendance")
     }
 
     /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */

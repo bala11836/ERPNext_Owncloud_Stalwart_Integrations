@@ -112,6 +112,13 @@ def source_of(zone):
     return zone.get('source') or ('circle' if zone.get('shape') == 'Circle' else 'walked')
 
 
+def drawn_capability():
+    """P298: `bootstrap`'s `drawn_zones`: this server takes a zone drawn on the map (`propose_drawn`), with the limits
+    the phone checks first (the same as a walk's) and the check-in margin around the line."""
+    limits = values()
+    return {k: limits[k] for k in ('min_area_m2', 'max_area_m2', 'max_points', 'margin_m')}
+
+
 def needs_site_confirm(zone, settings):
     """P298: a drawn zone not yet confirmed on site, at a site that requires the confirmation."""
     return source_of(zone) == 'drawn' and not zone.get('site_confirmed') and settings['drawn_needs_site_confirm']

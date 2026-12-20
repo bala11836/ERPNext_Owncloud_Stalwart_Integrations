@@ -156,6 +156,16 @@ class MainActivity : FragmentActivity() {
                 // b97: through the one guard, as every other question (one at a time, answered once).
                 else keySigned(SIGN_WALK, null, AppKey.Purpose.BOUNDARY, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
             },
+            // b144: the fence drawn on the map, signed by the same key with its own question.
+            signDrawn = { activity, signed, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else keySigned(SIGN_DRAWN, null, AppKey.Purpose.DRAWN_ZONE, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
+            },
+            loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
+            saveDrawn = { text ->
+                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
+            },
+            siteMaps = ServerSiteMaps(account.reader, { m, a, part, size -> account.fetch(m, a, part, size, {}) }, ServerSiteMaps.dir(this), { use -> Session.withKey { use(it) } }),
         )
     }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }

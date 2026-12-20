@@ -148,6 +148,8 @@ class AppKeyTest {
         assertEquals(
             listOf(
                 "unformat-check-in-v1\n", "unformat-boundary-v1\n",
+                // P298: a zone's fence drawn on the map (the server's DRAWN_CONTEXT).
+                "unformat-drawn-zone-v1\n",
                 // BG-6 (the owner's contract 4aec240c266b): the four late-save signatures.
                 "unformat-late-self-correct-v1\n", "unformat-late-self-check-out-v1\n", "unformat-late-task-add-v1\n", "unformat-late-task-act-v1\n",
                 // S10: the decision's.

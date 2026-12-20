@@ -7,7 +7,7 @@ import org.junit.Test
 class AppHomeContractTest {
     @Test fun theAppHomeContractIsKnownEverywhere() {
         // P302 (#430): 2d87382645f9, the corner points on that main; a merge that drops it from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "2d87382645f9")) {
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "2d87382645f9", "4e50244b134c")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -16,5 +16,7 @@ class AppHomeContractTest {
             assertTrue(c in HrWrites.CONTRACTS)
         }
         assertTrue("2d87382645f9" in BoundaryWalk.CORNER_CONTRACTS)
+        // P298 on P302: 4e50244b134c carries the corner points too.
+        assertTrue("4e50244b134c" in BoundaryWalk.CORNER_CONTRACTS)
     }
 }

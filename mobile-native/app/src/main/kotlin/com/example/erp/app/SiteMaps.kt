@@ -1,0 +1,149 @@
+package com.example.erp.app
+
+import android.content.Context
+import com.example.erp.core.DrawnFence
+import com.example.erp.core.Reply
+import com.example.erp.core.Seal
+import com.example.erp.core.Transport
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.util.UUID
+import org.json.JSONException
+import org.json.JSONObject
+
+/** One site's map as the page gets it (b144, F17). */
+sealed interface SiteMapGot {
+    /** [file]: a plain copy for the map engine while the page is open; [fromCopy]: the kept one (no signal). */
+    data class Ready(val file: File, val map: DrawnFence.SiteMap, val fromCopy: Boolean) : SiteMapGot
+
+    /** The server has no map for this site yet (or no longer). */
+    data object NotReady : SiteMapGot
+
+    /** No answer and no map kept on this phone. */
+    data object NoAnswer : SiteMapGot
+
+    data class Failed(val sentence: String) : SiteMapGot
+}
+
+/** Where the draw page gets a site's map; a stand-in in tests. Every function blocks: call it off the main thread. */
+interface SiteMapSource {
+    fun open(site: String): SiteMapGot
+
+    /** The plain copies handed to the map go (the page closed). */
+    fun close()
+
+    /** M6: the site's saved map leaves this phone. */
+    fun remove(site: String)
+}
+
+/**
+ * The site maps on the phone (b144, F17): the server's read (P298, `DrawnFence.SITE_MAP`) says where the site's map file
+ * is, its version and SHA-256; the file is fetched once per version, checked, and kept sealed with the app's data key in
+ * the no-backup folder (public imagery, but it says where the company's sites are), so the page works without signal.
+ * The map engine reads a plain file, so a plain copy under a random name lives only while the page is open; every wipe
+ * and every close deletes the copies.
+ */
+class ServerSiteMaps(
+    private val reader: Transport,
+    private val fetch: (String, Map<String, String?>, File, Long) -> Fetched,
+    private val dir: File,
+    private val withKey: ((ByteArray) -> ByteArray?) -> ByteArray?,
+) : SiteMapSource {
+    private val open = File(dir, OPEN)
+
+    private fun id(site: String) = hex(MessageDigest.getInstance("SHA-256").digest(site.toByteArray())).take(32)
+    private fun mapFile(site: String) = File(dir, id(site) + ".map")
+    private fun infoFile(site: String) = File(dir, id(site) + ".info")
+
+    @Synchronized
+    override fun open(site: String): SiteMapGot {
+        val reply = reader.call(DrawnFence.SITE_MAP, mapOf("site" to site), UUID.randomUUID().toString())
+        val kept = keptInfo(site)
+        val answer = reply as? Reply.Answer
+        if (answer == null || answer.status in 500..599) return if (reply is Reply.Unsafe) SiteMapGot.Failed(reply.sentence) else kept?.let { plain(site, it, true) } ?: SiteMapGot.NoAnswer
+        if (answer.status == 401 || answer.status in 300..399) return SiteMapGot.Failed(com.example.erp.core.Why.SIGNED_OUT.sentence)
+        val map = answer.takeIf { it.status in 200..299 }?.let { DrawnFence.siteMap(ServerAttendance.nested(it.fields["map"])) }
+            ?: return SiteMapGot.NotReady.also { remove(site) }
+        if (kept != null && kept.version == map.version && kept.sha256 == map.sha256) return plain(site, map, false)
+        dir.mkdirs()
+        val part = File(dir, id(site) + ".part")
+        return when (fetch(map.method, map.args, part, map.sizeBytes)) {
+            Fetched.Whole -> {
+                val bytes = part.readBytes().also { part.delete() }
+                if (bytes.size.toLong() != map.sizeBytes || hex(MessageDigest.getInstance("SHA-256").digest(bytes)) != map.sha256) return SiteMapGot.Failed(DAMAGED)
+                val name = id(site)
+                val sealedMap = withKey { Seal.seal(it, "$DIR/$name.map", bytes) } ?: return SiteMapGot.Failed(LOCKED)
+                val sealedInfo = withKey { Seal.seal(it, "$DIR/$name.info", info(map).toByteArray()) } ?: return SiteMapGot.Failed(LOCKED)
+                mapFile(site).writeBytes(sealedMap)
+                infoFile(site).writeBytes(sealedInfo)
+                plain(site, map, false)
+            }
+            is Fetched.Lost -> kept?.let { plain(site, it, true) } ?: SiteMapGot.NoAnswer
+            else -> {
+                part.delete()
+                SiteMapGot.Failed(DAMAGED)
+            }
+        }
+    }
+
+    /** The kept map opened into a plain copy for the engine. */
+    private fun plain(site: String, map: DrawnFence.SiteMap, fromCopy: Boolean): SiteMapGot {
+        val sealed = mapFile(site).takeIf { it.exists() }?.readBytes() ?: return SiteMapGot.NoAnswer
+        val bytes = withKey { Seal.open(it, "$DIR/${id(site)}.map", sealed) ?: ByteArray(0) } ?: return SiteMapGot.Failed(LOCKED)
+        if (bytes.isEmpty()) return SiteMapGot.NoAnswer.also { remove(site) }
+        open.mkdirs()
+        val file = File(open, UUID.randomUUID().toString() + ".pmtiles")
+        file.writeBytes(bytes)
+        return SiteMapGot.Ready(file, map, fromCopy)
+    }
+
+    private fun keptInfo(site: String): DrawnFence.SiteMap? {
+        val sealed = infoFile(site).takeIf { it.exists() }?.readBytes() ?: return null
+        val text = withKey { Seal.open(it, "$DIR/${id(site)}.info", sealed) ?: ByteArray(0) }?.toString(Charsets.UTF_8) ?: return null
+        return try {
+            val j = JSONObject(text)
+            val args = j.getJSONObject("args")
+            DrawnFence.SiteMap(
+                j.getString("method"), args.keys().asSequence().associateWith { args.getString(it) }, j.getString("version"),
+                j.getDouble("south"), j.getDouble("west"), j.getDouble("north"), j.getDouble("east"), j.getLong("size"), j.getString("sha256"),
+                j.getString("credit"), j.optString("photo_day").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            )
+        } catch (e: JSONException) {
+            null
+        } catch (e: java.time.format.DateTimeParseException) {
+            null
+        }
+    }
+
+    private fun info(map: DrawnFence.SiteMap): String = JSONObject().put("method", map.method).put("args", JSONObject(map.args)).put("version", map.version)
+        .put("south", map.south).put("west", map.west).put("north", map.north).put("east", map.east).put("size", map.sizeBytes)
+        .put("sha256", map.sha256).put("credit", map.credit).put("photo_day", map.photoDay?.toString() ?: "").toString()
+
+    @Synchronized
+    override fun close() {
+        open.listFiles().orEmpty().forEach { it.delete() }
+    }
+
+    @Synchronized
+    override fun remove(site: String) {
+        mapFile(site).delete()
+        infoFile(site).delete()
+    }
+
+    companion object {
+        const val DIR = "site-maps"
+        private const val OPEN = "open"
+        const val DAMAGED = "The site map came back damaged, so it is not shown. Walk the edge instead, or try again later."
+        const val LOCKED = "Unlock the app to open the site map."
+
+        private fun hex(bytes: ByteArray) = bytes.joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
+
+        fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
+
+        /** Every wipe: the kept maps and their open copies go (deleting needs no key). */
+        fun wipe(context: Context) {
+            dir(context).deleteRecursively()
+        }
+    }
+}

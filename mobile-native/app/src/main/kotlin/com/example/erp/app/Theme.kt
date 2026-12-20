@@ -35,6 +35,8 @@ object Look {
     /** The screen as a lamp for a selfie in the dark: the brightest the screen can show, in every look. */
     val ScreenLight: Color = Color.White
     val Surface: Color @Composable get() = LocalPalette.current.surface.color
+    /** The look in use (b144: the fence map draws its lines from it). */
+    val Palette: com.example.erp.core.Palette @Composable get() = LocalPalette.current
     val Ink: Color @Composable get() = LocalPalette.current.text.color
     val Muted: Color @Composable get() = LocalPalette.current.muted.color
     val Accent: Color @Composable get() = LocalPalette.current.accent.color

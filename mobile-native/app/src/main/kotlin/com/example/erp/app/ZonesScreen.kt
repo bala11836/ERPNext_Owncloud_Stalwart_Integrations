@@ -170,6 +170,9 @@ private sealed interface ZonePage {
 
     /** b91: a walk of the site's edge, or with [zone] of a new zone. */
     data class Walk(val zone: Boolean) : ZonePage
+
+    /** b144: a new zone drawn on the map. */
+    data object Draw : ZonePage
 }
 
 /**
@@ -234,6 +237,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
             open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
             open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, mayDecide = zones.mayDecide, onBack = again) }
+            open == ZonePage.Draw -> walk?.let { DrawFencePage(it, site.name, site.label, place, mayDecide = zones.mayDecide, onWalk = { page = ZonePage.Walk(zone = zoneWalks) }, onBack = again) }
         }
         return
     }
@@ -255,6 +259,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                 val now = LocalDateTime.now()
                 for (zone in zones.zones) {
                     RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, now), pill = adminTone(zone.state.tone) to zone.state.word)
+                    // F15 (b144): a drawn zone's check on site, only when the server says.
+                    zone.onSite?.let { (confirmed, words) -> Status(if (confirmed) StatusKind.OK else StatusKind.INFO, words) }
                     if (fresh) for (step in Zones.steps(zone, zones.mayDecide)) {
                         OutlineButton("${step.button} ${zone.label}", { sending.answer = null; page = ZonePage.Step(zone, step) }, danger = step != ZoneStep.APPROVE)
                     }
@@ -266,6 +272,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                     OutlineButton("Walk the edge of the site", { sending.answer = null; page = ZonePage.Walk(zone = false) })
                     // b91 review 1: a zone walk only on a server whose walk takes `zone`.
                     if (zoneWalks) OutlineButton("Walk a new zone", { sending.answer = null; page = ZonePage.Walk(zone = true) })
+                    // b144: or draw it on the map, once a build has a map (the page says when the server cannot, and offers the walk).
+                    if (buildFenceMap() != null) OutlineButton("Draw a new zone on the map", { sending.answer = null; page = ZonePage.Draw })
                 }
                 if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again, onInvite = { sending.answer = null; page = ZonePage.Invite })
             }

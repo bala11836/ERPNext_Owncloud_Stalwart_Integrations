@@ -29,13 +29,15 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
            # NP-1 (10 December 2026): the boundary walk's calls, so the app can tell a server that takes `seq`.
            'custom_hr/site_boundary_service.py',
            # P215 (10 December 2026): the zones of a site, the walk invitations list and the people search.
-           'custom_hr/site_zones.py')
+           'custom_hr/site_zones.py',
+           # P298 (19 December 2026): each site's map file for drawing a zone on the map.
+           'custom_hr/site_map.py')
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '2d87382645f9'  # renewed 20 December 2026: P302, corner points in the edge walk after the owner's agent's #430 review, on the owner's main 6621fdd9.
+FINGERPRINT = '4e50244b134c'  # renewed 20 December 2026: P298 on P302 (2d87382645f9), additive: `bootstrap` adds `drawn_zones`, site_zones adds `propose_drawn` and `drawn_needs_site_confirm` in `zone_settings`, site_boundary_service.start adds `confirm`, the new module site_map.py (`upload`, `site_map`, `site_map_file`); older apps keep working, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

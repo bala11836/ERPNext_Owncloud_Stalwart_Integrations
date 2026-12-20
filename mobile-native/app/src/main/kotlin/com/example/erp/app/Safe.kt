@@ -65,6 +65,7 @@ class Safe(context: Context, file: String = FILE) {
             ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)
             MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
+            ServerSiteMaps.wipe(context) // b144: the kept site maps and their open copies
         }
 
         fun clear(context: Context, file: String) = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit(commit = true) { clear() }

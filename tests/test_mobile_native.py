@@ -133,7 +133,9 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
+        # b144: MapLibre's Wi-Fi state permission is removed from the merged manifest (the fence map reads only a file).
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)" tools:node="remove"', manifest), ['ACCESS_WIFI_STATE'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"(?! tools:node="remove")', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
         # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
         # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
         # b120: Firebase's automatic start (no settings file here) goes too; the alerts start their own FirebaseApp.
@@ -1824,12 +1826,14 @@ class MobileNativeTests(unittest.TestCase):
         # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
         self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
         self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
+        # P298: a fence drawn on the map has its own first line (site_boundary.DRAWN_CONTEXT on the server).
+        self.assertIn(r'DRAWN_ZONE("unformat-drawn-zone-v1\n")', key)
         # BG-6 (the owner's contract 4aec240c266b): the four late-save signatures; S10 (b95): the decision's; no other purpose.
         for late in ('SELF_CORRECT', 'SELF_CHECK_OUT', 'TASK_ADD', 'TASK_ACT'):
             prefix = late.lower().replace('_', '-')
             self.assertIn(f'LATE_{late}("unformat-late-{prefix}-v1\\n")', key)
         self.assertIn(r'DECISION("unformat-decision-v1\n")', key)
-        self.assertEqual(key.count('-v1\\n"),'), 7)
+        self.assertEqual(key.count('-v1\\n"),'), 8)
         self.assertNotIn('fun signBytes', key)
         # CI-2 (the owner, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
         self.assertIn('val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))', key)

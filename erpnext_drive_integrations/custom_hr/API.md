@@ -262,6 +262,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 |---|---|
 | `user`, `full_name` | The signed-in person |
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
+| `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m}`, the shape limits the phone checks before signing (the walk's own) and the check-in margin around the line. An app shows drawing on the map only when it is there |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |

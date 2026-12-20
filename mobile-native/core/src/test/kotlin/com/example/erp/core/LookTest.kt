@@ -69,6 +69,13 @@ class PaletteTest {
             assertTrue("${look.name}: the selected icon on its pill", Contrast.ratio(look.accent, look.soft) >= strong)
             assertTrue("${look.name}: the progress bar on its track", Contrast.ratio(look.accent, look.track) >= 3.0)
             assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
+            // b144, the fence map (spec 13): the line and the corner discs on their casing (white; at night the page),
+            // the problem line on the same casing, the picked corner's ring on its core, the "Map data" words on a panel.
+            val casing = if (look.name == "dark") look.ground else 0xFFFFFF
+            assertTrue("${look.name}: the fence line on its casing", Contrast.ratio(look.accent, casing) >= 3.0)
+            assertTrue("${look.name}: the problem line on its casing", Contrast.ratio(look.bad, casing) >= 3.0)
+            assertTrue("${look.name}: the picked corner's ring", Contrast.ratio(if (look.name == "outdoor") 0x000000 else look.accent, look.warnSoft) >= 3.0)
+            assertTrue("${look.name}: Map data on a map panel", Contrast.ratio(look.accent, look.surface) >= strong)
             // Tasks: the open card's line (the accent) on the page.
             assertTrue("${look.name}: the open card's line on the page", Contrast.ratio(look.accent, look.ground) >= 3.0)
             // The design delta of 5 Dec, the pairs it draws. A line on a highlight (a selected card, the own chat bubble).

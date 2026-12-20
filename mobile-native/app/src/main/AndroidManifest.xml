@@ -22,6 +22,8 @@
          only while the app is in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- b144: MapLibre asks for Wi-Fi state; the fence map reads only a file on the phone, so it is left out. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
     <!-- The in-app camera for the selfie and the worker's photo, asked for when first needed; photos stay in memory
          until they are sent. -->
     <uses-permission android:name="android.permission.CAMERA" />

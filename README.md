@@ -79,7 +79,7 @@ Prometheus, node_exporter, cAdvisor, Expo and Expo Router, React Native, React, 
 OpenCV (opencv-python-headless), YuNet (OpenCV Zoo), AuraFace v1, MiniFASNet ONNX weights
 (face-anti-spoofing), onnx2tf, TensorFlow, LiteRT, Eigen (inside LiteRT and MediaPipe, phone app), ONNX, ONNX
 Runtime, ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no
-pictures, OpenCV for Android, ZXing core (QR code reader), Android key attestation sample library by The
+pictures, OpenCV for Android, ZXing core (QR code reader), MapLibre Native Android (OpenGL ES build), Android key attestation sample library by The
 Android Open Source Project (Apache-2.0), Jetpack Compose and AndroidX (native app), CameraX (native app),
 Firebase Cloud Messaging for Android, Gradle, Synapse, Matrix Authentication Service, matrix-rust-sdk, Sygnal,
 Firebase Cloud Messaging (Google service), Element Web, LiveKit server, lk-jwt-service, Element Call,

@@ -72,6 +72,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Approvals on the phone](phone-approvals.md) | Push from the computer and the kill switch (P183) |
 | [Site entry and exit times](fence-times.md) | The key phone notes only entering and leaving the person's own site during the shift, as evidence for a missed check-in the approver decides; [its texts](fence-times-texts.md) (P288) |
 | [HR acting for someone](hr-writes.md) | HR's leave, leave days, days and contact changes for other people; the second approver; [its texts](hr-writes-texts.md) (#383, P282) |
+| [HR's requests for other people](hr-requests.md) | HR's day off for holiday work, attendance requests and shifts for other people; [its texts](hr-requests-texts.md) (#391, P283) |
 | [Checking a mobile number](number-verification.md) | Reverse SMS and vendor QR (P184) |
 | [Vendor page and view by contact](vendor-and-contact-view.md) | Next release (P185, P186) |
 | [Letters](correspondence.md) | Paper correspondence through the system (P21) |

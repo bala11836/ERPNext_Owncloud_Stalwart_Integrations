@@ -51,6 +51,11 @@
   // Logout row and answers the Desk's two questions. It grants nothing: the Desk ends the session.
   if (window.self !== window.top) {
     const DESK = 'https://erp.example.com';
+    // P277 (owner, 20 December 2026): Alt+Tab, Alt+Shift+Tab and the release of Alt go to the Desk's application
+    // switcher (thin clients; on a PC the computer keeps Alt+Tab and the Desk ignores these).
+    const toDesk = extra => { try { window.top.postMessage(Object.assign({ source: 'cloud-desk-keys', type: 'app-switch' }, extra), DESK); } catch (_) {} };
+    addEventListener('keydown', e => { if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); toDesk({ key: 'tab', back: e.shiftKey }); } }, true);
+    addEventListener('keyup', e => { if (e.key === 'Alt') toDesk({ key: 'alt-up' }); }, true);
     const dropLogoutRow = () => {
       const proto = window.frappe?.ui?.Sidebar?.prototype;
       if (!proto?.user_menu_options || proto.user_menu_options.cloudDesk) return !!proto?.user_menu_options;

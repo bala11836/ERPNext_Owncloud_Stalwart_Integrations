@@ -37,8 +37,9 @@
 #ph-user-menu .ph-set div{display:flex;gap:2px}#ph-user-menu .ph-set button{min-width:30px;height:28px;padding:0 7px;border:1px solid var(--ph-line);border-radius:6px;background:transparent;color:inherit}
 #ph-user-menu .ph-set button[aria-pressed=true]{background:var(--ph-accent);border-color:var(--ph-accent);color:#fff}
 #ph-frames{display:none;position:fixed;inset:var(--ph-bar) 0 0 0;background:#fff}
-/* P277 (owner, 16 December 2026): with two or more files open, a row of file tabs under the Desk bar (▦, then one tab
-   per file with its ×); ▦ shows every open file as a tile. The applications' area starts under the row. */
+/* P277 (owner, 16 December 2026; changed 20 December 2026): while Drive is in front on a thin client, a row of tabs
+   under the Desk bar: Drive (fixed, first), then one tab per open file with its ×. The applications' area starts under
+   the row. */
 :root{--ph-tabs:34px}.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}
 #ph-filetabs{position:fixed;top:var(--ph-bar);left:0;right:0;height:var(--ph-tabs);z-index:55;display:flex;align-items:stretch;gap:2px;padding:3px 6px 0;overflow-x:auto;scrollbar-width:none;background:var(--ph-bg);border-bottom:1px solid var(--ph-line)}
 #ph-filetabs::-webkit-scrollbar{display:none}
@@ -47,12 +48,10 @@
 .ph-ftab>button{height:100%;border:0;background:transparent;color:inherit;padding:0 8px;white-space:nowrap}
 .ph-ftab-name{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}
 .ph-ftab-close{flex:none;width:26px;padding:0!important;font-size:16px;line-height:1;border-radius:4px}.ph-ftab-close:hover{background:var(--ph-line)}
-.ph-ftab-all{flex:none}.ph-ftab-all>button{font-size:16px;padding:0 10px}
+.ph-ftab-drive{flex:none}
 .ph-ftab[data-closing]{opacity:.6}
 .ph-ftab-note{flex:none;align-self:center;margin-left:auto;padding:0 8px;color:var(--ph-muted);white-space:nowrap}
-#ph-filetiles{position:absolute;inset:0;z-index:2;overflow:auto;padding:24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));grid-auto-rows:110px;gap:16px;align-content:start;background:var(--ph-bg)}
-#ph-filetiles>button{display:flex;align-items:flex-end;padding:12px;border:1px solid var(--ph-line);border-radius:10px;background:var(--ph-card);color:var(--ph-fg);text-align:left;overflow-wrap:anywhere;box-shadow:0 2px 8px #10264014}
-#ph-filetiles>button:hover{border-color:var(--ph-accent)}.ph-frame{display:block;border:0;width:100%;height:100%}.ph-active #ph-frames{display:block} /* P154 (owner, 1 December 2026): while an app signs in, one plain cover with a turning ring, no logo, the same for every app. */ .ph-loading{position:absolute;inset:0;display:grid;place-items:center;background:#fff}.ph-loading[hidden]{display:none}.ph-loading::after{content:"";width:34px;height:34px;border-radius:50%;border:3px solid rgba(128,128,128,.22);border-top-color:var(--ph-accent);animation:ph-spin .8s linear infinite}html[data-theme=dark] .ph-loading{background:var(--ph-bg)}@media (prefers-reduced-motion:reduce){.ph-loading::after{animation-duration:2.4s}}@keyframes ph-spin{to{transform:rotate(360deg)}}
+.ph-frame{display:block;border:0;width:100%;height:100%}.ph-active #ph-frames{display:block} /* P154 (owner, 1 December 2026): while an app signs in, one plain cover with a turning ring, no logo, the same for every app. */ .ph-loading{position:absolute;inset:0;display:grid;place-items:center;background:#fff}.ph-loading[hidden]{display:none}.ph-loading::after{content:"";width:34px;height:34px;border-radius:50%;border:3px solid rgba(128,128,128,.22);border-top-color:var(--ph-accent);animation:ph-spin .8s linear infinite}html[data-theme=dark] .ph-loading{background:var(--ph-bg)}@media (prefers-reduced-motion:reduce){.ph-loading::after{animation-duration:2.4s}}@keyframes ph-spin{to{transform:rotate(360deg)}}
 #ph-homeview{position:fixed;inset:var(--ph-bar) 0 0 0;display:grid;place-items:center;padding:24px;color:var(--ph-accent);font-size:18px;text-align:center}.ph-active #ph-homeview{display:none}
 .ph-test-refresh{position:fixed!important;top:calc(var(--ph-bar) + 4px)!important;left:auto!important;right:8px;z-index:75!important;max-width:min(420px,calc(100vw - 16px))!important;padding:12px;border:1px solid var(--ph-line);border-radius:10px;background:var(--ph-card);box-shadow:0 12px 36px #10264030}
 dialog.ph-dialog{max-width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:22px;border:1px solid var(--ph-line);border-radius:14px;color:var(--ph-fg);background:var(--ph-card);box-shadow:0 18px 60px #10264040}
@@ -64,12 +63,20 @@ dialog.ph-dialog::backdrop{background:#10264055}dialog.ph-dialog h2{margin:0 0 1
 #ph-about h3{margin:16px 0 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ph-muted)}
 #ph-about ul{margin:0;padding:0;list-style:none}#ph-about li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--ph-line)}#ph-about li span:last-child{color:var(--ph-muted);text-align:right;white-space:nowrap}
 #ph-about footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;color:var(--ph-muted);font-size:12px}
+/* P277 (owner, 20 December 2026): the Alt+Tab strip, in the middle of the screen (thin clients only). */
+#ph-switcher{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483002;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:min(92vw,960px);padding:14px;border:1px solid var(--ph-line);border-radius:14px;background:var(--ph-card);color:var(--ph-fg);box-shadow:0 18px 60px #10264055;outline:none}
+#ph-switcher button{display:flex;flex-direction:column;align-items:center;gap:6px;width:96px;padding:10px 6px;border:2px solid transparent;border-radius:10px;background:transparent;color:inherit}
+#ph-switcher button[aria-selected=true]{border-color:var(--ph-accent);background:var(--ph-hover)}
+#ph-switcher svg,#ph-switcher img,#ph-switcher i{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;object-fit:contain;filter:none}
+#ph-switcher i{display:grid;place-items:center;font:600 18px/1 system-ui,sans-serif;font-style:normal;border-radius:8px;background:var(--ph-hover)}
+#ph-switcher span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#ph-user-menu .ph-tc{margin:0;padding:6px 8px 0;color:var(--ph-muted);font-size:12px}
 /* P219: the Web button, its menu, "Add a file from Drive" and the sign-out notice (thin clients only). */
 #ph-top #ph-web{width:40px;height:36px}#ph-top #ph-web[aria-current=page]{background:var(--ph-hover);box-shadow:inset 0 -2px 0 var(--ph-accent)}#ph-top #ph-web svg{width:20px;height:20px}#ph-web-menu{width:min(300px,calc(100vw - 16px))}#ph-web-menu .ph-row{display:flex;align-items:center;gap:10px}#ph-web-menu .ph-row img,#ph-web-menu .ph-row i{flex:none;width:22px;height:22px;border-radius:5px;object-fit:contain}#ph-web-menu .ph-row i{display:grid;place-items:center;font:600 11px/1 system-ui,sans-serif;font-style:normal;background:var(--ph-hover)}#ph-web-menu hr{margin:4px 0;border:0;border-top:1px solid var(--ph-line)}#ph-web-menu .ph-empty{padding:8px;font-size:12px}
 #ph-web-pick{width:min(520px,calc(100vw - 32px))}#ph-web-pick-where{color:var(--ph-muted);font-size:12px;overflow-wrap:anywhere}#ph-web-pick-list{margin:10px 0;max-height:min(50dvh,420px);overflow:auto;border:1px solid var(--ph-line);border-radius:8px}#ph-web-pick-list .ph-row{display:flex;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border:0;border-bottom:1px solid var(--ph-line);background:transparent;color:inherit;text-align:left}#ph-web-pick-list .ph-row:hover,#ph-web-pick-list .ph-row:focus-visible{background:var(--ph-hover)}#ph-web-pick-list small{color:var(--ph-muted);white-space:nowrap}#ph-web-pick-list .ph-empty{margin:0;padding:12px;color:var(--ph-muted)}#ph-web-pick-note{min-height:1.6em}
 #ph-web-leave ul{margin:10px 0 0;padding-left:20px;max-height:30dvh;overflow:auto}#ph-web-leave .ph-actions,#ph-web-pick .ph-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}#ph-web-leave button,#ph-web-pick .ph-actions button{padding:8px 16px;border:1px solid var(--ph-accent);border-radius:8px;background:transparent;color:var(--ph-accent)}#ph-web-leave button.ph-main{background:var(--ph-accent);color:#fff}#ph-web-leave button.ph-danger{border-color:#b3261e;color:#b3261e}#ph-web-leave button.ph-danger.ph-main{background:#b3261e;color:#fff}#ph-web-leave button:disabled{opacity:.5}
 @media(max-width:640px){#ph-top{gap:3px;padding:0 4px}
-{% endraw %}</style></head><body><header id="ph-top" role="toolbar" aria-label="Workspace"><a href="/place_holder" id="ph-home" title="Home" aria-label="Home"><img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group" aria-label="Waiting for you"><button type="button" data-status="mail" title="Mail" aria-label="Mail"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><b hidden></b></button><button type="button" data-status="chat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><b hidden></b></button><button type="button" data-status="approvals" title="Approvals" aria-label="Approvals"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><b hidden></b></button><button type="button" data-status="tasks" title="Tasks" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><b hidden></b></button></div><span id="ph-divider" aria-hidden="true"></span><button id="ph-strip-prev" class="ph-strip-arrow" type="button" title="Earlier applications" aria-label="Earlier applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><nav id="ph-apps" aria-label="Applications">{% for app in portal_apps if app.id not in ('mail', 'chat') %}<a href="{{ app.url | e }}" {% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}data-app-id="{{ app.id | e }}"{% endif %} title="{{ app.name | e }}" aria-label="{{ app.name | e }}">{% if app.logo %}<img src="{{ app.logo | e }}" alt="">{% else %}<span aria-hidden="true">{{ app.name[0] | e }}</span>{% endif %}</a>{% endfor %}{% if web_app %}<button id="ph-web" type="button" title="Web (press again for its sites and Add a file from Drive)" aria-label="Web: government sites" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-web-menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>{% endif %}</nav><button id="ph-strip-next" class="ph-strip-arrow" type="button" title="More applications" aria-label="More applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div id="ph-desk-tools" role="group" aria-label="Desk controls" hidden></div>{% if test_refresh_enabled %}<button id="ph-refresh-toggle" type="button" title="Test site refresh" aria-label="Test site refresh" aria-expanded="false" aria-controls="ph-test-refresh"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3"/><path d="M3 21v-5h5"/></svg></button>{% endif %}<button id="ph-user" type="button" title="{{ user_name | e }}" aria-label="{{ user_name | e }}: account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-user-menu">{{ user_short[:1] | e }}</button></header><div id="ph-user-menu" class="ph-pop" role="menu" hidden><p class="ph-who">{{ user_name | e }}</p><button class="ph-row" id="ph-about-open" type="button" role="menuitem">About</button><div class="ph-set"><span id="ph-font-label">Font size</span><div role="group" aria-labelledby="ph-font-label"><button type="button" data-font="0.9" aria-label="Smaller text">A−</button><button type="button" data-font="1" aria-label="Normal text">A</button><button type="button" data-font="1.15" aria-label="Larger text">A+</button></div></div><div class="ph-set"><span id="ph-theme-label">Mode</span><div role="group" aria-labelledby="ph-theme-label"><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button><button type="button" data-theme-choice="auto">Auto</button></div></div><button class="ph-row" id="ph-signout" type="button" role="menuitem">Sign out</button></div><dialog id="ph-about" class="ph-dialog" aria-labelledby="ph-about-name"><header>{# The Unformat mark is written here and not read from the assets folder: it stays whatever branding a deployment sets (P111). #}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Unformat"><rect width="64" height="64" rx="14" fill="#1F3A5F"/><g fill="#FFFFFF" transform="translate(8 9) scale(.098360656 .101051402) translate(-42 -42)"><g transform="translate(0 42) scale(1 .8) translate(0 -42)"><path d="M42 42h76v282c0 49 25 76 70 76s70-27 70-76V42h76v282c0 93-57 146-146 146S42 417 42 324Z" transform="translate(42 0) scale(0.773972602740 1) translate(-42 0)"/><path d="M372 470V42h78l142 285V42h74v428h-78L446 185v285Z" transform="translate(306 0) scale(0.761904761905 1) translate(-372 0)"/></g></g><rect x="8" y="48" width="48" height="6" rx="3" fill="#E8731A"/></svg><div><strong id="ph-about-name">{{ app_name | e }}</strong><span id="ph-about-version">{{ app_version | e }}</span><br><a class="ph-repo" id="ph-about-repo" href="{{ app_repository | e }}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>Source on GitHub</a></div></header><h3>Frappe applications</h3><ul id="ph-about-frappe"><li><span>Loading…</span><span></span></li></ul><h3>Other applications</h3><ul id="ph-about-others"></ul><footer><span>Open-source software; made with AI assistance.</span><button id="ph-about-close" type="button">Close</button></footer></dialog><dialog id="ph-leave" class="ph-dialog" aria-labelledby="ph-leave-title"><h2 id="ph-leave-title">Unsaved work</h2><p id="ph-leave-text"></p><form method="dialog"><button value="stay" autofocus>Stay signed in</button><button value="leave">Sign out anyway</button></form></dialog>{% if web_app %}<div id="ph-web-menu" class="ph-pop" role="menu" aria-label="Web" hidden><div id="ph-web-sites" role="group" aria-label="Sites"></div><hr><button class="ph-row" id="ph-web-add" type="button" role="menuitem"><i aria-hidden="true">+</i><span>Add a file from Drive…<small>To upload it on a site</small></span></button><p class="ph-empty" id="ph-web-state" role="status"></p></div><dialog id="ph-web-pick" class="ph-dialog" aria-labelledby="ph-web-pick-title"><h2 id="ph-web-pick-title">Add a file from Drive</h2><p id="ph-web-pick-where"></p><div id="ph-web-pick-list" role="list"></div><p id="ph-web-pick-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-web-pick-close">Close</button></div></dialog><dialog id="ph-web-leave" class="ph-dialog" aria-labelledby="ph-web-leave-title"><h2 id="ph-web-leave-title">Your downloads are not saved yet</h2><p id="ph-web-leave-text"></p><ul id="ph-web-leave-files"></ul><div class="ph-actions" id="ph-web-leave-ask"><button type="button" data-choice="stay">Stay signed in</button><button type="button" data-choice="delete" class="ph-danger">Delete them</button><button type="button" data-choice="save" class="ph-main" autofocus>Save to my Drive → Downloads</button></div><div class="ph-actions" id="ph-web-leave-confirm" hidden><button type="button" data-choice="back">Back</button><button type="button" data-choice="delete-confirmed" class="ph-danger ph-main">Yes, delete them</button></div></dialog>{% endif %}{% if test_refresh_enabled %}<section id="ph-test-refresh" class="ph-test-refresh" aria-label="Test site refresh" hidden>{% if test_refresh_can_request %}<div class="ph-refresh-item"><button type="button" data-kind="data">Refresh data</button><time data-last-refresh>Checking…</time></div>{% else %}<div class="ph-refresh-item"><span>Data</span><time data-last-refresh>Checking…</time></div>{% endif %}<p data-progress role="status" hidden>Checking refresh status…</p></section>{% endif %}<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div><main id="ph-frames" aria-label="Application"><div id="ph-filetiles" hidden></div></main><section id="ph-homeview" aria-label="Home">{% if entity_name %}<span>{{ entity_name | e }}</span>{% endif %}</section><span id="ph-status" role="status" class="sr-only"></span><script id="ph-app-data" type="application/json">{{ portal_apps | tojson }}</script><script id="ph-web-data" type="application/json">{{ (web_app or {}) | tojson }}</script><script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script><script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}</script><script>{% raw %}
+{% endraw %}</style></head><body><header id="ph-top" role="toolbar" aria-label="Workspace"><a href="/place_holder" id="ph-home" title="Home" aria-label="Home"><img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group" aria-label="Waiting for you"><button type="button" data-status="mail" title="Mail" aria-label="Mail"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><b hidden></b></button><button type="button" data-status="chat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><b hidden></b></button><button type="button" data-status="approvals" title="Approvals" aria-label="Approvals"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><b hidden></b></button><button type="button" data-status="tasks" title="Tasks" aria-label="Tasks"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg><b hidden></b></button></div><span id="ph-divider" aria-hidden="true"></span><button id="ph-strip-prev" class="ph-strip-arrow" type="button" title="Earlier applications" aria-label="Earlier applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><nav id="ph-apps" aria-label="Applications">{% for app in portal_apps if app.id not in ('mail', 'chat') %}<a href="{{ app.url | e }}" {% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}data-app-id="{{ app.id | e }}"{% endif %} title="{{ app.name | e }}" aria-label="{{ app.name | e }}">{% if app.logo %}<img src="{{ app.logo | e }}" alt="">{% else %}<span aria-hidden="true">{{ app.name[0] | e }}</span>{% endif %}</a>{% endfor %}{% if web_app %}<button id="ph-web" type="button" title="Web (press again for its sites and Add a file from Drive)" aria-label="Web: government sites" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-web-menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></button>{% endif %}</nav><button id="ph-strip-next" class="ph-strip-arrow" type="button" title="More applications" aria-label="More applications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div id="ph-desk-tools" role="group" aria-label="Desk controls" hidden></div>{% if test_refresh_enabled %}<button id="ph-refresh-toggle" type="button" title="Test site refresh" aria-label="Test site refresh" aria-expanded="false" aria-controls="ph-test-refresh"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3"/><path d="M3 21v-5h5"/></svg></button>{% endif %}<button id="ph-user" type="button" title="{{ user_name | e }}" aria-label="{{ user_name | e }}: account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="ph-user-menu">{{ user_short[:1] | e }}</button></header><div id="ph-user-menu" class="ph-pop" role="menu" hidden><p class="ph-tc" id="ph-tc-line" hidden></p><p class="ph-who">{{ user_name | e }}</p><button class="ph-row" id="ph-about-open" type="button" role="menuitem">About</button><div class="ph-set"><span id="ph-font-label">Font size</span><div role="group" aria-labelledby="ph-font-label"><button type="button" data-font="0.9" aria-label="Smaller text">A−</button><button type="button" data-font="1" aria-label="Normal text">A</button><button type="button" data-font="1.15" aria-label="Larger text">A+</button></div></div><div class="ph-set"><span id="ph-theme-label">Mode</span><div role="group" aria-labelledby="ph-theme-label"><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button><button type="button" data-theme-choice="auto">Auto</button></div></div><button class="ph-row" id="ph-signout" type="button" role="menuitem">Sign out</button></div><dialog id="ph-about" class="ph-dialog" aria-labelledby="ph-about-name"><header>{# The Unformat mark is written here and not read from the assets folder: it stays whatever branding a deployment sets (P111). #}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Unformat"><rect width="64" height="64" rx="14" fill="#1F3A5F"/><g fill="#FFFFFF" transform="translate(8 9) scale(.098360656 .101051402) translate(-42 -42)"><g transform="translate(0 42) scale(1 .8) translate(0 -42)"><path d="M42 42h76v282c0 49 25 76 70 76s70-27 70-76V42h76v282c0 93-57 146-146 146S42 417 42 324Z" transform="translate(42 0) scale(0.773972602740 1) translate(-42 0)"/><path d="M372 470V42h78l142 285V42h74v428h-78L446 185v285Z" transform="translate(306 0) scale(0.761904761905 1) translate(-372 0)"/></g></g><rect x="8" y="48" width="48" height="6" rx="3" fill="#E8731A"/></svg><div><strong id="ph-about-name">{{ app_name | e }}</strong><span id="ph-about-version">{{ app_version | e }}</span><br><a class="ph-repo" id="ph-about-repo" href="{{ app_repository | e }}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>Source on GitHub</a></div></header><h3>Frappe applications</h3><ul id="ph-about-frappe"><li><span>Loading…</span><span></span></li></ul><h3>Other applications</h3><ul id="ph-about-others"></ul><footer><span>Open-source software; made with AI assistance.</span><button id="ph-about-close" type="button">Close</button></footer></dialog><dialog id="ph-leave" class="ph-dialog" aria-labelledby="ph-leave-title"><h2 id="ph-leave-title">Unsaved work</h2><p id="ph-leave-text"></p><form method="dialog"><button value="stay" autofocus>Stay signed in</button><button value="leave">Sign out anyway</button></form></dialog>{% if web_app %}<div id="ph-web-menu" class="ph-pop" role="menu" aria-label="Web" hidden><div id="ph-web-sites" role="group" aria-label="Sites"></div><hr><button class="ph-row" id="ph-web-add" type="button" role="menuitem"><i aria-hidden="true">+</i><span>Add a file from Drive…<small>To upload it on a site</small></span></button><p class="ph-empty" id="ph-web-state" role="status"></p></div><dialog id="ph-web-pick" class="ph-dialog" aria-labelledby="ph-web-pick-title"><h2 id="ph-web-pick-title">Add a file from Drive</h2><p id="ph-web-pick-where"></p><div id="ph-web-pick-list" role="list"></div><p id="ph-web-pick-note" role="status"></p><div class="ph-actions"><button type="button" id="ph-web-pick-close">Close</button></div></dialog><dialog id="ph-web-leave" class="ph-dialog" aria-labelledby="ph-web-leave-title"><h2 id="ph-web-leave-title">Your downloads are not saved yet</h2><p id="ph-web-leave-text"></p><ul id="ph-web-leave-files"></ul><div class="ph-actions" id="ph-web-leave-ask"><button type="button" data-choice="stay">Stay signed in</button><button type="button" data-choice="delete" class="ph-danger">Delete them</button><button type="button" data-choice="save" class="ph-main" autofocus>Save to my Drive → Downloads</button></div><div class="ph-actions" id="ph-web-leave-confirm" hidden><button type="button" data-choice="back">Back</button><button type="button" data-choice="delete-confirmed" class="ph-danger ph-main">Yes, delete them</button></div></dialog>{% endif %}{% if test_refresh_enabled %}<section id="ph-test-refresh" class="ph-test-refresh" aria-label="Test site refresh" hidden>{% if test_refresh_can_request %}<div class="ph-refresh-item"><button type="button" data-kind="data">Refresh data</button><time data-last-refresh>Checking…</time></div>{% else %}<div class="ph-refresh-item"><span>Data</span><time data-last-refresh>Checking…</time></div>{% endif %}<p data-progress role="status" hidden>Checking refresh status…</p></section>{% endif %}<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div><main id="ph-frames" aria-label="Application"></main><div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div><section id="ph-homeview" aria-label="Home">{% if entity_name %}<span>{{ entity_name | e }}</span>{% endif %}</section><span id="ph-status" role="status" class="sr-only"></span><script id="ph-app-data" type="application/json">{{ portal_apps | tojson }}</script><script id="ph-web-data" type="application/json">{{ (web_app or {}) | tojson }}</script><script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script><script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}</script><script>{% raw %}
 (()=>{'use strict';
 const $=id=>document.getElementById(id),root=document.documentElement,body=document.body;
 /* P219: a thin client opens the Desk with "?thinclient=1". The mark is kept in this browser: in localStorage (as
@@ -77,6 +84,13 @@ const $=id=>document.getElementById(id),root=document.documentElement,body=docum
    the address; "?thinclient=0" removes it. Only a marked browser ever calls the thin client's helper (127.0.0.1):
    on any other computer Chrome would ask the person about the local network. */
 const thinClient=(()=>{const C='cloud_thinclient';try{const q=new URLSearchParams(location.search),v=q.get('thinclient');if(v==='1'){localStorage.setItem('thinclient','1');document.cookie=C+'=1; path=/; max-age=34560000; secure; samesite=lax';}else if(v==='0'){localStorage.removeItem('thinclient');document.cookie=C+'=; path=/; max-age=0; secure; samesite=lax';}if(q.has('thinclient')){q.delete('thinclient');const rest=q.toString();history.replaceState(history.state,'',location.pathname+(rest?'?'+rest:'')+location.hash);}const marked=localStorage.getItem('thinclient')==='1'||document.cookie.split(/;\s*/).includes(C+'=1');if(marked)localStorage.setItem('thinclient','1');return marked;}catch(_){return false;}})();
+/* P277 (owner, 20 December 2026): the person's menu on a thin client starts with "Desk N · Thin client v1.N". The
+   values come from the thin client the way the Web app's token does (P219): its consent extension sets
+   window.thinclientInfo = {tc_desk, tc_version} in this page and fires the event "thinclient-info". tc_desk is "1" to
+   "9" only when the PC runs two or more desks, else ""; tc_version is like "v1.13" or "v1.14 test", or "". A part that
+   is empty is left out; read at load and again on the event. */
+function tcLine(info){const d=info&&typeof info.tc_desk==='string'&&/^[1-9]$/.test(info.tc_desk)?info.tc_desk:'',v=info&&typeof info.tc_version==='string'&&/^v1\.[1-9][0-9]{0,4}( test)?$/.test(info.tc_version)?info.tc_version:'';return(d?'Desk '+d+' · ':'')+'Thin client'+(v?' '+v:'');}
+if(thinClient){const l=$('ph-tc-line'),paintTc=()=>{if(l){l.textContent=tcLine(window.thinclientInfo);l.hidden=false;}};paintTc();addEventListener('thinclient-info',paintTc);}
 const apps=JSON.parse($('ph-app-data').textContent).filter(a=>!a.external),manifest=new Map(apps.map(a=>[a.id,a])),frames=new Map(),container=$('ph-frames'),strip=$('ph-apps');
 /* P170 (owner, 2 December 2026): the Frappe app's five Desk controls are shown as icons in this top bar, only while
    that app is open (Reload first). The Frappe frame reports its controls; a click asks that frame to run one. */
@@ -210,19 +224,21 @@ if(first.id&&manifest.has(first.id))history.replaceState({app:first.id},'',locat
    the owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser
    dont need it"; replaces "the same on PC and thin client"). On a PC each file opens in a new browser tab instead: see
    the end of this block.
-   One file open: no tab row. Two or more: a row under the Desk bar, ▦ and one tab per file (click switches, × closes
-   that file); ▦ shows every open file as a tile. A file with changes still saving closes once they are saved, and the
-   row says "Saving… the file closes when it's saved." Alt+PageUp / Alt+PageDown move between the file tabs, from the
-   Desk, from Drive and from the editor (P275's add-on: {source:'cloud-editor-keys',type:'file-tab',step:-1|1} to
-   window.top). Every open file keeps its own Drive page with its editor alive while
-   another is shown: Drive's page that holds the first file becomes that file's page, and a file opened from inside
-   an open file gets a page of its own (Drive asks the Desk first, "open-file"; the Desk answers "open-here" or
-   "open-elsewhere"). The Drive page for browsing is made again only when it is needed. */
+   Changed by the owner, 20 December 2026 ("ALL GOES INTO THIS BUILD"; replaces the 16 December table's "one file: no
+   row", the ▦ tiles and Alt+PageUp / Alt+PageDown): while Drive is in front, a row under the Desk bar with Drive as
+   its fixed first tab (always there, no ×), then one tab per open file (click switches, × closes that file). A file
+   opened from Drive opens in a new tab after it; Drive's own page stays Drive. A file with changes still saving
+   closes once they are saved, and the row says "Saving… the file closes when it's saved." Ctrl+PageUp /
+   Ctrl+PageDown move between the tabs (Drive and its files), from the Desk, from Drive and from the editor (the
+   editor's start page and P275's add-on in spreadsheets: {source:'cloud-editor-keys',type:'file-tab',step:-1|1} to
+   window.top). Every open file keeps its own Drive page with its editor alive while another is shown, and a file
+   opened from inside an open file gets a page of its own (Drive asks the Desk first, "open-file"; the Desk answers
+   "open-here" or "open-elsewhere"). */
 /* P277-MODEL-BEGIN */
 function fileTabsModel(max){
-/* At most MAX files open at once (Desk File Tab Settings, default 4, 2 to 12); one more is refused and the row
-   says so until a file closes or another tab is chosen. */
-const MAX=Number.isInteger(max)&&max>=2&&max<=12?max:4;let full=false;
+/* At most MAX files open at once (Desk File Tab Settings, default 8, 2 to 12; owner, 20 December 2026, P277; Drive's
+   own tab does not count); one more is refused and the row says so until a file closes or another tab is chosen. */
+const MAX=Number.isInteger(max)&&max>=2&&max<=12?max:8;let full=false;
 const EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./,LINK=/^\/f\/([^/?#]{1,400})$/;
 const fileOf=path=>{if(typeof path!=='string'||path.length>4000)return null;let u;try{u=new URL(path,'https://drive.invalid');}catch(_){return null;}if(u.origin!=='https://drive.invalid'||!EDIT.test(u.pathname))return null;
  const id=u.searchParams.get('fileId');let name=u.pathname.split('/').filter(Boolean).pop()||'';try{name=decodeURIComponent(name);}catch(_){}
@@ -236,7 +252,7 @@ const byRef=ref=>ref?files.find(f=>f.ref===ref):undefined,byKey=key=>files.find(
 const add=(k,ref,opened,link)=>{const f={key:k.key,name:k.name,path:k.path,ref,saving:false,closing:false,opened,link:!!link,id:++seq};files.push(f);view=f.key;return f;};
 /* A file leaves the list; the tab to its right (or else its left) is shown in its place, unless told otherwise. */
 const room=()=>files.length<MAX,refuse=fx=>{full=true;return fx;};
-const drop=(f,then)=>{const i=files.indexOf(f);if(i<0)return;files.splice(i,1);full=false;if(view===f.key){const n=files[Math.min(i,files.length-1)];view=then||(n?n.key:'browser');}if(!files.length)view='browser';else if(view==='all'&&shown().length<2)view=(shown()[0]||files[0]).key;};
+const drop=(f,then)=>{const i=files.indexOf(f);if(i<0)return;files.splice(i,1);full=false;if(view===f.key){const n=files[Math.min(i,files.length-1)];view=then||(n?n.key:'browser');}if(!files.length)view='browser';};
 return{fileOf,linkOf,max:MAX,
  get view(){return view;},
  full:()=>full,
@@ -253,7 +269,8 @@ return{fileOf,linkOf,max:MAX,
   if(!link&&mine&&mine.key===k.key)return[{do:'here',ref,path}];
   const known=byKey(k.key);if(known){view=known.key;return[...(link?[]:[{do:'elsewhere',ref,path}]),{do:'show',focus:true}];}
   if(!room())return refuse([...(link?[]:[{do:'elsewhere',ref,path}]),{do:'show'}]);
-  if(!link&&isBrowser&&!mine)return[{do:'here',ref,path}];
+  /* Drive's page for browsing is the fixed first tab (owner, 20 December 2026): it never becomes a file's page; every
+     file gets a tab of its own after it. */
   return[...(link?[]:[{do:'elsewhere',ref,path}]),{do:'create',file:add(k,null,false)},{do:'show'}];},
  /* A link or search result opened from the Desk: a file gets its tab; any other place is shown in the browsing page. */
  open(path){const k=fileOf(path);if(!k){if(files.length)view='browser';return null;}const known=byKey(k.key);if(known){view=known.key;return[{do:'show'}];}
@@ -273,32 +290,33 @@ return{fileOf,linkOf,max:MAX,
    const was=view===f.key;drop(f,'browser');return[{do:'remove',ref},...(was&&d.at?[{do:'browse',path:d.at}]:[]),{do:'show'}];}
   return[];},
  close(key){const f=byKey(key);if(!f)return[];if(f.saving){f.closing=true;return[{do:'save',ref:f.ref},{do:'show'}];}drop(f);return[{do:'remove',ref:f.ref},{do:'show'}];},
- select(key){if(key==='all'?shown().length>1:byKey(key)){view=key;full=false;return[{do:'show',focus:true}];}return[];},
- step(dir){const list=shown();if(list.length<2)return[];const i=list.findIndex(f=>f.key===view);const n=i<0?(dir>0?0:list.length-1):(i+dir+list.length)%list.length;view=list[n].key;full=false;return[{do:'show',focus:true}];}};}
+ select(key){if(key==='browser'||byKey(key)){view=key;full=false;return[{do:'show',focus:true}];}return[];},
+ /* Ctrl+PageUp / Ctrl+PageDown: Drive, then the files, round the end. */
+ step(dir){const keys=['browser',...shown().map(f=>f.key)];if(keys.length<2)return[];const i=keys.indexOf(view);const n=i<0?0:(i+dir+keys.length)%keys.length;view=keys[n];full=false;return[{do:'show',focus:true}];}};}
 /* P277-MODEL-END */
 var fileTabs=null;
 function openFileFrames(){return fileTabs?fileTabs.frames():[];}
 {const app=manifest.get('drive');let DRIVE_AT='';try{DRIVE_AT=app?new URL(app.url,location.href).origin:'';}catch(_){}
 if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){
 let F={};try{F=JSON.parse(($('ph-filetab-data')||{}).textContent||'{}')||{};}catch(_){}
-const model=fileTabsModel(F.files_open_max),row=$('ph-filetabs'),tiles=$('ph-filetiles'),NOTE='Saving… the file closes when it\'s saved.';
+const model=fileTabsModel(F.files_open_max),row=$('ph-filetabs'),NOTE='Saving… the file closes when it\'s saved.';
 /* The application in front when this block starts (the Desk showed one already, from its address). */
 let front=body.classList.contains('ph-active')?(strip.querySelector('[data-app-id][aria-current=page]')?.dataset.appId||''):'';
 const browser=()=>frames.get('drive')||null;
 const make=f=>{const frame=document.createElement('iframe');frame.className='ph-frame';frame.title=app.name;frame.name='place-holder-drive-file-'+f.id;frame.hidden=true;frame.src=inside(app,f.path)||app.url;frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write');frame.setAttribute('sandbox',SANDBOX);frame.addEventListener('load',()=>{sendLook(frame);for(const ms of[1500,5000])setTimeout(()=>sendLook(frame),ms);});container.append(frame);return frame;};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 const shownFrame=()=>{const v=model.view;return v==='browser'?browser():(model.all().find(f=>f.key===v)||{}).ref||null;};
-function paint(focus){const list=model.list(),v=model.view,inFront=front==='drive'&&body.classList.contains('ph-active'),many=list.length>1;
- row.replaceChildren();tiles.replaceChildren();
- if(many){const all=el('div','ph-ftab ph-ftab-all'),b=el('button','','▦');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-label','Open files');b.setAttribute('aria-selected',String(v==='all'));if(v==='all')all.dataset.current='';b.addEventListener('click',()=>run(model.select('all')));all.append(b);row.append(all);
+function paint(focus){const list=model.list(),v=model.view,inFront=front==='drive'&&body.classList.contains('ph-active');
+ row.replaceChildren();
+ /* Drive is the fixed first tab: always there, no × (owner, 20 December 2026). */
+ {const tab=el('div','ph-ftab ph-ftab-drive'),b=el('button','ph-ftab-name',app.name||'Drive');b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(v==='browser'));if(v==='browser')tab.dataset.current='';b.addEventListener('click',()=>run(model.select('browser')));tab.append(b);row.append(tab);
   for(const f of list){const tab=el('div','ph-ftab'),name=el('button','ph-ftab-name',f.name),x=el('button','ph-ftab-close','×');name.type=x.type='button';name.setAttribute('role','tab');name.setAttribute('aria-selected',String(v===f.key));if(v===f.key)tab.dataset.current='';if(f.closing)tab.dataset.closing='';x.setAttribute('aria-label','Close '+f.name);
-   name.addEventListener('click',()=>run(model.select(f.key)));x.addEventListener('click',e=>{e.stopPropagation();run(model.close(f.key));});tab.append(name,x);row.append(tab);
-   const tile=el('button','',f.name);tile.type='button';tile.addEventListener('click',()=>run(model.select(f.key)));tiles.append(tile);}
+   name.addEventListener('click',()=>run(model.select(f.key)));x.addEventListener('click',e=>{e.stopPropagation();run(model.close(f.key));});tab.append(name,x);row.append(tab);}
   const note=el('span','ph-ftab-note',model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'');note.setAttribute('role','status');row.append(note);}
- row.hidden=!(inFront&&many);body.classList.toggle('ph-filetabs-on',inFront&&many);
- if(inFront){let b=browser();if(model.view==='browser'&&!b)b=frameFor('drive');if(b)b.hidden=model.view!=='browser';for(const f of model.all())if(f.ref)f.ref.hidden=f.key!==v;tiles.hidden=v!=='all';
-  const cur=row.querySelector('[data-current]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});if(focus){if(v==='all')tiles.querySelector('button')?.focus();else shownFrame()?.focus();}}
- else{for(const f of model.all())if(f.ref)f.ref.hidden=true;tiles.hidden=true;}
+ row.hidden=!inFront;body.classList.toggle('ph-filetabs-on',inFront);
+ if(inFront){let b=browser();if(model.view==='browser'&&!b)b=frameFor('drive');if(b)b.hidden=model.view!=='browser';for(const f of model.all())if(f.ref)f.ref.hidden=f.key!==v;
+  const cur=row.querySelector('[data-current]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});if(focus)shownFrame()?.focus();}
+ else{for(const f of model.all())if(f.ref)f.ref.hidden=true;}
  showCovers();}
 function run(effects){let again=false,focus=false;for(const x of effects||[]){
  if(x.do==='here')tell(x.ref,'open-here',{path:x.path});
@@ -323,17 +341,88 @@ addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-s
  else if(!isBrowser&&d.type==='notifications'){answers.notes.set('drive',clean(d.items));appCount('drive',d);}
  else if(!isBrowser&&d.type==='unsaved'){if(asking&&d.value===true)asking.add(e.source);}
  else if(!isBrowser&&d.type==='logout'){if(leaving){leaving.delete(e.source);if(!leaving.size)finish();}else finish();}});
-document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||model.list().length<2)return;e.preventDefault();run(model.step(e.key==='PageUp'?-1:1));});
+/* Ctrl+PageUp / Ctrl+PageDown move between Drive and its files (owner, 20 December 2026: "these both will change with
+   my present request Ctrl+Pg.up/down"; replaces Alt+PageUp / Alt+PageDown of 16 December 2026). */
+document.addEventListener('keydown',e=>{if(!e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||!model.list().length)return;e.preventDefault();run(model.step(e.key==='PageUp'?-1:1));});
 /* The keys pressed in the editor (P275): only from a window inside one of Drive's pages, the one shown. */
 addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-editor-keys'||d.type!=='file-tab'||(d.step!==1&&d.step!==-1))return;let w=e.source;
  for(let i=0;w&&i<8;i++){const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}if(!p||p===w)return;w=p;}});
 }else if(app&&DRIVE_AT){
-/* P277 on a PC (owner, 18 December 2026, answer "A"): no file tabs, no ▦ tiles and no Alt+PageUp / Alt+PageDown here.
+/* P277 on a PC (owner, 18 December 2026, answer "A"): no file tabs and no Ctrl+PageUp / Ctrl+PageDown here.
    Each file Drive opens goes to a new browser tab and the browser's own tabs do the switching. The Desk tells Drive's
    page so once, as soon as it is ready ("new-tabs"); Drive then opens the file itself, from the person's click, so a
    pop-up blocker lets it through, and its page stays where it was. Drive asks the Desk nothing and waits for nothing. */
 addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session'||e.data.type!=='ready')return;const b=frames.get('drive');if(b&&b.contentWindow===e.source)tell(b,'new-tabs');});
 }}
+/* P277-SWITCH-BEGIN */
+/* Alt+Tab between the Desk's applications, most recently used first, like Windows (owner, 20 December 2026; thin
+   clients only: on a PC the computer's own Alt+Tab is left alone). Holding Alt, each Tab steps to the next application
+   and Shift+Tab back; a strip in the middle of the screen shows the applications' icons and names with the chosen one
+   marked; letting go of Alt switches to it. A quick Alt+Tab swaps the two most recent. Escape (Alt still held) closes
+   the strip without switching. An application in a frame has the keyboard, so its page tells the Desk
+   ({source:'cloud-desk-keys', type:'app-switch', key:'tab', back} and key:'alt-up', to window.top): Drive, Mail, Chat,
+   Documents, the business system and the editor. The strip takes the keyboard while it is open, so the next keys reach
+   the Desk itself. The Web browser is a window of its own: it is in the list while it is open (see webForSwitch). */
+function appSwitchModel(){
+const mru=[];let open=null;
+return{
+ /* the application now in front ('' for Home) */
+ used(id){if(!id)return;const i=mru.indexOf(id);if(i>=0)mru.splice(i,1);mru.unshift(id);},
+ /* the applications, in the order of the Desk bar, join the end of the list once */
+ known(ids){for(const id of ids)if(!mru.includes(id))mru.push(id);for(let i=mru.length-1;i>=0;i--)if(!ids.includes(mru[i]))mru.splice(i,1);},
+ list:()=>mru.slice(),
+ get open(){return open?{list:open.list.slice(),at:open.at}:null;},
+ /* Tab (back: Shift+Tab) with Alt held: the first press picks the next application after the one in front */
+ step(back,current){if(!open){const list=mru.slice(),n=list.length;if(!n||(n===1&&list[0]===current))return false;const first=list[0]===current?1:0;open={list,at:back?n-1:first%n};if(back&&list[open.at]===current&&n>1)open.at=(open.at-1+n)%n;return true;}
+  const n=open.list.length;open.at=(open.at+(back?-1:1)+n)%n;return true;},
+ pick(i){if(open&&i>=0&&i<open.list.length)open.at=i;},
+ /* Alt let go: the application to show, or '' */
+ done(){if(!open)return'';const id=open.list[open.at];open=null;return id||'';},
+ cancel(){open=null;}};}
+/* P277-SWITCH-END */
+/* The Web app (P219) joins the switcher while its window is open: the Web block below fills webForSwitch with
+   open(), front(), show() (as its "Web" button does: POST /web/show), leave() (the thin client already hid it) and
+   tells shown() and cameBack(). Alt+Tab in the Web window: the thin client hides the window, gives the Desk the
+   keyboard with Alt still held and counts it in /web/status "switched" (image of 20 December 2026); the Desk then
+   opens the strip with Web as the most recent, so letting go of Alt lands on the application before it. */
+const webForSwitch={};
+if(thinClient){
+const switcher=appSwitchModel(),box=$('ph-switcher');let current=body.classList.contains('ph-active')?fromHash().id:'',later=0,idle=0,afterWeb=false;
+const webOpen=()=>!!(webForSwitch.open&&webForSwitch.open()),webFront=()=>!!(webForSwitch.front&&webForSwitch.front());
+const ids=()=>[...apps.map(a=>a.id).filter(id=>manifest.has(id)),...(webOpen()||webFront()?['web']:[])];
+const front=()=>webFront()?'web':current;
+switcher.known(ids());if(manifest.has(current))switcher.used(current);
+appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});
+webForSwitch.shown=()=>switcher.used('web');
+const nameOf=id=>id==='web'?'Web':(manifest.get(id)?.name||id);
+const iconOf=id=>{const q=CSS.escape(id),own=id==='web'?$('ph-web')?.querySelector('svg'):(strip.querySelector('[data-app-id="'+q+'"] svg, [data-app-id="'+q+'"] img')||$('ph-status').querySelector('[data-status="'+q+'"] svg'));if(own)return own.cloneNode(true);const i=document.createElement('i');i.setAttribute('aria-hidden','true');i.textContent=(nameOf(id).trim()[0]||'?').toUpperCase();return i;};
+function paintSwitch(){const st=switcher.open;if(!st){box.hidden=true;box.replaceChildren();return;}box.replaceChildren();
+ st.list.forEach((id,i)=>{const b=document.createElement('button'),name=document.createElement('span');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===st.at));b.tabIndex=-1;name.textContent=nameOf(id);b.append(iconOf(id),name);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();switcher.pick(i);finishSwitch();});box.append(b);});
+ box.hidden=false;box.focus({preventScroll:true});}
+/* A key that reaches this page while the Web window was in front: the thin client switched away from it. */
+function fromWeb(){if(!webFront())return false;if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}
+function stepSwitch(back){const came=fromWeb();switcher.known(ids());const opening=!switcher.open;if(!switcher.step(back,came?'web':front()))return;clearTimeout(later);clearTimeout(idle);
+ /* a quick Alt+Tab swaps without the strip flashing up */
+ if(opening){box.tabIndex=-1;box.focus({preventScroll:true});later=setTimeout(paintSwitch,150);}else paintSwitch();}
+function finishSwitch(){clearTimeout(later);clearTimeout(idle);const id=switcher.done();paintSwitch();if(!id){afterWeb=false;return;}
+ if(id==='web'){afterWeb=false;if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}
+ const back=afterWeb;afterWeb=false;if(back||id!==front())show(id);else frames.get(id)?.focus();}
+function cancelSwitch(){clearTimeout(later);clearTimeout(idle);switcher.cancel();paintSwitch();if(afterWeb){afterWeb=false;if(webForSwitch.show)webForSwitch.show();}}
+/* Alt+Tab in the Web window, seen in /web/status: the strip opens at once, Web the most recent. If Alt was let go
+   before the status was read, no key comes: the strip then switches by itself after 3 seconds, or at the first move of
+   the mouse without Alt. */
+webForSwitch.cameBack=()=>{if(switcher.open)return;switcher.used('web');afterWeb=true;switcher.known(ids());if(!switcher.step(false,'web'))return;paintSwitch();idle=setTimeout(finishSwitch,3000);};
+document.addEventListener('pointermove',e=>{if(switcher.open&&!e.altKey&&idle)finishSwitch();},true);
+document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();stepSwitch(e.shiftKey);return;}
+ if(switcher.open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelSwitch();return;}
+ if(switcher.open)clearTimeout(idle);},true);
+document.addEventListener('keyup',e=>{if(switcher.open&&(e.key==='Alt'||!e.altKey)){e.preventDefault();finishSwitch();}},true);
+/* the same keys from a page inside one of the Desk's frames */
+addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-desk-keys'||d.type!=='app-switch'||(d.key!=='tab'&&d.key!=='alt-up'))return;
+ const ours=[...frames.values(),...openFileFrames()].map(f=>f.contentWindow);let w=e.source,found=false;
+ for(let i=0;w&&i<8;i++){if(ours.includes(w)){found=true;break;}let p=null;try{p=w.parent;}catch(_){break;}if(!p||p===w)break;w=p;}
+ if(!found)return;if(d.key==='tab')stepSwitch(d.back===true);else if(switcher.open)finishSwitch();});}
 /* P236 (owner, 13 December 2026): Work and Personal on a thin client, and the session log. The thin client's start
    screen offers Work (this Desk) and, where the admin allows it, Personal: a separate browser for the person's own use
    that reaches only the internet and is wiped afterwards. Either way the person signs in here first, only so the
@@ -386,6 +475,7 @@ if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){
 const WEB='http://127.0.0.1:8768',DRIVE='https://drive.example.com',MB=1048576;
 const EVERY=Math.max(2,Math.min(60,W.downloads_check_seconds))*1000,MAX=Math.max(1,Math.min(100,Number(W.handover_max_mb)||100))*MB;
 let current=false,sent=false,openedAt=0,firstLook=true;   // P231: the web window is the app in front; shown; when opened
+let switched=null;   // P277: /web/status "switched" last seen
 const state={available:false,open:false,sites:[],unsaved:[],waiting:0},jobs=new Map(),fails=new Map(),later=new Map(),stored=new Set(),asked=new Map();
 /* The thin client hands this page a token for this start (its browser extension sets window.thinclientWebToken);
    every call to the helper carries it. Without it the call goes without, and the helper decides. */
@@ -421,6 +511,9 @@ state.available=s?.available===true;state.open=s?.open===true;
    loaded while the web window shows (a reload) takes it as the app in front, at its first look only (later, an
    answer sent before a hide arrived must not undo it). */
 const first=firstLook;firstLook=false;
+/* P277 (20 December 2026): Alt+Tab in the Web window. The thin client hid it and counts it ("switched" only goes up):
+   the Web window is no longer the app in front, and the Desk's switcher opens with Web as the most recent. */
+if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;current=false;sent=false;mark(false);if(was||state.open)if(typeof webForSwitch==='object')webForSwitch.cameBack?.();}switched=s.switched;}
 if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}
 else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}
 state.sites=(Array.isArray(s?.sites)?s.sites:[]).filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string').slice(0,30);
@@ -455,8 +548,12 @@ const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom
 const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');
 function mark(on){if(on){button.setAttribute('aria-current','page');for(const a of strip.querySelectorAll('a[aria-current]'))a.removeAttribute('aria-current');markStatus('');}else button.removeAttribute('aria-current');}
 function place(force){const want=current&&!covered();if(!force&&want===sent)return;sent=want;void (want?post('/web/show',{top:barTop()}):post('/web/hide')).catch(e=>{sent=!want;if(want)say('The web browser did not open: '+e.message,true);});}
-async function openWeb(site){current=true;mark(true);closePops();sent=true;openedAt=Date.now();try{await post('/web/show',Object.assign(site?{site}:{},{top:barTop()}));state.open=true;}catch(e){sent=false;say('The web browser did not open: '+e.message,true);}}
+async function openWeb(site){current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();try{await post('/web/show',Object.assign(site?{site}:{},{top:barTop()}));state.open=true;}catch(e){sent=false;say('The web browser did not open: '+e.message,true);}}
 appShown.push(()=>{if(!current)return;current=false;mark(false);place();});
+/* P277: the Web app in the Desk's Alt+Tab switcher (block P277-SWITCH): it is listed while its window is open; choosing
+   it shows the window as the "Web" button does; a key that reaches the Desk while it was in front means the thin
+   client already hid it (leave). */
+if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});
 button.addEventListener('click',e=>{if(!current){e.stopImmediatePropagation();void openWeb('');}},true);
 new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});
 addEventListener('resize',()=>{if(sent)place(true);});

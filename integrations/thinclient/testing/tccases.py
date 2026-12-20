@@ -55,7 +55,8 @@ MARKERS = {
     'journal_kept': (r'Finished thinclient-journal\.service', 'rootfs/etc/systemd/system/thinclient-journal.service',
                      'Description=Thin client: keep the log across restarts'),
     # P313: a stick's start screen ("Starting the thin client… Press Space for the start menu") is about to show
-    'start_key': (r'Starting thinclient-start-key\.service', 'rootfs/etc/systemd/system/thinclient-start-key.service',
+    # (any of its lines: the console may show only its end)
+    'start_key': (r'thinclient-start-key\.service', 'rootfs/etc/systemd/system/thinclient-start-key.service',
                   'Description=Thin client: Press Space for the start menu'),
     'kiosk': (r'Started thinclient-kiosk\.service', 'rootfs/etc/systemd/system/thinclient-kiosk.service',
               'Description=Thin client kiosk'),
@@ -507,24 +508,32 @@ def started_then(p, pattern, deadline, start_deadline=120):
     return p.wait(pattern, rest)
 
 
-def space_at_start_screen(p, deadline=300, window=20.0):
+def space_at_start_screen(p, deadline=300, window=240.0):
     """P313 (owner, 20 December 2026): a stick shows no loader screen (systemd-boot: menu-disabled; GRUB: none); the
     thin client's own screen "Starting the thin client… Press Space for the start menu" (thinclient-start-key, for
-    boot_menu.stick_seconds, 3 s) opens our menu on Space. Space is pressed every 0.1 s from the console's line that
-    the screen's unit starts until our menu opens (a Space pressed just before the screen reads counts too), at most
-    window seconds. {'screen': start line seen, 'pressed_s', 'opened'}."""
-    seen = p.wait(marker('start_key'), deadline)
-    if not seen:
+    boot_menu.stick_seconds, 3 s) opens our menu on Space. Space is pressed every 0.2 s from the image check's line (the
+    start-up image, before systemd) until our menu opens, the kiosk starts, or the screen's unit has ended and our menu
+    has not followed within 30 s; at most window seconds. Not from the unit's own "Starting" line: the serial console
+    shows systemd's lines only from a point of the start that can come after that unit (round of 20 December 2026,
+    early-stick-uefi and update-old: only its "Finished" line was there, and no Space was pressed). A Space pressed
+    before the screen reads counts too (thinclient-start-key reads the keys already waiting).
+    {'screen': the unit's line seen, 'pressed_s', 'opened'}."""
+    if not p.wait(marker('verified'), deadline):
         return {'screen': False, 'pressed_s': 0, 'opened': False}
     t0 = time.monotonic()
-    opened = False
+    ended_at = None
     while time.monotonic() - t0 < window * p.factor:
         p.hmp('sendkey spc')
-        time.sleep(0.1)
+        time.sleep(0.2)
         if p.console.find(marker('menu_opens') + '|' + marker('kiosk'), p.mark):
-            opened = bool(p.console.find(marker('menu_opens'), p.mark))
             break
-    return {'screen': True, 'pressed_s': round(time.monotonic() - t0, 1), 'opened': opened}
+        if ended_at is None and p.console.find(START_KEY_ENDED, p.mark):
+            ended_at = time.monotonic()
+        if ended_at is not None and time.monotonic() - ended_at > 30 * p.factor:
+            break
+    return {'screen': bool(p.console.find(marker('start_key'), p.mark)),
+            'pressed_s': round(time.monotonic() - t0, 1),
+            'opened': bool(p.console.find(marker('menu_opens'), p.mark))}
 
 
 def open_menu(p, one_line=0):
@@ -571,6 +580,10 @@ def pick_last_of_list(p, label):
     """"Make a new stick", the list's last line (P313), from the stopped list: End, Enter. True when its screen came."""
     p.keys('end', 'ret')
     return p.wait_screen(SCREEN['ms_look'][0], 240, f'{label}-picked')
+
+
+# thinclient-start-key's unit has ended (its screen is over), or did not run
+START_KEY_ENDED = r'Finished thinclient-start-key\.service|thinclient-start-key\.service.* skipped'
 
 
 MENU_LINE_KEYS = ('THIN', 'THIN_STICK', 'THIN_INSTALLED', 'CHECK', 'INSTALL_LINE', 'ERASE', 'UPDATE', 'RESET_HERE',
@@ -691,9 +704,11 @@ def menu(run, case):
     pressed = open_menu(p, one_line=3)
     try:
         if boot == 'stick':
-            run.result(f'{case} start screen', PASS if pressed['screen'] else FAIL,
-                       f"the start screen's unit started; Space for {pressed['pressed_s']} s" if pressed['screen']
-                       else "console lacks the start screen's unit (thinclient-start-key) in 300 s")
+            # Space at the start screen opened our menu; the unit's own line is reported, not required (the console
+            # may show systemd's lines only from after it)
+            run.result(f'{case} start screen', PASS if pressed['opened'] else FAIL,
+                       f"Space for {pressed['pressed_s']} s: our menu {'opened' if pressed['opened'] else 'DID NOT OPEN'}; "
+                       f"the start screen's unit {'on the console' if pressed['screen'] else 'not on the console'}")
         elif fw == 'uefi':
             one = p.wait(re.escape(head), 120)
             run.result(f'{case} one line', PASS if one else FAIL,
@@ -744,12 +759,12 @@ def _menu_as(run, case, name):
     head = t['HEAD_STICK'] if boot == 'stick' else t['HEAD_DISK']
     pressed = open_menu(p, one_line=3)
     try:
-        one = pressed['screen'] if pressed is not None else p.wait(re.escape(head), 120)
+        one = pressed['opened'] if pressed is not None else p.wait(re.escape(head), 120)
         opened = p.wait(marker('menu_opens'), 180)
         screen_ok, report = False, []
         if opened and p.wait_screen(head, 120, 'menu'):
             screen_ok, report = p.screen_check('menu', plus, minus, shoot=False)
-        first = 'start screen' if pressed is not None else 'one line'
+        first = 'start screen (Space)' if pressed is not None else 'one line'
         how = 'Space at the start screen' if pressed is not None else 'firmware variables, no key'
         detail = (f"console: {first} {'shown' if one else 'not seen'}, our menu {'opened' if opened else 'not opened'}"
                   f" ({how}); screen: "

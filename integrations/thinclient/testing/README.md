@@ -191,8 +191,9 @@ the run's `run.log` is in `TC_WORK/runs/VERSION-TIME/`.
 
 - **The start menu since P313** (owner, 20 December 2026). A stick shows no loader screen: the thin client's own screen
   "Starting the thin client… Press Space for the start menu" (`thinclient-start-key`) opens our menu on Space, so the
-  stick cases (UEFI and BIOS) press Space every 0.1 s from the console line that starts that unit until our menu opens
-  (`space_at_start_screen`). The PC's own disk shows the loader's whole list at every start ("Thin client (v1.N)",
+  stick cases (UEFI and BIOS) press Space every 0.2 s from the image check's console line until our menu opens, the
+  kiosk starts, or that unit has ended (`space_at_start_screen`); not from the unit's own line, which the serial
+  console may not show (it shows systemd's lines only from a later point of some starts). The PC's own disk shows the loader's whole list at every start ("Thin client (v1.N)",
   "Reset this thin client", "Make a new stick"): the cases stop its countdown (UEFI: End once the list is on the
   console; BIOS: Down from SeaBIOS's start line, GRUB's list is on the screen only), read it, and pick from it (End,
   Enter for "Make a new stick"); our menu never opens there. The firmware variables below are left for the cases that

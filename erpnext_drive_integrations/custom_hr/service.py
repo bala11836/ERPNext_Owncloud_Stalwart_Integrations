@@ -697,8 +697,11 @@ def refusal(name, exc):
         return {'code': 'refused'}
     now = frappe.db.get_value('Field Attendance Entry', name, ['state', 'revision', 'reviewed_by', 'reviewed_at'],
                               as_dict=True) or {}
+    by = now.get('reviewed_by')
+    # P315: the decider's name too, so the app can say who decided first without showing a login.
     return {'code': 'changed', 'state': now.get('state'), 'revision': now.get('revision'),
-            'decided_by': now.get('reviewed_by'), 'decided_at': now.get('reviewed_at') and str(now.get('reviewed_at'))}
+            'decided_by': by, 'decided_by_name': by and person_name(by),
+            'decided_at': now.get('reviewed_at') and str(now.get('reviewed_at'))}
 
 
 def ready_for_approval(doc):
@@ -1193,11 +1196,13 @@ def wfh_check_out(doc,data,site):
             'outside_fence':bool(outside),'hr_confirmation_required':False}
 
 
-def review_many(names,decision,remarks=''):
+def review_many(names,decision=None,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
-    every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own."""
+    every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own.
+    P315 (owner, 20 December 2026): an entry may carry its own `decision` (`{name, revision, decision}`), which wins
+    over the call's `decision`; an entry with neither is refused on its own (`refused`, the decision rule)."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1205,13 +1210,13 @@ def review_many(names,decision,remarks=''):
     seen={}
     for item in names if isinstance(names,list) else []:
         given=item if isinstance(item,dict) else {'name':item}
-        if given.get('name'):seen.setdefault(str(given['name']),given.get('revision'))
+        if given.get('name'):seen.setdefault(str(given['name']),(given.get('revision'),given.get('decision') or decision))
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
     results=[]
-    for name,revision in seen.items():
+    for name,(revision,chosen) in seen.items():
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done'))
+            results.append(dict(review_entry(name,chosen,remarks,revision,batch=True),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's

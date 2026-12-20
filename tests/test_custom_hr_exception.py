@@ -424,6 +424,44 @@ class DecisionCodes(Base):
                          (False, 'refused', 'not_approver', None), result)
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
 
+    def test_each_entry_may_carry_its_own_decision(self):
+        # P315 (owner, 20 Dec 2026): approve these and reject those under one request; the entry's decision wins.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        for name in ('FAE-1', 'FAE-2', 'FAE-3'):
+            self.entry(name)
+        results = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
+                                 {'name': 'FAE-2', 'revision': 2, 'decision': 'Reject'}, 'FAE-3'], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['state']) for r in results],
+                         [('FAE-1', True, 'Approved'), ('FAE-2', True, 'Rejected'), ('FAE-3', True, 'Approved')])
+        self.assertTrue(results[1].get('exception'), 'a rejection in a batch opens its exception, as on its own')
+
+    def test_without_any_decision_an_entry_is_refused_alone(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1')
+        self.entry('FAE-2')
+        results = s.review_many([{'name': 'FAE-1', 'revision': 2}, {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}])
+        self.assertEqual([(r['ok'], r['code']) for r in results], [(False, 'refused'), (True, 'done')])
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+
+    def test_a_zone_entry_may_be_rejected_in_a_batch_but_not_approved(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', outside_zones=1)
+        self.entry('FAE-2', outside_zones=1)
+        results = s.review_many([{'name': 'FAE-1', 'decision': 'Reject'}, {'name': 'FAE-2', 'decision': 'Approve'}])
+        self.assertEqual([(r['ok'], r['code']) for r in results], [(True, 'done'), (False, 'review_one_by_one')])
+        self.assertEqual(self.entries['FAE-2']['state'], 'Submitted')
+
+    def test_a_changed_entry_names_who_decided_it(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', state='Approved', reviewed_by='pm2@x', reviewed_at=NOW)
+        self.patch(s, 'person_name', lambda user: {'pm2@x': 'Pat Manager'}.get(user))
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 1, 'decision': 'Reject'}])
+        self.assertEqual((result['code'], result['decided_by_name']), ('changed', 'Pat Manager'))
+
 
 class RejectWithoutReason(Base):
     def test_a_rejection_without_a_remark_is_accepted(self):

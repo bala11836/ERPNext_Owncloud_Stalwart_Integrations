@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'd594da4ad1f9'  # renewed 19 December 2026: the owner's main 78d6080f (his main has 'fd05fb30087d') merged into P290 (#416); both sides kept, nothing of P290 changed.
+FINGERPRINT = '095d0b0bb415'  # renewed 20 December 2026 (P315): review_many takes a decision per entry, approvals sends has_photo, a changed refusal decided_by_name; all additive, older apps keep working.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

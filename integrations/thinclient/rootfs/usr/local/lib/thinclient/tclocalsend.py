@@ -14,13 +14,13 @@ import hmac
 import http.client
 import ipaddress
 import json
+import queue
 import re
 import secrets
-import socket
 import ssl
 import threading
 import time
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 MULTICAST = '224.0.0.167'
@@ -39,6 +39,13 @@ ANNOUNCE_SECONDS = 300
 PROBE_SECONDS = 120             # the private network's thin clients are asked this often
 RATE_PER_MINUTE = 20            # requests from one address (prepare-upload and register)
 LAN_REQUESTS_MAX = 16           # office-network requests handled at once; more get 429
+LAN_CONNECTIONS_MAX = 24        # office-network connections open at once; more are closed at once
+API_CONNECTIONS_MAX = 16        # the Desk page's connections open at once
+CONNECTION_SECONDS = 30         # a connection that sends nothing for this long is closed
+DATAGRAM_WORKERS = 4            # threads that handle multicast messages; the rest wait in a queue
+DATAGRAM_QUEUE = 64             # multicast messages waiting; more are dropped
+MEMORY_BUDGET = 160 * 1024 * 1024   # file bytes in memory at once (incoming, held, going out); the unit has 400 MB
+THIN_CLIENT_TAG = 'tag:thinclient'  # given only by an administrator's approval on the private network's server
 SEND_ANSWER_SECONDS = 120       # how long the other device's person may take to answer
 SENDS_MAX = 3                   # transfers going out at once
 BODY_MAX = 256 * 1024           # a protocol JSON body
@@ -228,8 +235,10 @@ def in_tailnet(address):
     return any(ip in net for net in TAILNET_NETS)
 
 
-def tailnet_peers(status, prefix):
-    """From `tailscale status --json`: every peer's addresses, and the online thin clients (<prefix>-*) to ask."""
+def tailnet_peers(status):
+    """From `tailscale status --json`: every peer's addresses, and the online thin clients to ask. A thin client is a
+    peer with the tag tag:thinclient, which only an administrator's approval gives (the private network's server
+    sets it; a device cannot give itself a tag). The name a device reports for itself proves nothing."""
     addresses, thin = set(), []
     peers = (status or {}).get('Peer') or {}
     for peer in peers.values() if isinstance(peers, dict) else ():
@@ -239,7 +248,8 @@ def tailnet_peers(status, prefix):
         addresses.update(ips)
         host = peer.get('HostName') or ''
         v4 = [ip for ip in ips if ':' not in ip]
-        if peer.get('Online') and isinstance(host, str) and host.startswith(prefix + '-') and v4:
+        tags = peer.get('Tags') or []
+        if peer.get('Online') and isinstance(tags, list) and THIN_CLIENT_TAG in tags and v4:
             thin.append({'name': host, 'address': v4[0]})
     return addresses, thin
 
@@ -417,7 +427,7 @@ class Core:
     def info_for(self, address):
         """Our info for a caller; a private-network caller also gets the signed-in person's full name (fullName)."""
         info = {k: v for k, v in self.info().items() if k not in ('port', 'protocol')}
-        if self.full_name and self.private_caller(address):
+        if self.full_name and self.verified(address):
             info['fullName'] = self.full_name
         return info
 
@@ -446,7 +456,8 @@ class Core:
         with self.lock:
             if self.offer is not None or self.session is not None:
                 raise Refusal(409, 'busy', 'another transfer is under way')
-            if sum(h['size'] for h in self.held.values()) + total > 2 * self.max_bytes():
+            if sum(h['size'] for h in self.held.values()) + total > 2 * self.max_bytes() or \
+                    self.in_memory() + total > MEMORY_BUDGET:
                 raise Refusal(409, 'busy', 'files are still waiting to be saved')
             offer = {'id': secrets.token_hex(8), 'info': info, 'address': address, 'files': files, 'total': total,
                      'created': self.clock(), 'decision': None, 'alias': self.alias}
@@ -504,7 +515,7 @@ class Core:
                     raise Refusal(403, 'cancelled')
                 hid = secrets.token_hex(8)
                 self.held[hid] = {'id': hid, 'name': f['name'], 'size': f['size'], 'type': f['type'],
-                                  'from_alias': s['from'], 'time': int(self.wall()), 'data': bytes(data),
+                                  'from_alias': s['from'], 'time': int(self.wall()), 'data': data,
                                   'kept': self.clock()}
                 s['done'].add(fid)
                 if len(s['done']) == len(s['files']):
@@ -673,15 +684,38 @@ class Core:
             raise Refusal(415, 'type-not-allowed', 'this type of file cannot be sent')
         peer, alias = self.resolve(to)
         with self.lock:
-            if sum(1 for t in self.sends.values() if t['state'] in ('waiting', 'accepted')) >= SENDS_MAX:
+            if sum(1 for t in self.sends.values() if t['state'] in ('waiting', 'accepted')) >= SENDS_MAX or \
+                    self.in_memory() + len(data) > MEMORY_BUDGET:
                 raise Refusal(409, 'busy', 'wait until the files being sent are done')
             t = {'id': secrets.token_hex(8), 'peer': peer, 'to_alias': alias, 'name': name.strip(),
                  'size': len(data), 'state': 'waiting', 'sent': 0, 'message': '', 'changed': self.clock(),
                  'cancel': False}
             self.sends[t['id']] = t
         if run:
-            threading.Thread(target=self.send, args=(t, data), daemon=True).start()
+            try:
+                threading.Thread(target=self.send, args=(t, data), daemon=True).start()
+            except RuntimeError:        # no thread to be had: the transfer fails, nothing else does
+                with self.lock:
+                    self.sends.pop(t['id'], None)
+                raise Refusal(409, 'busy', 'wait until the files being sent are done') from None
         return {'id': t['id'], 'state': 'waiting'}
+
+    def in_memory(self):
+        """File bytes in memory now or promised (call with the lock held): held files, the offer or transfer coming
+        in, and the transfers going out."""
+        total = sum(len(h['data']) for h in self.held.values())
+        if self.offer is not None:
+            total += self.offer['total']
+        if self.session is not None:
+            total += sum(f['size'] for fid, f in self.session['files'].items() if fid not in self.session['done'])
+        total += sum(t['size'] for t in self.sends.values() if t['state'] in ('waiting', 'accepted'))
+        return total
+
+    def room(self, size):
+        """The Desk may hand over a file of this size now (checked before its bytes are read)."""
+        with self.lock:
+            if self.in_memory() + size > MEMORY_BUDGET:
+                raise Refusal(409, 'busy', 'wait until the files being sent are done')
 
     def cancel_send(self, tid):
         with self.lock:
@@ -788,7 +822,7 @@ class Core:
         info = clean_info(data)
         if info is None or info['fingerprint'] == self.fp:
             return
-        self.note_peer(info, address)
+        self.note_peer(info, address, 'lan')     # a multicast source address is never the private network's
         if data.get('announce') is True and self.counted(address):
             try:
                 register(Peer(address, info['port'], info['protocol'], info['fingerprint']))
@@ -808,6 +842,71 @@ class Core:
         if info:
             info.update(port=peer.port, protocol=peer.protocol, fingerprint=seen or info['fingerprint'])
             self.note_peer(info, peer.address, source)
+
+
+# ---------- servers with a cap on connections and threads ----------
+
+class CappedServer(ThreadingHTTPServer):
+    """A threaded HTTP server that holds at most `connections_max` connections, each with a timeout: one more is
+    closed at once, and a thread that cannot be started closes its connection instead of stopping the server."""
+    daemon_threads = True
+    request_queue_size = 32
+    connections_max = API_CONNECTIONS_MAX
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(self.connections_max)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            threading.Thread(target=self._serve_one, args=(request, client_address), daemon=True).start()
+        except RuntimeError:
+            self.slots.release()
+            self.shutdown_request(request)
+
+    def _serve_one(self, request, client_address):
+        try:
+            request.settimeout(CONNECTION_SECONDS)
+            self.process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+class Pool:
+    """A few worker threads and a bounded queue (multicast messages): a flood is dropped, never a thread each."""
+
+    def __init__(self, workers=DATAGRAM_WORKERS, size=DATAGRAM_QUEUE):
+        self.jobs = queue.Queue(size)
+        self.workers, self.threads = workers, []
+
+    def submit(self, fn, *args):
+        try:
+            self.jobs.put_nowait((fn, args))
+            return True
+        except queue.Full:
+            return False
+
+    def ensure(self):
+        """Start the workers that are missing (at start, and again from the main loop if one has died)."""
+        self.threads = [t for t in self.threads if t.is_alive()]
+        while len(self.threads) < self.workers:
+            thread = threading.Thread(target=self._work, daemon=True)
+            try:
+                thread.start()
+            except RuntimeError:
+                return
+            self.threads.append(thread)
+
+    def _work(self):
+        while True:
+            fn, args = self.jobs.get()
+            try:
+                fn(*args)
+            except Exception:   # noqa: BLE001 - one bad message never stops the worker
+                pass
 
 
 # ---------- the office network's HTTP handler ----------
@@ -1029,6 +1128,7 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                         raise Refusal(413, 'too-large',
                                       f'files over {core.settings.get("max_mb", 10)} MB cannot be sent')
                     to, name = query.get('to', [''])[0], query.get('name', [''])[0]
+                    core.room(length)
                     data, left = bytearray(), length
                     while left > 0:
                         chunk = self.rfile.read(min(CHUNK, left))
@@ -1036,7 +1136,7 @@ def api_handler(core, desk_origin, kiosk_uid, peer_uid, read_token):
                             raise Refusal(400, 'bad-request', 'the file did not arrive whole')
                         data += chunk
                         left -= len(chunk)
-                    return self._json(200, core.start_send(to, name, bytes(data)))
+                    return self._json(200, core.start_send(to, name, data))
                 if len(parts) == 5 and parts[:3] == ['', 'localsend', 'received'] and parts[4] == 'failed':
                     return self._json(200, core.failed(parts[3], self._body().get('reason', '')))
                 if parts == ['', 'localsend', 'me']:

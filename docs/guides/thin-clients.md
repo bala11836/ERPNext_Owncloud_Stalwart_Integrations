@@ -1283,8 +1283,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   policy of either window turns passkeys off (tested). The
   phone and the PC meet through the phone maker's tunnel server over `wss` on 443, one of the Web app's ports. On a PC
   shared by several desks (P281) the desk has the PC's Bluetooth only while its own sign-in page borrows it; a site in
-  the Web app does not borrow it yet, so there the phone option shows only while the desk holds the Bluetooth (open
-  item for the owner). Bitwarden is not in the image (P306's Bitwarden branch is not used).
+  the Web app borrows it the same way since P310 (owner, 20 December 2026; see "The PC's Bluetooth, lent to one desk at
+  a time"). Bitwarden is not in the image (P306's Bitwarden branch is not used).
 - Copy and paste works both ways (owner, 10 December 2026).
 - The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
   into the Desk or read the clipboard in the background; part of the first version (owner, 10 December 2026).
@@ -2394,6 +2394,21 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
     controller is on (usually within 2 seconds); when the prompt ends (signed in, cancelled or failed) the page says
     `{"bluetooth": "done"}` and the host takes it back. The host takes it back anyway after
     `host.bluetooth_hold_seconds` (120), and when the desk stops, sleeps or restarts.
+  - **Also a website's passkey, in the Desk and in the Web app** (P310; owner, 20 December 2026, "all go": lend the
+    PC's Bluetooth to the desk whose website asks for a passkey, the same way as for our own sign-in, and give it back
+    after the passkey step or after 2 minutes). Chromium decides whether "Use a phone or tablet" is offered when the
+    request starts, so the page's own call waits until the desk has the Bluetooth, as for our sign-in:
+    - the same `bluetooth-main.js` wraps `navigator.credentials.get` and `navigator.credentials.create` (a site making
+      a passkey), each with `publicKey`, never the passkey suggestions (`mediation: "conditional"`);
+    - it runs in every frame (`all_frames`, `match_origin_as_fallback`): a site whose sign-in sits in another site's
+      frame borrows it too; the agreed texts are drawn in the page's top frame (the background sends them there);
+    - the Web app's extension carries the same two files (a test keeps them equal). Its browser's sandbox hides
+      `/run/thinclient`, so it has its own route: the extension -> its one native helper `thinclient-web-bt-host` (the
+      Web browser's policy allows this helper only; its folder `/etc/thinclient-web/native-messaging-hosts` is shown
+      to the sandbox in place of the kiosk's) -> `thinclient-desk run` on `/run/thinclient-webbt/desk-bt.sock` (the
+      `tcweb` group only) -> the host, as above;
+    - the Desk's page and a Web app site of the same desk share one loan: the host hears "done" when both are done
+      (or a page that went away without it has held it for `host.bluetooth_hold_seconds`).
   - One desk at a time: a second desk asking meanwhile gets "busy" and its page asks again every 3 seconds. A desk
     with its own Bluetooth-only USB adapter does not ask the host. On a PC with one desk (not a host) nothing changes:
     there is no desk socket, the answer is "none" and the prompt opens at once.
@@ -2473,7 +2488,12 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host`: `bt_ask`, `bt_round`, `bt_controller`, `bt_text` (the report's "Bluetooth" line).
 - Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
   `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
-  top centre), `background.js` (type `bluetooth`); its helper `thinclient-consent-host` (`bluetooth_answer`).
+  top centre), `background.js` (type `bluetooth`; a frame's text to the top frame, `bluetooth-show`); its helper
+  `thinclient-consent-host` (`bluetooth_answer`). P310: the Web app's extension (`web-extension/`) has the same
+  `bluetooth-main.js` and `bluetooth.js`, its `background.js` (`askBluetooth`) and helper `thinclient-web-bt-host`
+  (`answer`; `in.unformat.thinclient_webbt.json`, `tcsettings.WEB_BT_HOST`); `thinclient-desk`: `WEB_BT_SOCK`,
+  `Bluetooth.ask(what, who)`; `thinclient-web.service` (`BindReadOnlyPaths` of the helpers' folder). Tests
+  `tests/test_thinclient_bt_share.py` (`WebHelper`, `Page`, `DeskSide`).
 - `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
   condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
   screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`

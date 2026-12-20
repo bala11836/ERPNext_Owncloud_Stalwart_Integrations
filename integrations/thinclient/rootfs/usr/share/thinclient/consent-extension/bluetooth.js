@@ -5,6 +5,8 @@
 //   tries again by itself);
 //   Bluetooth not working on this PC: "Phone sign-in is not available on this PC right now. Ask your administrator."
 // Bluetooth free: nothing new. The text goes away when the sign-in goes on or ends.
+// P310 (20 December 2026): the same file runs in the Web app's extension and in every frame; a frame inside the page
+// does not draw the text itself: its extension's background sends it to the page's top frame ("bluetooth-show").
 (() => {
   const TEXTS = {
     busy: 'Phone sign-in is in use on another desk. It will be free in a moment.',
@@ -37,6 +39,13 @@
     line.textContent = text;
   }
 
+  const topFrame = window === window.top;
+  if (topFrame) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'bluetooth-show') show(typeof msg.state === 'string' ? msg.state : '');
+    });
+  }
+
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.type !== 'thinclient-bt-ask') return;
     const {ask, id} = e.data;
@@ -44,8 +53,8 @@
     chrome.runtime.sendMessage({type: 'bluetooth', ask}, (reply) => {
       void chrome.runtime.lastError;
       const state = reply && typeof reply.state === 'string' ? reply.state : 'none';
-      show(ask === 'done' ? '' : state);
-      window.postMessage({type: 'thinclient-bt-answer', id, state}, location.origin);
+      if (topFrame) show(ask === 'done' ? '' : state);
+      window.postMessage({type: 'thinclient-bt-answer', id, state}, '/');
     });
   });
 })();

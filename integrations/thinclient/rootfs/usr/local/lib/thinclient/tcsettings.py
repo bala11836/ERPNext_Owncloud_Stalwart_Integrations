@@ -267,6 +267,7 @@ CONSENT_EXTENSION_DIR = '/usr/share/thinclient/consent-extension'
 # P219: the Web app. Its browser runs as the user tcweb in its own sandbox, which sees WEB_ETC in place of the kiosk's
 # policy folder; its pages and its extension are in the image.
 WEB_EXTENSION_ID = 'lhoaaknafkhmaobgejemdbnnmagkahfd'
+WEB_BT_HOST = 'in.unformat.thinclient_webbt'   # P310: the Web app's one native helper (thinclient-web-bt-host)
 WEB_EXTENSION_DIR = '/usr/share/thinclient/web-extension'
 WEB_PAGES_DIR = '/usr/share/thinclient/web'
 WEB_TILES = 'file://' + WEB_PAGES_DIR + '/tiles.html'
@@ -856,6 +857,8 @@ def web_policy(s):
         # 2026). No extension from outside the image; the Web Store and the extensions page are behind the URL filter.
         'BlockExternalExtensions': True,
         'ExtensionInstallAllowlist': [WEB_EXTENSION_ID],
+        # P310: one helper only, for a site's passkey prompt on a PC with several desks (the shared Bluetooth).
+        'NativeMessagingAllowlist': [WEB_BT_HOST],
         'NativeMessagingBlocklist': ['*'],
         'BrowserSignin': 0,
         'SyncDisabled': True,

@@ -267,8 +267,30 @@ chrome.windows.onFocusChanged.addListener((id) => ready.then(() => {
 }));
 
 // The strip's requests (only our own pages can send them).
+// P310 (owner, 20 December 2026: lend the PC's Bluetooth to the desk whose website asks for a passkey, the same way as
+// for our own sign-in): a site's ask (bluetooth.js, the same file as the consent extension's) goes to the one native
+// helper this browser may start (thinclient-web-bt-host), which asks the desk. No helper or no answer: "none", and the
+// passkey prompt opens at once. An ask from a frame inside the page: the agreed text is drawn in the top frame.
+function askBluetooth(ask, sender, reply) {
+  chrome.runtime.sendNativeMessage('in.unformat.thinclient_webbt', {type: 'bluetooth', ask}, (answer) => {
+    void chrome.runtime.lastError;
+    const got = answer && typeof answer.state === 'string' ? answer : {type: 'bluetooth', state: 'none'};
+    if (sender.frameId && sender.tab) {
+      const state = ask === 'done' ? '' : got.state;
+      chrome.tabs.sendMessage(sender.tab.id, {type: 'bluetooth-show', state}, {frameId: 0},
+        () => void chrome.runtime.lastError);
+    }
+    reply(got);
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !msg || typeof msg !== 'object') return false;
+  if (msg.type === 'bluetooth') {   // P310
+    if (!sender.tab || (msg.ask !== 'want' && msg.ask !== 'done')) { reply(null); return false; }
+    askBluetooth(msg.ask, sender, reply);
+    return true;   // the answer comes later
+  }
   ready.then(() => {
     if (msg.cmd === 'activate' && (msg.site === '' || st.tabs.some((t) => t.site === msg.site))) activate(msg.site);
     else if (msg.cmd === 'open' && typeof msg.site === 'string') requestOpen(msg.site);

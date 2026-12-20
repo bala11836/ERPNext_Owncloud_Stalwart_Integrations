@@ -35,6 +35,12 @@ fi
 # messaging only (a web page cannot), and the helper talks to the VNC gate over a socket only the kiosk user opens.
 mkdir -p "$root/etc/chromium/native-messaging-hosts"
 cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/chromium/native-messaging-hosts/"
+# P310: the Web app's browser sees its own folder of helpers in their place (its sandbox's unit), with one helper:
+# a site's passkey prompt borrows the PC's shared Bluetooth on a PC with several desks.
+mkdir -p "$root/etc/thinclient-web/native-messaging-hosts"
+cp "$root/usr/share/thinclient/in.unformat.thinclient_webbt.json" "$root/etc/thinclient-web/native-messaging-hosts/"
+chmod 644 "$root/etc/thinclient-web/native-messaging-hosts/in.unformat.thinclient_webbt.json"
+chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
 # 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here

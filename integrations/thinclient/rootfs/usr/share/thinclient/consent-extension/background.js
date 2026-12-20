@@ -12,6 +12,11 @@ let update = null;
 const restartWaiters = [];
 // P281: a page's asks about the PC's shared Bluetooth (bluetooth.js), answered by the helper in order.
 const btWaiters = [];
+// P310: the agreed text of a frame's ask about the Bluetooth, in the page's top frame (bluetooth.js draws it there).
+function showInTop(tabId, ask, answer) {
+  const state = ask === 'done' || !answer || typeof answer.state !== 'string' ? '' : answer.state;
+  chrome.tabs.sendMessage(tabId, {type: 'bluetooth-show', state}, {frameId: 0}, () => void chrome.runtime.lastError);
+}
 function askUpdate() { if (port) port.postMessage({type: 'update-status'}); }
 function tellTabs(msg) {
   chrome.tabs.query({}, (tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, msg, () => void chrome.runtime.lastError)));
@@ -75,7 +80,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg && msg.type === 'bluetooth') {   // P281
     if (!port || (msg.ask !== 'want' && msg.ask !== 'done')) { reply(null); return; }
-    btWaiters.push(reply);
+    // P310: an ask from a frame inside the page: the text is drawn in the page's top frame
+    btWaiters.push(sender.frameId ? (answer) => { showInTop(sender.tab.id, msg.ask, answer); reply(answer); } : reply);
     port.postMessage({type: 'bluetooth', ask: msg.ask});
     return true;   // the answer comes later
   }

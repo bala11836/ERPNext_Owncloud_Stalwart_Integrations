@@ -4,10 +4,13 @@
 // Bluetooth for the phone sign-in: bluetooth.js asks the desk and draws the agreed texts. Then the browser's own passkey
 // prompt opens, as before. When it ends (signed in, cancelled or failed), the Bluetooth goes back to the PC.
 // Outside a desk VM the answer is "none" and the prompt opens at once, as before.
+// P310 (owner, 20 December 2026: lend it to the desk whose website asks for a passkey, the same way as for our own
+// sign-in): also navigator.credentials.create (a site making a passkey), in every frame (a site's sign-in inside
+// another site's frame), and in the Web app's browser too (the same file in its extension). Chromium decides whether
+// the phone option exists when the request starts, so the real call waits until the desk has the Bluetooth.
 (() => {
   const creds = navigator.credentials;
-  if (!creds || typeof creds.get !== 'function') return;
-  const original = creds.get.bind(creds);
+  if (!creds) return;
   let seq = 0;
 
   function ask(what) {
@@ -21,7 +24,8 @@
         resolve(typeof e.data.state === 'string' ? e.data.state : 'none');
       }
       window.addEventListener('message', on);
-      window.postMessage({type: 'thinclient-bt-ask', ask: what, id}, location.origin);
+      // '/': this frame's own origin, also when it is opaque (a sandboxed frame), where location.origin is "null"
+      window.postMessage({type: 'thinclient-bt-ask', ask: what, id}, '/');
     });
   }
 
@@ -38,8 +42,15 @@
     }
   }
 
-  creds.get = function get(options) {
-    if (!options || !options.publicKey || options.mediation === 'conditional') return original(options);
-    return borrow(options.signal).then(() => original(options)).finally(() => { ask('done'); });
-  };
+  function wrap(name) {
+    if (typeof creds[name] !== 'function') return;
+    const original = creds[name].bind(creds);
+    creds[name] = ({[name](options) {   // keeps the function's own name ("get", "create")
+      if (!options || !options.publicKey || options.mediation === 'conditional') return original(options);
+      return borrow(options.signal).then(() => original(options)).finally(() => { ask('done'); });
+    }})[name];
+  }
+
+  wrap('get');
+  wrap('create');
 })();

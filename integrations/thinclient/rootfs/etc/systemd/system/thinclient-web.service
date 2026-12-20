@@ -64,6 +64,10 @@ BindReadOnlyPaths=/etc/thinclient-web/hosts:/etc/hosts
 # went to "no available transports", with it the QR code showed and the Bluetooth scan started). So the system bus
 # stays visible. Debian's BlueZ lets any user on the bus use it (no group needed); the rest of the bus keeps its own rules.
 InaccessiblePaths=-/run/thinclient -/run/thinclient-sway -/run/user -/run/cups -/run/thinclient-data -/run/thinclient-vault -/run/thinclient-personal
-InaccessiblePaths=-/var/lib/thinclient -/media -/mnt -/etc/thinclient -/etc/chromium/native-messaging-hosts
+InaccessiblePaths=-/var/lib/thinclient -/media -/mnt -/etc/thinclient
+# P310 (owner, 20 December 2026: lend the PC's Bluetooth to the desk whose website asks for a passkey): the kiosk's
+# helpers stay out of sight; in their place the Web app's own folder, with one helper (thinclient-web-bt-host), which
+# asks thinclient-desk on /run/thinclient-webbt/desk-bt.sock (the tcweb group only; absent on a PC with one desk).
+BindReadOnlyPaths=/etc/thinclient-web/native-messaging-hosts:/etc/chromium/native-messaging-hosts
 IPAddressDeny=localhost link-local multicast 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7
 IPAddressAllow=127.0.0.53/32

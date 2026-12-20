@@ -28,6 +28,8 @@ start-up file system. The add-on carries:
                                               desks. QEMU reports only the first output as connected while no
                                               viewer shows the others; a desks PC has two monitors plugged in, and
                                               this stands in for the second one. Real ports are never named so.
+                                              /etc/thinclient/host-test-desk (with the software render): the
+                                              desks run without KVM and get up to an hour to their first page.
 Nothing is written to a slot, a release file or the stick's system. The production image has no switch for the add-on
 and no copy of it: without the second start-up image the PC starts exactly the released files. An extra system layer
 (a second squashfs) is not used: tc-verify-slot refuses any layer its signed list does not name (exit 6).
@@ -65,6 +67,10 @@ STEP = 'scripts/live-bottom/thinclient-test-addon'
 ORDER = 'scripts/live-bottom/ORDER'
 SHELL_UNIT = 'singletest-shell.service'
 MONITORS_UNIT = 'singletest-monitors.service'
+# A virtual PC's desks: without KVM (it cannot run a VM with KVM itself, a third level) and up to an hour to their
+# first page; read only by an image with the test mark (tchost.test_desk), never on a real thin client.
+DESK_TEST = 'etc/thinclient/host-test-desk'
+DESK_TEST_TEXT = 'accel=tcg ready_seconds=3600'
 MARK_RUN = '/run/thinclient-test-addon'
 SD_MARK = '# thinclient-sdboot'
 SD_ENTRIES = 'loader/entries'
@@ -79,7 +85,8 @@ ADDON_PATHS = ('etc/thinclient/update-keyring-test.gpg', 'scripts/live-bottom', 
 RUNNING_PATHS = ('etc/systemd/system/singletest-shell.service',
                  'etc/systemd/system/multi-user.target.wants/singletest-shell.service',
                  'etc/systemd/system/singletest-monitors.service',
-                 'etc/systemd/system/multi-user.target.wants/singletest-monitors.service')
+                 'etc/systemd/system/multi-user.target.wants/singletest-monitors.service',
+                 DESK_TEST)
 
 SHELL_UNIT_TEXT = """[Unit]
 Description=Test shell on the second serial port (P303 test add-on: test sticks only, in memory)
@@ -118,6 +125,7 @@ ORDER_TEXT = '/scripts/live-bottom/thinclient-test-addon "$@"\n[ -e /conf/param.
 def step_text(software_render=True):
     """The live-bottom step (busybox sh, in the start-up image): writes into the mounted system's memory layer."""
     render = ("printf 'WLR_RENDERER=pixman\\n' > \"$R/etc/thinclient/kiosk-test.env\"\n"
+              f"printf '{DESK_TEST_TEXT}\\n' > \"$R/{DESK_TEST}\"\n"
               if software_render else '')
     return f"""#!/bin/sh
 # P303 test add-on: only a test stick loads it (a second start-up image). Writes into the running system's memory

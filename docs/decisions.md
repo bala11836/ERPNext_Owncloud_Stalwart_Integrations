@@ -48,6 +48,12 @@ discussion that led to a decision is not repeated here.
   (P281; 20 December 2026, passkeys by phone on the Web app's sites). On a shared PC the desk has the adapter only while
   it borrows it, and before this only our own sign-in page in the Desk's top frame borrowed it: a site in the Web app,
   a site making a passkey, or a sign-in inside a frame had no phone option.
+- **After review (20 December 2026):** an independent review found that any page could ask for the Bluetooth by
+  posting the ask message itself, and keep the other desks out by asking again after every hold, and that the visible
+  system bus opened Web Bluetooth to the sites. Now the page script and the extension talk over a private element no
+  page script can reach, and only during a real passkey call; turned-away desks go first in the order they asked and a
+  desk whose hold ran out gives way for 30 s; `DefaultWebBluetoothGuardSetting` is 2 (blocked) in the Desk and the Web
+  app (phone passkeys ask the adapter directly, not through Web Bluetooth).
 - **Replaces:** "a site in the Web app does not borrow it yet" (20 December 2026, open item).
 - **Where:** guide [thin clients](guides/thin-clients.md) ("The PC's Bluetooth, lent to one desk at a time");
   `integrations/thinclient/rootfs/usr/share/thinclient/{consent-extension,web-extension}/`

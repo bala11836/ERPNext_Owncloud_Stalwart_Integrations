@@ -164,7 +164,9 @@ class Settings(unittest.TestCase):
                 self.assertFalse(any(word in f.lower() for f in off), f'{name}: {off} turns off {word}')
             self.assertFalse(any(f.startswith('--disable-bluetooth') for f in flags), name)
         for name, policy in (('desk', tcsettings.chromium_policy(s)), ('web', tcsettings.web_policy(s))):
-            for key in policy:
+            # P310 review (20 December 2026): the Web Bluetooth guard is the one Bluetooth policy allowed; it covers the
+            # Web Bluetooth API only (phone passkeys ask the adapter directly, device/fido).
+            for key in set(policy) - {'DefaultWebBluetoothGuardSetting'}:
                 for word in ('WebAuthn', 'WebAuthentication', 'Bluetooth', 'Passkey', 'SecurityKey'):
                     self.assertNotIn(word, key, f'{name} policy {key}')
         self.assertIn(443, s['web']['ports'])

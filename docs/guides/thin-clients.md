@@ -2417,6 +2417,18 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
       `tcweb` group only) -> the host, as above;
     - the Desk's page and a Web app site of the same desk share one loan: the host hears "done" when both are done
       (or a page that went away without it has held it for `host.bluetooth_hold_seconds`).
+  - **Only a real passkey call asks, and the desks take turns** (P310 review, 20 December 2026):
+    - `bluetooth-main.js` (the page's world) and `bluetooth.js` (the extension's world) meet on a private element
+      (`thinclient-bt-link`) before any script of the page runs, and talk only by events on it; the page's own
+      messages and events are not listened to, and an element still on the page is never obeyed. The wrapper asks
+      only for a request with a challenge (and, to make a passkey, the site and the person), never for the passkey
+      suggestions.
+    - `tcbt.Broker`: desks turned away wait in the order they were first turned away and keep their place while they
+      ask again within `tcbt.WAIT_FRESH` (10 s); a desk whose hold ran out (`host.bluetooth_hold_seconds`) gives way
+      to every desk that asked within `tcbt.COOLDOWN` (30 s). With no other desk asking it gets it again at once.
+    - No page may use Web Bluetooth: `DefaultWebBluetoothGuardSetting` 2 in the Desk's and the Web app's policies
+      (the system bus is visible to both). Passkeys by phone do not use it: Chromium's `device/fido` asks the adapter
+      directly (`device::BluetoothAdapterFactory`, `fido_request_handler_base.cc`, read 20 December 2026).
   - One desk at a time: a second desk asking meanwhile gets "busy" and its page asks again every 3 seconds. A desk
     with its own Bluetooth-only USB adapter does not ask the host. On a PC with one desk (not a host) nothing changes:
     there is no desk socket, the answer is "none" and the prompt opens at once.

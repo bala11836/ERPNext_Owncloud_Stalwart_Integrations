@@ -864,6 +864,10 @@ def chromium_policy(s, wifi=False, consent=True):
         # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
         # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
         'VideoCaptureAllowedUrls': [],
+        # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
+        # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
+        # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
+        'DefaultWebBluetoothGuardSetting': 2,
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }
@@ -978,6 +982,10 @@ def web_policy(s):
         'AudioCaptureAllowed': False,
         'VideoCaptureAllowed': False,
         'DefaultGeolocationSetting': 2,
+        # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
+        # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
+        # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
+        'DefaultWebBluetoothGuardSetting': 2,
         'DefaultNotificationsSetting': 2,
     }
 

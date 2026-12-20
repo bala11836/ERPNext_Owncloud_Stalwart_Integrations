@@ -171,7 +171,7 @@ class TheNewStick(unittest.TestCase):
     def test_a_pcs_own_disk_gets_the_pc_disk_boot_screen_from_its_first_start(self):
         # P296 (the virtual PC, 19 December 2026): erase-install's disk showed "Started from: USB stick" at its first
         # start; the PC-disk heading and GRUB's tc_case are written with the disk now
-        # P312 (owner, 20 December 2026): the PC's own disk shows the whole list for the admin's wait from that start
+        # P313 (owner, 20 December 2026): the PC's own disk shows the whole list for the admin's wait from that start
         files = self.mod.efi_files(self.info, 'disk')
         disk = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('\ntitle Thin client\n', disk)
@@ -210,8 +210,8 @@ class TheNewStick(unittest.TestCase):
         good = files['loader/entries/tc-z1-good-A.conf'].decode()
         self.assertIn('live-media=/dev/disk/by-label/TC_A tc_slot=A', good)
         self.assertNotIn('toram', good, 'the start\'s own words are not copied into the new menu')
-        self.assertEqual(files['loader/loader.conf'], tcsdboot.loader_conf(0, menu=False).encode(), 'P312: no screen')
-        self.assertIn(' tc_keywait=3\n', good, 'P312: the thin client\'s own start screen, 3 s')
+        self.assertEqual(files['loader/loader.conf'], tcsdboot.loader_conf(0, menu=False).encode(), 'P313: no screen')
+        self.assertIn(' tc_keywait=3\n', good, 'P313: the thin client\'s own start screen, 3 s')
         modules = sorted(n for n in files if n.startswith('EFI/debian/i386-pc/'))
         self.assertEqual(modules, ['EFI/debian/i386-pc/command.lst', 'EFI/debian/i386-pc/part_gpt.mod'],
                          'core.img goes into the gap, boot.img into the MBR')
@@ -343,7 +343,7 @@ class TheMenus(unittest.TestCase):
             self.assertIn('tc_mode=makestick systemd.unit=thinclient-install.target', menu.tool_cmdline('makestick'))
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Unformat')
         self.assertNotIn('tc_mode=makestick', ''.join(t for _, t in stick.values()))
-        # P296: no longer GRUB lines on a desktop; P312: the stick layout on an old BIOS PC's own disk lists it again
+        # P296: no longer GRUB lines on a desktop; P313: the stick layout on an old BIOS PC's own disk lists it again
         self.assertNotIn('tc_mode=makestick', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
         self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=makestick'),
                          1)

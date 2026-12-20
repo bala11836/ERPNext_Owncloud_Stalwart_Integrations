@@ -7,9 +7,9 @@
 # instead of the kiosk:
 #   systemd-boot (UEFI) notes the time its menu was shown in the EFI variable LoaderTimeMenuUSec (this start only);
 #   GRUB (old BIOS PCs) starts the line with tc_menu=1 when Space or the line was chosen.
-#   (A line with tc_menu=1 from systemd-boot, "Thin client menu" of 20 December 2026, opens it too; P312 no longer
+#   (A line with tc_menu=1 from systemd-boot, "Thin client menu" of 20 December 2026, opens it too; P313 no longer
 #   writes that line.)
-# P312 (owner, 20 December 2026: "go, add it to this build"): on the PC's own disk (an office desktop, or the stick's
+# P313 (owner, 20 December 2026: "go, add it to this build"): on the PC's own disk (an office desktop, or the stick's
 # layout on the PC's disk) systemd-boot shows the whole list at every start (Thin client, Windows or Linux, Reset this
 # thin client, Make a new stick), and Space shows the same list when the wait is 0. Its thin-client lines carry
 # tc_list=1 and never open our menu: the tools are lines of that list, each starting with tc_mode= (below: no menu).

@@ -72,7 +72,7 @@ the thin client installed on the PC once through the firmware (BootNext). A desk
 systemd-boot's screen too; they are written only when the admin's boot_menu.default is "other" (the PC starts Windows
 by default, P249), which needs the line.
 
-P312 (owner, 20 December 2026: "go, add it to this build"), the PC's own disk (an office desktop next to Windows or
+P313 (owner, 20 December 2026: "go, add it to this build"), the PC's own disk (an office desktop next to Windows or
 Linux, or the stick's layout on the PC's disk, thin client only): every start shows the whole list on systemd-boot's
 screen for the admin's wait (boot_menu.seconds, default 5), with no key needed:
 
@@ -112,14 +112,14 @@ HEADING_DISK = 'Started from: this PC (installed thin client)'
 # 20 December 2026: the thin client's line on the start screen shown for a wait (next to another system), beside
 # "Windows" or "Linux"; the hidden screen (a wait of 0, opened by Space) keeps HEADING_DISK (P296)
 TITLE_SHOWN = 'Thin client'
-# P312 (owner, 20 December 2026: "go, add it to this build"): the tools on the PC's own disk are lines of the list,
+# P313 (owner, 20 December 2026: "go, add it to this build"): the tools on the PC's own disk are lines of the list,
 # after the other systems (systemd-boot sorts by id, highest first: tc-z*, tc-ow-windows, tc-o-*, tc-m1, tc-m0). They
 # replace the 20 December line "Thin client menu" (tc-n-menu), which a refresh removes.
 TITLE_RESET = 'Reset this thin client'
 TITLE_MAKESTICK = 'Make a new stick'
 RESET_ID = 'tc-m1-reset'
 MAKESTICK_ID = 'tc-m0-makestick'
-STICK_SECONDS = 3                      # P312: a stick's start screen (boot_menu.stick_seconds' default), tc_keywait=
+STICK_SECONDS = 3                      # P313: a stick's start screen (boot_menu.stick_seconds' default), tc_keywait=
 LIST_MARK = 'tc_list=1'                # the thin client's lines on that list: never open our menu (thinclient-menu-generator)
 # The name of the thin client's lines (owner, 15 December 2026: "its not <company> until its enrolled"): always this,
 # whatever the image's brand or company. Replaces P206's brand name on the boot menus (10 December 2026).
@@ -129,7 +129,7 @@ OWN_KEYS = ('panic', 'live-media', 'live-media-path', 'tc_slot', 'tc_boot', 'tc_
             'tc_data', 'systemd.unit', 'vt.global_cursor_default', 'BOOT_IMAGE', 'initrd',
             'tc_esp',   # P274: GRUB's ID of the EFI partition it started from, never carried into another menu
             'tc_menu', 'tc_wait', 'tc_os',   # P296: our menu's marks, never carried into another line
-            'tc_list', 'tc_keywait')         # P312: the list's mark, a stick's start screen
+            'tc_list', 'tc_keywait')         # P313: the list's mark, a stick's start screen
 SDBOOT_MAGIC = b'.sdmagic'
 
 
@@ -176,9 +176,9 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case
     (the stick's layout on the PC's own disk). P296: only the lines that start the thin client, each called by where
     the PC started from (heading); the tools are our own menu's (thinclient-menu). name,
     installed_here and others are kept for the callers from before P296 and not used.
-    P312 (owner, 20 December 2026): case 'disk' is the PC's own disk: the thin client's lines read "Thin client (v1.13)"
+    P313 (owner, 20 December 2026): case 'disk' is the PC's own disk: the thin client's lines read "Thin client (v1.13)"
     (shorts: a slot's short number) and carry tc_list=1 (and tc_wait= for a wait above 0), and the list ends with
-    "Reset this thin client" and "Make a new stick" (disk_tools). P312 for sticks (owner, 20 December 2026: "go with
+    "Reset this thin client" and "Make a new stick" (disk_tools). P313 for sticks (owner, 20 December 2026: "go with
     B, add it to this build"): a stick's lines carry tc_keywait= (the admin's boot_menu.stick_seconds), and the thin
     client shows "Starting the thin client… Press Space for the start menu" for that long (thinclient-start-key);
     systemd-boot's screen is not used on a stick (loader_conf menu=False). The words stay P296's, for the log only."""
@@ -213,13 +213,13 @@ def stick_entries(state, cmdline, name, versions=None, grub_fallback=False, case
 
 
 def list_marks(wait):
-    """P312: what the thin client's lines on the PC's own list carry: tc_list=1 (never our menu), and tc_wait= for a wait
+    """P313: what the thin client's lines on the PC's own list carry: tc_list=1 (never our menu), and tc_wait= for a wait
     above 0 (an older version started from this list as the way back then does not open its menu either)."""
     return f' {LIST_MARK}' + (f' tc_wait={int(wait)}' if int(wait or 0) > 0 else '')
 
 
 def _tools(options, files):
-    """P312: "Reset this thin client" and "Make a new stick" on the PC's own list, each starting the good slot straight
+    """P313: "Reset this thin client" and "Make a new stick" on the PC's own list, each starting the good slot straight
     into the tool (tc_mode=, thinclient-install.target; no tc_slot, so the slot helpers, the vault and the private
     network stay off, as the tool lines before P296). options(mode) is the line's command line; files its folder."""
     return {RESET_ID: (0, _entry(TITLE_RESET, '', f'{files}/vmlinuz', f'{files}/initrd.img', options('reset'))),
@@ -232,7 +232,7 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
     slot a folder there (live/, live-b/), the system copied into memory (toram). P296: only the lines that start the
     thin client. wait: the admin's boot_menu.seconds (0: the screen stays hidden until Space). name and others are not
     used (kept for the callers). shorts (P296 follow-up, owner 20 December 2026): a slot's short number (v1.N).
-    P312 (owner, 20 December 2026: "go, add it to this build"): the whole list at every start, whatever the wait: the
+    P313 (owner, 20 December 2026: "go, add it to this build"): the whole list at every start, whatever the wait: the
     thin client's lines read "Thin client (v1.13)" ("Thin client" when the number is not known) and carry tc_list=1
     (and tc_wait= for a wait above 0), and "Reset this thin client" and "Make a new stick" follow (the other systems'
     lines are on the EFI partition, other_entries). Replaces the hidden screen's "Started from: this PC (installed thin
@@ -267,7 +267,7 @@ def desktop_entries(state, cmdline, name, data_uuid, versions=None, others=None,
 
 
 def shown_title(short):
-    """The thin client's line on the PC's own list (P296 follow-up and P312, owner 20 December 2026): "Thin client
+    """The thin client's line on the PC's own list (P296 follow-up and P313, owner 20 December 2026): "Thin client
     (v1.11)"; "Thin client" when the number is not known."""
     return f'{TITLE_SHOWN} ({short})' if short else TITLE_SHOWN
 
@@ -325,7 +325,7 @@ def loader_conf(seconds=0, default=DEFAULT, menu=True):
     """systemd-boot's settings: the wait (0: the menu stays hidden until a key is held) and the default line. The
     editor is off, so the command line cannot be changed at the PC (no root shell from the menu); the random seed is
     not used. P249: systemd-boot's own lines are off (no "EFI Default Loader", no "Reboot Into Firmware Interface");
-    Windows is our own line (other_entries). menu=False (P312, a stick): "timeout menu-disabled", no screen even when a
+    Windows is our own line (other_entries). menu=False (P313, a stick): "timeout menu-disabled", no screen even when a
     key is held (the thin client's own start screen offers our menu, thinclient-start-key)."""
     seconds = int(seconds)
     wait = (seconds if seconds > 0 else 0) if menu else 'menu-disabled'
@@ -396,9 +396,9 @@ def main(argv):
       tcsdboot.py stick FOLDER VERSION NAME CMDLINE-FILE
       tcsdboot.py desktop FOLDER VERSION NAME CMDLINE-FILE   (with @DATA_UUID@ left for the installer)
 
-    A desktop's FOLDER also gets esp-entries/ (P249), for the PC's EFI partition (\\loader\\entries\\): since P312
+    A desktop's FOLDER also gets esp-entries/ (P249), for the PC's EFI partition (\\loader\\entries\\): since P313
     (owner, 20 December 2026) Windows' own line again (tc-ow-windows), so the list shows "Windows" from the very first
-    start; systemd-boot leaves it out where the Boot Manager is not there (empty from P296 to P312).
+    start; systemd-boot leaves it out where the Boot Manager is not there (empty from P296 to P313).
     TC_MENU_SECONDS: the desktop's wait (the build's --menu-seconds).
     """
     if len(argv) != 6 or argv[1] not in ('stick', 'desktop'):
@@ -410,13 +410,13 @@ def main(argv):
     state = {'slot': 'A'}
     if kind == 'stick':
         entries = stick_entries(state, {'A': cmdline}, name, {'A': version})
-        conf = loader_conf(0, menu=False)   # P312
+        conf = loader_conf(0, menu=False)   # P313
     else:
         entries = desktop_entries(state, {'A': cmdline}, name, '@DATA_UUID@', {'A': version})
         conf = loader_conf(int(os.environ.get('TC_MENU_SECONDS', '0')))
         os.makedirs(os.path.join(folder, ESP_ENTRIES), exist_ok=True)   # the installers copy what is in it
         with open(os.path.join(folder, ESP_ENTRIES, f'{WINDOWS_ID}.conf'), 'w', encoding='utf-8', newline='\n') as handle:
-            handle.write(windows_entry())   # P312: on the list whenever Windows is there
+            handle.write(windows_entry())   # P313: on the list whenever Windows is there
     os.makedirs(os.path.join(folder, ENTRIES), exist_ok=True)
     with open(os.path.join(folder, LOADER_CONF), 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(conf)

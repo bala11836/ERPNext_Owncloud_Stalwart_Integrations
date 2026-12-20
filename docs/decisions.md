@@ -12500,7 +12500,7 @@ check themselves in keep their existing workflows.
   `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
   `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
 
-### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P312 (owner, 20 December 2026)
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P313 (owner, 20 December 2026)
 
 - **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
   installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
@@ -12539,6 +12539,7 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`, `tests/test_thinclient_menu.py`,
   `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient_boot_files.py`,
   `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.
+- **Renumbered:** Start screens renumbered P312 -> P313 on 20 December 2026: P312 was already used by #448.
 
 ## Thin client: LocalSend reports every send and receive to the ERP (P311, 20 December 2026)
 

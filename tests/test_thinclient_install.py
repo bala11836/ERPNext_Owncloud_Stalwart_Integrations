@@ -117,7 +117,7 @@ class TheStickMenu(unittest.TestCase):
     def setUp(self):
         self.cfg = (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8')
 
-    # P312 (owner, 20 December 2026): a stick's GRUB shows no screen (the thin client's own "Press Space for the start
+    # P313 (owner, 20 December 2026): a stick's GRUB shows no screen (the thin client's own "Press Space for the start
     # menu"); the PC's own disk on an old BIOS PC shows the whole list. Replaces P296's one line and Space submenu.
     def stick_part(self):
         return self.code()[self.code().index('if [ "$tc_case" != disk ]; then\n  set timeout=0'):
@@ -1038,7 +1038,7 @@ class DesktopMenuSettings(unittest.TestCase):
         self.assertEqual((state['menu_wait'], state['menu_seconds']), ('0', '1'))
 
     def test_the_start_list_waits_on_every_pcs_own_disk(self):
-        # P312 (owner, 20 December 2026: "go, add it to this build"): systemd-boot's list on the PC's own disk shows for
+        # P313 (owner, 20 December 2026: "go, add it to this build"): systemd-boot's list on the PC's own disk shows for
         # the admin's wait (5 by default) with or without another system (replaces "only where another system is
         # found" of the same day); a stick stays hidden. GRUB's menu_wait keeps the 20 December rule.
         with self.conf({'default': 'thinclient'}):
@@ -1046,7 +1046,7 @@ class DesktopMenuSettings(unittest.TestCase):
             self.assertEqual(self.mod.list_wait(), 5)
             self.assertIn('\ntimeout 5\n', self.mod.sd_conf({'slot': 'A'}, 'desktop', {'tc-ow-windows': (0, '')}))
             self.assertIn('\ntimeout 5\n', self.mod.sd_conf({'slot': 'A'}, 'desktop', {}))
-            with mock.patch.object(self.mod, 'boot_case', return_value='stick'):   # P312: no screen at all
+            with mock.patch.object(self.mod, 'boot_case', return_value='stick'):   # P313: no screen at all
                 self.assertIn('\ntimeout menu-disabled\n', self.mod.sd_conf({'slot': 'A'}, 'stick'))
             with mock.patch.object(self.mod, 'boot_case', return_value='disk'):
                 self.assertIn('\ntimeout 5\n', self.mod.sd_conf({'slot': 'A'}, 'stick'))
@@ -1066,13 +1066,13 @@ class DesktopMenuSettings(unittest.TestCase):
         self.assertIn(' tc_list=1 tc_wait=5', text)
         self.assertIn('\ntitle Windows\n', sd.windows_entry())
         hidden = sd.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, '', 'ABCD-1234', {'A': 'v1'}, wait=0)
-        self.assertIn('\ntitle Thin client\n', hidden['tc-z1-good-A'][1], 'P312: the same list with a wait of 0')
+        self.assertIn('\ntitle Thin client\n', hidden['tc-z1-good-A'][1], 'P313: the same list with a wait of 0')
         self.assertIn(' tc_list=1', hidden['tc-z1-good-A'][1])
         self.assertNotIn('tc_wait', hidden['tc-z1-good-A'][1])
         # systemd-boot lists lines without a sort key by name, highest first: the thin client first, then Windows
         self.assertEqual(sorted(['tc-ow-windows', 'tc-z1-good-A'], reverse=True)[0], 'tc-z1-good-A')
         source = (SBIN / 'thinclient-stick').read_text(encoding='utf-8')
-        self.assertIn('        on_esp.update(others)\n', source, 'P312: the other systems always listed')
+        self.assertIn('        on_esp.update(others)\n', source, 'P313: the other systems always listed')
         grub = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
         self.assertIn('if [ -z "$tchidden" ]; then\n  if [ -n "$tcshort" ]; then set tcstarted="Thin client ($tcshort)"; '
                       'else set tcstarted="Thin client"; fi\nfi', grub, 'P296 follow-up: "Thin client (v1.11)"')
@@ -1093,7 +1093,7 @@ class DesktopMenuSettings(unittest.TestCase):
 
     def test_a_stick_has_no_such_menu(self):
         stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
-        # P312: a stick has no desktop menu (grubenv's menu keys), but its start line carries the stick's wait
+        # P313: a stick has no desktop menu (grubenv's menu keys), but its start line carries the stick's wait
         with mock.patch.object(stick, 'boot_case', return_value='stick'), \
                 mock.patch.object(stick, 'menu_state', side_effect=AssertionError('no desktop menu')), \
                 mock.patch.object(stick, 'stick_wait_state') as wait, mock.patch.object(stick, 'sd_sync') as sync:
@@ -1102,7 +1102,7 @@ class DesktopMenuSettings(unittest.TestCase):
         sync.assert_called_once_with()
 
     def test_a_sticks_wait_goes_into_its_grubenv_only_away_from_the_default(self):
-        # P312: stick_wait for GRUB's line (stick-grub.cfg adds tc_keywait=3 without it)
+        # P313: stick_wait for GRUB's line (stick-grub.cfg adds tc_keywait=3 without it)
         stick = load('thinclient-stick', 'boot=live tc_slot=A\n')
         state = self.data / 'stick-grubenv'
         stick.write_state(str(state), {'slot': 'A'})
@@ -1131,7 +1131,7 @@ class BootMenuSetting(unittest.TestCase):
     def test_default_range_and_file(self):
         # 20 December 2026: 5 (the start screen next to another system; a PC with the thin client only shows none)
         self.assertEqual(tcsettings.DEFAULTS['boot_menu'], {'seconds': 5, 'default': 'thinclient', 'stick_seconds': 3})
-        self.assertEqual(tcsettings.LIMITS['stick_seconds'], (0, 10))   # P312
+        self.assertEqual(tcsettings.LIMITS['stick_seconds'], (0, 10))   # P313
         self.assertEqual(tcsettings.check({'boot_menu': {'stick_seconds': 0}})['boot_menu']['stick_seconds'], 0)
         for bad in ({'stick_seconds': 11}, {'stick_seconds': -1}, {'stick_seconds': False}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):

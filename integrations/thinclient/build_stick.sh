@@ -36,7 +36,7 @@
 # stick with dd), stick.img.sha256 and install.tar (the install bundle without its system files, published with the
 # update so sticks in use refresh their TC_INSTALL; stick_manifest.py lists it). The stick image is the one download
 # (P218, owner 10 December 2026): the install bundle for Windows and Linux PCs is on it, not handed out separately.
-# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P312: 5, the default, as
+# --menu-seconds: the installed PCs' menu wait when the signed settings do not say (0 to 30; P313: 5, the default, as
 # the signed setting's; 0 keeps the menu hidden until Space, Shift or Esc is held).
 # With --signed-list (P250), the build stops when the install bundle (install.tar) or the boot set (boot.tar) it has
 # just written, or a system file, is not the file the signed list names (stick_manifest.py --check).

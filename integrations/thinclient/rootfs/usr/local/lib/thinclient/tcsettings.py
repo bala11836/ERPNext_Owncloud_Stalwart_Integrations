@@ -82,7 +82,7 @@ DEFAULTS = {
     'boot_menu': {
         'seconds': 5,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
-        # P312 (owner, 20 December 2026: "go with B, add it to this build"): a stick's start screen, "Starting the thin
+        # P313 (owner, 20 December 2026: "go with B, add it to this build"): a stick's start screen, "Starting the thin
         # client… Press Space for the start menu", 0 (none: the start menu is then reached only from a stick started
         # with another image) to 10 seconds; on the stick's start line as tc_keywait= (thinclient-stick).
         'stick_seconds': 3,
@@ -1086,7 +1086,7 @@ def files(s, build=None):
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
         CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url'])}) + '\n',
                                                          'kiosk'),
-        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv); P312: a stick's start
+        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv); P313: a stick's start
         # screen too (stick_seconds, on its start line as tc_keywait=).
         'etc/thinclient/boot-menu.json': (json.dumps(s['boot_menu'], indent=2) + '\n', 'bootmenu'),
         # P219: the Web app. Its browser reads these at its next start (an open Web window keeps its settings).

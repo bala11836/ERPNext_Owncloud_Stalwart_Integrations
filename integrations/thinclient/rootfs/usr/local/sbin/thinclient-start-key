@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""A stick's start: "Starting the thin client… Press Space for the start menu" (P312; owner, 20 December 2026: "go
+"""A stick's start: "Starting the thin client… Press Space for the start menu" (P313; owner, 20 December 2026: "go
 with B, add it to this build").
 
 On a stick the loader's screen is no longer used for the menu (systemd-boot: timeout menu-disabled; GRUB on old BIOS
@@ -12,7 +12,7 @@ start carries on to the sign-in page.
 
 It runs before basic.target (thinclient-start-key.service), so nothing of the thin client has started yet: no kiosk,
 no network, no vault. It runs only for a line that carries tc_keywait= (the stick's lines; the PC's own disk shows the
-loader's list instead, P312), never with tc_mode= (a tool's start), tc_menu= (the menu already chosen), tc_desk (a
+loader's list instead, P313), never with tc_mode= (a tool's start), tc_menu= (the menu already chosen), tc_desk (a
 desk VM of a multi-desk PC) or tc_route=desktop. A console that cannot be opened is skipped (logged), never waited on.
 
 Written with AI assistance (Claude Code).

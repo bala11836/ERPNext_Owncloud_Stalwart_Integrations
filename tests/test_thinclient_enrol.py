@@ -1053,7 +1053,7 @@ class Reset(unittest.TestCase):
         import tcsdboot
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
         self.assertNotIn('tc_mode=reset', ''.join(t for _, t in stick.values()), 'no longer a systemd-boot line')
-        # P296: no longer a desktop GRUB line; P312: the stick layout on an old BIOS PC's own disk lists it again
+        # P296: no longer a desktop GRUB line; P313: the stick layout on an old BIOS PC's own disk lists it again
         self.assertNotIn('tc_mode=reset', (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8'))
         self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=reset'), 1)
 

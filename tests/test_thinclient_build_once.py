@@ -190,7 +190,7 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(n, 2)                           # the good slot's line and the GRUB menu
         self.assertEqual(self.fake.files[test_addon.ESP_PATH], b'ADDON')
         self.assertEqual(self.fake.images, {f'{self.disk}@@{2048 * 512}'})
-        # the good slot's line, and GRUB's four kernel lines (P312: the PC's own disk's Reset and Make a new stick too)
+        # the good slot's line, and GRUB's four kernel lines (P313: the PC's own disk's Reset and Make a new stick too)
         self.assertEqual(test_addon.status(str(self.disk), run=self.fake), (True, 5))
         self.assertEqual(test_addon.apply(str(self.disk), b'ADDON', run=self.fake), 0)   # again: nothing new
         test_addon.remove(str(self.disk), run=self.fake)

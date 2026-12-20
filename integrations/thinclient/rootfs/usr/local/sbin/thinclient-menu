@@ -7,7 +7,7 @@ Space comes straight here). Enter on that line starts the thin client's own line
 that the menu was opened: this start then runs thinclient-install.target (no kiosk, no network, no vault) and
 thinclient-install hands over to this program. It looks at the PC first and shows only the lines that apply, under the
 same heading:
-(P312, owner 20 December 2026: on a stick the loader shows no screen any more; the thin client shows "Starting the thin
+(P313, owner 20 December 2026: on a stick the loader shows no screen any more; the thin client shows "Starting the thin
 client… Press Space for the start menu" for boot_menu.stick_seconds and Space opens this menu (thinclient-start-key).
 On the PC's own disk with systemd-boot, the loader's list holds Thin client, Windows, Reset this thin client and Make a
 new stick itself, so this menu opens there only on an old BIOS PC, through GRUB.)

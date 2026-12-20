@@ -60,11 +60,19 @@ internal object Recover {
     var slow by mutableStateOf(false)
         private set
 
-    fun known(validated: Boolean) = rule.known(validated)
+    fun known(validated: Boolean) {
+        rule.known(validated)
+        online = rule.isOnline
+    }
+
+    /** b133: whether the phone has a validated network, as last told; null: not known yet. Compose state, so the gate's "No signal" line follows live. */
+    var online by mutableStateOf<Boolean?>(null)
+        private set
 
     fun network(validated: Boolean) {
         rule.network(validated, clock())
         slow = rule.slow
+        online = rule.isOnline
     }
 
     /** The app started, was unlocked or came back to the front. */
@@ -97,6 +105,7 @@ internal object Recover {
     /** A test starts from nothing, with exact times (no spread). */
     internal fun reset() {
         rule = Recovery()
+        online = null
         failing.clear()
         listeners.clear()
         slow = false

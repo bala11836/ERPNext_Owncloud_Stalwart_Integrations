@@ -790,11 +790,11 @@ class Account(
             else -> {
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
-                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true))
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION))
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,

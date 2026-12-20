@@ -14,6 +14,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
@@ -52,6 +54,7 @@ import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
+import com.example.erp.core.StartWait
 import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
 import com.example.erp.core.Welcome
@@ -314,6 +317,25 @@ class MainActivity : FragmentActivity() {
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
 
+    /**
+     * b133 (core `StartWait`): the gate after a long time closed. A stuck start (no answer, a server failure) is tried
+     * again by itself after 2, 4, 8, 15, 30 s, then every 30 s while this screen is in front; the Welcome screen reads
+     * the count and the line. The recovery passes ([onPass]) and "Try again" still try too; [starting] keeps it to one.
+     */
+    private val startWait = StartWait(Spread.SHARED)
+    private var startWaitFailed by mutableIntStateOf(0)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val startAgain = Runnable { if (Session.isOpen && (account.door as? Door.Stuck)?.retry == true) starting { account.retry() } }
+    private var inFront = false
+
+    /** The door moved: core `StartWait` says whether a try is planned and after how long; the gate is over on any answer. On the main thread. */
+    private fun planStartAgain(door: Door) {
+        val wait = startWait.next(door)
+        startWaitFailed = startWait.failed
+        mainHandler.removeCallbacks(startAgain)
+        if (wait != null && inFront) mainHandler.postDelayed(startAgain, wait)
+    }
+
     /** The last start answer the outbox saw (OB10). */
     private var startSeen: Door.In? = null
 
@@ -322,6 +344,7 @@ class MainActivity : FragmentActivity() {
         runOnUiThread {
             door = account.door
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
+            planStartAgain(door)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             // OB10 (b56): a new start answer sends what was refused without a lasting code again, once.
@@ -661,6 +684,9 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        // b133: a stuck start left from before is tried again now that the screen is in front.
+        inFront = true
+        if ((door as? Door.Stuck)?.retry == true) mainHandler.post(startAgain)
         outbox.sendIn = sendInHook
         // b90 (Opus): a kept hand mark counts for K15 when the outbox has it saved, whichever screen is open.
         outbox.saved = phoneHandMarks(applicationContext)
@@ -698,6 +724,8 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inAppMail === inAppMail) AlertCenter.inAppMail = null
         line = null
         watch.stop()
+        inFront = false
+        mainHandler.removeCallbacks(startAgain)
         Recover.unlisten(onPass)
         Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
@@ -927,6 +955,7 @@ class MainActivity : FragmentActivity() {
                 newKey = desk.newKey,
                 oldKey = view.oldKey,
                 checking = account.user != null && PhoneLock.hasKey(this),
+                gate = if (front == Welcome.Working || (front is Welcome.Stuck && front.retry)) GateView(startWaitFailed, Recover.online, (door as? Door.Stuck)?.noAnswer == true) else null,
                 faceLocked = desk.faceLocked,
                 photosWaiting = desk.photosWaiting,
             ),

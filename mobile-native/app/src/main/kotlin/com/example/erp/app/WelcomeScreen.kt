@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import com.example.erp.core.SignInFailure
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupForm
 import com.example.erp.core.SignupState
+import com.example.erp.core.StartWait
 import com.example.erp.core.Welcome
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -130,7 +132,12 @@ data class WelcomeFacts(
     val faceLocked: Boolean = false,
     /** RK8: the photos of a lost answer wait to be sent again. */
     val photosWaiting: Boolean = false,
+    /** b133: the gate after a long time closed is waiting on the server (Working, or Stuck with its automatic tries). */
+    val gate: GateView? = null,
 )
+
+/** b133 (core `StartWait`): how many tries failed at the gate, whether the phone has a network (null: not known), and whether the last try got no answer at all (`Door.Stuck.noAnswer`). */
+data class GateView(val failed: Int, val online: Boolean?, val noAnswer: Boolean = false)
 
 /**
  * The first screen of the app. Which one is shown is decided by [com.example.erp.core.welcomeFor], never by the
@@ -145,6 +152,17 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         return
     }
     val openHelp = { help = true }
+    // b133: the seconds at the gate, counted while it is on screen (the count survives the switch between Working and Stuck).
+    val gate = facts.gate
+    var waitedMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(gate != null) {
+        waitedMs = 0L
+        while (gate != null) {
+            delay(1_000L)
+            waitedMs += 1_000L
+        }
+    }
+    val gateLine = gate?.let { StartWait.line(waitedMs, it.failed, it.online, it.noAnswer) }
     when (welcome) {
         Welcome.RequestAccess -> RequestAccess(facts, actions, openHelp)
         Welcome.SignUp -> SignUpForm(facts, actions)
@@ -156,8 +174,8 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         is Welcome.KeyGone -> KeyGone(welcome, facts, actions, openHelp)
         // The sign-in's own screens carry no "How it works": that page is about getting a key.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
-        Welcome.Working -> Working(facts.checking)
-        is Welcome.Stuck -> Stuck(welcome, actions)
+        Welcome.Working -> Working(facts.checking, gateLine)
+        is Welcome.Stuck -> Stuck(welcome, actions, gateLine)
         is Welcome.UpdateApp -> UpdateApp(welcome)
     }
 }
@@ -225,7 +243,7 @@ private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Working(checking: Boolean) {
+private fun Working(checking: Boolean, gateLine: String?) {
     Page(
         content = {
             TopBar()
@@ -233,13 +251,15 @@ private fun Working(checking: Boolean) {
             // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
             Title(if (checking) "Checking who you are…" else "Signing you in", centre = true)
             Lead("The company system is asked who you are and what you may do. This takes a few seconds.", centre = true)
+            // b133: a slow or silent server is said, with the seconds; the tries go on by themselves.
+            if (gateLine != null) Notice(StatusKind.WAIT, gateLine)
         },
         buttons = {},
     )
 }
 
 @Composable
-private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
+private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     Page(
         content = {
@@ -247,6 +267,8 @@ private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
             Eyebrow("Sign-in")
             Title("Not finished")
             Notice(StatusKind.BAD, stuck.sentence)
+            // b133: the app keeps trying by itself; "Try again" below is an extra, never the only way.
+            if (gateLine != null) Notice(StatusKind.WAIT, gateLine)
         },
         buttons = {
             if (stuck.retry) MainButton("Try again", actions.tryAgain)

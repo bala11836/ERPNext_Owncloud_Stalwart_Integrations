@@ -266,8 +266,8 @@ sealed interface Door {
 
     data class Update(val have: String, val need: String) : Door
 
-    /** Signed in, but the app cannot go on. */
-    data class Stuck(val sentence: String, val retry: Boolean) : Door
+    /** Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's time limit). */
+    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false) : Door
 }
 
 object SignIn {

@@ -128,7 +128,8 @@ There is no full-screen button, no bell and no search box. Each application keep
 - `tests/test_logout_and_signin.py`;
 - `tests/test_app_menu_link.py`;
 - `tests/test_brand_assets.py`;
-- `tests/test_desk_web_app.py` (P219).
+- `tests/test_desk_web_app.py` (P219);
+- `tests/test_desk_localsend.py` (P308).
 
 ## 6. SOPs and related guides
 
@@ -431,6 +432,107 @@ system and the other applications of the Desk bar many times a day.
   two or more desks, else ""; `tc_version` is like "v1.13" or "v1.14 test", else "". The page reads them at load and
   again on the event, checks their form, and leaves out a part that is empty.
 - Code: `www/place_holder.html` (`tcLine`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py` (`ThinClientLine`).
+
+## Sending and taking files with LocalSend (P308; owner, 20 December 2026; thin clients only)
+
+**Why:** people on a thin client pass files to someone on a phone or a laptop on the same network (owner, 20 December
+2026: "you're building context menu for sending a file. give a small lookup there for the sender to find recipient
+with name ... get this in the current build"). The thin client's side (the LocalSend service, its settings and its
+local API) is in [Sharing files with LocalSend on thin clients](thin-client-localsend.md).
+
+**What a person sees** (the owner's table, 20 December 2026; rows marked "added" came the same day):
+
+| Situation | Text | Next |
+| --- | --- | --- |
+| Someone sends you a file | "LS_<name> wants to send you <file> (<size>)." | Accept / Decline |
+| Accepted | "Saved to Drive → Downloads: <file>" (shown once Drive's virus scan passed; owner, 20 December 2026, replaces "Saved to Drive › Received: <file>") | — |
+| Accepted, scan not finished after about 30 s (added: "go, both into this build") | "Saved to Drive → Downloads: <file> (still being checked for viruses)" | — |
+| Accepted, the file had a virus (added: "go, both into this build") | "This file had a virus and was not saved." | — |
+| Accepted, Drive could not save it | "Could not save the file. Nothing was saved." | — |
+| Drive right-click on a file | "Send to…", then a box "Type a name" listing matching names | pick one |
+| In the list: a verified person (added: owner, 20 December 2026) | their full name with a green tick; hover text and screen-reader label "verified" | pick |
+| In the list: anyone else (added: owner, 20 December 2026) | their LocalSend name ("LS_ravi") with a yellow question mark; hover text and screen-reader label "unverified" | pick (no extra question before sending) |
+| No match | "No one found with that name." (owner, 20 December 2026; replaces "No one found. They need LocalSend open on the same network.") | — |
+| Waiting | "Waiting for LS_<name> to accept…" | Cancel |
+| Sent | "Sent to LS_<name>." | — |
+| Declined | "LS_<name> declined the file." | — |
+| Too large | "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default) | — |
+| Failed | "Could not send. Nothing was sent." | Try again |
+| Someone sends a file of a type that is not allowed | **TODO, text to agree** with the owner. Today the thin client refuses it and the Desk shows nothing. | — |
+
+- The box closes by itself 5 seconds after "Sent", "Declined" and "Too large"; Escape closes it at any step (a
+  transfer still waiting is cancelled). The Accept / Decline question stays until it is answered or the sender's
+  offer ends (60 seconds); one question at a time, oldest first.
+- A thin client is in the list only while someone is signed in on it (the thin client's design).
+- Names are always shown as "LS_<name>": a thin client already calls itself so; another device's own name gets
+  "LS_" in front.
+- **The lookup:** every word typed must be part of the full name (verified people only) or of the LocalSend name (any
+  case, accents ignored, "LS_" not needed); names that start with what was typed come first, then A to Z. A peer is
+  verified when the service says `verified: true`; only then is its `full_name` shown and searched. The texts while
+  sending ("Waiting for LS_<name> to accept…", "Sent to …", "… declined the file.") keep the LocalSend name, as in
+  the owner's table. One row per row of `GET /localsend/peers` (a device on two networks is two rows); a pick sends the
+  row's `to` (`fingerprint@address`) to `POST /localsend/send?to=…`.
+- **The person's full name for our other thin clients:** once after sign-in the Desk sends `POST /localsend/me
+  {"full_name"}` with the name the Desk shows for the person (the ERP's full name); a name with "@" (a person without a
+  full name, whose sign-in is shown) is never sent. Sent again only if the service's status no longer has it, at most
+  once a minute. The list is the thin client's `GET /localsend/peers`, asked again
+  every 3 seconds while the box is open (and `POST /localsend/peers/refresh` once when it opens). Enter picks the
+  only name left.
+
+**Rules:**
+- **Thin clients only** (P219's mark). On a PC the Desk never calls the service and Drive never shows "Send to…".
+- **"Send to…" appears on any file the person can open in Drive, in any folder and space** (owner, 20 December 2026:
+  no send-folder limit), **only of an allowed type** (owner, 20 December 2026: "the file-type limit stays";
+  `localsend.allowed_types`, documents and images by default; a file's type is its name's ending, as on the thin
+  client), and only while the service says it is available, signed in and `send` is on. There is no setting for the
+  folders a file comes from.
+- The file is read from Drive by Drive's own page with the person's sign-in, never a server account, and handed to the
+  service in memory; it never touches the PC's disk. A file over `max_mb` is refused before it is read.
+- An accepted file is saved by Drive's page into the person's Personal space, folder **Downloads**, with the same code
+  as the Web app's downloads (P190's `saveDownload`: made when missing; a name already there gets " (2)", never
+  overwritten; owner, 20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder";
+  replaces a folder "Received"), then the service is told (`POST /localsend/received/<id>/saved`) and drops it.
+- **Virus scan** (owner, 20 December 2026, "go, both into this build"): Drive scans every upload (P273,
+  [Virus scanning](virus-scanning.md)): the upload is held "processing" until the scan has run, an infected one is
+  deleted. After the upload Drive's page asks for the file every 2 seconds for 30 seconds: 425 (still processing) →
+  wait; 200 → clean; 404 → deleted as infected. An infected file is also reported as handled to the service, so its
+  bytes go at once. A failed save is tried again a minute later, three tries in all; after the last the service is told
+  (`POST /localsend/received/<id>/failed` with `{reason}`, Drive's short reason) and drops the file, and the person
+  sees "Could not save the file. Nothing was saved." once.
+- The Desk's sign-out ends LocalSend (`POST /localsend/end`): everything held is wiped and sending stops.
+
+**Workflow:**
+1. Sending: right-click a file in Drive → **Send to…** → type part of the name → pick it → "Waiting…" until the other
+   person accepts → "Sent to …". Declined, failed (Try again) or Cancel otherwise.
+2. Receiving: the question comes over whatever application is in front (the Web window is hidden while it shows) →
+   **Accept** → the file is in Drive, Personal, **Downloads**.
+
+**In the code:**
+- Desk: `www/place_holder.html`, block "P308": the model `localSendModel()` between `P308-MODEL-BEGIN` and `-END`
+  (`filter`, `settings`, the texts `T`, `sendView`, `pick`, `sendStep`, `inbox`, `saveText`), the local API's calls in
+  `lsApi` only, the dialogs `#ph-ls-send` and `#ph-ls-ask`. The service is asked for `GET /localsend/status` every 2
+  seconds while it answers (every 30 seconds otherwise), after the thin client's extension handed over the token.
+- Drive: `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`) and P190's
+  `saveDownload` (Downloads, with the scan wait `scanned`).
+- Messages (`postMessage`; each side checks the other's origin and that the sender is one of its own frames):
+
+| From → to | Message | Meaning |
+| --- | --- | --- |
+| Desk → Drive | `{source:'cloud-desk', type:'localsend', on, types}` | "Send to…" on or off, and the allowed name endings (`*`: any); sent when Drive says it is ready and when the service's answer changes |
+| Drive → Desk | `{source:'cloud-session', type:'ls-send', file:{id, name, size}}` | "Send to…" pressed on that file |
+| Desk → Drive | `{source:'cloud-desk', type:'ls-file', id, file, max}` → `{type:'ls-file', id, ok, name, size, buffer \| reason}` | the file's bytes (moved, not copied); `too-large` over `max` |
+| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it |
+
+- **Settings:** none on the Desk. The thin client's `localsend.receive`, `send`, `max_mb` (default 10, 1 to 100),
+  `allowed_types` (documents and images) and `peers` decide; the Desk takes `max_mb` out of range as 10 and no types as
+  documents and images.
+- Tests: `tests/test_desk_localsend.py` (the model and Drive's checks and scan wait in node, the rest as text).
+- **Not checked yet:** nothing was tried on the test site or on a thin client: the right-click menu's markup in
+  Drive (`#oc-files-context-menu`, rows `[data-item-id]`), Drive's answers by file id (`/remote.php/dav/meta/<id>`,
+  `oc:meta-path-for-user`) also for shared files, and Drive's 425 for a file still being scanned.
+
+**Setup checklist:** a thin-client image with LocalSend (P308) and the Desk and Drive script of the same build. Nothing
+to set on the Desk.
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

@@ -2325,6 +2325,21 @@ re-checked on the test site from main before that release, and again for the fin
   (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
   stand-in page).
 
+- **"Send to…" in Drive's right-click menu for LocalSend (P308, owner, 20 December 2026; made against oCIS 9.0.0-rc.3,
+  Web of that release; not yet tried on the test site):** ownCloud Web's extension point for file actions
+  (`registerExtension` / the `action` extensions of an app) needs an app package built and registered in `apps` of
+  the Web configuration; the item is only for thin clients and is switched on by the Desk at run time, so it is drawn
+  by `workspace.js` instead (block "P308"), the way P268's and P275's parts are. It relies on: the file rows and tiles
+  carrying the file id in `data-item-id`; the menu that a right-click or a row's ⋮ opens being `#oc-files-context-menu`
+  with a `ul` of `li` items holding `button`s (our item copies the first item's classes and is appended to the first
+  `ul`), hidden through its tippy instance (`[data-tippy-root]._tippy`) or Escape; and the file id's form
+  `<space id>!<item>` (the space is the part before `!`). The file's path comes from `PROPFIND
+  /remote.php/dav/meta/<id>` (`oc:meta-path-for-user`), its kind, size and folder-ness from `PROPFIND` with `Depth: 0`
+  under `/dav/spaces/<space>/<path>`, its bytes from `GET`. **Upgrade: re-check** on the test site, on a thin client
+  (or a browser marked `?thinclient=1` with a stand-in service): the item on a PDF in Personal, in a project space and
+  in a shared file; not on a folder or an `.exe`; the menu closing on a press. **Silent** if the row attribute, the
+  menu id or the meta path property change: "Send to…" just does not appear. Test: `tests/test_desk_localsend.py`.
+
 ### DRIVE-2 Mail attachment picker
 
 - **What:** `integrations/drive/mail-picker.js` ("for ownCloud Web 12.5.0"): Web's embed
@@ -2473,6 +2488,21 @@ re-checked on the test site from main before that release, and again for the fin
   must not pick up the space "Chat files" or the folder `Chat (rooms)` (as for the photo spaces).
 - **Tests:** `tests/test_chat_files.py` (Drive stood in for).
 - **Workaround to retire:** no.
+
+### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P308)
+
+- **What and why:** a file a person accepts on a thin client (LocalSend, P308) is saved by our Drive page script
+  (`saveDownload`, asked as `ls-save`) exactly as DRIVE-7a, into the same folder `Downloads`, and the answer waits for oCIS's
+  virus scan (DRIVE-10; owner, 20 December 2026, "go, both into this build"): the Desk says "Saved" only once the scan
+  passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
+  step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
+  s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
+  overwritten.
+- **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR
+  test file ends "infected" and is gone; with the scanner stopped the answer is "pending". **Silent** if oCIS answers a
+  processing file with 200 (the Desk would say "Saved" before the scan) or an infected one with something other than
+  404 (it would say "Could not save").
+- **Tests:** `tests/test_desk_localsend.py` (`VirusScan`).
 
 ### DRIVE-8 Settings that override oCIS defaults
 

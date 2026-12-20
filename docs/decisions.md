@@ -12409,3 +12409,54 @@ check themselves in keep their existing workflows.
   Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
   `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
+
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+
+- **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
+  recipient with name ... get this in the current build"; thin clients only):**
+  1. **Drive's right-click menu** (and a file's ⋮ menu) has **Send to…** on a file; it opens the Desk's box "Type a
+     name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
+     service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
+  2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+     file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
+     send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
+  4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on
+     any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
+     images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
+     refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
+     (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
+     the PC's disk.
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+- **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
+  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
+  point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
+  item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
+  still processing, 404 once the antivirus step deleted it, 200 when clean (register DRIVE-7f).
+- **Changes earlier agreements:** none of the Desk's. An earlier draft of the thin client's guide had a setting
+  `localsend.send_folders` (default Downloads, never released); it was taken out after the owner's correction.
+- **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
+  `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
+  being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
+- **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
+  `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
+  `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
+  DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.

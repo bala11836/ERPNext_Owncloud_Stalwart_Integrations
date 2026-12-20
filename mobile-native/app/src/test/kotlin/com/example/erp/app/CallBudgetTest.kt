@@ -239,6 +239,12 @@ class CallBudgetTest {
         var quiet = 0
         // Four quiet rounds in a row (review B1): a reading that starts only after another answered (Cockpit's figures),
         // or after several hops between a worker and the main thread that make no call (Inbox's phone_pending), is seen too.
+        // The limit: a coroutine resuming on Compose's own test dispatcher is not in the main looper, only the next
+        // round's wait runs it. So settle() sees a call after at most three such silent hops in a row; anyone who adds a
+        // hop to a screen's reading must raise the round count.
+        // Not seen at all: a real-time pause (Thread.sleep, a coroutine delay on IO or Default, a main-looper postDelayed
+        // in paused mode); a call made after one would be missed. The measured paths have none today (Inbox's burst
+        // delay runs on the composition's dispatcher; the outbox tests pass pause = {}).
         until {
             if (calm()) {
                 quiet = if (meter.release() == 0 && meter.onWay.get() == 0 && meter.calls.size == seen) quiet + 1 else 0

@@ -125,8 +125,9 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
     var keyAsking by mutableStateOf(false)
         private set
 
-    /** The signed proposal waiting for its answer (kept in the safe); null: nothing sent. */
+    /** The signed proposal waiting for its answer (kept in the safe under [proposalId]); null: nothing sent. */
     private var proposal: Map<String, String?>? = null
+    private var proposalId: String? = null
     val sending: Boolean get() = proposal != null
 
     init {
@@ -212,6 +213,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
                 is KeyOutcome.Done -> {
                     val signature = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(outcome.value)
                     proposal = DrawnFence.proposeArgs(site, zone, id, corners, signed, signature, reason)
+                    proposalId = id
                     keep()
                     send()
                 }
@@ -239,7 +241,7 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
                 told = Why.SIGNED_OUT.sentence
                 return@call
             }
-            when (val sent = DrawnFence.afterPropose(reply, limits.tries)) {
+            when (val sent = DrawnFence.afterPropose(reply)) {
                 DrawnFence.Sent.Again -> failing = true
                 is DrawnFence.Sent.Done -> {
                     forget()
@@ -269,32 +271,47 @@ internal class DrawRun(private val server: ServerWalk, private val scope: Corout
 
     private fun forget() {
         proposal = null
-        server.keepDrawn(null)
+        server.dropDrawn(proposalId ?: return)
+        proposalId = null
     }
 
-    // ---- The one signed proposal kept on the phone (sealed in the safe; a damaged copy is none).
+    // ---- The signed proposals kept on the phone, one per request ID (sealed in the safe; ServerWalk.drawnKept).
 
     private fun keep() {
         val args = proposal ?: return
         val json = JSONObject().put("site", site).put("name", name).put("reason", reason).put("args", JSONObject(args))
             .put("corners", JSONArray(drawing.corners.map { JSONArray().put(it.latitude).put(it.longitude) }))
-        if (!server.keepDrawn(json.toString())) told = DRAW_NOT_KEPT
+        if (!server.keepDrawn(proposalId ?: return, json)) told = DRAW_NOT_KEPT
     }
 
+    /**
+     * This site's first kept fence comes back on the page: one still waiting goes on; one the server refused while the
+     * page was closed is said and taken off (the shape stays, to change and sign again). A kept copy that cannot be
+     * read is said ([DrawnFence.SAVED_NOT_KNOWN], A21), then cleared: it cannot be sent.
+     */
     private fun restore() {
-        val text = server.keptDrawn() ?: return
+        val all = server.drawnKept() ?: run {
+            told = DrawnFence.SAVED_NOT_KNOWN
+            server.dropDrawn(null)
+            return
+        }
+        val (id, json) = all.entries.firstOrNull { it.value.optString("site") == site } ?: return
         try {
-            val json = JSONObject(text)
-            if (json.getString("site") != site) return
-            val args = json.getJSONObject("args")
-            proposal = args.keys().asSequence().associateWith { args.getString(it) }
             name = json.getString("name")
             reason = json.optString("reason")
             val rows = json.getJSONArray("corners")
             drawing = Drawing((0 until rows.length()).map { i -> rows.getJSONArray(i).let { FenceShape.Corner(it.getDouble(0), it.getDouble(1)) } }, closed = true)
+            if (json.has("refused")) {
+                told = json.getString("refused")
+                server.dropDrawn(id)
+                return
+            }
+            val args = json.getJSONObject("args")
+            proposal = args.keys().asSequence().associateWith { args.getString(it) }
+            proposalId = id
         } catch (e: JSONException) {
-            // Damaged: nothing kept can be sent.
-            server.keepDrawn(null)
+            told = DrawnFence.SAVED_NOT_KNOWN
+            server.dropDrawn(id)
         }
     }
 }

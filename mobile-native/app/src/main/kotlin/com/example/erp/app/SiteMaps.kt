@@ -56,8 +56,18 @@ class ServerSiteMaps(
     private fun mapFile(site: String) = File(dir, id(site) + ".map")
     private fun infoFile(site: String) = File(dir, id(site) + ".info")
 
+    /** Any trouble with the phone's storage is said in words (the Opus review of P298), never a crash. */
     @Synchronized
-    override fun open(site: String): SiteMapGot {
+    override fun open(site: String): SiteMapGot = try {
+        // Leftovers of a page that ended without its close, or a fetch cut off: gone before anything else.
+        open.listFiles().orEmpty().forEach { it.delete() }
+        dir.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() }
+        opened(site)
+    } catch (e: java.io.IOException) {
+        SiteMapGot.Failed(NO_ROOM)
+    }
+
+    private fun opened(site: String): SiteMapGot {
         val reply = reader.call(DrawnFence.SITE_MAP, mapOf("site" to site), UUID.randomUUID().toString())
         val kept = keptInfo(site)
         val answer = reply as? Reply.Answer
@@ -136,6 +146,7 @@ class ServerSiteMaps(
         private const val OPEN = "open"
         const val DAMAGED = "The site map came back damaged, so it is not shown. Walk the edge instead, or try again later."
         const val LOCKED = "Unlock the app to open the site map."
+        const val NO_ROOM = "The site map could not be kept on this phone. Free some space, then open the page again."
 
         private fun hex(bytes: ByteArray) = bytes.joinToString("") { ((it.toInt() and 0xff) + 0x100).toString(16).substring(1) }
 

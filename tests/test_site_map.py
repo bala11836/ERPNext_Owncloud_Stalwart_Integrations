@@ -62,6 +62,7 @@ class File(Bag):
         self.flags = Bag()
 
     def insert(self, **_):
+        self.owner = World.frappe.session.user  # as Frappe: the inserting session's user
         self.name = f'FILE-{len(World.files) + 1}'
         World.files[self.name] = self
         return self
@@ -75,6 +76,8 @@ def fake_frappe():
     f.whitelist = lambda **_: (lambda fn: fn)
     f.PermissionError = type('PermissionError', (Exception,), {})
     f.session = Bag(user='Guest')
+    World.frappe = f
+    f.set_user = lambda user: setattr(f.session, 'user', user)
     f.local = types.SimpleNamespace(response=Bag())
     f.conf = {'custom_hr_site_map': {'upload_token_sha256': hashlib.sha256(TOKEN.encode()).hexdigest()}}
     f.get_roles = lambda user=None: World.roles.get(user, [])
@@ -163,7 +166,9 @@ class SiteMap(unittest.TestCase):
         self.assertEqual((first['ok'], first['version'], first['size_bytes']), (True, 1, len(World.body)), first)
         self.assertEqual(first['sha256'], hashlib.sha256(World.body).hexdigest())
         kept = World.files['FILE-1']
-        self.assertEqual((kept.is_private, kept.attached_to_doctype, kept.attached_to_name), (1, 'Field Site', 'S1'))
+        self.assertEqual((kept.is_private, kept.attached_to_doctype, kept.attached_to_name, kept.owner),
+                         (1, None, None, 'Administrator'), 'private, attached to nothing, owned by Administrator')
+        self.assertEqual(self.frappe.session.user, 'Guest', 'the upload goes back to its own session')
         info = json.loads(World.sites['S1'].site_map_info)
         self.assertEqual((info['scene_date'], info['min_zoom'], info['max_zoom']), ('2026-12-01', 16, 16))
         self.assertAlmostEqual(info['bounds'][0], 78.39, places=6)

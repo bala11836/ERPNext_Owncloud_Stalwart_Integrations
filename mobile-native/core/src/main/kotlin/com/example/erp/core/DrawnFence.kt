@@ -58,7 +58,7 @@ object FenceShape {
     data class Corner(val latitude: Double, val longitude: Double)
 
     /** The server's limits (site_boundary.DEFAULTS); P298 sends the site's own in `drawn_zones`. [marginM]: F19. */
-    data class Limits(val minAreaM2: Double, val maxAreaM2: Double, val maxPoints: Int, val marginM: Double? = null, val tries: Int? = null)
+    data class Limits(val minAreaM2: Double, val maxAreaM2: Double, val maxPoints: Int, val marginM: Double? = null)
 
     val DEFAULT_LIMITS = Limits(100.0, 50_000_000.0, 500)
 
@@ -206,7 +206,14 @@ object DrawnFence {
     const val NOT_ON_SERVER = "The company system cannot take a fence drawn on the map yet. Walk the edge instead."
     const val DRAWN_UNCONFIRMED = "Drawn on the map, not yet confirmed on site"
     const val DRAWN_CONFIRMED = "Fence confirmed on site"
-    const val DRAWN_NOT_COUNTING = "Drawn on the map, not yet confirmed on site. It counts for attendance only after the person who drew it, or the project manager, checks in inside it."
+    const val DRAWN_NOT_COUNTING = "Drawn on the map, not yet confirmed on site. It counts for attendance only after the project manager checks in inside it."
+    /** M1: the open app's waiting line while a signed fence waits to be sent, and the sign-out question's part. */
+    const val WAITING = "A fence is waiting to be sent."
+
+    /** M3: on the approve step of a drawn zone. */
+    const val APPROVE_DRAWN = "Drawn on the map, not walked. Check that its area is right for the work place. It counts only after someone also confirms it on site."
+    const val SIGN_OUT_WAITING = "A fence drawn on the map is not sent yet. Signing out erases it."
+
     /** A20: a refusal this app has no own words for. */
     const val REFUSED = "The company system did not take the fence. Nothing was saved. Try again later, or ask the admin."
 
@@ -224,7 +231,7 @@ object DrawnFence {
         val min = number("min_area_m2") ?: return null
         val max = number("max_area_m2")?.takeIf { it > min } ?: return null
         val points = number("max_points")?.toInt()?.takeIf { it >= 3 } ?: return null
-        return FenceShape.Limits(min.toDouble(), max.toDouble(), points, number("margin_m")?.toDouble(), number("tries_per_invitation")?.toInt())
+        return FenceShape.Limits(min.toDouble(), max.toDouble(), points, number("margin_m")?.toDouble())
     }
 
     // ---- F17-F19: the site's own map (P298) and what is said around the drawing.
@@ -233,7 +240,7 @@ object DrawnFence {
     const val SITE_MAP = "erpnext_drive_integrations.custom_hr.site_map.site_map"
 
     const val MAP_NOT_READY = "The site map is not ready yet. Walk the edge instead."
-    const val CONFIRM_ON_SITE = "Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once."
+    const val CONFIRM_ON_SITE = "Drawn on the map. It counts for attendance only after it is approved and the project manager checks in inside it once."
     const val ROUGH = "A line drawn on this picture can be 10 to 20 m off. Draw around the whole working area with extra room."
 
     /** The largest site map the phone takes (a site's file is a few MB). */
@@ -321,19 +328,18 @@ object DrawnFence {
         data object Again : Sent
     }
 
-    /** The answer to the proposal; [tries] the server's tries per invitation (`drawn_zones`), said in A11. */
-    fun afterPropose(reply: Reply, tries: Int? = null): Sent = when {
+    fun afterPropose(reply: Reply): Sent = when {
         reply is Reply.Unsafe -> Sent.Refused(reply.sentence)
         reply is Reply.NoConnection -> Sent.Again
         reply is Reply.Answer && (reply.status in 500..599 || reply.fields["code"] == "busy") -> Sent.Again
         reply is Reply.Answer && reply.status in 200..299 && reply.fields["ok"] != "false" ->
             Sent.Done(Zones.answered(reply.fields) ?: Zones.ANSWER_UNREADABLE)
-        reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"], tries))
+        reply is Reply.Answer -> Sent.Refused(refusal(reply.fields["code"]))
         else -> Sent.Refused(REFUSED)
     }
 
     /** A refusal of the drawn fence in words: the shape's codes as the phone says them, then the walk's and the zones'. */
-    fun refusal(code: String?, tries: Int? = null): String = when (code) {
+    fun refusal(code: String?): String = when (code) {
         "too_few_points" -> FenceShape.TOO_FEW
         "boundary_crosses" -> FenceShape.CROSSES
         "area_too_small" -> FenceShape.TOO_SMALL
@@ -349,7 +355,7 @@ object DrawnFence {
         "signature_needed", "signature_invalid", "signature_mismatch" -> "The fence's signature was not accepted. Tap Change the shape, then save it again."
         "signature_unavailable" -> "This phone's key is not set up on the company system for signing fences. Ask the admin."
         "token_cancelled" -> "The admin cancelled this invitation, so the fence cannot be saved."
-        "too_many_tries" -> "This invitation has been used for ${tries?.let { if (it == 1) "1 try" else "$it tries" } ?: "all its tries"}. Ask the admin for a new one."
+        "token_used" -> "This invitation has already been used. Ask the admin for a new one if more is needed."
         else -> BoundaryWalk.sentence(code).takeIf { it != BoundaryWalk.REFUSED } ?: REFUSED
     }
 

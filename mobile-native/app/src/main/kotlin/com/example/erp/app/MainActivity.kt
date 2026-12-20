@@ -321,6 +321,15 @@ class MainActivity : FragmentActivity() {
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
 
+    /** P298 (M1): signed fences drawn on the map go by themselves at every pass, whichever screen is open. */
+    private val drawnToken = Any()
+    private val drawnPass: () -> Unit = {
+        if (Session.isOpen && account.door is Door.In) Thread {
+            val left = serverWalk.sendDrawn()
+            runOnUiThread { Recover.mark(drawnToken, left) }
+        }.start()
+    }
+
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
 
@@ -671,6 +680,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        Recover.listen(drawnPass)
         outbox.sendIn = sendInHook
         // b90 (Opus): a kept hand mark counts for K15 when the outbox has it saved, whichever screen is open.
         outbox.saved = phoneHandMarks(applicationContext)
@@ -710,6 +720,8 @@ class MainActivity : FragmentActivity() {
         watch.stop()
         Recover.unlisten(onPass)
         Recover.mark(onPass, false)
+        Recover.unlisten(drawnPass)
+        Recover.mark(drawnToken, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
         Session.left()

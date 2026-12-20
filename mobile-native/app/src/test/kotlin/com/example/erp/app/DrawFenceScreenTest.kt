@@ -38,6 +38,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -290,12 +291,39 @@ class DrawFenceScreenTest {
     @Test
     fun aProposalKeptFromBeforeIsSentOnOpening() {
         val args = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
-        stored = JSONObject().put("site", "SITE-A").put("name", "Yard").put("reason", "").put("args", JSONObject(args))
-            .put("corners", JSONArray(square.map { JSONArray().put(it.first).put(it.second) })).toString()
+        stored = JSONObject().put("D-1", kept("SITE-A", "Yard", args)).toString()
         show(StandIn(square))
         shown("Saved. The zone waits for approval.")
         assertEquals(args, proposals().single().args)
         assertTrue("no new signature", signedDocs.isEmpty())
+    }
+
+    private fun kept(site: String, name: String, args: Map<String, String>) = JSONObject().put("site", site).put("name", name)
+        .put("reason", "").put("args", JSONObject(args)).put("corners", JSONArray(square.map { JSONArray().put(it.first).put(it.second) }))
+
+    // M1 of the Opus review: a second signed fence never writes over the first; the recovery pass sends each once.
+    @Test
+    fun twoWaitingFencesAreBothKeptAndBothSentByTheRecoveryPass() {
+        val one = DrawnFence.proposeArgs("SITE-A", "Yard", "D-1", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoxfQ", "AQID", "")
+        val two = DrawnFence.proposeArgs("SITE-B", "Gate", "D-2", square.map { FenceShape.Corner(it.first, it.second) }, "eyJ4IjoyfQ", "AQID", "")
+        assertTrue(server.keepDrawn("D-1", kept("SITE-A", "Yard", one)))
+        assertTrue(server.keepDrawn("D-2", kept("SITE-B", "Gate", two)))
+        assertEquals(setOf("D-1", "D-2"), server.drawnKept()!!.keys)
+        assertEquals(2, DrawnWaiting.count)
+        answers += Reply.NoConnection("timeout", sent = true)
+        assertTrue("no answer: both still wait", server.sendDrawn())
+        assertEquals(2, DrawnWaiting.count)
+        assertFalse("answered: nothing waits", server.sendDrawn())
+        assertNull(stored)
+        assertEquals("D-1 twice (no answer, then again), D-2 once", listOf("D-1", "D-1", "D-2"), proposals().map { it.args["request_id"] }.sorted())
+    }
+
+    @Test
+    fun aDamagedKeptFenceIsSaidNotSilentlyDropped() {
+        stored = "{not json"
+        show(StandIn(square))
+        shown(DrawnFence.SAVED_NOT_KNOWN)
+        assertNull(stored)
     }
 
     @Test

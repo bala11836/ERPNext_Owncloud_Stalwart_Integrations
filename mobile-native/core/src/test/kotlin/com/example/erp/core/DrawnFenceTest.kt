@@ -165,16 +165,15 @@ class DrawnFenceTest {
         assertEquals(DrawnFence.Sent.Refused(FenceShape.CROSSES), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "boundary_crosses"))))
         assertEquals(DrawnFence.Sent.Refused(Zones.refusal("zone_label_taken")!!), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_label_taken"))))
         // A drawn fence's refusals never speak of a walk.
-        for (code in listOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_unavailable", "token_cancelled", "too_many_tries", "not_allowed", "point_invalid", "points_invalid", "request_id_mismatch", "request_id_needed", "token_invalid", "token_not_yours", "token_expired")) {
+        for (code in listOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_unavailable", "token_cancelled", "token_used", "not_allowed", "point_invalid", "points_invalid", "request_id_mismatch", "request_id_needed", "token_invalid", "token_not_yours", "token_expired")) {
             assertFalse(code, DrawnFence.refusal(code).contains("walk"))
         }
         assertEquals(DrawnFence.Sent.Refused(DrawnFence.REFUSED), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "new_code"))))
-        // The owner's agent's texts review (20 Dec 2026): A11 with the server's number, A18, A19.
-        assertEquals(DrawnFence.Sent.Refused("This invitation has been used for 7 tries. Ask the admin for a new one."), DrawnFence.afterPropose(Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_many_tries")), 7))
-        assertEquals("This invitation has been used for all its tries. Ask the admin for a new one.", DrawnFence.refusal("too_many_tries"))
+        // The owner's agent's texts review (20 Dec 2026): A18, A19; token_used in fence words.
+        assertEquals("This invitation has already been used. Ask the admin for a new one if more is needed.", DrawnFence.refusal("token_used"))
         assertEquals("The fence has more corners than a fence may have. Remove some corners.", DrawnFence.refusal("too_many_points"))
         assertEquals("This site is not known. Go back and open the site list again.", DrawnFence.refusal("site_unknown"))
-        assertEquals(7, DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "tries_per_invitation" to 7))!!.tries)
+
         // P298's own codes have their own words, never the general refusal.
         for (code in listOf("point_invalid", "request_id_mismatch", "request_id_needed", "token_expired")) assertNotEquals(code, BoundaryWalk.REFUSED, DrawnFence.refusal(code))
     }
@@ -200,6 +199,8 @@ class DrawnFenceTest {
         val zone = Zones.site(fields, listOf(row))!!.zones.single()
         assertEquals(false to DrawnFence.DRAWN_UNCONFIRMED, zone.onSite)
         assertEquals("Drawn on the map, 3 corners", Zones.line(zone, LocalDateTime.of(2026, 12, 19, 10, 0)))
+        // M3: with the server's area the approver reads how much it takes in.
+        assertEquals("Drawn on the map, 3 corners, about 1.2 hectares", Zones.line(Zones.site(fields, listOf(row + ("area_m2" to 12000.0)))!!.zones.single(), LocalDateTime.of(2026, 12, 19, 10, 0)))
         assertNull("the server does not say", Zones.site(fields, listOf(row - "site_confirmed"))!!.zones.single().onSite)
         val p298 = row + mapOf("needs_site_confirm" to true, "counts" to false)
         assertEquals(false to DrawnFence.DRAWN_NOT_COUNTING, Zones.site(fields, listOf(p298))!!.zones.single().onSite)
@@ -254,7 +255,7 @@ class DrawnFenceTest {
         val limits = DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "margin_m" to 40))!!
         assertEquals("Check-ins up to 40 m outside the line still count as inside.", DrawnFence.marginWords(limits))
         assertNull(DrawnFence.marginWords(FenceShape.DEFAULT_LIMITS))
-        assertEquals("Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once.", DrawnFence.CONFIRM_ON_SITE)
+        assertEquals("Drawn on the map. It counts for attendance only after it is approved and the project manager checks in inside it once.", DrawnFence.CONFIRM_ON_SITE)
     }
 
     @Test

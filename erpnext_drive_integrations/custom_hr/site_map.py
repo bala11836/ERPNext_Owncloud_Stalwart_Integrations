@@ -1,8 +1,8 @@
 """Each site's map file for drawing a zone on the map (P298, 19 December 2026).
 
 `tools/site_map/make_site_map.py` makes one PMTiles file per site (a Sentinel-2 picture, building outlines and shaded
-ground) on any Linux machine and sends it here with `upload`. The file is kept as a private File attached to the Field
-Site; the site keeps its version, when it was made and its details (bounds, zooms, scene, credit, size, SHA-256). The
+ground) on any Linux machine and sends it here with `upload`. The file is kept as a private File attached to nothing,
+owned by Administrator; the site keeps its version, when it was made and its details (bounds, zooms, scene, credit, size, SHA-256). The
 previous file is removed: a map is no business record and the next one replaces it.
 
 Calls (API.md "Site map"):
@@ -122,10 +122,17 @@ def upload(site):
     before = frappe.db.get_value('Field Site', site, ['site_map_file', 'site_map_version'], as_dict=True) or {}
     version = int(before.get('site_map_version') or 0) + 1
     digest = hashlib.sha256(data).hexdigest()
+    # Private, attached to nothing and owned by Administrator (the upload runs as Guest): no Frappe file rule gives it to
+    # anyone; only `site_map_file` hands it out, after `_may_see` (the Opus review of P298).
     saved = frappe.get_doc(dict(doctype='File', file_name=f'{FILE_PREFIX}{site}-{version}.pmtiles', content=data,
-                                is_private=1, attached_to_doctype='Field Site', attached_to_name=site))
+                                is_private=1))
     saved.flags.ignore_permissions = True
-    saved.insert(ignore_permissions=True)
+    caller = frappe.session.user
+    frappe.set_user('Administrator')
+    try:
+        saved.insert(ignore_permissions=True)
+    finally:
+        frappe.set_user(caller)
     meta = info['metadata']
     details = {'bounds': info['bounds'], 'min_zoom': info['min_zoom'], 'max_zoom': info['max_zoom'],
                'scene_id': meta.get('scene_id'), 'scene_date': meta.get('scene_date'),

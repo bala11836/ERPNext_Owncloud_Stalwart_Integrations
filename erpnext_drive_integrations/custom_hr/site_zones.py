@@ -114,10 +114,9 @@ def source_of(zone):
 
 def drawn_capability():
     """P298: `bootstrap`'s `drawn_zones`: this server takes a zone drawn on the map (`propose_drawn`), with the limits
-    the phone checks first (the same as a walk's), the check-in margin around the line, and how many tries one
-    invitation gives (said in the app's words)."""
+    the phone checks first (the same as a walk's) and the check-in margin around the line."""
     limits = values()
-    return {k: limits[k] for k in ('min_area_m2', 'max_area_m2', 'max_points', 'margin_m', 'tries_per_invitation')}
+    return {k: limits[k] for k in ('min_area_m2', 'max_area_m2', 'max_points', 'margin_m')}
 
 
 def needs_site_confirm(zone, settings):

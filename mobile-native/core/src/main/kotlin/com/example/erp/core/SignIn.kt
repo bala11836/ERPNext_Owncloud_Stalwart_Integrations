@@ -397,8 +397,8 @@ object SignIn {
         "fd05fb30087d",
         // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
         "2d87382645f9",
-        // 20 Dec 2026, P298 on P302 (additive): 4e50244b134c, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
-        "4e50244b134c",
+        // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
+        "6dbc54010b83",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -447,6 +447,8 @@ private fun StepPage(site: TeamSite, open: ZonePage.Step, sending: ZoneSending, 
     AdminPage(onBack, "${open.step.button} ${zone.label}") {
         RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, LocalDateTime.now()), pill = adminTone(zone.state.tone) to zone.state.word)
         Answered(sending, onDone) {
+            // P298 (M3): before approving a drawn zone, its area and what still has to happen.
+            if (open.step == ZoneStep.APPROVE && zone.drawn) Notice(StatusKind.INFO, com.example.erp.core.DrawnFence.APPROVE_DRAWN)
             if (open.step == ZoneStep.RETIRE) Notice(StatusKind.WARN, "Check-ins in this zone no longer count as at the site. It stays in the list as history.")
             ReasonField(reason, { reason = Presence.limit(it) }, Zones.REASON_LABEL)
             problem?.let { Status(StatusKind.WARN, it) }

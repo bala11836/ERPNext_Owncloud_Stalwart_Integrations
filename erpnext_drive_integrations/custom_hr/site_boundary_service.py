@@ -490,7 +490,8 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
                 return refuse(RuleError(why, 'too_few_stood'), least=least)
         if not signed or not signature:
             raise RuleError('Sign the recording with your phone key to close it.', 'signature_needed')
-        payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature)
+        payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature,
+                                                 site_boundary.SIGNATURE_CONTEXT)  # a walk's, never a drawing's
         site_boundary.matches_signed(payload, frappe.session.user, doc.site, doc.name,
                                      [(p.latitude, p.longitude, p.accuracy_m, p.device_captured_at or '') +
                                       (_typed(p) or ()) for p in doc.points])

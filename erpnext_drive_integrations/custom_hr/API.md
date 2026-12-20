@@ -262,7 +262,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 |---|---|
 | `user`, `full_name` | The signed-in person |
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
-| `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m, tries_per_invitation}`, the shape limits the phone checks before signing (the walk's own), the check-in margin around the line and the tries one invitation gives. An app shows drawing on the map only when it is there |
+| `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m}`, the shape limits the phone checks before signing (the walk's own) and the check-in margin around the line. An app shows drawing on the map only when it is there |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
@@ -2889,8 +2889,8 @@ approved zone, and a site without either keeps its point and radius. A refusal a
 
 Method path `erpnext_drive_integrations.custom_hr.site_map.<call>`. One map file per site, made by
 `tools/site_map/make_site_map.py` (a Sentinel-2 picture as JPEG tiles, zoom 10 to 16 by default, shaded with the
-Copernicus DEM; building outlines in the metadata) as a PMTiles v3 file, kept as a private File attached to the Field
-Site. A refusal answers HTTP 409 `{ok: false, code, message}`; a permission refusal 403 `not_allowed`.
+Copernicus DEM; building outlines in the metadata) as a PMTiles v3 file, kept as a private File attached to nothing and
+owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok: false, code, message}`; a permission refusal 403 `not_allowed`.
 
 | Call | Who | Takes | Answers |
 |---|---|---|---|
@@ -2904,8 +2904,8 @@ Site. A refusal answers HTTP 409 `{ok: false, code, message}`; a permission refu
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
   keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file taken. The
   map-maker reaches the ERP directly on the server's private side; no gateway exception is needed.
-- No map file is public: the file's own address would follow the Field Site's form permissions, so the app reads it
-  through `site_map_file` only.
+- No map file is public: it is private, attached to nothing and owned by Administrator, so no file rule gives it to
+  anyone; the app reads it through `site_map_file` only, after the site check.
 
 ## Not on this page
 

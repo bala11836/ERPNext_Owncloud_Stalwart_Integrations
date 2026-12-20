@@ -114,4 +114,29 @@ class SiteMapsTest {
         locked = true
         assertEquals(SiteMapGot.Failed(ServerSiteMaps.LOCKED), maps.open("SITE-A"))
     }
+
+    @Test
+    fun leftoversGoAtOpenAndStorageTroubleIsSaid() {
+        File(dir, "open").mkdirs()
+        val stale = File(dir, "open/old.pmtiles").apply { writeText("x") }
+        val part = File(dir, "cut.part").apply { writeText("x") }
+        maps.open("SITE-A")
+        assertFalse(stale.exists())
+        assertFalse(part.exists())
+        val full = ServerSiteMaps(Transport { _, _, _ -> answer }, { _, _, _, _ -> throw java.io.IOException("no space") }, Files.createTempDirectory("full").toFile(), { use -> use(key) })
+        assertEquals(SiteMapGot.Failed(ServerSiteMaps.NO_ROOM), full.open("SITE-A"))
+    }
+
+    /** B1 (the Opus review of P298): the phone's wipe takes every kept map, its sealed details and any open copy. */
+    @Test
+    fun theWipeTakesTheSiteMapsFolder() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val folder = ServerSiteMaps.dir(app)
+        File(folder, "open").mkdirs()
+        File(folder, "a.map").writeText("sealed")
+        File(folder, "a.info").writeText("sealed")
+        File(folder, "open/x.pmtiles").writeText("plain")
+        Safe.wipe(app)
+        assertFalse(folder.exists())
+    }
 }

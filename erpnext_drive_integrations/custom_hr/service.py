@@ -852,7 +852,10 @@ def self_capture(data):
     if photo:
         from frappe.utils.file_manager import save_file
         doc.photo=save_file(f'field-{doc.name}-1.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
-    if not missing:confirm_drawn_zones(site.name,user,lat,lon,accuracy)
+    # P298 (Opus review): only an online check-in with the server's own cue and a passed face match confirms a drawn
+    # zone; an offline one, or one whose face is still to be matched, never does.
+    if not missing and not data.get('offline') and not proof.get('cue_offline') and not proof.get('own_face_problem'):
+        confirm_drawn_zones(site.name,user,lat,lon,accuracy)
     if hr_needed:
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):

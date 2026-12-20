@@ -69,8 +69,8 @@ class ServerWalk(
     private val load: () -> String?,
     private val save: (String?) -> Boolean,
     val sign: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit,
-    // b144: the fence drawn on the map: its own fingerprint question with the same key, and its one signed proposal kept
-    // sealed in the safe ([DRAWN]) until the server answered.
+    // b144: the fence drawn on the map: its own fingerprint question with the same key, and its signed proposals kept
+    // sealed in the safe ([DRAWN]), one per request ID, until the server answered.
     val signDrawn: (FragmentActivity?, String, (KeyOutcome<ByteArray>) -> Unit) -> Unit = sign,
     private val loadDrawn: () -> String? = { null },
     private val saveDrawn: (String?) -> Boolean = { true },
@@ -112,9 +112,60 @@ class ServerWalk(
         reply to (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { DrawnFence.limits(ServerAttendance.nested(it.fields["drawn_zones"])) }
     }
 
-    fun keptDrawn(): String? = loadDrawn()
+    /**
+     * P298 (M1 of the Opus review): the signed fences waiting for an answer, one per request ID, never written over:
+     * `{<request_id>: {site, name, reason, args, corners, refused?}}`. Null: the kept copy cannot be read (the page says
+     * [DrawnFence.SAVED_NOT_KNOWN] before it is cleared).
+     */
+    @Synchronized
+    fun drawnKept(): Map<String, JSONObject>? = (loadDrawn() ?: "{}").let { text ->
+        try {
+            JSONObject(text).let { all -> all.keys().asSequence().associateWith { all.getJSONObject(it) } }
+        } catch (e: JSONException) {
+            null
+        }
+    }.also { DrawnWaiting.count = it?.values?.count { e -> !e.has("refused") } ?: 0 }
 
-    fun keepDrawn(text: String?): Boolean = saveDrawn(text)
+    /** Adds or changes one entry; false when the phone could not keep it (or the kept copy is damaged). */
+    @Synchronized
+    fun keepDrawn(id: String, entry: JSONObject): Boolean {
+        val all = drawnKept() ?: return false
+        return saveDrawn(JSONObject(all + (id to entry)).toString()).also { drawnKept() }
+    }
+
+    @Synchronized
+    fun dropDrawn(id: String?) {
+        val left = if (id == null) null else drawnKept()?.minus(id)
+        saveDrawn(left?.takeIf { it.isNotEmpty() }?.let { JSONObject(it).toString() })
+        drawnKept()
+    }
+
+    private val drawnSending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * M1: every waiting fence goes again by itself (the app's recovery pass, MainActivity), with its own request ID, so
+     * the server keeps it once. A refusal is kept with its words for the draw page; no answer stops this pass. Blocks:
+     * call it off the main thread. True while a fence still waits to be sent.
+     */
+    fun sendDrawn(): Boolean {
+        if (!drawnSending.compareAndSet(false, true)) return DrawnWaiting.count > 0
+        try {
+            for ((id, entry) in drawnKept().orEmpty()) {
+                if (entry.has("refused")) continue
+                val args = entry.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { a.getString(it) } }
+                val reply = post("Propose a drawn zone", DrawnFence.PROPOSE, args)
+                if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) break
+                when (val sent = DrawnFence.afterPropose(reply)) {
+                    DrawnFence.Sent.Again -> break
+                    is DrawnFence.Sent.Done -> dropDrawn(id)
+                    is DrawnFence.Sent.Refused -> keepDrawn(id, entry.put("refused", sent.sentence))
+                }
+            }
+        } finally {
+            drawnSending.set(false)
+        }
+        return DrawnWaiting.count > 0
+    }
 
     fun kept(): String? = load()
 
@@ -124,7 +175,7 @@ class ServerWalk(
         /** The name of the kept walk in the safe (wiped with it: sign-out, another person, a key erase). */
         const val KEPT = "walk"
 
-        /** b144: the one signed drawn fence waiting for its answer, in the safe (wiped with it). */
+        /** b144, P298: the signed drawn fences waiting for their answers, in the safe (wiped with it). */
         const val DRAWN = "drawn-fence"
     }
 }
@@ -997,4 +1048,9 @@ private fun CornerPart(
         tap(metres, if (picked != null) BoundaryWalk.HAND else BoundaryWalk.COMPASS, sent?.let { b -> { _, _ -> b } })
     }, enabled = metres != null && (picked != null || bearing != null) && run.recording && !run.reading)
     OutlineButton("Back to the corners", { onTyping(false) })
+}
+
+/** P298 (M1): how many signed fences wait to be sent, for the open app's waiting line and the sign-out question. */
+internal object DrawnWaiting {
+    var count by mutableIntStateOf(0)
 }

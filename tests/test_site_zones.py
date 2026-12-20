@@ -665,7 +665,7 @@ class Walk(Faked):
         w = self.walk
         saved = (w.phone_key_spki, w.site_boundary.verify_recording, w.site_boundary.matches_signed)
         w.phone_key_spki = lambda user: 'key'
-        w.site_boundary.verify_recording = lambda spki, signed, sig: {'points': []}
+        w.site_boundary.verify_recording = lambda spki, signed, sig, context=None: {'points': []}
         w.site_boundary.matches_signed = lambda *a: None
 
         def restore():
@@ -924,6 +924,31 @@ class Drawn(Faked):
         self.assertEqual(len(self.z.zones_for('S1')), 1, 'now it counts')
         self.assertEqual(self.z.confirm_by_check_in('S1', ADMIN, *inside, 5), [], 'confirmed once')
 
+    def test_a_rejected_or_retired_drawn_zone_is_never_confirmed_and_a_proposed_one_never_counts(self):
+        inside = (17.446, 78.401)
+        proposed = self.draw()['zone']  # no reason: it waits for the approver
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [proposed])
+        self.assertEqual(self.z.zones_for('S1'), [], 'confirmed on site but not approved: it does not count')
+        for status in ('Rejected', 'Retired'):
+            zone = self.draw(label=f'Yard {status}')['zone']
+            World.zones[zone].status = status
+            self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [], status)
+            self.assertFalse(World.zones[zone].site_confirmed, status)
+
+    def test_a_drawing_s_signature_never_closes_a_walk(self):
+        zone = self.draw(reason=WHY)['zone']
+        raw = self.walk.issue_token('S1', ENG)['token']
+        self.as_user(ENG)
+        started = self.walk.start('S1', token=raw, confirm=zone)
+        walked = square(17.4452, 78.4001)
+        self.walk.add_points(started['session'], walked)
+        rows = [[i, p['latitude'], p['longitude'], p['accuracy_m'], p['device_captured_at']] for i, p in enumerate(walked, 1)]
+        body = {'user': ENG, 'site': 'S1', 'session': started['session'], 'points': rows, 'closed_at': '2026-12-10 09:10:00'}
+        signed, signature = self.sign(body)  # the drawing's first line
+        self.refused(self.walk.close(started['session'], signed=signed, signature=signature), 'signature_invalid')
+        signed, signature = self.sign(body, b'unformat-boundary-v1')
+        self.assertTrue(self.walk.close(started['session'], signed=signed, signature=signature)['ok'], 'the walk\'s own')
+
     def test_a_confirming_corner_walk_keeps_a_typed_corner_s_distance_and_direction(self):
         # P302 on P298: a corner walk's kept points may carry a typed corner's offset; confirming keeps it, as add_zone.
         zone = self.draw(reason=WHY)['zone']
@@ -935,8 +960,7 @@ class Drawn(Faked):
         self.assertIsNone(getattr(points[0], 'offset_m', None), 'a corner stood on has no offset')
 
     def test_bootstrap_offers_drawing_with_the_walk_s_limits(self):
-        self.assertEqual(set(self.z.drawn_capability()), {'min_area_m2', 'max_area_m2', 'max_points', 'margin_m',
-                                                             'tries_per_invitation'})
+        self.assertEqual(set(self.z.drawn_capability()), {'min_area_m2', 'max_area_m2', 'max_points', 'margin_m'})
 
     def test_a_corner_walk_confirms_with_the_walked_corners_and_goes_back_to_the_approver(self):
         zone = self.draw(reason=WHY)['zone']

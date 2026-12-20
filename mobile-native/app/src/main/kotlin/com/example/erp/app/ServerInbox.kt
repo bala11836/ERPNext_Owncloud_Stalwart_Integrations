@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
 import com.example.erp.core.Approvals
+import com.example.erp.core.Exceptions
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
@@ -162,7 +164,13 @@ class ServerInbox(
      * The person's sites with their names and shifts (`bootstrap` `sites[]`), for the words of the detail and the
      * fingerprint question. Unreadable: none, and the site's and the shift's IDs are said instead.
      */
-    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { contract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+
+    /** The contract of the last live `bootstrap` read by [sites]: no extra call. */
+    @Volatile private var contract: String? = null
+
+    /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
+    fun takesCause(): Boolean = Exceptions.takesCause(contract)
 
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -533,6 +541,9 @@ private fun ItemView(
     var flagging by remember(item.mark) { mutableStateOf(false) }
     // N26: the server asked a reason for this rejection: the field shows, and the rejection goes again with it.
     var rejecting by remember(item.mark) { mutableStateOf<Verdict?>(null) }
+    // F5 (P316): Reject was tapped and the optional Why shows; [why] the server cause chosen, none at first.
+    var whyStep by remember(item.mark) { mutableStateOf(false) }
+    var whyCause by remember(item.mark) { mutableStateOf<String?>(null) }
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
@@ -572,7 +583,8 @@ private fun ItemView(
         asking = true
         // A remark goes only with a flag, or with a rejection the server asked a reason for.
         val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""
-        sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true)) { signed, why ->
+        val cause = whyCause.takeIf { verdict == Verdict.REJECT && server.takesCause() }
+        sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true, cause)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
             asking = false
@@ -580,17 +592,18 @@ private fun ItemView(
                 trouble = why
                 return@sign
             }
-            val key = Approvals.idKey(verdict, entry, words)
+            val key = Approvals.idKey(verdict, entry, words, cause)
             val id = InboxIds.of(key)
-            val args = Approvals.args(verdict, entry, words, id)
+            val args = Approvals.args(verdict, entry, words, id, cause)
             onSending(true)
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
-                    val answer = Approvals.said(verdict, result, code)
+                    val answer = Approvals.said(verdict, result, code, cause)
                     if (!answer.keepId) InboxIds.forget(key)
                     // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                     if (answer.reason) {
+                        whyStep = false
                         rejecting = verdict
                         trouble = answer.sentence
                     } else {
@@ -624,7 +637,7 @@ private fun ItemView(
                 }
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
-                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
+                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
@@ -687,6 +700,16 @@ private fun ItemView(
                         MainButton("Flag with your fingerprint", { decide(Verdict.FLAG) })
                         OutlineButton("Do not flag", { flagging = false; trouble = null })
                     }
+                    // F5 (P316): after Reject, the optional Why (one row of four, nothing chosen at first), then the fingerprint.
+                    whyStep && seen && Verdict.REJECT in choices -> {
+                        Text(Exceptions.WHY_OPTIONAL, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (cause in Exceptions.REJECT_CAUSES) ChoiceChip(Exceptions.causeWord(cause), cause == whyCause, { whyCause = if (cause == whyCause) null else cause })
+                        }
+                        trouble?.let { Notice(StatusKind.WARN, it) }
+                        OutlineButton("Reject with your fingerprint", { decide(Verdict.REJECT) }, danger = true)
+                        OutlineButton("Do not reject", { whyStep = false; whyCause = null; trouble = null })
+                    }
                     // Only after "I have looked", and only for a decision the server still offers here.
                     asked != null && seen && asked in choices -> {
                         Text("Why do you reject it? The reason is sent with the rejection.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -702,7 +725,10 @@ private fun ItemView(
                         SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, { seen = it })
                         if (seen) for (verdict in choices) when (verdict) {
                             Verdict.APPROVE, Verdict.VERIFY, Verdict.HR_APPROVE -> MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
-                            Verdict.REJECT, Verdict.HR_REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
+                            // F5 (P316): a server that takes the Why shows it first; any other rejects at once, as before.
+                            Verdict.REJECT -> if (server.takesCause()) OutlineButton("Reject", { trouble = null; whyStep = true }, danger = true)
+                                else OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
+                            Verdict.HR_REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
                             Verdict.FLAG -> OutlineButton("Flag", { trouble = null; flagging = true }, danger = true)
                         }
                     }

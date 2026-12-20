@@ -129,7 +129,7 @@ object HrWrites {
     const val WAITS_SECOND = "Another HR manager approves them before they count."
     const val ALLOCATION_RAISED = "You asked for these leave days, so another HR manager approves them."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
-    const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
+    const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance problems."
 
     // ---------- leave ----------
 
@@ -355,7 +355,7 @@ object HrWrites {
         "not_allowed", "refused" -> null
         "own_record" -> OWN
         "not_found" -> "This is not found any more. Read the person again."
-        "field_managed" -> "This worker's attendance comes from the site's marking. Use Attendance exceptions."
+        "field_managed" -> "This worker's attendance comes from the site's marking. Use Attendance problems."
         "attendance_exists" -> "This day already has an attendance record. Correct that day instead."
         "not_submitted" -> "Only a submitted day can be corrected."
         "nothing_to_do" -> "Nothing changed: it is already so."

@@ -52,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Attendance exceptions (AD3) against a pretend server: the list with its filters, one exception in words, the review
- * only with `can_review`, "Save, keep open" and "Close it" (asked once more) each signed and sent once with one request
+ * only with `can_review`, one answer to "Why did this happen?" and Done or Save (P316), each signed and sent once with one request
  * ID, "Try again" after a lost answer (the same fields and ID), a repeat, `changed` reading it again, every look,
  * double font, a tablet, and the More row by role.
  */
@@ -111,7 +111,7 @@ class ExceptionsScreenTest {
             "rejected_at" to "2026-12-03 09:15:00", "rejection_remarks" to "Not on site.", "state" to "Open", "cause" to null, "action_taken" to null,
             // S4 (NP-11): the people it names, with their role words.
             "captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi", "rejected_by_role_word" to "Project Manager",
-            "revision" to "$revision", "can_review" to "$canReview", "days_open" to "4", "causes" to """["Supervisor", "Process", "Technical", "Other"]""",
+            "revision" to "$revision", "can_review" to "$canReview", "days_open" to "4", "causes" to """["Supervisor", "Process", "Technical", "Other"]""", "follow_up_causes" to """["Process", "Technical", "Other"]""",
             "entry_details" to """{"attendance_status": "Present", "shift": "Day", "check_in_time": "2026-12-02 08:00:00", "location_missing": 1, "has_photo": 1, "verified_by": "eng@example.com"}""",
             "capture_details" to null, "can_record_day" to "$recordDay",
         ))
@@ -235,36 +235,42 @@ class ExceptionsScreenTest {
     private fun walk(palette: Palette, wide: Boolean = false) {
         show(palette)
         // Each kind in words, the person (never the supervisor's user ID), the site, how long open, the state in mark and words.
-        shown("Day rejected")
-        shown("Worker One, Site A, Open 4 days")
-        shown("Supervisor review")
-        shown("Site B, Opened today")
-        shown("No location")
-        shown("Staff Two, Site A, Open 1 day")
-        shown("Being reviewed")
+        shown("Worker One's day was rejected, 2 Dec 2026")
+        shown("Site A - open 4 days")
+        shown("The supervisor marked 6 of 50 workers by hand")
+        shown("Site B - opened today")
+        shown("Staff Two checked in without a location on 3 days")
+        shown("Site A - open 1 day")
+        shown("Waiting for a fix")
+        shown("Needs your answer")
         absent("sup@example.com")
-        if (wide) shown("An exception you open is shown here.")
+        if (wide) shown("A problem you open is shown here.")
         checkLayout("${palette.name} / the list")
-        tap("Worker One, Site A")
+        tap("Worker One's day was rejected")
         shown("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026 by Ravi (Project Manager).")
-        shown("Marked by Sam (Supervisor).")
+        // P316: at most three facts; the rest one tap away.
         shown("Site: Site A")
-        shown("Remarks when rejected: Not on site.")
         shown("Marked: present")
+        absent("Marked by Sam (Supervisor).")
+        tap(Exceptions.MORE)
+        shown("Marked by Sam (Supervisor).")
+        shown("Remarks when rejected: Not on site.")
         shown("Recorded without a location")
         shown(Exceptions.SEE_PHOTO)
         absent("on the web")
         shown(Exceptions.LINK_NOT_YET)
-        shown("Technical")
-        shown("0 of 2,000")
-        shown("Save, keep open with your fingerprint")
+        shown(Exceptions.QUESTION)
+        shown("Phone or app problem")
+        absent("of 2,000")
+        shown(Exceptions.CAUSE_NEEDED)
+        shown("Done - with your fingerprint")
         absent("pm@example.com")
         absent("eng@example.com")
         checkLayout("${palette.name} / the exception")
         if (!wide) {
             reach(compose.onNodeWithContentDescription("Back")).performClick()
             compose.waitForIdle()
-            shown("Staff Two")
+            shown("Staff Two checked in")
         }
     }
 
@@ -294,7 +300,7 @@ class ExceptionsScreenTest {
         tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
         shown(Exceptions.DAY_REASON_NEEDED)
         assertTrue(signed.isEmpty())
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Worked the day; the face was not read")
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("Worked the day; the face was not read")
         compose.waitForIdle()
         tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
         waitSent(1)
@@ -321,16 +327,16 @@ class ExceptionsScreenTest {
     @Test
     fun keepOpen_isSignedAndSentOnce_withTheRevisionAndARequestId() {
         show(open = "FAX-1")
-        tap("Process")
-        type("Spoke to the supervisor.")
-        shown("24 of 2,000")
-        tap("Save, keep open with your fingerprint")
+        // P316: a cause someone must fix, without a note: saved, it stays open.
+        tap("Phone or app problem")
+        shown(Exceptions.FOLLOW_UP)
+        tap("Save - with your fingerprint")
         waitSent(1)
-        waitFor("Saved. It stays open for review.")
+        waitFor("Saved. It stays open until someone writes what was done.")
         val call = sent.single()
         assertEquals(Exceptions.REVIEW, call.method)
-        assertEquals(mapOf("name" to "FAX-1", "state" to "Under review", "cause" to "Process", "action_taken" to "Spoke to the supervisor.", "revision" to "1", "request_id" to call.id), call.args)
-        assertEquals(listOf("Save, keep open: Day rejected, Worker One, Site A. Cause: Process."), signed)
+        assertEquals(mapOf("name" to "FAX-1", "state" to "Under review", "cause" to "Technical", "action_taken" to "", "revision" to "1", "request_id" to call.id), call.args)
+        assertEquals(listOf("Save: Day rejected, Worker One, Site A. Why: Phone or app problem."), signed)
         // The exception is read again after the save.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
         assertTrue(ExceptionIds.isEmpty())
@@ -341,15 +347,16 @@ class ExceptionsScreenTest {
     fun whileOnItsWay_aSecondTapAndBackDoNothing() {
         gate = java.util.concurrent.CountDownLatch(1)
         show(open = "FAX-1")
-        waitFor("Save, keep open with your fingerprint")
-        val save = compose.onNode(hasText("Save, keep open with your fingerprint") and hasClickAction()).fetchSemanticsNode()
+        tap("Phone or app problem")
+        waitFor("Save - with your fingerprint")
+        val save = compose.onNode(hasText("Save - with your fingerprint") and hasClickAction()).fetchSemanticsNode()
         // In the very moment after the fingerprint: the button's action again, and the phone's Back.
         onSigned = {
             onSigned = null
             save.config[SemanticsActions.OnClick].action?.invoke()
             backs!!.onBackPressed()
         }
-        tap("Save, keep open with your fingerprint")
+        tap("Save - with your fingerprint")
         waitSent(1)
         waitFor("Sending. Wait for the answer.")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
@@ -357,34 +364,44 @@ class ExceptionsScreenTest {
         compose.waitForIdle()
         shown("Sending. Wait for the answer.")
         gate!!.countDown()
-        waitFor("Saved. It stays open for review.")
+        waitFor("Saved. It stays open until someone writes what was done.")
         compose.waitForIdle()
         assertEquals(1, sent.size)
         assertEquals(1, signed.size)
         assertEquals(0, left)
-        shown("Day rejected")
+        shown("Worker One: the day")
     }
 
+    /** X17 (P316): nothing goes without a tapped answer; a cause someone must fix closes only with what was done. */
     @Test
-    fun close_needsACauseAndWhatWasDone_andIsAskedOnceMore() {
+    fun aFollowUpCause_closesOnlyWithWhatWasDone() {
         show(open = "FAX-1")
-        tap("Close it")
-        shown(Exceptions.CAUSE_NEEDED)
-        tap("Other")
-        tap("Close it")
-        shown(Exceptions.ACTION_NEEDED)
+        tap("Done - with your fingerprint")
+        assertTrue("inactive until an answer is tapped", sent.isEmpty() && signed.isEmpty())
+        tap("Something else")
+        shown(Exceptions.FOLLOW_UP)
+        shown(Exceptions.NOTE_NEEDED)
         type("Worker was on leave; HR told.")
-        tap("Close it")
-        shown(Exceptions.CLOSE_FINAL)
-        assertTrue(sent.isEmpty())
-        tap("Do not close")
-        absent(Exceptions.CLOSE_FINAL)
-        tap("Close it")
-        tap("Close it with your fingerprint")
+        tap("Done - with your fingerprint")
         waitSent(1)
-        waitFor("Closed.")
+        waitFor("Done. Thank you.")
         assertEquals("Closed", sent.single().args["state"])
         assertEquals("Other", sent.single().args["cause"])
+        assertEquals("Worker was on leave; HR told.", sent.single().args["action_taken"])
+    }
+
+    /** X17 (P316): the supervisor's mistake closes in one tap, with no note. */
+    @Test
+    fun theSupervisorsMistake_closesInOneTap() {
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        absent(Exceptions.FOLLOW_UP)
+        shown(Exceptions.NOTE_OPTIONAL)
+        tap("Done - with your fingerprint")
+        waitSent(1)
+        waitFor("Done. Thank you.")
+        assertEquals(mapOf("name" to "FAX-1", "state" to "Closed", "cause" to "Supervisor", "action_taken" to "", "revision" to "1", "request_id" to sent.single().id), sent.single().args)
+        assertEquals(listOf("Done: Day rejected, Worker One, Site A. Why: The supervisor's mistake."), signed)
     }
 
     @Test
@@ -392,21 +409,21 @@ class ExceptionsScreenTest {
         canReview = false
         show(open = "FAX-1")
         shown("You cannot review this one.")
-        absent("Save, keep open")
-        absent("Close it")
+        absent("Save - with")
+        absent("Done - with")
     }
 
     @Test
     fun aLostAnswer_tryAgainSendsTheSameFieldsAndId() {
         answers += Reply.NoConnection("timeout", sent = true)
         show(open = "FAX-1")
-        tap("Supervisor")
-        tap("Save, keep open with your fingerprint")
+        tap("The supervisor's mistake")
+        tap("Done - with your fingerprint")
         waitSent(1)
         waitFor("No answer came back")
         tap("Try again")
         waitSent(2)
-        waitFor("Saved. It stays open for review.")
+        waitFor("Done. Thank you.")
         assertEquals(sent[0].args, sent[1].args)
         assertEquals(sent[0].id, sent[1].id)
     }
@@ -415,7 +432,8 @@ class ExceptionsScreenTest {
     fun stillBeingCarriedOut_tryAgainSendsTheSameId() {
         answers += Reply.Answer(409, fields = mapOf("code" to "in_progress"))
         show(open = "FAX-1")
-        tap("Save, keep open with your fingerprint")
+        tap("Phone or app problem")
+        tap("Save - with your fingerprint")
         waitSent(1)
         waitFor(Requests.sentence("in_progress")!!)
         tap("Try again")
@@ -427,7 +445,8 @@ class ExceptionsScreenTest {
     fun aRepeat_saysItWasDoneOnlyOnce() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to "Under review", "revision" to "2", "repeated" to "true"))
         show(open = "FAX-1")
-        tap("Save, keep open with your fingerprint")
+        tap("Phone or app problem")
+        tap("Save - with your fingerprint")
         waitFor(SAVED_BEFORE)
     }
 
@@ -435,15 +454,17 @@ class ExceptionsScreenTest {
     fun changed_readsItAgainAndSaysSo_andANewIdIsMadeNextTime() {
         answers += Reply.Answer(417, fields = mapOf("code" to "changed"))
         show(open = "FAX-1")
-        waitFor("Save, keep open with your fingerprint")
+        tap("Phone or app problem")
         // Someone else saved it meanwhile: the next reading has revision 2.
         revision = 2
-        tap("Save, keep open with your fingerprint")
+        tap("Save - with your fingerprint")
         waitSent(1)
         assertEquals("1", sent[0].args["revision"])
-        waitFor("This changed after you opened it. It has been read again.")
+        // P316: who answered first, read again (this one names nobody).
+        waitFor("Already answered by someone else.")
         compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
-        tap("Save, keep open with your fingerprint")
+        tap("Phone or app problem")
+        tap("Save - with your fingerprint")
         waitSent(2)
         assertEquals("2", sent[1].args["revision"])
         assertTrue(sent[0].id != sent[1].id)
@@ -453,16 +474,18 @@ class ExceptionsScreenTest {
     fun aRefusalByCode_isSaidInPlainWords() {
         answers += Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
         show(open = "FAX-1")
-        tap("Save, keep open with your fingerprint")
+        tap("Phone or app problem")
+        tap("Save - with your fingerprint")
         waitFor(Exceptions.refusal("not_allowed")!!)
     }
 
     @Test
     fun whatWasDone_over2000_isSaidAndNotSent() {
         show(open = "FAX-1")
+        tap("Phone or app problem")
         type("a".repeat(2001))
         shown("2,001 of 2,000")
-        tap("Save, keep open with your fingerprint")
+        tap("Done - with your fingerprint")
         shown(Exceptions.ACTION_TOO_LONG)
         assertTrue(sent.isEmpty())
     }
@@ -471,8 +494,10 @@ class ExceptionsScreenTest {
     fun theFilters_goToTheServer() {
         show()
         shown("Worker One")
-        chip("Closed")
+        chip(Exceptions.DONE)
         compose.waitUntil(WAIT_MS) { read.any { it.method == Exceptions.LIST && it.args["state"] == "Closed" } }
+        // P316: kind and site behind one Filter button (here: more than one site).
+        tap(Exceptions.FILTER)
         chip("No location")
         compose.waitUntil(WAIT_MS) { read.any { it.method == Exceptions.LIST && it.args["kind"] == "No-location review" && it.args["state"] == "Closed" } }
         // The sites seen can be chosen too.
@@ -491,14 +516,14 @@ class ExceptionsScreenTest {
         shown(Why.NO_CONNECTION.sentence)
         listReply = Reply.Answer(200, fields = mapOf("value" to "[]"))
         tap("Try again")
-        shown("No exceptions here.")
+        shown(Exceptions.EMPTY)
     }
 
     @Test
     fun aSupervisorReview_inWords_withoutAReview() {
         show(open = "FAX-2")
         shown("The supervisor marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.")
-        shown("Being reviewed. Opened today")
+        shown("Waiting for a fix. Opened today")
         shown("You cannot review this one.")
         absent("sup@example.com")
         absent(Exceptions.LINK_NOT_YET)
@@ -588,9 +613,8 @@ class ExceptionsScreenTest {
         try {
             answers += Reply.NoConnection("timeout", sent = true, kept = true)
             show(open = "FAX-1")
-            tap("Process")
-            type("Spoke to the supervisor.")
-            tap("Save, keep open with your fingerprint")
+            tap("Phone or app problem")
+            tap("Save - with your fingerprint")
             waitSent(1)
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
@@ -619,7 +643,7 @@ class ExceptionsScreenTest {
             show(open = "FAX-1")
             tap(Exceptions.RECORD_DAY_BUTTON)
             tap("Present")
-            compose.onAllNodes(hasSetTextAction())[0].performTextInput("Worked the day")
+            compose.onAllNodes(hasSetTextAction())[1].performTextInput("Worked the day")
             compose.waitForIdle()
             tap("${Exceptions.RECORD_DAY_BUTTON} with your fingerprint")
             waitSent(1)
@@ -647,8 +671,8 @@ class ExceptionsScreenTest {
         try {
             answers += Reply.NoConnection("timeout", sent = true)
             show(open = "FAX-1")
-            tap("Supervisor")
-            tap("Save, keep open with your fingerprint")
+            tap("The supervisor's mistake")
+            tap("Done - with your fingerprint")
             waitSent(1)
             compose.waitUntil(WAIT_MS) { buttons() == 1 }
             assertTrue(box.keepDecision(sent[0].method, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
@@ -656,7 +680,7 @@ class ExceptionsScreenTest {
             val before = read.count { it.method == Exceptions.DETAIL }
             box.forget()
             compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before }
-            waitFor("Save, keep open with your fingerprint")
+            waitFor("Done - with your fingerprint")
             assertEquals("the page's own Try again is gone", 0, buttons())
             absent(com.example.erp.core.NO_ANSWER)
             assertEquals("never sent again from the page", 1, sent.size)

@@ -211,7 +211,7 @@ class HrWritesScreenTest {
         tap("Absent")
         type("Your reason", "Wrong status")
         tap("Correct with your fingerprint")
-        shown("Use Attendance exceptions.")
+        shown("Use Attendance problems.")
     }
 
     @Test

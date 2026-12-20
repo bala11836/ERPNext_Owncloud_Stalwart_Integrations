@@ -45,7 +45,6 @@ import com.example.erp.core.Part
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Requests
-import com.example.erp.core.Review
 import com.example.erp.core.SAVED_BEFORE
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
@@ -143,10 +142,6 @@ private fun toneKind(tone: Tone) = when (tone) {
     Tone.WAITING -> StatusKind.WAIT
 }
 
-/** The list row's second line: who (never the supervisor's user ID), where, how long open. */
-private fun rowLine(x: AttendanceException) =
-    listOfNotNull(x.person.takeIf { x.kind != ExceptionKind.SUPERVISOR }, x.site, Exceptions.openFor(x)).joinToString(", ")
-
 /**
  * Attendance exceptions under More (AD3), for the admin, HR and a project manager: the list with its filters (state and
  * kind as the server takes them, the sites seen), one exception with what the record says, and the review (only with
@@ -164,6 +159,8 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
     var state by remember { mutableStateOf<ExceptionState?>(null) }
     var kind by remember { mutableStateOf<ExceptionKind?>(null) }
     var site by remember { mutableStateOf<String?>(null) }
+    // P316: kind and site behind one Filter button (shown with more than 10 rows or more than one site).
+    var filtering by remember { mutableStateOf(false) }
     // The sites seen in any reading: chosen one by one, as the server takes them.
     var sites by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(version, state, kind, site) {
@@ -181,18 +178,24 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (wide) 20.dp else Look.Gap)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TopBar(onBack = { if (!ExceptionIds.sending) onLeave() })
-                Text("Attendance exceptions", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                Chips(listOf(null) + ExceptionState.entries, state, { it?.word ?: "Not closed" }) { state = it }
-                Chips(listOf(null) + ExceptionKind.entries, kind, { it?.word ?: "All kinds" }) { kind = it }
-                if (sites.size > 1) Chips(listOf(null) + sites.toList(), site, { it ?: "All sites" }) { site = it }
+                Text(Exceptions.TITLE, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                // One chip row: not done (the server's default, Open and Under review) or done.
+                Chips(listOf(null, ExceptionState.CLOSED), state, { if (it == null) Exceptions.NOT_DONE else Exceptions.DONE }) { state = it }
+                val many = ((read as? Part.Shown)?.value?.size ?: 0) > 10 || sites.size > 1
+                if (many || kind != null || site != null) {
+                    if (filtering || kind != null || site != null) {
+                        Chips(listOf(null) + ExceptionKind.entries, kind, { it?.word ?: "All kinds" }) { kind = it }
+                        if (sites.size > 1) Chips(listOf(null) + sites.toList(), site, { it ?: "All sites" }) { site = it }
+                    } else OutlineButton(Exceptions.FILTER, { filtering = true })
+                }
                 when (val shown = read) {
-                    null -> Status(StatusKind.WAIT, "Reading the exceptions.")
+                    null -> Status(StatusKind.WAIT, "Reading the attendance problems.")
                     is Part.Missing -> ActionMessage(if (shown.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, shown.why.sentence, "Try again", onAct = again)
                     is Part.Shown -> {
-                        if (shown.value.isEmpty()) Notice(StatusKind.OK, "No exceptions here.")
+                        if (shown.value.isEmpty()) Notice(StatusKind.OK, Exceptions.EMPTY)
                         for (row in shown.value) {
                             RowCard(
-                                R.drawable.ic_fact_check, row.kind.word, rowLine(row), pill = toneKind(row.state.tone) to row.state.word,
+                                R.drawable.ic_fact_check, Exceptions.title(row), Exceptions.rowLine(row), pill = toneKind(row.state.tone) to row.state.word,
                                 selected = wide && row.name == opened, chevron = true, minHeight = 84.dp,
                                 onClick = { if (!ExceptionIds.sending) opened = row.name },
                             )
@@ -213,7 +216,7 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
                 if (name != null) page(name)
                 else Panel(Modifier.widthIn(max = 420.dp).padding(20.dp)) {
                     IconTile(R.drawable.ic_fact_check)
-                    Text("An exception you open is shown here.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                    Text("A problem you open is shown here.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 }
             }
         }
@@ -259,6 +262,8 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         }
     }
     var answer by remember(name) { mutableStateOf<Pair<StatusKind, String>?>(null) }
+    // P316: someone else answered it first (`changed`): said with who and when, once it is read again.
+    var answeredElsewhere by remember(name) { mutableStateOf(false) }
     var kept by remember(name) { mutableStateOf<ReviewKept?>(null) }
     var asking by remember(name) { mutableStateOf(false) }
     // Signed and on its way, from the fingerprint's answer until the server's: no second send and Back waits, also in
@@ -273,7 +278,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
         asking = true
         val x = page.exception
         val about = listOfNotNull(x.kind.word, x.person.takeIf { x.kind != ExceptionKind.SUPERVISOR }, x.site).joinToString(", ")
-        sign("${what.button}: $about." + (what.args["cause"]?.let { " Cause: $it." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
+        sign("${what.button}: $about." + (what.args["cause"]?.let { " Why: ${Exceptions.causeWord(it)}." } ?: "") + (what.args["status"]?.let { " $it." } ?: "")) { signed, trouble ->
             if (!shown.get()) return@sign
             asking = false
             if (!signed) {
@@ -294,6 +299,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                     result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> {
                         ExceptionIds.forget(what.key)
                         kept = null
+                        answeredElsewhere = false
                         answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.done)
                         onSaved()
                         version++
@@ -311,7 +317,8 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                     else -> {
                         ExceptionIds.forget(what.key)
                         kept = null
-                        answer = StatusKind.BAD to ((if (what.method == Exceptions.RECORD_DAY) Exceptions.dayRefusal(code) else Exceptions.refusal(code)) ?: result.sentence)
+                        answeredElsewhere = code == "changed" && what.method == Exceptions.REVIEW
+                        answer = if (answeredElsewhere) null else StatusKind.BAD to ((if (what.method == Exceptions.RECORD_DAY) Exceptions.dayRefusal(code) else Exceptions.refusal(code)) ?: result.sentence)
                         if (Exceptions.stale(code)) { onSaved(); version++ }
                     }
                 }
@@ -332,9 +339,12 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
             WhenHeldEnds(held) { answer = null; kept = null; onSaved(); version++ }
             answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
-                null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")
+                null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the problem.")
                 is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
-                is Part.Shown -> PageBody(now.value, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
+                is Part.Shown -> {
+                    if (answeredElsewhere) Notice(StatusKind.NONE, Exceptions.answeredBy(now.value.exception))
+                    PageBody(now.value, kept, busy(), held, photo = { server.photo(it) }, onSend = { send(now.value, it) })
+                }
             }
         }
     }
@@ -372,20 +382,25 @@ private fun ExceptionPhoto(x: AttendanceException, read: (AttendanceException) -
 @Composable
 private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held: Boolean, photo: (AttendanceException) -> PhotoRead, onSend: (ReviewKept) -> Unit) {
     val x = page.exception
-    Text(x.kind.word, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Text(Exceptions.summary(x), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-    Text("Site: ${x.site}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    // P316 (X2): what happened in one big sentence, at most three facts, the rest one tap away under "More details".
+    Text(Exceptions.summary(x), style = MaterialTheme.typography.headlineSmall, color = Look.Ink)
     Status(toneKind(x.state.tone), listOfNotNull(x.state.word, Exceptions.openFor(x)).joinToString(". "))
-    for (line in listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }) + page.details) {
-        Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-    }
+    val lines = listOf("Site: ${x.site}") + page.details
+    for (line in lines.take(3)) Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
     if (page.hasPhoto && Exceptions.photoCall(x) != null) ExceptionPhoto(x, photo)
-    // An earlier review, in words.
-    x.cause?.let { Text("Cause: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    // An earlier answer, in words.
+    x.cause?.let { Text("Why: ${Exceptions.causeWord(it)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     x.actionTaken?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
-    x.correctionReason?.let { Text("Reason for the record: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    for (line in Exceptions.people(x)) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    val more = lines.drop(3) + listOfNotNull(x.rejectionRemarks?.let { "Remarks when rejected: $it" }, x.correctionReason?.let { "Reason for the record: $it" }) + Exceptions.people(x)
+    var open by remember(x.name) { mutableStateOf(false) }
+    if (more.isNotEmpty() || x.attendanceRecord != null) {
+        if (!open) OutlineButton(Exceptions.MORE, { open = true })
+        else {
+            SectionHeader(Exceptions.MORE)
+            for (line in more) Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
+        }
+    }
     if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null && !page.canRecordDay) Text(Exceptions.LINK_NOT_YET, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     when {
         busy -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
@@ -393,8 +408,8 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held
         // Unanswered: the same request is offered again, nothing else, until it is answered.
         kept != null -> MainButton("Try again", { onSend(kept) })
         Exceptions.mayReview(x) -> {
-            if (page.canRecordDay) RecordDayPart(page, onSend)
             ReviewPart(page, onSend)
+            if (page.canRecordDay) RecordDayPart(page, onSend)
         }
         page.canRecordDay -> RecordDayPart(page, onSend)
         x.state != ExceptionState.CLOSED -> Text("You cannot review this one.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
@@ -409,7 +424,7 @@ private fun RecordDayPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     var status by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
     var reason by remember(x.name, x.revision) { mutableStateOf("") }
     var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    SectionHeader("Worked day")
+    SectionHeader(Exceptions.DAY_QUESTION)
     if (!open) {
         OutlineButton(Exceptions.RECORD_DAY_BUTTON, { open = true })
         return
@@ -430,44 +445,32 @@ private fun RecordDayPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     OutlineButton("Do not record it", { open = false })
 }
 
-/** X7 to X9: the cause (server order), what was done (counted), "Save, keep open" and "Close it" (asked once more: final). */
+/**
+ * X7 to X9, X17 (P316): one question, "Why did this happen?", four answers in our words (the server's order), an
+ * optional note (needed only for a cause someone must fix), and one button: Done, or Save while a follow-up waits.
+ */
 @Composable
 private fun ReviewPart(page: ExceptionPage, onSend: (ReviewKept) -> Unit) {
     val x = page.exception
     // From the exception as read: a new revision (after a review, or read again) starts from the server's values.
     var cause by remember(x.name, x.revision) { mutableStateOf(x.cause?.takeIf { it in page.causes }) }
     var action by remember(x.name, x.revision) { mutableStateOf(x.actionTaken.orEmpty()) }
-    var confirming by remember(x.name, x.revision) { mutableStateOf(false) }
     var problem by remember(x.name, x.revision) { mutableStateOf<String?>(null) }
-    fun go(review: Review) {
-        val args = Exceptions.args(page, review, cause, action, "")
-        if (args == null) {
-            problem = Exceptions.problem(page, review, cause, action)
-            confirming = false
-            return
-        }
-        problem = null
-        confirming = false
-        // Without a request ID yet: the page gives it one once the fingerprint signed.
-        onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action), args - "request_id"))
-    }
-    SectionHeader("Review")
-    Text("Cause", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    for (choice in page.causes) Choice(choice, choice == cause, { cause = choice; problem = null })
-    ReasonField(action, { action = Exceptions.limit(it); problem = null }, "What was done (up to 2,000 characters)")
+    val review = Exceptions.reviewFor(page, cause, action)
+    SectionHeader(Exceptions.QUESTION)
+    for (choice in page.causes) Choice(Exceptions.causeWord(choice), choice == cause, { cause = choice; problem = null })
+    val followUp = Exceptions.followUp(page, cause)
+    if (followUp) Notice(StatusKind.INFO, Exceptions.FOLLOW_UP)
+    ReasonField(action, { action = Exceptions.limit(it); problem = null }, if (followUp) Exceptions.NOTE_NEEDED else Exceptions.NOTE_OPTIONAL)
     val length = Exceptions.length(action.trim())
-    Text(String.format(java.util.Locale.ENGLISH, "%,d of 2,000", length), style = MaterialTheme.typography.bodyMedium, color = if (length > Exceptions.ACTION_MAX) Look.Bad else Look.Muted)
+    if (length >= Exceptions.COUNT_FROM) Text(String.format(java.util.Locale.ENGLISH, "%,d of 2,000", length), style = MaterialTheme.typography.bodyMedium, color = if (length > Exceptions.ACTION_MAX) Look.Bad else Look.Muted)
     if (length > Exceptions.ACTION_MAX) Status(StatusKind.WARN, Exceptions.ACTION_TOO_LONG)
     problem?.let { Notice(StatusKind.WARN, it) }
-    if (confirming) {
-        Notice(StatusKind.WARN, Exceptions.CLOSE_FINAL)
-        MainButton("Close it with your fingerprint", { go(Review.CLOSE) })
-        OutlineButton("Do not close", { confirming = false })
-    } else {
-        MainButton("${Review.KEEP_OPEN.button} with your fingerprint", { go(Review.KEEP_OPEN) })
-        OutlineButton(Review.CLOSE.button, {
-            problem = Exceptions.problem(page, Review.CLOSE, cause, action)
-            confirming = problem == null
-        })
-    }
+    if (cause == null) Text(Exceptions.CAUSE_NEEDED, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+    MainButton("${review.button} - with your fingerprint", {
+        val args = Exceptions.args(page, review, cause, action, "")
+        if (args == null) problem = Exceptions.problem(page, review, cause, action)
+        // Without a request ID yet: the page gives it one once the fingerprint signed.
+        else onSend(ReviewKept(review.button, review.done, Exceptions.idKey(x, review, cause, action), args - "request_id"))
+    }, enabled = cause != null)
 }

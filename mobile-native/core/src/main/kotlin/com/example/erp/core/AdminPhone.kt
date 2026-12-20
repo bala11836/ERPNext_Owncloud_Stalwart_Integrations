@@ -241,7 +241,7 @@ object AdminPhone {
 
     private val PAGE_TITLES = linkedMapOf(
         "app" to "Phone app", "face" to "Face check", "signup" to "Phone sign-up", "approvals" to "Who approves what",
-        "exceptions" to "Attendance exceptions", "crash" to "Crash reports", "notifications" to "Reminders and notices",
+        "exceptions" to "Attendance problems", "crash" to "Crash reports", "notifications" to "Reminders and notices",
     )
 
     fun pageTitle(page: String): String = PAGE_TITLES[page] ?: page.replace('_', ' ').replaceFirstChar { it.uppercase() }

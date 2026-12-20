@@ -735,7 +735,7 @@ DESKWIN_STATE = ('thinclient-host report 2>&1 | grep -E "^(desk [0-9]|this PC se
                  # next to Windows: the desks' system in memory, as the host's own mount namespace sees it
                  'echo "system: $(findmnt -n -o FSTYPE,SIZE /run/thinclient/host/system 2>/dev/null || echo not mounted)'
                  ' $(ls /run/thinclient/host/system 2>/dev/null | tr "\\n" " ")"')
-DESKWIN_UP_S = 3000   # the desks run without KVM on the virtual PC (test add-on, host-test-desk): slow
+DESKWIN_UP_S = 480
 # When the desks do not come up: can this virtual PC run a VM of its own at all (a third level of virtualisation)? The
 # desks' own kernel, started for 45 s with KVM and then without it (software only), prints its first lines on a serial
 # file: lines with KVM show the desks could start here; none with KVM and some without show the third level is the

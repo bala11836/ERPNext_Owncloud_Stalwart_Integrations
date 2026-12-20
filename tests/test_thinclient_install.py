@@ -882,7 +882,7 @@ class Refresh(unittest.TestCase):
                 self.mod.tar_members(str(path))
 
     def with_short(self, in_slot=True):
-        """The bundle's SHA256SUMS names live/short-version (build_desktop.sh, 20 December 2026)."""
+        """A bundle built on 20 December 2026 before the fix: its SHA256SUMS names live/short-version."""
         short = b'v1.13\n'
         if in_slot:
             (self.slot / 'short-version').write_bytes(short)
@@ -903,33 +903,37 @@ class Refresh(unittest.TestCase):
         self.assertEqual(self.mod.install(), 3)
         self.assertFalse((self.drive / 'install.cmd').exists(), 'the installers refuse an incomplete drive')
 
-    def test_every_live_file_a_real_bundle_lists_is_one_a_slot_holds_and_is_copied(self):
-        # Every live/ name build_desktop.sh puts into the bundle (and so into SHA256SUMS; install.tar never carries
-        # live/) is one build_stick.sh puts into the stick's slot A, and fill_install copies each from the slot.
-        import re as re_
-        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
-        names = set(re_.findall(r'"\$dest/live/([A-Za-z0-9._-]+)"', build))
-        for line in build.splitlines():
-            if line.startswith('cp ') and line.rstrip().endswith('"$dest/live/"'):
-                names |= set(re_.findall(r'"\$src/([A-Za-z0-9._-]+)"', line))
-        self.assertEqual(names, {'vmlinuz', 'initrd.img', 'filesystem.squashfs', 'short-version'})
-        stick = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
-        for name in sorted(names):
-            with self.subTest(name=name):
-                self.assertTrue(f'"$work/a/{name}"' in stick or f'"$src/{name}"' in stick, name)
-        sums = ''
-        for name in sorted(names):
-            path = Path(self.mod.file_path(str(self.slot), name))
-            if not path.exists():
-                path.write_bytes(name.encode())
-            sums += f'{hashlib.sha256(path.read_bytes()).hexdigest()}  live/{name}\n'
-        sums += f'{hashlib.sha256(b"v2\n").hexdigest()}  version\n'
-        self.members['SHA256SUMS'] = sums.encode()
-        (self.slot / 'install.tar').write_bytes(make_tar(self.members))
+    def test_a_slot_an_online_update_wrote_refreshes_the_drive_without_the_short_number_file(self):
+        # 20 December 2026: an online update keeps the signed list in the slot and brings no short-version file; the
+        # bundle's SHA256SUMS does not list it, so the refresh needs none; a file the slot has is passed on
+        (self.slot / 'latest.json').write_text('{"version": "v2", "short": "v1.13"}', encoding='utf-8')
         self.assertEqual(self.mod.install(), 0)
-        for name in names:
-            self.assertEqual((self.drive / 'live' / name).read_bytes(),
-                             Path(self.mod.file_path(str(self.slot), name)).read_bytes(), name)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+        self.assertFalse((self.drive / 'live/short-version').exists())
+        self.assertEqual((self.drive / 'live/latest.json').read_text(encoding='utf-8'),
+                         '{"version": "v2", "short": "v1.13"}')
+        self.assertEqual(self.mod.slot_short('A'), 'v1.13', 'the list titles read the signed short')
+        (self.slot / 'short-version').write_text('v1.13 test\n', encoding='utf-8')
+        (self.drive / 'install.cmd').unlink()
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual((self.drive / 'live/short-version').read_text(encoding='utf-8'), 'v1.13 test\n')
+        self.assertEqual(self.mod.slot_short('A'), 'v1.13', 'the signed list comes first')
+
+    @unittest.skipUnless(shutil.which('sh') and shutil.which('sha256sum') and os.name != 'nt', 'needs sh and sha256sum')
+    def test_the_bundles_list_never_names_the_short_number_file(self):
+        # build_desktop.sh's own SHA256SUMS line, run on a bundle folder laid out as it makes one
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        line = next(l for l in build.splitlines() if '> SHA256SUMS' in l and l.startswith('( cd "$dest"'))
+        dest = self.root / 'bundle'
+        for rel in ('efi/grub.cfg', 'live/vmlinuz', 'live/initrd.img', 'live/filesystem.squashfs', 'live/short-version',
+                    'version', 'boot-name'):
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dest / rel).write_text(rel, encoding='utf-8')
+        subprocess.run(['sh', '-c', line], check=True, env=dict(PATH=os.environ['PATH'], dest=str(dest)))
+        listed = [l.split(None, 1)[1].lstrip('*') for l in (dest / 'SHA256SUMS').read_text().splitlines()]
+        self.assertEqual(listed, ['boot-name', 'efi/grub.cfg', 'live/filesystem.squashfs', 'live/initrd.img',
+                                  'live/vmlinuz', 'version'])
+        self.assertNotIn('short-version', (dest / 'SHA256SUMS').read_text())
 
     def test_a_slot_without_a_bundle_is_left_alone(self):
         (self.slot / 'install.tar').unlink()

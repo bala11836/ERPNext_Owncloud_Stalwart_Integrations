@@ -3430,6 +3430,12 @@ in one". The lines below were agreed before and saved for the next build; this u
     running image's `versions.txt`; the slot's `short-version`; for the version that runs here only, "v1.N test". A
     number that cannot be told is left out (the line without its brackets). "Update this stick from the installed thin
     client" is offered only when the installed thin client's number is known (its "done" text names it).
+  - **`short-version` is never required** (20 December 2026): an online update brings only what the signed list names,
+    so a slot it wrote has no `short-version` (its number comes from that list). The install bundle's `SHA256SUMS`
+    therefore does not list `live/short-version` (`build_desktop.sh`); `thinclient-stick` (`fill_install`, the stick's
+    install drive) and `thinclient-make-stick` (`write_stick`, also used by Erase) copy the file when the slot has it.
+    A bundle built earlier that day listed it, and the install drive was refused on every "Make a new stick", Erase
+    and refresh.
   - **"Update this stick from the installed thin client"** is offered only when the installed version is newer than the
     stick's (the same comparison as the update the other way), this stick finishes a staged update itself (its boot
     state says `staged_ok=1`) and is not trying a version now. The installed thin client's good slot (its version file

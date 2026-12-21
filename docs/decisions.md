@@ -13340,8 +13340,10 @@ check themselves in keep their existing workflows.
   it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
   row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
   (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
-  caller does not record), else the engine's decision (`none` or `uncertain`); and the best remaining candidate's
-  score when there is one (none for `other_team`: another team's score is not kept).
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
 - **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
 - **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
   it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract

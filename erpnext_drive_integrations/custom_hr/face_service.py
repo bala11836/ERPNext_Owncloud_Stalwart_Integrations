@@ -1228,7 +1228,7 @@ def session_failed_check(site, user, attempt_id, probe=None, outcome=None, score
     """One online face check that recognised nobody the caller records, (P155):
     a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
     by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to. P354: with
-    why it failed (`failed_reason`) and the best remaining candidate's score, kept on the server only."""
+    why it failed (`failed_reason`) and the engine's best score before the team filter, kept on the server only."""
     from erpnext_drive_integrations.custom_hr import face_attempts
     return face_attempts.record(None, face_offline.FAILED_CHECK, now_datetime(), False, 'Online', user, site=site,
                                 attempt_id=attempt_id, probe=probe, outcome=outcome, score=score)
@@ -1308,6 +1308,9 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         refuse('The face engine could not read this photograph. Try again; if it repeats, tell HR.', 'engine_failed')
     if employee:
         picked = pick_check(site, user, employee, result, everything, attempt_id)
+    # P354 (owner, #468): a failed check's row keeps the engine's best score before the team filter (no worker named),
+    # so a near miss with another team's worker is not lost. Server only: it never enters the answer.
+    raw_best = result['candidates'][0][1] if result['candidates'] else None
     # A recognition here records nothing, so it clears no failed attempts (review of #218): only a recorded match
     # does (a synced capture, or a face capture the server matched and recorded).
     if not (is_hr(user) and hr_may_capture()):
@@ -1324,8 +1327,7 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         if result['decision'] == 'match':
             server_match(site, user, attempt_id, result['employee'], dict(result['candidates']).get(result['employee']))
         else:
-            best = result['candidates'][0][1] if result['candidates'] else None
-            session_failed_check(site, user, attempt_id, result.get('probe'), failed_reason(result), best)
+            session_failed_check(site, user, attempt_id, result.get('probe'), failed_reason(result), raw_best)
     if not trial_site():
         result.pop('live', None)  # a score to aim at would help someone tune a photo of a screen
     names = dict(frappe.get_all('Employee', filters={'name': ['in', [e for e, _ in result['candidates']] or ['']]},

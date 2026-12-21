@@ -8,6 +8,7 @@ Each test fails without the code it names. The live part runs on the test site.
 """
 import ast
 import json
+import re
 import sys
 import types
 import unittest
@@ -688,10 +689,26 @@ class OnlinePick(Base):
             self.identify(employee=None)
             best = change.get('candidates', [(None, None)])[0][1]
             self.assertEqual(self.kept(), ('failed_check', expected, best), expected)
-        self.patch(self.m.fs, 'recordable', lambda site, user, employees, shift=None: set())
-        self.result = dict(self.result, decision='match', employee='EMP-9', candidates=[('EMP-9', 0.7)])
-        self.identify(employee=None)
-        self.assertEqual(self.kept(), ('failed_check', 'other_team', None), "another team's score is not kept")
+        self.patch(self.m.fs, 'recordable', lambda site, user, employees, shift=None: {'EMP-1'})
+        self.result = dict(self.result, decision='match', employee='EMP-9', candidates=[('EMP-9', 0.62), ('EMP-1', 0.3)])
+        answer = self.identify(employee=None)
+        self.assertEqual(self.kept(), ('failed_check', 'other_team', 0.62), "the engine's best, before the team filter")
+        self.assertEqual((answer['candidates'], answer['employee']), ([], None))
+        self.assertNotIn('0.62', json.dumps(answer), 'the score stays on the server')
+        self.result = dict(self.result, decision='uncertain', employee=None, candidates=[('EMP-9', 0.44), ('EMP-1', 0.41)])
+        answer = self.identify(employee=None)
+        self.assertEqual(self.kept(), ('failed_check', 'uncertain', 0.44), 'a nearer face outside the list counts')
+        self.assertEqual([c['employee'] for c in answer['candidates']], ['EMP-1'])
+
+    def test_every_engine_note_has_its_own_reason(self):
+        # A new note in face.py must get its own reason here, never fall back silently to uncertain / none.
+        face = self.m.fs.face
+        named = re.findall(r"'note':\s*([^,}]+)", (HR / 'face.py').read_text(encoding='utf-8'))
+        self.assertTrue(named and all(n.strip().isidentifier() for n in named), f'every note is a constant: {named}')
+        notes = {getattr(face, n.strip()) for n in named}
+        self.assertEqual(notes, {face.PHOTO_OF_A_PHOTO, face.NOT_SURE_LIVE})
+        self.assertEqual(set(self.m.fs.FAILED_REASONS), notes | {self.m.fs.OTHER_TEAM})
+        self.assertEqual(sorted(self.m.fs.FAILED_REASONS.values()), ['not_live', 'other_team', 'photo_of_photo'])
 
     def test_the_phone_answer_carries_no_reason_or_score_and_production_no_live_score(self):
         self.result.update(decision='uncertain', note=self.m.fs.face.NOT_SURE_LIVE, live=0.4,

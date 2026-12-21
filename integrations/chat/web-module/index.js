@@ -85,6 +85,17 @@ async function until(test, ms) {
 const tell = (message) => {
     if (FRAMED) window.parent.postMessage({ source: 'cloud-session', ...message }, DESK);
 };
+// P277 (owner, 20 December 2026): Alt+Tab, Alt+Shift+Tab and the release of Alt go to the Desk's application switcher
+// (thin clients; on a PC the computer keeps Alt+Tab and the Desk ignores these).
+if (FRAMED) {
+    const toDesk = (extra) => { try { window.top.postMessage({ source: 'cloud-desk-keys', type: 'app-switch', ...extra }, DESK); } catch (_) { /* no Desk */ } };
+    window.addEventListener('keydown', (event) => {
+        if (event.key === 'Tab' && event.altKey && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault(); event.stopImmediatePropagation(); toDesk({ key: 'tab', back: event.shiftKey });
+        }
+    }, true);
+    window.addEventListener('keyup', (event) => { if (event.key === 'Alt') toDesk({ key: 'alt-up' }); }, true);
+}
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
 const joinedOrInvited = (room) => ['join', 'invite'].includes(room.getMyMembership());
 

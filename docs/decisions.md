@@ -4,6 +4,70 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Drive: recent files in the left pane — P268 (owner, 20 December 2026)
+
+- **Why:** the owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+  anywhere", then "need this, add now" (for today's build). The first version (P275, 16 December 2026) showed the list
+  only in the editor's Open dialog; Drive's own left pane had none. Asked first on 15 December 2026: "it has space on
+  left pane. can you show recent or most used files on left as per the user?"
+- **Decision (the screen table as told to the owner, 20 December 2026):**
+
+  | Situation | What shows | Next |
+  | --- | --- | --- |
+  | Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it (on a thin client in a new Desk file tab after Drive's fixed first tab; on a PC in a new browser tab) |
+  | None yet | "No recent files yet." | — |
+  | Can't load | "Recent files could not be loaded." | reopen Drive |
+
+- **What the list holds:** the same source as P275: Drive's own search (`mtime:"last 7 days"`, widened to 30 days,
+  this year and last year until ten are found), folders left out. Drive keeps no record of who opened a file and its
+  search has no "changed by", so the list is the files the person can reach (own, shared and spaces) that changed
+  last, by whoever; "opened" is not counted (as on 16 December, P275). The time is the hour for today, else the day
+  and month (and the year before this year).
+- **Where it shows:** under Drive's left-pane entries (Personal, Shares, Spaces, Deleted files, Preferences),
+  inside the Desk and on its own, also on the Preferences copy of the pane; not in Drive's file pickers (the Open
+  dialog keeps P275's "Files changed recently"), not at phone width (Drive draws no left pane there), and hidden while
+  the pane is folded. Asked again on a new page or when the person comes back to the window, at most once a minute;
+  a later failure keeps the list already shown.
+- **How a click opens:** Drive's own link `/f/<file id>` through `window.open`, the way Drive's page already opens a
+  file in a new window; P277's block hands that to the Desk (a file tab on a thin client, a new browser tab on a PC),
+  so the list follows whatever the file tabs do.
+- **How Drive is extended:** a block of our own script inside ownCloud Web (`workspace.js`, register DRIVE-1), the
+  way all our Drive changes are made; ownCloud Web's code is not changed. Alternatives set aside: an ownCloud Web
+  extension app (a build of our own against Web's extension API for one list, a second way to carry); a panel of the
+  Desk beside Drive (outside Drive's left pane, and no Desk panel exists for Drive).
+- **Where:** `integrations/drive/workspace.js` (block "P268", before P275's), script name
+  `workspace-20261220-erp.js` (joined with P277's change for the build of 20 December 2026) in `integrations/drive/config/web-with-picker.json`; test `tests/test_drive_recent.py`;
+  guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
+  Claude Code.
+
+### ERP image: Insights built before our app; the release refuses an image other than the recorded one — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, set up 1 and 2 for erp build"):** the fast build method (P306: build
+  once, a cached base, tests sized to the change, no silent skips) applied to the ERP image.
+  1. `deployment/erp/Dockerfile.addon` patches and builds the Insights frontend, then fetches the face models, and
+     only then copies our app. Those layers depend only on the core image, the patch script and the model list, so a
+     change to our app reuses them from the build cache. `NODE_OPTIONS` is unchanged. A test keeps the order.
+  2. `tools/erp_image_record.py record` writes the built image's digest (image ID), commit, site, time, core image and
+     Dockerfile hash right after its checks pass; `verify` in the release step refuses (exit 1) an image rebuilt or
+     retagged since, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record
+     is a refusal, not a skip.
+- **Measured on the test VM** (3 cores, 7 GB; same render of `f26d2d45`, same core `erp-core-test:9fc05e7`):
+  one changed app file rebuilt in **82 s** with the old order (Insights `yarn build` 19 s, face models fetched again
+  29 s, pip 4 s, export 26 s) and **20 s** with the new one. With nothing cached, 492 s (old) and 501 s (new), of which
+  431 s is the face-model download. The two orders give the same files: 37,790 files under the bench's apps, assets
+  and face models, the 273 built Insights files among them, with the same hashes, owners and modes.
+- **Why:** every change to our app rebuilt Insights and downloaded the face models again; and the release step
+  compared the image only with a note written in the same preparation, with no tie to what the test site tested.
+- **What it does not do yet:** the test image and the production image cannot have the same digest. Each is built
+  from its own site's render (host names, branding and public client identifiers are written into the files) on its
+  own core image. So production is tied to the tested commit (or one with the same files) and Dockerfile, and to the
+  one image built in its preparation. The same digest on both sites needs a site-neutral image; that is the owner's
+  decision. The saving also needs the build cache to survive: Coolify's cleanup at 80 percent disk prunes it.
+- **Where:** `deployment/erp/Dockerfile.addon`, `tools/erp_image_record.py`, `tests/test_erp_image_record.py`,
+  `tests/test_rebuild_templates.py`; `deployment/README.md`; guide
+  [operations: build and deploy](guides/operations-build-and-deploy.md); register INSIGHTS-1. AI-assisted by Claude
+  Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
@@ -358,6 +422,11 @@ theirs; the rest was the agent's proposal, accepted with it.
   is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
   for it; if they registered that face themself, the screen says "Another HR person must register this face again so
   that you can confirm it."
+- **A deleted face takes its alerts with it (found on the test site, 20 December 2026):** Frappe refused to delete
+  a registration that a Notification Record still pointed to (LinkExistsError), so a person leaving, a face deleted by
+  HR or a rejected first face failed while its alert existed. `face_service.delete_templates` now closes the alert
+  (taken off the phones) and removes the Notification Records about that registration in the same transaction, then
+  deletes it; no link check is skipped. The registration's history stays on its Biometric Consent (HR's list).
 - **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
   (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
   on that site (the first by name when they serve several).
@@ -11491,7 +11560,8 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  3. **Replaced 20 December 2026** (entry "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown", below):
+     ~~Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped).~~ Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
      lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
      first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
      first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
@@ -12602,6 +12672,185 @@ check themselves in keep their existing workflows.
 - **Replaces:** P249's default of 0 (14 December 2026), and the same day's "a question, not built".
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
+
+### Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+; — P275 (owner, 20 December 2026)
+
+- **Why:** Alt+Home / Alt+End did not switch sheets in Chrome (Chrome takes Alt+Home for its home page). The owner:
+  "lets fix one combination that works same on both os.browser and image for changing sheets in the editor". And the
+  selection made by Alt+; looked too subtle: "pl give some other pale color shade so user can be sure of the
+  selection is working".
+- **What was checked:** Chromium's accelerator list (`chrome/browser/ui/accelerator_table.cc`, main, 20 December
+  2026) gives PageUp / PageDown only to Ctrl (switch tab) and Ctrl+Shift (move tab) on Windows and Linux.
+  ONLYOFFICE 10.0.0 build 169 (`sdkjs` tag v10.0.0.169, `cell/model/Shortcuts.js`) uses PageUp / PageDown plain (move),
+  with Shift (extend the selection one screen up / down), with Alt and with Ctrl (previous / next sheet).
+  Alt+Shift+PageUp / PageDown were free; the owner: "no to three key combination / try shift+pg.up/down".
+  Shift+PageUp / Shift+PageDown are taken (they extend the selection one screen), so they were not used.
+- **Decision** (owner: "all good. go with your recommend"):
+  1. Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the "Visible cells" plugin no longer
+     takes Alt+Home / Alt+End and no longer posts the `file-tab` message. The file tabs move to Ctrl+PageUp /
+     Ctrl+PageDown (P277, on the Desk and the editor's start page, separate change). The plugin still keeps
+     ONLYOFFICE's key tips away after Alt with these keys.
+  2. After Alt+;, a short note "N visible rows selected" ("1 visible row selected") for about 3 seconds, in the editor
+     page only. Not a colour: the editor draws a selection of several areas in a fixed grey at 15%, with no setting
+     or public call for its colour (its drawing code is compiled, so its names change with every build), and a fill
+     written into the cells would change the file.
+- **Replaces:** item 3 of "Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on
+  every PC" (16 December 2026): Alt+Home / Alt+End for sheets and Alt+PageUp / Alt+PageDown for the file tabs.
+- **Alternatives set aside:** Alt+Shift+PageUp / PageDown (free, but three keys); Shift+PageUp / PageDown (would lose
+  extending the selection one screen); a pale fill on the selection (a patch of the editor's compiled code at every
+  upgrade, and for every selection of several areas, not only Alt+;'s).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js`, `scripts/code.js` (`showNote`),
+  `scripts/core.js` (`visibleRowsNote`), plugin 1.3.0; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; guides `docs/guides/visible-cells.md`, `docs/guides/office-editor.md`;
+  register OFFICE-9. AI-assisted by Claude Code.
+
+### The Desk on a thin client: Drive as the fixed first tab, 8 files, no ▦, Ctrl+PageUp/PageDown, Alt+Tab, desk and version in the menu — P277 (owner, 20 December 2026)
+
+- **Decision (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY ... FULL SPEED"; thin clients only, a PC keeps each
+  file in a new browser tab as decided on 18 December 2026):**
+  1. **Drive is a fixed first tab** in the Desk's tab row: always there while Drive is in front, cannot be closed. A file
+     opened from Drive opens in a new tab after it; another file opens another tab. Drive's own page never becomes a
+     file's page any more.
+  2. **`files_open_max` defaults to 8** (was 4; range 2 to 12 unchanged); Drive's tab does not count. The refusal text
+     is unchanged except its number, which comes from the setting. A value an admin already saved stays.
+  3. **The ▦ button and its tiles are removed.**
+  4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). The editor's start page takes them in
+     every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
+     Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
+     ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
+  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+     screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
+     a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
+     it is open (shown as the "Web" button does); Alt+Tab in it comes back through `/web/status` `switched` and opens
+     the strip with Web the most recent (matching the thin client's image of 20 December 2026). On a PC the computer
+     keeps Alt+Tab.
+  6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
+     more desks, the version only when known). The values come from the thin client's consent extension as
+     `window.thinclientInfo = {tc_desk, tc_version}` with the event `thinclient-info`, the route of P219's Web-app token
+     (`tc_desk` "1" to "9" only with two or more desks, else ""; `tc_version` like "v1.13" or "v1.14 test").
+- **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
+  tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
+  "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again (the add-on's
+  part on its own branch). P281's desk
+  label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
+  menu says "Desk N" is for the image side and the owner.
+- **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
+- **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown and Alt+Tab to the
+  page (an ordinary Chrome window keeps Ctrl+PageUp / Ctrl+PageDown for its tabs); nothing was tried in a browser or on
+  the test site yet.
+- **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
+  menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
+  `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
+  Settings; `integrations/drive/workspace.js` (its served name is joined with P268's rename, #442), `integrations/onlyoffice/editor-wopi.ejs`,
+  Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
+  `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
+
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+
+- **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
+  recipient with name ... get this in the current build"; thin clients only):**
+  1. **Drive's right-click menu** (and a file's ⋮ menu) has **Send to…** on a file; it opens the Desk's box "Type a
+     name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
+     service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
+  2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+     file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
+     send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
+  4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on
+     any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
+     images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
+     refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
+     (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
+     the PC's disk.
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+  8. **The Accept / Decline question carries the same mark** (owner, 20 December 2026: "go, both as recommended"): a
+     verified sender (the incoming offer's `verified: true` with a `full_name`, added to the thin client's status on
+     branch `p308/incoming-verified`) shows the full name and a green tick, hover "verified": "Ravi Kumar ✓ wants to
+     send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
+     yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
+- **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
+  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
+  point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
+  item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
+  still processing, 404 once the antivirus step deleted it, 200 when clean (register DRIVE-7f).
+- **Changes earlier agreements:** none of the Desk's. An earlier draft of the thin client's guide had a setting
+  `localsend.send_folders` (default Downloads, never released); it was taken out after the owner's correction.
+- **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
+  `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
+  being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
+- **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
+  `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
+  `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
+  DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
+  "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
+  clients is recorded in the ERP: the time; from and to (ours: the full name with ✓ and the thin client; anyone else:
+  "LS_<name>" with ? and the network address); the file's name, size and SHA-256 fingerprint; the result (sent,
+  accepted, declined, cancelled, failed, virus found); and, when one of ours received it, the saved copy in the
+  receiver's Drive → Downloads. No copy of the file. Transfers between two devices that are not ours are not seen.
+  Admins only (System Manager, the role every admin-only record here uses: Thin Client Session, System Alert), read
+  only; kept 1 year by default, an admin setting `localsend_retention_days` (30 to 3650 days), deleted by a daily job.
+- **How the thin client proves who and where — chosen: the Work session's ticket (P236), not the Desk's sign-in.**
+  The thin client's LocalSend service reports each event itself to `thinclient_sessions.localsend_api.report`, with the
+  ticket the ERP signed for the person's Work session on that thin client (the session log already uses it). Why:
+  - the ticket is signed by the ERP and names both the person and the thin client; a report cannot choose either, and
+    one naming anyone else is refused (`ls_other_user`, `ls_other_device`). With the Desk posting under the person's
+    sign-in, the person would be proven but the thin client's name would only be what the page claims;
+  - the owner's agreed design says the thin client reports as it happens and keeps the record while the ERP is
+    unreachable: the service already runs as long as the PC runs, so a report made just before a sign-out, a closed
+    Desk or a restart still goes; through the Desk, those would wait for the same person to sign in on the same PC
+    again, perhaps never;
+  - nothing new to authenticate, and no new call on the thin client's local API.
+  Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
+  than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
+  Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
+- **Test-site findings (20 December 2026), fixed:** the list did not open ("Page localsend-transfer not found"): a
+  doctype marked `read_only` gets no list page in Frappe. The flag is dropped; records stay immutable through the
+  permissions (System Manager read, report, export; no create, write or delete) and a controller guard
+  (`ls_read_only`) that lets through only the report's insert and the daily job's deletes. The settings form showed 0
+  for `localsend_retention_days`, `retention_days` and `idle_minutes`: their defaults were in the doctype, but a single
+  with any stored value is loaded from the database and a number never stored shows as 0; every migrate now stores
+  the default of each setting not stored yet (never changing a saved value).
+- **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
+  an id already used by another person or thin client is refused (`ls_id_taken`).
+- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+  received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
+- **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
+  `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
+  `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
+  `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
+  (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+- **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
 
 ### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
 

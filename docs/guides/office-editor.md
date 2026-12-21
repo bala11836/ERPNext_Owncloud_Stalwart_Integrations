@@ -40,11 +40,15 @@ saves and recovers stuck files.
    person can reach in Drive that changed last, newest first, only kinds the editor opens, and not the file already
    open; the list is left out when there are none. A click on one, or on a file in the list, opens it in a new tab;
    **Esc** or **Cancel** closes the window (Esc first closes one of Drive's own menus if one is open in it).
-7. **Keys in spreadsheets** (P275; the same on a PC and a thin client): Alt+Home / Alt+End previous and next sheet;
-   Alt+↑ / Alt+↓ as before (drop-down lists, pick from list, a column's filter); Alt+PageUp / Alt+PageDown no longer
-   switch sheets (they are kept for the file tabs, P277, which are on thin clients only since 18 December 2026; on a
-   PC these keys do nothing); Ctrl+PageUp / Ctrl+PageDown unchanged. Details:
-   [visible cells](visible-cells.md).
+7. **Keys in spreadsheets** (P275, 20 December 2026; the same on a PC and a thin client): Alt+PageUp / Alt+PageDown
+   previous and next sheet (ONLYOFFICE's own); Alt+↑ / Alt+↓ as before (drop-down lists, pick from list, a column's
+   filter). ~~Alt+Home / Alt+End~~ (16 December 2026) replaced: Chrome takes Alt+Home. After Alt+; a note says
+   "N visible rows selected" for about 3 seconds. **Ctrl+PageUp / Ctrl+PageDown** move between the Desk's tabs (Drive
+   and its open files; thin clients only), in every editor, taken by the editor's start page before ONLYOFFICE; in
+   spreadsheets the tab switch wins over ONLYOFFICE's own Ctrl sheet keys (owner, 20 December 2026, P277: "these both
+   will change with my present request Ctrl+Pg.up/down"; on a PC Chrome keeps these keys for its own tabs).
+   **Alt+Tab** in any editor goes to the Desk's application switcher on a thin client. Details:
+   [visible cells](visible-cells.md), [Desk](desk-portal.md).
 
 **Exceptions:**
 - **Before uploading a spreadsheet, clear its filters** ([spreadsheet upload](../sop/spreadsheet-upload.md)).

@@ -90,7 +90,7 @@ def get_value(doctype, filters, fields=None, as_dict=False, for_update=False):
     if isinstance(filters, str):
         return STATE['rows'].get(filters, {}).get(fields)
     row = next((r for r in STATE['rows'].values() if matches(r, filters)), None)
-    return Dict({f: row[f] for f in fields}) if row else None
+    return Dict({f: row.get(f) for f in fields}) if row else None   # an unset field reads as None, as in Frappe
 
 
 def set_value(doctype, name, field, value=None, update_modified=True):
@@ -489,6 +489,10 @@ class AlertWatchTests(unittest.TestCase):
         self.assertEqual((row['severity'], row['status'], row['title'], row['detail']),
                          ('warning', 'Open', self.watch.PAUSED_TITLE, self.watch.PAUSED_TEXT))
         self.assertEqual((len(STATE['rows']), STATE['mails']), (1, []))
+        STATE['cache'].clear()                             # a cache flush during the pause: it stays open
+        self.assertEqual(self.run_at(5), 'paused')
+        self.assertEqual(paused()[0]['status'], 'Open')
+        self.assertEqual(STATE['mails'], [])
         STATE['paused'] = False                            # switched on again: resolved, and counted afresh
         self.beat_now()
         self.assertEqual(self.watch.check(), 'ok')

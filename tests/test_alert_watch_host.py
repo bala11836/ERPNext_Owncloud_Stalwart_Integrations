@@ -110,6 +110,33 @@ class HostTests(unittest.TestCase):
         self.assertEqual(run(Docker(health='starting'), now=later, uptime=60), (0, 'starting'))
         self.assertEqual(run(Docker(), now=later), (0, 'ok'))
 
+    def test_a_mark_from_the_future_or_without_a_zone_counts_from_now(self):
+        """Recheck of 3569c22a6: a clock that was ahead, or a hand-edited file, never keeps `starting` or crashes."""
+        import os
+        path = os.path.join(STATE, 'backend-unready-since')
+        for bad in ((NOW + datetime.timedelta(hours=5)).isoformat(), '2026-12-21T09:00:00', 'garbage'):
+            with open(path, 'w', encoding='ascii') as f:
+                f.write(bad)
+            self.assertEqual(host.first_seen('backend-unready-since', NOW, STATE, boot=10 ** 5), NOW, bad)
+            with open(path, encoding='ascii') as f:
+                self.assertEqual(f.read(), NOW.isoformat(), bad)
+        with open(path, 'w', encoding='ascii') as f:                     # a minute ahead is within the slack
+            f.write((NOW + datetime.timedelta(minutes=1)).isoformat())
+        self.assertEqual(host.first_seen('backend-unready-since', NOW, STATE, boot=10 ** 5),
+                         NOW + datetime.timedelta(minutes=1))
+        host.first_seen('backend-unready-since', NOW, STATE, found=True)
+
+    def test_a_restart_loop_that_drops_out_of_docker_ps_stays_caught(self):
+        """Coordinator's decision on the recheck: a missing backend keeps the not-ready mark."""
+        loop = lambda m: (NOW + datetime.timedelta(minutes=m - 1)).strftime('%Y-%m-%dT%H:%M:%S.1Z')
+        at = lambda m, **kw: run(Docker(**kw), now=NOW + datetime.timedelta(minutes=m))
+        for minutes in (0, 10, 20):
+            self.assertEqual(at(minutes, started=loop(minutes)), (0, 'starting'))
+            self.assertEqual(at(minutes + 2, names=()), (0, 'starting'))   # restarting: not listed this run
+        self.assertEqual(at(26, started=loop(26)),
+                         (1, 'ERROR the ERP backend container has not been ready for 25 minutes'))
+        self.assertEqual(at(40), (0, 'ok'))
+
     def test_the_timer_waits_ten_minutes_after_boot_and_never_catches_up_at_boot(self):
         timer = (ROOT / 'deployment/alert-watch.timer.example').read_text().splitlines()
         self.assertIn('OnBootSec=10min', timer)

@@ -116,7 +116,9 @@ def _paused_too_long(off):
         sender._stamp(PAUSED_SINCE, since or now)
     else:
         frappe.cache.delete_value(PAUSED_SINCE)
-    long = bool(since and since < now - datetime.timedelta(hours=PAUSED_HOURS))
+    # an open warning stays open while the scheduler is off, even when a cache flush lost the start time
+    long = bool(since and since < now - datetime.timedelta(hours=PAUSED_HOURS)) or (off and sender._open(
+        'alert-watch-paused'))
     sender._alert('alert-watch-paused', PAUSED_TITLE, PAUSED_TEXT if long else '', 'warning', 'paused' if long else '')
     if off:   # the run ends here; otherwise its own commit below carries this
         frappe.db.commit()

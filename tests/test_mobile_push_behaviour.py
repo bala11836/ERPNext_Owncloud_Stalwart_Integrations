@@ -570,7 +570,11 @@ class Retrying(unittest.TestCase):
             site.cache[sender.WATCH_LAST_RUN] = str(NOW[0])
             for _ in range(7):                                             # the first run counts from itself
                 self.assertFalse(self.run_dog(alert, 5))
-            self.assertTrue(self.run_dog(alert, 5))                       # +40: opened
+            later(minutes=5)                                               # +40: opened, with the agreed text
+            sender.watchdog()
+            self.assertEqual(self.watch_calls(alert)['alert-watch-stopped'][1:4], (
+                'The phone alert check has stopped', 'The phone alert check on the server has not run for more '
+                'than 30 minutes. Please check the server.', 'critical'))
             site.rows['SA-7'] = dict(alert_key='mobile_push:alert-watch-stopped', status='Open', resolved_at=None)
             later(minutes=60)                                              # a reboot: the watchdog was off an hour
             for minute in range(5, 45, 5):

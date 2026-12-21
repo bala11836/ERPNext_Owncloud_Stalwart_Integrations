@@ -44,9 +44,11 @@ discussion that led to a decision is not repeated here.
   a deploy, a cache flush), so a reboot or deploy never raises it; that grace only delays opening it: once open it
   stays open until a real check-in (owner's re-review of #470), never closed by a gap. Its text ends "Please check the
   server." as the agreed alert does (for the owner to agree). A backend that keeps restarting or stays unhealthy is
-  `starting` for at most 25 minutes from first seen so (10 settle + 15), then the run fails ("could not run"). A
+  `starting` for at most 25 minutes from first seen so (10 settle + 15), then the run fails ("could not run"); a
+  missing backend keeps that mark (a restart loop that drops out of `docker ps` stays caught), and a mark from the
+  future, without a zone or from before the last boot counts from now. A
   scheduler paused on purpose for more than 2 hours raises one warning (not mailed), "The server's background work is
-  switched off" (`alert-watch-paused`), resolved when it is back on (our choice on the owner's agent's small point).
+  switched off" (`alert-watch-paused`), kept open through a cache flush while it is off, resolved when it is back on (our choice on the owner's agent's small point).
   P299's backlog alert is quiet (a warning) only while
   the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
   works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is

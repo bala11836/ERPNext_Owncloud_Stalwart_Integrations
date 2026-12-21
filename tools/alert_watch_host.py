@@ -23,6 +23,7 @@ import sys
 
 SETTLE = 600   # ponytail: seconds a backend must be up before it is judged; a setting if a host needs another
 GONE = 900     # a backend missing this long (not a compose recreate) is an error, not `starting`
+SLACK = 120    # a mark this far in the future (a clock set back since) is not trusted
 # Time budget under the unit's `timeout 90`: ps 8 + inspect 8 + exec 70 (bench itself ends at 65, in the container).
 INNER = 65
 STATE = os.environ.get('STATE_DIRECTORY', '/var/lib/alert-watch')   # systemd's StateDirectory=alert-watch
@@ -44,7 +45,8 @@ def uptime():
 
 def first_seen(name, now, state=None, found=False, boot=None):
     """When the backend was first seen `name` (missing, or not ready), kept in the state directory across runs;
-    cleared once it is back. A mark from before the host's last boot, or one that cannot be written, counts from now."""
+    cleared once it is back. A mark from before the host's last boot, from the future (the clock was ahead), without a
+    zone, unreadable or unwritable counts from now."""
     path = os.path.join(state or STATE, name)
     if found:
         try:
@@ -55,10 +57,12 @@ def first_seen(name, now, state=None, found=False, boot=None):
     try:
         with open(path, encoding='ascii') as f:
             since = datetime.datetime.fromisoformat(f.read().strip())
+        if since > now + datetime.timedelta(seconds=SLACK):   # TypeError: a time without a zone
+            raise ValueError('from the future')
         if boot is None or since >= now - datetime.timedelta(seconds=boot):
             return since
         raise ValueError('from before the boot')
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):
         try:
             with open(path, 'w', encoding='ascii') as f:
                 f.write(now.isoformat())
@@ -88,6 +92,7 @@ def _main(argv, run, host_uptime, now, state):
         print('ERROR more than one ERP backend container in the stack')
         return 1
     if not names:   # booting, or a compose recreate between the old container and the new one
+        # the not-ready mark is kept here: a restart loop that drops out of `docker ps` between runs stays caught
         up = host_uptime()
         since = first_seen('backend-missing-since', now, state, boot=up)
         if up < 2 * SETTLE or (now - since).total_seconds() < GONE:

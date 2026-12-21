@@ -225,21 +225,21 @@ def value(key):
 
 
 def limit(key):
-    """A callable for frappe's rate_limit(limit=...), read at each call."""
-    return lambda: value(key)
+    """A callable for frappe's rate_limit(limit=...), read at each call; a fixed number for a whole number (P349)."""
+    return (lambda: key) if isinstance(key, int) else (lambda: value(key))
 
 
 def limited(key, method=None, id_of=None, header=True, methods=('POST',)):
     """Frappe's rate limit per person and hour (POST), with the setting's number read at every call, and the code
     `limit_reached` beside the refusal, as on every face refusal (P125, P135). With `method` and `id_of` (P157), a
     resend that will only get its kept first answer (request_log.is_repeat) is not counted. `methods`: the HTTP methods
-    counted (`GET` for a read such as face_queue_photo). `key` may be a fixed number instead of a setting (P349)."""
+    counted (`GET` for a read such as face_queue_photo)."""
     def decorate(fn):
         import functools
 
         import frappe
         from frappe.rate_limiter import rate_limit
-        inner = rate_limit(limit=limit(key) if isinstance(key, str) else key, seconds=60 * 60, methods=list(methods), ip_based=False,
+        inner = rate_limit(limit=limit(key), seconds=60 * 60, methods=list(methods), ip_based=False,
                            user_based=True)(fn)
 
         @functools.wraps(fn)

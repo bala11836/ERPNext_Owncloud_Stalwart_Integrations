@@ -597,7 +597,7 @@ class AccountTest {
         Unit
     }
 
-    /** Coordinator, P319 review: the outbox's pass sends a busy item once, never waits, and keeps it for the next pass. */
+    /** Coordinator, P319 review: the outbox's pass sends a busy item without the inline tries' waits and keeps it for the next pass. */
     @Test
     fun sd17_theOutboxPassNeverWaitsOnBusyAndKeepsBoth() = Pretend().use { server ->
         OutboxStoreTest.newStore()
@@ -618,7 +618,8 @@ class AccountTest {
         server.scripted[method] = ArrayDeque(List(10) { busy })
         box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
         assertEquals("no waits in the outbox's pass", emptyList<Long>(), busyPauses)
-        assertEquals("each sent once", 2, server.requests.count { it.path.endsWith(method) } - before)
+        // Once per round of the pass (OutboxStore.ROUNDS, 3; spread by the pass's own pause, as `in_progress`), never inline.
+        assertEquals("each sent once per round, no inline tries", 2 * 3, server.requests.count { it.path.endsWith(method) } - before)
         assertEquals("both stay kept", setOf(callId, second), box.waiting.map { it.id }.toSet())
         assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
         box.forget()

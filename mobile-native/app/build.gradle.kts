@@ -295,7 +295,14 @@ android {
             // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
             // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
             all {
-                it.systemProperty("erpFaceModelsForTests", providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels))
+                val faceModelsForTests = providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)
+                it.systemProperty("erpFaceModelsForTests", faceModelsForTests)
+                // P312's build cache keys tests on the folder's path only: strangers.bin (the one file RulesTest reads; its pin is
+                // in the app's source) is an input, so a changed file reruns the test instead of reusing a cached pass. The big
+                // model files are not inputs: hashing about 500 MB on every run would cost more than the cache saves.
+                if (faceModelsForTests.isNotEmpty()) {
+                    it.inputs.file("$faceModelsForTests/strangers.bin").optional().withPathSensitivity(PathSensitivity.NONE).withPropertyName("faceStrangers")
+                }
                 // P312: screen tests in parallel test JVMs, sized per machine (erpTestForks in the machine's own
                 // gradle.properties, by its memory and cores); 1 when not set, as before.
                 it.maxParallelForks = providers.gradleProperty("erpTestForks").getOrElse("1").toInt()

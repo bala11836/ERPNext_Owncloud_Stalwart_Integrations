@@ -12865,7 +12865,7 @@ check themselves in keep their existing workflows.
     0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
     `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
     (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) and every employee
-    document review (`pay_privacy.review_document`; owner, 21 December 2026, #459: "(b), agreed", since its document
+    document review (`pay_privacy.review_document`; the owner's agent, 21 December 2026, #459, within the owner's words "bank details counted as payments", since its document
     types are not a fixed list on our side and a bank proof is never told apart by a name match) are payments, since
     they decide where money goes (stricter only, the MD's standing rule);
   - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and

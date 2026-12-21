@@ -209,7 +209,8 @@ class TheSettings(unittest.TestCase):
 
     def test_bank_details_decide_where_money_goes_so_they_are_payments(self):
         # P311 (MD's standing rule: stricter only): a person's or a vendor's bank details.
-        # Every employee document review too (owner, 21 December 2026, #459: "(b), agreed").
+        # Every employee document review too (the owner's agent, 21 December 2026, #459, within the owner's
+        # words "bank details counted as payments").
         for method in ('custom_hr.pay_privacy.review_request', 'custom_hr.pay_privacy.review_document',
                        'onboarding.vendor.approve', 'onboarding.amendment.approve'):
             self.assertEqual(r.decision_kind(r.PACKAGE + method, r.APPROVE), r.PAYMENTS, method)

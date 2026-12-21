@@ -99,6 +99,6 @@ Tc_key_watch ()
 
 mkdir -p "${TC_KEY_RUN}"
 Tc_key_draw
-Tc_key_watch < /dev/null > /dev/null 2>&1 &
+( exec < /dev/null > /dev/null 2>&1; Tc_key_watch ) &   # exec: no copy of the old outputs is kept open
 echo "$!" > "${TC_KEY_RUN}/thinclient-start-key.pid"
 exit 0

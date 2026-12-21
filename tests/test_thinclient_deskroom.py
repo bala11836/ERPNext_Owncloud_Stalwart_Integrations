@@ -158,7 +158,7 @@ def fill(writer, keep):
     writer.file(writer.fat.root, 'B.BIN', b, [20, high - 1, 21, high - 2])   # runs in and out of the end
     want['/B.BIN'] = b
     writer.folder(writer.fat.root, 'LIVE', high - 3, 0)                        # a folder beyond the end
-    c = data(2 * size + 5)
+    c = data(2 * size - 5)
     writer.file(high - 3, 'C.BIN', c, [high - 4, high - 5])
     want['/LIVE/C.BIN'] = c
     writer.folder(high - 3, 'SUB', 30, high - 3)                              # its child stays; its ".." moves
@@ -288,7 +288,7 @@ class TheWholeStep(unittest.TestCase):
                         '-n', '3:0:+8M', '-t', '3:2700', '-c', '3:Recovery', self.disk], check=True,
                        capture_output=True)
         self.info = self.sg_info(2)
-        self.first, self.last = int(self.info['First sector']), int(self.info['Last sector'])
+        self.first, self.last = self.sector(self.info, 'First sector'), self.sector(self.info, 'Last sector')
         data = str(self.dir / 'data.img')
         make_fat(data, 56)
         self.want = None
@@ -304,6 +304,10 @@ class TheWholeStep(unittest.TestCase):
         patch = mock.patch.object(tchost, 'DESKS_PART_MB', self.DESKS_MB)
         patch.start()
         self.addCleanup(patch.stop)
+
+    @staticmethod
+    def sector(info, key):
+        return int(info[key].split()[0])   # "26624 (at 13.0 MiB)"
 
     def sg_info(self, number):
         out = subprocess.run([SGDISK, '-i', str(number), self.disk], capture_output=True, text=True, check=True).stdout
@@ -331,11 +335,11 @@ class TheWholeStep(unittest.TestCase):
         for key in ('Partition GUID code', 'Partition unique GUID', 'First sector', 'Attribute flags', 'Partition name'):
             self.assertEqual(data[key], self.info[key], key)
         new_last, desks_first, desks_last = R.plan(self.first, self.last, 512)
-        self.assertEqual(int(data['Last sector']), new_last)
+        self.assertEqual(self.sector(data, 'Last sector'), new_last)
         desks = self.sg_info(4)
         self.assertEqual(desks['Partition name'], "'TC_DESKS'")
         self.assertTrue(desks['Partition GUID code'].startswith('0FC63DAF-8483-4772-8E79-3D69D8477DE4'))
-        self.assertEqual((int(desks['First sector']), int(desks['Last sector'])), (desks_first, desks_last))
+        self.assertEqual((self.sector(desks, 'First sector'), self.sector(desks, 'Last sector')), (desks_first, desks_last))
         self.assertEqual((desks_last + 1 - desks_first) * 512, self.DESKS_MB * MIB)
         self.assertLessEqual(desks_last, self.last)
         self.assertEqual(desks_first * 512 % MIB, 0)

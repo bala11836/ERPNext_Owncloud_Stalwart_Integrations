@@ -1457,14 +1457,21 @@ the switch, with the building PC's values and a `-test` version.
 
 `checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material
 (RC3, RC4), the version rule, the notices against the release libraries (RC10), the native libraries' Java classes
-(RC2), 16 KB alignment (RC13), and on the **merged** release manifest (the app's and every library's): not debuggable
-(RC4), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
+(RC2), 16 KB alignment (RC13), every native library compressed (P324 P1), and on the **merged** release manifest (the
+app's and every library's): not debuggable (RC4), `extractNativeLibs` never false (P324 P1), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
 behind its permission (RC8), and every permission (`uses-permission` and `uses-permission-sdk-23`) with its reason
 below (RC9). It also tries `checkSignedApk`'s comparison on copies of the APK.
 
 **Size (RC16), 8 Dec 2026, b44 (main f795f70c merged):** the unsigned release APK is 109,618,947 bytes (104.5 MiB), without face models;
-nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM), stored uncompressed and 16 KB-aligned
-so the phone maps them in place (ONNX Runtime alone about 62 MB). The scan finds 19 Java classes named inside the
+nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM) (ONNX Runtime alone about 62 MB).
+
+**Compressed libraries (P324 P1, 21 Dec 2026):** `packaging.jniLibs.useLegacyPackaging = true`. The native libraries are
+compressed in the APK (about 162 MB to about 79 MB to download, for the first install and every update alike); the
+phone unpacks its own kind into the app's library folder at install, so the app takes about 23 MB more storage and the
+first start after install is a little slower. Every engine (ONNX Runtime, MediaPipe, LiteRT, JNA and chat's engine, the
+node library) loads its library by name, so nothing reads one straight from the APK. Each 64-bit library is still
+aligned for 16 KB pages inside the file (ELF). `checkApk` refuses a library stored uncompressed, and
+`checkReleaseContents` refuses `extractNativeLibs="false"` in the merged manifest. The scan finds 19 Java classes named inside the
 engines' native code (ONNX Runtime 13, MediaPipe 6): all inside.
 
 Still open from the list: RC14 (the production contract fingerprint goes into `KNOWN_CONTRACTS` when the batch that

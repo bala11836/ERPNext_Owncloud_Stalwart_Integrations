@@ -2274,6 +2274,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db",', build)
         self.assertIn('"!MiniFASNetV2.onnx"', build)
         self.assertIn('"!MiniFASNetV1SE.onnx"', build)
+        # P324 P1: the native libraries compressed in the APK, and checkApk refuses one stored uncompressed.
+        self.assertIn('useLegacyPackaging = true', build)
+        self.assertNotIn('useLegacyPackaging = false', build)
+        self.assertIn('Libraries stored uncompressed in the APK', build)
+        self.assertIn('extractNativeLibs is false, but the libraries are compressed', build)
         # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
         code = int(re.search(r'versionCode = (\d+)', build)[1])
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))

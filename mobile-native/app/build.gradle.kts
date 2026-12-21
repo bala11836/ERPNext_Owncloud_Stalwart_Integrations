@@ -264,7 +264,15 @@ android {
     sourceSets["main"].kotlin.srcDir(if (pnInBuild) "src/pn/kotlin" else "src/nopn/kotlin")
     // Chat's library is for 64-bit ARM only (plan, Q4: 32-bit phones are left out first; core ChatConnect.ABI): its
     // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
-    packaging { jniLibs { excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so") } }
+    // P324 P1: the native libraries are compressed in the APK (about 162 to 79 MB to download). The phone unpacks its
+    // own kind into the app's library folder at install (extractNativeLibs; about 23 MB more storage), and every
+    // engine loads them by name from there. checkApk refuses a library stored uncompressed.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so")
+        }
+    }
     // The models are read straight from the APK: never squeezed.
     androidResources {
         noCompress += listOf("task", "onnx", "bin", "tflite")
@@ -455,7 +463,8 @@ fun hasJarSignature(file: File): Boolean = ZipFile(file).use { zip ->
 
 /**
  * What every release APK must pass, before and after signing: no test material, the repository's notices, every Java
- * class the native engines look up by name still inside after R8, and 64-bit libraries for 16 KB memory pages.
+ * class the native engines look up by name still inside after R8, 64-bit libraries for 16 KB memory pages, and every
+ * library compressed (P324 P1).
  */
 fun checkApk(apk: File, notices: File) {
     ZipFile(apk).use { zip ->
@@ -493,9 +502,9 @@ fun checkApk(apk: File, notices: File) {
         val dropped = named.filter { "L$it;" !in dex }
         check(dropped.isEmpty()) { "Native libraries name Java classes that R8 left out (keep them in proguard-rules.pro): $dropped" }
     }
-    // Each library stored (not compressed) at a 16 KB boundary of the APK, so the phone maps it in place.
-    val misplaced = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && (at == null || at % 16384 != 0L) }.keys
-    check(misplaced.isEmpty()) { "Libraries not stored at a 16 KB boundary: $misplaced" }
+    // P324 P1: each library compressed, so the download is about half; the phone unpacks it at install.
+    val stored = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && at != null }.keys
+    check(stored.isEmpty()) { "Libraries stored uncompressed in the APK (packaging.jniLibs.useLegacyPackaging must stay true): $stored" }
 }
 
 tasks.register("checkReleaseContents") {
@@ -538,6 +547,11 @@ tasks.register("checkReleaseContents") {
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk)) { "The release APK is signed: the release build must have no signing setting" }
         checkApk(apk, notices)
+        // P324 P1: the size in the build log (the libraries' own sizes too, so the uncompressed size can be compared).
+        ZipFile(apk).use { zip ->
+            val libs = zip.entries().asSequence().filter { it.name.startsWith("lib/") && it.name.endsWith(".so") }.toList()
+            logger.lifecycle("checkReleaseContents: release APK ${apk.length()} bytes; ${libs.size} libraries, ${libs.sumOf { it.compressedSize }} bytes compressed, ${libs.sumOf { it.size }} bytes unpacked")
+        }
         // checkSignedApk's comparison, tried on copies of this APK: a jar signature's files are let through, a changed
         // or an added entry is caught.
         fun copy(extra: String, change: Boolean): File = File(temporaryDir, "copy.apk").also { out ->
@@ -558,8 +572,9 @@ tasks.register("checkReleaseContents") {
         check(sameContents(copy("META-INF/CERT.SF", false), apk)) { "checkSignedApk's comparison refuses a signature's own file" }
         check(!sameContents(copy("META-INF/CERT.SF", true), apk)) { "checkSignedApk's comparison misses a changed entry" }
         check(!sameContents(copy("assets/added.txt", false), apk)) { "checkSignedApk's comparison misses an added entry" }
-        // A forged copy: one byte of a stored library changed, its CRC left as it was (nothing checks a CRC on reading).
-        val at = storedOffsets(apk).entries.first { it.key.endsWith(".so") && it.value != null }.value!!.toInt() + 100
+        // A forged copy: one byte of a stored entry changed, its CRC left as it was (nothing checks a CRC on reading).
+        // The libraries are compressed (P324 P1); resources.arsc is always stored.
+        val at = (storedOffsets(apk)["resources.arsc"] ?: error("resources.arsc is not stored in the release APK")).toInt() + 100
         val forged = File(temporaryDir, "forged.apk").also { f -> f.writeBytes(apk.readBytes().also { it[at] = (it[at].toInt() xor 1).toByte() }) }
         check(!sameContents(forged, apk)) { "checkSignedApk's comparison misses a changed entry whose CRC was kept" }
         // checkSignedApk's tools, tried on this unsigned APK: apksigner refuses it, aapt2 reads its version.
@@ -580,6 +595,8 @@ tasks.register("checkReleaseContents") {
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
+        // P324 P1: compressed libraries must be unpacked at install, so extractNativeLibs is never false.
+        check(elements("application").single().getAttributeNS(android, "extractNativeLibs") != "false") { "extractNativeLibs is false, but the libraries are compressed" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone
         // itself calls, each behind its permission (Google's alerts; the profile installer, for the phone's own shell).
         val exported = listOf("activity", "activity-alias", "service", "receiver", "provider").flatMap(::elements)
@@ -606,7 +623,7 @@ tasks.register("checkReleaseContents") {
 // RC13: the file the key holder signed and sent back, checked again before it is published: apksigner verifies it
 // (scheme v2 or later) and its signer is the release key (-PsigningCertSha256, private, never in the repository); it is
 // a production build (no "-test" version); it is the frozen unsigned file apart from the signature (every entry's
-// bytes, by SHA-256); and everything checkApk checks (signing must not move the libraries off their 16 KB boundaries).
+// bytes, by SHA-256); and everything checkApk checks (the libraries still compressed and aligned for 16 KB pages).
 // `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>`.
 tasks.register("checkSignedApk") {
     group = "verification"

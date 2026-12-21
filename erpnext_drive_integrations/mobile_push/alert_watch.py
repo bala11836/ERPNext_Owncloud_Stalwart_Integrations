@@ -103,7 +103,8 @@ def check():
     except Exception:  # noqa: BLE001 - a send that raises (refused, no outgoing account) is a mail not sent
         if not mail:
             raise
-        sent = False
+        # unless the mail went out anyway (another after-commit callback raised, or only saving `Sent` failed)
+        sent = frappe.db.get_value('Email Queue', mail, 'status') == 'Sent'
     if not sent:
         # muted, held or refused: put back what the admin was last told, so the next run mails again; fail this run
         frappe.db.set_value(alerts.DOCTYPE, result['name'], {'mailed_state': None if problem else 'open',

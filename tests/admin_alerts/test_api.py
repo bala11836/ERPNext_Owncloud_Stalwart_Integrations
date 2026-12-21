@@ -529,14 +529,31 @@ class AlertWatchTests(unittest.TestCase):
             if commits[0] == 1:
                 raise OSError('the mail server refused')   # the after-commit send, as an older Frappe lets it out
         frappe.db.commit = commit
+        STATE['mail_status'] = 'Not Sent'
         with self.assertRaises(RuntimeError):
             self.watch.check()
+        STATE['mail_status'] = 'Sent'
         row = next(iter(STATE['rows'].values()))
         self.assertEqual(row['mailed_state'], None)
         self.assertEqual(STATE['queue_rows'], {'EQ-1': 'Error'})   # the failed copy can never be sent again
         self.assertEqual(self.run_at(5), 'stuck')        # tried again
         self.assertEqual((len(STATE['mails']), row['mailed_state']), (2, 'open'))
         self.assertEqual(STATE['queue_rows'], {'EQ-1': 'Error'})   # the sent one is left alone
+
+    def test_a_commit_that_raises_after_the_mail_went_out_counts_as_sent(self):
+        STATE['beat'].stopped = 1
+        commits = [0]
+
+        def commit():
+            commits[0] += 1
+            if commits[0] == 1:
+                raise OSError('another after-commit callback failed')   # the mail itself went out: the row is Sent
+        frappe.db.commit = commit
+        self.assertEqual(self.watch.check(), 'stuck')
+        row = next(iter(STATE['rows'].values()))
+        self.assertEqual((row['mailed_state'], STATE['queue_rows'], STATE['logged']), ('open', {}, []))
+        self.assertEqual(self.run_at(5), 'stuck')        # no second mail
+        self.assertEqual(len(STATE['mails']), 1)
 
     def test_texts_carry_no_names_hosts_or_counts(self):
         STATE['beat'].stopped = 1

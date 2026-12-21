@@ -209,7 +209,9 @@ class TheSettings(unittest.TestCase):
 
     def test_bank_details_decide_where_money_goes_so_they_are_payments(self):
         # P311 (MD's standing rule: stricter only): a person's or a vendor's bank details.
-        for method in ('custom_hr.pay_privacy.review_request', 'onboarding.vendor.approve', 'onboarding.amendment.approve'):
+        # Every employee document review too (owner, 21 December 2026, #459: "(b), agreed").
+        for method in ('custom_hr.pay_privacy.review_request', 'custom_hr.pay_privacy.review_document',
+                       'onboarding.vendor.approve', 'onboarding.amendment.approve'):
             self.assertEqual(r.decision_kind(r.PACKAGE + method, r.APPROVE), r.PAYMENTS, method)
             self.assertEqual(r.decision_hours(r.PACKAGE + method, r.APPROVE, None, a.resolve({}).get), 0, method)
         # The one-use mark lasts MOST_HOURS: it must outlive every window, of every kind and of a call of no kind.

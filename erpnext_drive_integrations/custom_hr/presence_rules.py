@@ -549,8 +549,10 @@ METHOD_KINDS = {
     'custom_hr.api.team_request_decide': OTHER,
     'custom_hr.face_api.face_phone_lift': OTHER,
     'custom_hr.face_api.face_unblock': OTHER,
-    'custom_hr.pay_privacy.review_document': OTHER,
-    # P311 (MD's standing rule, stricter only): bank details decide where money goes, so they are payments.
+    # P311 (MD's standing rule, stricter only): bank details decide where money goes, so they are payments. Every
+    # employee document review too (owner, 21 December 2026, #459: "(b), agreed"): its types are not a fixed list on
+    # our side, so a bank proof (a cancelled cheque, a passbook) cannot be told from the others without a name match.
+    'custom_hr.pay_privacy.review_document': PAYMENTS,
     'custom_hr.pay_privacy.review_request': PAYMENTS,
     'custom_hr.site_boundary_service.close': OTHER,
     'custom_hr.site_zones.decide_zone': OTHER,

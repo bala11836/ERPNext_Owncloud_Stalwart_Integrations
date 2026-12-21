@@ -18,6 +18,9 @@ object TestParts {
     /** b102: a real build makes its key only from its own approved sign-up request, never from an administrator's invitation. */
     const val invitations = false
 
+    /** b122: no key check line in a real build. */
+    const val keyChecks = false
+
     val serverSettings: Map<String, Any?> get() = emptyMap()
 
     @Composable

@@ -118,7 +118,7 @@ class MainActivity : FragmentActivity() {
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     // R11: an approval's attachments come through the same file lane as Drive's.
     private val serverInbox by lazy {
-        ServerInbox(keptReader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }) { (account.door as? Door.In)?.person?.user }
+        ServerInbox(keptReader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, picture = account::picture) { (account.door as? Door.In)?.person?.user }
     }
 
     /** My HR (leave asked and cancelled online, R1) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
@@ -181,7 +181,9 @@ class MainActivity : FragmentActivity() {
 
     private val serverCockpit by lazy { ServerCockpit(keptReader) }
     /** R29: HR's area, read live as the person (never kept). */
-    private val serverHrPeople by lazy { ServerHrPeople(account.reader) }
+    private val serverHrPeople by lazy { ServerHrPeople(account.reader, serverAdminLists, writesOn = { com.example.erp.core.HrWrites.server((account.door as? Door.In)?.contract) }, markOn = { com.example.erp.core.HrWrites.mayMark(SettingsInUse.now) },
+        hrHead = { (account.door as? Door.In)?.facts?.hrHead == true }, requestsOn = { com.example.erp.core.HrRequests.server((account.door as? Door.In)?.contract) }, me = { (account.door as? Door.In)?.person?.user },
+        newFacesOn = { com.example.erp.core.NewFaces.server((account.door as? Door.In)?.contract) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
@@ -531,8 +533,10 @@ class MainActivity : FragmentActivity() {
                     // b61: the mail sign-in's return goes to mail only.
                     mail.isReturn(link) -> work { mail.returned(link); runOnUiThread { mailVersion++ } }
                     !desk.link(link, keys) -> work { account.returned(link) }
-                    // b102 (test builds): an invitation link while signed in, with no own request, opens its test page.
-                    desk.offered != null -> {
+                    // b102 (test builds): an invitation link with no own request opens its test page (b121: signed out
+                    // too, in place of the Welcome screens).
+                    // Signed out, the page stands in for Welcome itself (core `inviteInstead`): no jump is left behind.
+                    desk.offered != null && account.user != null -> {
                         goTo = Place.MORE
                         goTool = Tool.INVITE
                     }
@@ -767,15 +771,25 @@ class MainActivity : FragmentActivity() {
                 val view = lockView
                 val now = door
                 // One rule decides what is in front of the app's own screens: the door, the sign-in, "update the app".
-                val front = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }?.let {
+                val signedOutFront = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }
+                val front = signedOutFront?.let {
                     // Signed out in a build that can sign up (P82): the sign-up's screens decide (core `signedOut`).
                     if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words, desk.rekeyForm) else it
                 }
+                // b121, test builds only (TestParts.invitations): an invitation link while signed out opens its "Make my
+                // key" page in place of the Welcome screens (never in place of Unlock, a lost key or "update the app").
+                val inviteFront = com.example.erp.core.inviteInstead(signedOutFront, TestParts.invitations, desk.ready, desk.offered != null, desk.enrolling, desk.hasKey)
+                // Back leaves the invitation page for the Welcome screens: the link is dropped (never used).
+                androidx.activity.compose.BackHandler(enabled = inviteFront) { desk.dropOffered() }
                 if (!Session.isOpen) {
-                    if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { LockScreen(view, front) }
+                    if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                        if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
+                    }
                 } else if (view != null && front != null) {
                     // Open, but nobody is signed in (or the app is too old): no screen of the app is shown.
-                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { LockScreen(view, front) }
+                    Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
+                        if (inviteFront) TestParts.Invite(InviteHere(desk, keys)) else LockScreen(view, front)
+                    }
                 } else if (view != null) AppFrame(
                     FrameState(
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
@@ -853,6 +867,7 @@ class MainActivity : FragmentActivity() {
                         // locked or the app closed first, as with a real signal.
                         signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
                         registerAgain = ::registerAgain,
+                        reread = ::readAlerts,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },

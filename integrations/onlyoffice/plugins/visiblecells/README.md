@@ -23,6 +23,21 @@ Filter → select → **Alt+;** → **Ctrl+C** / **Ctrl+V** (or **Ctrl+D**, **De
 The same actions are in the cell menu (right-click): **Select visible cells (Alt+;)**, **Paste into visible rows** (a
 small window: paste the copied cells into it, then **Paste**) and **Fill down into visible rows**.
 
+## Also (installed on the document server only)
+
+- **The filter window with the keyboard:** in a column's filter window (Alt+↓), Tab goes from the search box to the
+  list of values, then to the menu, then back; in the menu the arrows move and Enter picks; **C** clears the column's
+  filter; Enter applies; Esc cancels.
+- **Frozen panes with rows out of reach:** a sheet saved with its view scrolled below row 1 and panes frozen opens
+  with the rows above the frozen area out of reach. The plugin freezes the same rows and columns again from the top
+  of the sheet when the file opens or the sheet is chosen.
+- **A note after Alt+;:** "N visible rows selected" shows for about 3 seconds at the bottom of the editor, so it is
+  clear the selection worked. Only the page shows it; the file and the cells' formatting are not touched. (Not shown
+  when the plugin is installed from the marketplace.)
+- **Sheets:** Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's
+  own (drop-down lists, pick from list, filter). After these keys, letting go of Alt does not show ONLYOFFICE's key
+  tips. Ctrl+PageUp / Ctrl+PageDown are not touched by the plugin.
+
 ## What it needs
 
 - ONLYOFFICE Docs 10.0 or later, spreadsheet editor. Tested with 10.0.0 build 169 (Community Edition).

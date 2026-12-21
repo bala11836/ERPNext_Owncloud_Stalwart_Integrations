@@ -41,6 +41,7 @@ that has fewer than two of those IDs, the stick's own USB serial number counts a
 """
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -50,13 +51,16 @@ import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcseal  # noqa: E402  P224: the seal to what started
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
 import tcwaiting  # noqa: E402  P234: tell the ERP this PC is waiting
+import tcdesks  # noqa: E402  a desk of a multi-desk PC: its node name after its PC
+import tchost  # noqa: E402  the PC's node name for its desks (tchost.PC_NAME_FILE)
 
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA_LABEL = ''   # set below from the kernel command line (data_device); THINCLIENT_DATA_LABEL in tests
-VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART') or tcown.own_partition('TC_VAULT')   # P274: this device's
 VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 VAULT_NAME = 'tcvault'
@@ -98,11 +102,12 @@ def kernel_value(key):
 
 def data_device():
     """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
-    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) the one on the disk this start came
+    from (P274), by the label only when that disk is not known."""
     uuid = kernel_value('tc_data')
     if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
         return f'/dev/disk/by-uuid/{uuid}'
-    return '/dev/disk/by-label/TC_DATA'
+    return tcown.own_partition('TC_DATA')
 
 
 def on_desktop():
@@ -615,19 +620,121 @@ def seal_kind():
     return 'tpm-boot' if any({4, 9} <= set(pcrs) for _, pcrs in tokens.values()) else 'tpm'
 
 
-def hostname(prefix):
-    """prefix-<last six hex digits of the first wired card's address>, so each PC has its own stable name."""
+NAME_SUFFIX = 'node-name-suffix'   # P287: on TC_DATA, the random end kept for a PC that has no ID at all
+NAME_SOURCE = 'node-name-source'   # P287: in RUN, where this start's name came from (a label), for the support report
+
+
+def wired_suffix():
+    """The last six hex digits of the first wired card's address. The cards and their order are those of the name
+    since P194 (every interface but lo, tailscale* and wl*, sorted), so no PC that has one is renamed."""
     try:
-        for name in sorted(os.listdir('/sys/class/net')):
-            if name == 'lo' or name.startswith(('tailscale', 'wl')):
-                continue
-            with open(f'/sys/class/net/{name}/address', encoding='utf-8') as handle:
-                mac = handle.read().strip().replace(':', '')
-            if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
-                return f'{prefix}-{mac[-6:]}' + weak_suffix()
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('tailscale', 'wl')):
+            continue
+        mac = normalise(sysfile(f'/sys/class/net/{name}/address')).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
+            return mac[-6:]
+    return ''
+
+
+def wifi_suffix():
+    """P287: a PC without a wired card (most laptops): the last six hex digits of its built-in Wi-Fi card's permanent
+    address. A USB Wi-Fi adapter is left out (it moves from PC to PC), and so is an address the system made up (the
+    "locally administered" bit: a random address used while scanning)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if not name.startswith('wl'):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/usb' in device or not os.path.exists(f'{SYSROOT}/sys/class/net/{name}/device'):
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        mac = normalise(mac).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and not weak(mac) and not int(mac[:2], 16) & 2:
+            return mac[-6:]
+    return ''
+
+
+def ids_suffix():
+    """P287: no network card to name the PC by: six hex digits of a hash of the first of its own IDs that tells it apart
+    (the firmware's product UUID, the board's serial, the internal disk's serial; on a stick PC with none of those,
+    the stick's USB serial). Only the hash's end is shown, never the ID."""
+    values = (('product_uuid', lambda: sysfile('/sys/class/dmi/id/product_uuid')),
+              ('board_serial', lambda: sysfile('/sys/class/dmi/id/board_serial')),
+              ('disk_serial', disk_serial), (STICK_ID, stick_serial))
+    for label, read in values:
+        value = read()
+        if not weak(value):
+            digest = hashlib.sha256(f'thinclient-name-v1\n{label}={normalise(value)}\n'.encode()).hexdigest()
+            return digest[-6:], label
+    return '', ''
+
+
+def kept_suffix():
+    """P287: a PC with no ID at all: a random end, kept on the data partition so the name stays at the next start."""
+    path = os.path.join(DATA, NAME_SUFFIX)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            got = handle.read().strip()
+        if re.fullmatch(r'[0-9a-f]{6}', got):
+            return got, 'kept'
     except OSError:
         pass
-    return prefix + weak_suffix()
+    made = os.urandom(3).hex()
+    if data_mounted():
+        try:
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(made + '\n')
+            return made, 'kept'
+        except OSError:
+            pass
+    return made, 'memory'
+
+
+def node_suffix():
+    """(six hex digits, where they came from). Never empty (P287, 17 December 2026: a laptop without a wired card
+    joined as the bare prefix, so two such PCs would share one name and one support report)."""
+    for source, read in (('wired card', wired_suffix), ('Wi-Fi card', wifi_suffix)):
+        try:
+            got = read()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            got = ''
+        if got:
+            return got, source
+    try:
+        got, label = ids_suffix()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        got, label = '', ''
+    if got:
+        return got, 'hardware ID ' + label
+    got, where = kept_suffix()
+    return got, ('random, kept on the data partition' if where == 'kept' else 'random, for this start only')
+
+
+def hostname(prefix):
+    """prefix-<six hex digits> (node_suffix), so each PC has its own stable name; the source goes to the log and to
+    the support report, by label only."""
+    suffix, source = node_suffix()
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        with open(os.path.join(RUN, NAME_SOURCE), 'w', encoding='utf-8') as handle:
+            handle.write(source + '\n')
+    except OSError:
+        pass
+    log(f'node name from: {source}')
+    return f'{prefix}-{suffix}' + weak_suffix()
 
 
 def weak_suffix():
@@ -717,21 +824,59 @@ def desk_url():
     return url if re.fullmatch(r'https://[^\s"\'<>\\]+', url) else ''
 
 
-def approval_page(code, desk=''):
+PENDING = os.path.join(RUN, 'enrol-pending.json')   # P235 one code: a Universal Client waiting for its first approval
+
+
+def first_approval():
+    """The company server's address while a Universal Client waits for its first approval (thinclient-enrol begin),
+    else {}. Shown on the approval page; its Desk is used only to tell the ERP that the PC waits."""
+    try:
+        with open(PENDING, encoding='utf-8') as handle:
+            got = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) and got.get('server') else {}
+
+
+# A desk of a multi-desk PC (owner, 19 December 2026, "go A, texts fine"): its own approval page says "desk", not
+# "stick" (found in the test round of 19 December 2026: a desk showed the stick's wording).
+TEXT_DESK_APPROVAL = "This desk needs an administrator's approval."
+TEXT_DESK_SEND_CODE = 'Send this code to your administrator.'
+APPROVAL_GONE_POLLS = 3   # polls in a row that find no program before the page opens the Desk (a restart is shorter)
+
+
+def approval_page(code, desk='', server='', is_desk=False):
     """The page with the code. It asks its own program for the code every 3 seconds; once the program has stopped
     (approved, or given up for now) it opens the Desk itself, so the browser is not restarted (P207, 10 December 2026:
-    every restart blanked the screen and played the start again)."""
+    every restart blanked the screen and played the start again). The program counts as stopped only after
+    APPROVAL_GONE_POLLS polls in a row find none: a settings change restarts it, and the page must not leave the code
+    during that restart (one code per desk, 19 December 2026). A Universal Client's first approval (P235 one code)
+    says so and names the company server's address typed on the first-start page. A desk VM (is_desk) shows the
+    owner's desk texts only, with its code."""
+    poll = ('<script>const desk=' + json.dumps(desk).replace('<', '\\u003c') + ';let gone=0;'
+            'setInterval(async()=>{try{const d=await (await fetch("/code",{cache:"no-store"})).json();gone=0;'
+            'if(d.code)document.getElementById("code").textContent=d.code}'
+            f'catch(e){{if(desk&&++gone>={APPROVAL_GONE_POLLS})location.replace(desk)}}}},3000);</script></body>')
+    if is_desk:
+        return ('<!doctype html><meta charset="utf-8">'
+                '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
+                f'<h1>{html.escape(TEXT_DESK_APPROVAL, quote=False)}</h1>'
+                f'<p>{html.escape(TEXT_DESK_SEND_CODE, quote=False)}</p>'
+                f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>' + poll)
+    if server:
+        heading = 'This PC needs your company administrator\'s approval'
+        why = (f'<p>Company server: <b>{html.escape(server)}</b>. This PC joins the company and gets its settings only '
+               'once the company\'s administrator approves this code.</p>'
+               '<p>Wrong address? Restart the PC: it asks for the address again.</p>')
+    else:
+        heading = 'This stick needs an administrator\'s approval'
+        why = '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
     return ('<!doctype html><meta charset="utf-8">'
             '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
-            '<h1>This stick needs an administrator\'s approval</h1>'
-            '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
+            f'<h1>{heading}</h1>' + why +
             '<p>Give this code to an administrator:</p>'
             f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
-            '<p>This page goes on by itself once it is approved.</p>'
-            '<script>const desk=' + json.dumps(desk).replace('<', '\\u003c') + ';'
-            'setInterval(async()=>{try{const d=await (await fetch("/code",{cache:"no-store"})).json();'
-            'if(d.code)document.getElementById("code").textContent=d.code}'
-            'catch(e){if(desk)location.replace(desk)}},3000);</script></body>')
+            '<p>This page goes on by itself once it is approved.</p>' + poll)
 
 
 def serve_approval(get_code):
@@ -746,7 +891,8 @@ def serve_approval(get_code):
             if self.path == '/code':
                 body, kind = json.dumps({'code': get_code()}).encode(), 'application/json'
             else:
-                body, kind = approval_page(get_code(), desk_url()).encode(), 'text/html; charset=utf-8'
+                body, kind = (approval_page(get_code(), desk_url(), first_approval().get('server', ''),
+                                            is_desk=bool(tcdesks.desk_number())).encode(), 'text/html; charset=utf-8')
             self.send_response(200)
             self.send_header('Content-Type', kind)
             self.send_header('Cache-Control', 'no-store')
@@ -774,37 +920,87 @@ def kiosk(show_approval):
             subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
 
 
-def wait_for_approval(base):
-    """Join without a key: the control server gives a code, the kiosk shows it, an administrator approves it."""
-    args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
-    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    shown = {'code': ''}
-    server = serve_approval(lambda: shown['code'])
-    stop = announcer(lambda: shown['code'], next((a.split('=', 1)[1] for a in base if a.startswith('--hostname=')), ''))
+PENDING_JOIN = os.path.join(RUN, 'tailnet-pending.json')   # a join waiting for an approval: its server and node name
+
+
+def pending_code(server, name, st=None):
+    """The code of a join that this service asked for earlier at this start, to the same server under the same name,
+    and that still waits for an administrator's approval at tailscaled; '' when there is none. A settings change
+    restarts this service (thinclient-settings, tailnet group); asking again would give a second code for the same
+    PC or desk (found in the test round of 19 December 2026: one desk showed two codes), so it waits on the first."""
     try:
-        while proc.poll() is None:
+        with open(PENDING_JOIN, encoding='utf-8') as handle:
+            got = json.load(handle)
+    except (OSError, ValueError):
+        return ''
+    if not isinstance(got, dict) or got.get('server') != server or got.get('name') != name or not server or not name:
+        return ''
+    st = status() if st is None else st
+    if st.get('BackendState') != 'NeedsLogin':
+        return ''
+    return approval_code(st.get('AuthURL') or '')
+
+
+def note_pending(server, name):
+    try:
+        with open(PENDING_JOIN + '.new', 'w', encoding='utf-8') as handle:
+            json.dump({'server': server, 'name': name}, handle)
+        os.replace(PENDING_JOIN + '.new', PENDING_JOIN)
+    except OSError:
+        pass
+
+
+def wait_for_approval(base, server=''):
+    """Join without a key: the control server gives a code, the kiosk shows it, an administrator approves it. When a
+    join asked for earlier at this start (same server, same name) still waits (pending_code), it waits on that one:
+    the same code stays on the screen, and the browser is not restarted again."""
+    args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
+    name = next((a.split('=', 1)[1] for a in base if a.startswith('--hostname=')), '')
+    shown = {'code': pending_code(server, name)}
+    proc = None
+    if shown['code']:
+        log('the approval asked for before this restart still waits; its code stays: ' + shown['code'])
+        if not os.path.exists(os.path.join(RUN, 'approval-needed')):
+            kiosk(True)
+    else:
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        note_pending(server, name)
+    page = serve_approval(lambda: shown['code'])
+    stop = announcer(lambda: shown['code'], name)
+    try:
+        while proc is None or proc.poll() is None:
             st = status()
+            if st.get('BackendState') == 'Running':
+                break
             code = approval_code(st.get('AuthURL') or '')
-            if code and code != shown['code']:
+            if proc is None and not code:
+                # the earlier request is gone (it ran out at the server): ask anew
+                log('the approval asked for before is gone; asking again')
+                proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                note_pending(server, name)
+            elif code and code != shown['code']:
                 first = not shown['code']
                 shown['code'] = code
                 log('waiting for an administrator\'s approval; code ' + code)
                 if first:
                     kiosk(True)
-            if st.get('BackendState') == 'Running':
-                break
             time.sleep(3)
-        try:
-            proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            log('the join did not finish in time; it is stopped and tried again later')
-            proc.kill()
-            proc.wait()
+        if proc is not None:
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                log('the join did not finish in time; it is stopped and tried again later')
+                proc.kill()
+                proc.wait()
     finally:
         stop.set()
-        server.shutdown()
+        page.shutdown()
         if shown['code']:
             kiosk(False)
+        try:
+            os.unlink(PENDING_JOIN)
+        except OSError:
+            pass
     return status().get('BackendState') == 'Running'
 
 
@@ -821,7 +1017,10 @@ def announcer(get_code, name, every=tcwaiting.ANNOUNCE_SECONDS):
             code = get_code().replace(' ', '')
             if code and (code != sent[0] or time.monotonic() - sent[1] >= every):
                 try:
-                    ok = tcwaiting.announce(desk_url(), code, tcwaiting.machine_key_fingerprint(state_file()), name)
+                    # P235 one code: before its first approval the PC knows its company's Desk only from the
+                    # signed settings it read but does not use yet (thinclient-enrol begin), for this message only.
+                    desk = desk_url() or first_approval().get('desk', '')
+                    ok = tcwaiting.announce(desk, code, tcwaiting.machine_key_fingerprint(state_file()), name)
                 except Exception:  # noqa: BLE001 - the next minute tries again; the wait goes on
                     ok = False
                 if ok and code != sent[0]:
@@ -921,13 +1120,20 @@ def cmd_up():
     if status == 'locked':
         log('not joined: the stick vault could not be made or opened (see the SOP)')
         return 0
-    base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f"--hostname={hostname(c.get('hostname_prefix') or 'thinclient')}",
-            '--accept-dns=false', '--accept-routes=false', '--timeout=90s']
+    desk = tcdesks.desk_number()
+    # A desk of a multi-desk PC is named after its PC, <PC's node name>-d<N> (owner, 19 December 2026, "go A"); its own
+    # name when its PC does not say within tcdesks.PCNAME_WAIT seconds.
+    name = (tcdesks.pc_name_for_desk(desk) if desk else '') or hostname(c.get('hostname_prefix') or 'thinclient')
+    if desk:
+        log(f'desk {desk}: node name {name}')
+    common = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', '--accept-dns=false',
+              '--accept-routes=false', '--timeout=90s']
+    base = common[:4] + [f'--hostname={name}'] + common[4:]
     state = wait_backend()
     if state == 'NeedsLogin':
         key = key_file()
         if not key:
-            if not wait_for_approval(base):
+            if not wait_for_approval(base, server):
                 log('not joined: the approval did not come')
                 return 1
             log('joined after an administrator\'s approval')
@@ -955,8 +1161,23 @@ def cmd_up():
     os.chmod(path + '.new', 0o644)
     os.replace(path + '.new', path)
     log('private-network address written for the VNC service')
+    if not desk:
+        keep_node_name(name)
     signin_route(c, joined=True)
     return 0
+
+
+def keep_node_name(name):
+    """The PC's node name for its desks (tchost.PC_NAME_FILE): a desk is named <PC's node name>-d<N>."""
+    path = tchost.PC_NAME_FILE
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        with open(path + '.new', 'w', encoding='utf-8') as handle:
+            handle.write(name + '\n')
+        os.chmod(path + '.new', 0o644)
+        os.replace(path + '.new', path)
+    except OSError:
+        pass
 
 
 HOSTS = os.environ.get('THINCLIENT_HOSTS', '/etc/hosts')

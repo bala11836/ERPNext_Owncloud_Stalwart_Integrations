@@ -22,6 +22,9 @@ focus_follows_mouse no
 mouse_warping none
 floating_modifier none
 tiling_drag disable
+# P257: the Web app's tab strip is a floating window only its row high (40 CSS pixels); sway's default smallest floating
+# window (75 x 50) would make it taller than the row.
+floating_minimum_size 75 x 20
 
 # The first workspace on every screen is the Desk's.
 workspace desk output *
@@ -30,6 +33,8 @@ workspace desk output *
 # srvrkeys:none: Ctrl+Alt+F1 to F12 are plain function keys, never a switch to another console (sway switches
 # consoles on the XF86Switch_VT keys only; sway/input/keyboard.c).
 input type:keyboard xkb_options srvrkeys:none
+# Num Lock is on when the session starts (owner's order for this build, 20 December 2026; sway 1.10.1 in Debian 13, sway-input(5): "xkb_numlock enabled|disabled ... Initially enables or disables NumLock on startup").
+input type:keyboard xkb_numlock enabled
 
 # Touchpads (P247; owner, 14 December 2026): as on Windows, a tap clicks, two fingers scroll the "natural" way and the
 # touchpad is ignored while typing. tctouchpad sends "input type:touchpad ..." from the signed settings (touchpad.tap,
@@ -84,6 +89,29 @@ bar {
     separator #ce93d8
   }
 }
+
+# P281 (owner's agreed texts, 17 December 2026): on a host, "This PC" on the PC's own first-start and approval pages
+# (thinclient-desk show-label shows it only there). It floats over the page ("overlay"), takes no room and no input.
+# Inside a desk VM there is no label since 20 December 2026: its "D1", "D2", ... (19 December) moved into the Desk
+# page's user menu (owner: "pl move that to within user menu. Also add TS ver. in user menu").
+bar {
+  id desk
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  font pango:DejaVu Sans Bold 11
+  status_command /usr/local/sbin/thinclient-desk label
+  colors {
+    background #00000000
+    statusline #ffffff
+    separator #00000000
+  }
+}
+exec /usr/local/sbin/thinclient-desk show-label
 
 # The kiosk browser, as before. When it ends, sway ends, and thinclient-kiosk.service starts both again.
 exec sh -c '/usr/local/bin/thinclient-browser; swaymsg exit'

@@ -116,8 +116,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   start's log lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
   a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
   the administrator reads it on the server (the SOP). Nothing is sent without the gate or with
-  `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
-  up to 10 minutes in the same run (P205), then the timer takes over.
+  `support.report_minutes` 0. A node that has not joined yet, settings that have not named the gate yet (P287: a
+  Universal Client before its enrolment), or a send that fails, is tried again every 30 seconds for up to 10 minutes in
+  the same run (P205), then the timer takes over. Besides the timer, `thinclient-tailnet.service` starts a report after
+  every join (P287, 17 December 2026: a newly enrolled PC's first run came before its settings, gave up at once, and
+  the next was an hour later, so it sent nothing for that hour).
 
 **Delta updates (P240, owner, 13 December 2026).** An update fetches only the parts of the new system it does not
 already have. `stick_manifest.py` writes the system image's piece index (`<version>/filesystem.squashfs.chunks`,
@@ -133,6 +136,13 @@ way falls back to the full download from the checked start already written. The 
 2026 update fetches 134 MB of the 646 MB image (`python3 tcchunks.py measure OLD NEW`); with the start-up image and
 the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the index.
 
+The support report's `system:` line (`thinclient-stick status`) starts with where this start really came from, by the
+same check the start menu's "Started from:" line uses (owner, 19 December 2026; before, it said "running stick slot B"
+on a PC whose thin client is installed on its own disk): `running: USB stick, slot A`, or `running: installed on this
+PC's disk (SATA), slot B` (the disk's connection as `lsblk` reports it: SATA, NVMe, ...; the same on a PC with the
+thin client next to Windows or Linux). The boot state that follows keeps each slot's version
+(`version_a`, `version_b`). Report text only, never shown on a screen.
+
 ## Contents
 ## Contents
 
@@ -141,7 +151,13 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
 | `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. Since P235 also the company's enrolment bundle (`enrol.json`, `enrol.json.sig`), the enrolment code, `enrolment.txt` and, with zxing-cpp's `ZXingWriter`, `enrol-qr.svg`; `--show-enrolment` prints the code without signing. |
 | `rootfs/usr/local/lib/thinclient/tcnet.py` | P248: whether the PC has a network, its Wi-Fi interfaces, and a Wi-Fi adapter without a working driver (a PCI card, or a USB adapter by its USB ID: one still in its "driver CD" mode, or one a Wi-Fi driver of this kernel is made for but did not take); used by the Wi-Fi page, the enrolment page and the support report. Reads `/sys` and the kernel's module lists only. |
-| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the enrolment page on 127.0.0.1:8769 (server address and code, typed or read from a QR code by a USB camera). See "The Universal Client". |
+| `rootfs/usr/local/sbin/thinclient-enrol`, `rootfs/usr/local/lib/thinclient/tcenrol.py` | The Universal Client's enrolment (P235): at every start the company's enrolment from the vault (or, once, from the company-built system an update replaced), else the first-start page on 127.0.0.1:8769 (since the one code, 15 December 2026: the company server's address only; the approval keeps the company, `complete`). See "The Universal Client". |
+| `rootfs/usr/local/lib/thinclient/tcfwentry.py` | The PC's firmware boot entry named "Thin Client" (15 December 2026): our entries (by loader) made again under that name in the same BootOrder place, the old one deleted; Windows-managed entries left. Called once by `thinclient-stick good`. |
+| `rootfs/usr/local/sbin/thinclient-remove-system` | "Remove Windows from this PC" (P266, 15 December 2026; `tc_mode=remove tc_os=<ID>`, handed over by `thinclient-install`): the agreed screens with ERASE typed twice; removes only that system's partitions, boot folder and firmware entries (`tcothers.plan`); notes go to `make-stick.log` on TC_DATA. |
+| `rootfs/usr/local/lib/thinclient/tcown.py`, `rootfs/usr/lib/live/boot/0032-thinclient-own-device` | P274 (16 December 2026): each start uses only the partitions of the device it started from. The start-up image takes the slot of the disk whose EFI partition the loader names (systemd-boot's `LoaderDevicePartUUID`, GRUB's `tc_esp=`); the running system finds `TC_EFI`, `TC_DATA`, `TC_VAULT`, the other slot and `TC_INSTALL` on the disk of the slot it runs from, never a namesake on another stick or an erase-installed disk; a stick written from the image gets GPT partition IDs of its own at its first good start (`tc_ids=own`). Guide §12. |
+| `rootfs/usr/local/lib/thinclient/tcothers.py` | The other systems on a PC next to the thin client (P266): found read-only, named (Windows, Linux, versions), and what removing one deletes. Used by `thinclient-stick` (the start menu, P265) and `thinclient-remove-system`. |
+| `rootfs/etc/modules-load.d/thinclient-disks.conf` | P270: loads `vmd` so disks behind Intel VMD are seen (also in the start-up image, `STICK_MODULES`). |
+| `rootfs/usr/local/sbin/thinclient-reset` | "Reset this thin client" (P235 follow-up, 15 December 2026; `tc_mode=reset`, handed over by `thinclient-install`): asks for RESET typed and leaves a mark on TC_DATA; at the next start `thinclient-enrol start` removes the company and shows the first-start page. |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
@@ -149,14 +165,19 @@ the bundles about 180 MB instead of 704 MB. Images from before P240 ignore the i
 | `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
 | `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
+| `test_addon.py` | P303 (build once): the test add-on, a small second start-up image that only test sticks load (the test key's public part, the test shell on the second serial port, the software renderer; written into the running system's memory only); `apply`, `remove` and `status` lay it on a stick's EFI partition and its boot lines. Never used by a release script. |
+| `release_scan.py` | P303: the tested set (`sums`), the comparison of the six release files with it (`compare`), and the cleanliness scan before signing (`scan`: no test shell, no add-on part, `kiosk-test.env` empty, every update keyring exactly the production keys). |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
 | `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`; from P240, the system image's piece index (`chunks`), which it writes first (`--no-chunks` to leave it out). |
 | `rootfs/usr/local/lib/thinclient/tcchunks.py` | P240: the system image cut into pieces for delta updates (the index's format, the cut, the running image's pieces); `measure OLD NEW` says what an update between two images fetches. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. Hands `tc_mode=makestick` to `thinclient-make-stick` and `tc_mode=erase` to `thinclient-erase-install`. |
 | `rootfs/usr/local/sbin/thinclient-erase-install` | "Erase this PC and install the thin client only" (P233): from a stick, lists the PC's internal disks (never the stick, never a removable or USB disk) with what is on them, looked at read-only; quick or full erase; ERASE typed; writes a fresh, unapproved thin client with `thinclient-make-stick`'s writer (the stick's layout, so it starts the UEFI and the BIOS way and updates as a stick); a firmware boot entry first on UEFI PCs; the stick taken out before the restart; each run noted in the stick's `make-stick.log`. |
-| `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; refuses the disk it started from, fixed, small, read-only and mounted disks; ERASE typed; read back; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
+| `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): from the stick's menu only; the disk controller and mode, the disks as the stick's install sees them, BitLocker, the start mode, Secure Boot, TPM, virtualization and the desks P281 would give, Wi-Fi, a wired link, Bluetooth, the graphics outputs; only the agreed texts (below); the full result to `check-pc.txt` on TC_DATA (sent by the support report); on "All fine", "Install next to Windows" goes on to the install screens in the same start. |
+| `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; shows only the agreed texts (P264, below) and only the sticks it can write; never the stick the PC started from (known again by its serial if re-plugged), the PC's own disks or the floppy; YES typed; read back; any failure ends on "Failed"; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
+| `rootfs/usr/local/sbin/thinclient-buildvm`, `rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer}` | P279: the build VM, on demand and for the admin only: the check at start, the build port on the private-network interface only, one proxy per connection (source logged), QEMU with the capped share at the lowest priority, the idle stop (see "The build VM"). |
+| `rootfs/usr/local/lib/thinclient/tcupdate.py`, `rootfs/usr/share/thinclient/consent-extension/update-notice.js` | P258: "An update is ready. Restart to finish it." once an update is in the spare slot, with Restart now (after the Desk's own sign-out) and Later (see "The restart notice after an update"). |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -192,7 +213,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 |---|---|---|
 | `universal` | `false` | P235 (owner, 13 December 2026): `true` builds the **Universal Client**, one image for every company. The image then carries no company: the profile may not set `desk_url`, `allowed_hosts`, `printers`, `default_printer`, `update_url`, `settings.*`, `tailnet.login_server`, `tailnet.signin_*` or `start_screen.logo_file`; the browser starts locked down with the settings' own defaults; `brand_name` becomes `Universal Client` unless set; each device enrols at its first start (see "The Universal Client"). Our own update keys (`update_keyring_b64`, `update_spare_keyring_b64`) stay. `false`: an image for one company, as before; it never enrols. |
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
-| `brand_name` | `Unformat` | The name on the boot menu and the PC's boot list (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Built in: a change needs a new image, and a Windows or Linux PC's boot entry is renamed when its installer is run again. |
+| `brand_name` | `Unformat` | The deployment's name (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Since 15 December 2026 it no longer names the boot menu or the PC's boot entry: those are always **"Thin Client"** (`thinclient.BOOT_NAME`, `tcsdboot.BOOT_NAME`; owner: "its not <company> until its enrolled"). An update renames an existing firmware entry that starts our loader once, after its first good start (`tcfwentry`, `thinclient-stick good`); an entry Windows manages is renamed when `install.cmd` runs again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
 | `language` | `en-US` | Browser language, such as `en-US`. |
 | `timezone` | `UTC` | `UTC` or `Area/City`. |
@@ -220,7 +241,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
 | `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
-| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
+| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus six hex digits, so each PC keeps its own name: the end of the wired card's address; without one (most laptops; P287) the end of the built-in Wi-Fi card's permanent address; without either, the end of a hash of the PC's first strong ID (product UUID, board serial, internal disk serial, or a stick PC's USB serial; never the ID itself); else a random end kept on `TC_DATA` (`node-name-suffix`). Never the bare prefix. Where the name came from is in the log and the support report (`name from:`). |
 | `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
 | `tailnet.signin_address` | `""` = off | P193 (owner, 9 December 2026): the sign-in gate's private-network IPv4 address (100.64/10). Once the node has joined, `tailnet.signin_hosts` are sent there through a marked block in the hosts file, so the sign-in service sees the request come through the gate, which only thin clients reach; members of the "thin client only" group are refused anywhere else. Not joined: the block is removed and sign-in uses the public address. Set together with `tailnet.signin_hosts` (in the file; older images refuse it, so the signing tool leaves both out while empty). |
 | `tailnet.signin_hosts` | `[]` | Up to 10 host names (no addresses), normally the single sign-on host only. |
@@ -236,9 +257,10 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
 | `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
-| `boot_menu.seconds` | `0` | 0 to 30 (P218, in the signed file; P249, 14 December 2026: 0 allowed and the default, replacing 5 and 1 to 30): how long an office desktop's boot menu waits before it starts the default line. 0: the menu stays hidden and holding Space (Shift or Esc too where GRUB is the menu) while the PC starts shows it. The thin client writes it into its TC_DATA's `grubenv` (`menu_wait`; `menu_seconds`, at least 1, for a GRUB menu from before P249) and into systemd-boot's `loader.conf` at the next start or as soon as the settings change; the menu reads it at the following start. Without it, the build's `--menu-seconds` (0). Each key is left out of the signed file at its default, so older images still take the file: images before P249 allow 1 to 30 and would refuse a file with 0, so they never get it and keep their own 5; images built before P218 refuse a file that carries the group, so set a non-default value only once every thin client runs a P218 image. |
+| `boot_menu.seconds` | `5` | 0 to 30 (P313, 20 December 2026: the wait of the whole start list on every PC's own disk started through systemd-boot, with or without another system ("Thin client", Windows or Linux, "Reset this thin client", "Make a new stick"); 0 hides it until Space. Earlier: P218, in the signed file; P249, 14 December 2026: 0 allowed and the default, replacing 5 and 1 to 30; 20 December 2026: default 5 again, and the wait applies only where another system is found, where the screen lists "Thin client" and "Windows" or "Linux"; a PC with the thin client only shows no screen; an admin's 0 is now written into the signed file, which images from 20261214 on take): how long an office desktop's boot menu waits before it starts the default line. 0: the menu stays hidden and holding Space (Shift or Esc too where GRUB is the menu) while the PC starts shows it. The thin client writes it into its TC_DATA's `grubenv` (`menu_wait`; `menu_seconds`, at least 1, for a GRUB menu from before P249) and into systemd-boot's `loader.conf` at the next start or as soon as the settings change; the menu reads it at the following start. Without it, the build's `--menu-seconds` (0). Each key is left out of the signed file at its default, so older images still take the file: images before P249 allow 1 to 30 and would refuse a file with 0, so they never get it and keep their own 5; images built before P218 refuse a file that carries the group, so set a non-default value only once every thin client runs a P218 image. |
 | `boot_menu.default` | `thinclient` | `thinclient` or `other` (P218, in the signed file): which line of an office desktop's menu starts when nobody chooses. `other` is the first other system the menu found (Windows when the PC has it). While an update's trial is pending the thin client stays the default, so the new version is tried. A stick has no visible menu and ignores both. |
-| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk and the tiles show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
+| `boot_menu.stick_seconds` | `3` | 0 to 10 (P313, owner 20 December 2026, in the signed file, left out at its default): how long a stick shows "Starting the thin client… Press Space for the start menu" while it starts; Space opens the start menu. 0: no such screen. It reaches the start on the stick's line (`tc_keywait=`; GRUB: the stick's `grubenv` `stick_wait`) from the next good start on. An image from before P313 refuses a file that carries it. |
+| `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk, the tiles and the tab strip show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
 | `web.idle_minutes` | `15` | 5 to 240: no key or mouse input in the Web window for this long ends the Web session: the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
 | `web.save_seconds` | `60` | 10 to 300: how long the Desk has to save unsaved downloads after the idle time, before they are deleted with the session (in the file). |
 | `web.handover_mb` | `256` | 32 to 1024: the size of the handover folder in memory (files from Drive and the downloads together). One file from Drive is at most 100 MB (fixed, the contract with the Desk) (in the file). |
@@ -254,6 +276,33 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `touchpad.scroll` | `natural` | `natural`: two fingers move the page the way they move, as on Windows; `traditional`: the other way (libinput's own default, which felt reversed on a laptop). Touchpads only. In the signed file, applied at once like `touchpad.tap`. |
 | `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
+| `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
+| `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
+| `host.enabled` | `true` | P281 (in the signed file): on a PC installed on its own disk with virtualization, at least `host.min_memory_gb` and graphics that drive two or more monitors, each desk is its own thin client in a VM (see "Several desks on one PC"). `false`: one desk directly on the PC, as before P281. The PC is a thin client of its own on a host too (its own enrolment, approval and settings): the value comes from its own settings and applies at the next start. |
+| `host.min_memory_gb` | `8` | 8 to 64: the PC's memory as sold (MemTotal at least 90 % of it). Below it, one desk as before. |
+| `host.min_cpu_cores` | `4` | 2 to 64 (owner, 19 December 2026): desks, and the build VM, run only on a PC with at least this many processor cores (cores, not threads). Below it, the thin client runs directly on the PC. Applies at the next start. |
+| `host.min_monitors` | `2` | 2 to 4 (owner, 19 December 2026): desks, and the build VM, run only with at least this many monitors connected at the start. Below it, the thin client runs directly on the PC; a host that no longer qualifies keeps its enrolment and its desks' disks. Applies at the next start. |
+| `host.desks_max` | `2` | 1 to 4 (owner, 16 December 2026: default 2, up to 4): desks on one PC, capped by the monitors its graphics can drive at once. Applies at the next start. |
+| `host.desk_memory_mb` | `0` | 0, or 1024 to 16384: each desk VM's memory. 0: the PC's memory less 1 GB shared out between the desks, 1536 to 4096 MB each. A desk gives memory it does not use back to the PC. |
+| `host.seats` | `[]` | 0 to 32 pins: `{"desk": 1-4, "usb": "1-2.3"}` (a USB port path, as the support report's "Desks" section lists it; every device on that port or behind a hub there) or `{"desk": 1-4, "output": "HDMI-A-2"}` (a monitor port). Empty: monitors in port order; keyboards bound by a key press on the screen that asks ("Desk N: press any key on the keyboard for this screen."; desk 1 binds by itself when only one keyboard group is plugged in), the mouse and the rest following their keyboard's hub or receiver. A pin wins over a key press. Applies within seconds for devices, at the next start for monitors. |
+| `host.bluetooth_hold_seconds` | `120` | 30 to 600 (owner, 18 December 2026: "after 2 minutes"): on a host, the longest one desk holds the PC's Bluetooth for a phone sign-in before the host takes it back; sooner when the sign-in finishes. Another desk asking meanwhile shows "Phone sign-in is in use on another desk. It will be free in a moment." Applies within seconds. |
+| `usb.block_storage` | `true` | true or false (P309, in the signed file; owner only): USB ports work only for keyboards, mice, printers, sound, network and Bluetooth adapters and signature tokens; sticks, disks, phones as storage and cameras are blocked, in the session and on every desk (the system's own stick and "Make a new stick" before sign-in excepted). `false`: every USB device works, as before P309. Applies at once. See the guide, section 19. |
+| `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 USB interface classes, two lower-case hex digits (P309): audio, communications, HID, printer, hub, CDC data, smart card, wireless controller. Must keep 03 and 09; never 00, 06, 08 or ff (vendor-specific is allowed only with a network or Bluetooth driver, or by `usb.allow_ids`). Applies at once. |
+| `usb.allow_ids` | `[]` | 0 to 32 USB IDs `vvvv:pppp` (P309): devices whose vendor-specific interfaces are allowed (a signature token with no class of its own); their storage part stays blocked. Applies at once. |
+| `host.desk_keys` | removed | Removed (owner, 19 December 2026: "remove it completely"), with the desks' keys service it switched on. Each desk of a multi-desk PC enrols by itself, with its own one-time approval code on its own monitor (it takes the company from its PC, so no first-start page), and is named after its PC, `<PC's node name>-d<N>`. A signed file or a PC's kept host settings that still carry the name pass; the value is left out (`tcsettings.RETIRED`). |
+| `builds.enabled` | `true` | P279 (in the signed file; owner, 16 December 2026: "set switchon as default"): the build VM may be offered on this thin client. `false` = never, on any thin client. Even when true, nothing listens and nothing runs unless every condition holds (installed on its own disk, `/dev/kvm`, `TC_BUILD`, an admin key in `admin.ssh_keys`, the VM's system), and the VM itself runs only while the admin uses it. |
+| `builds.machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is on for, by private-network name (`thinclient-1a2b3c`) or the last six hex digits of the wired card's address (`1a2b3c`); `[]` = every thin client that qualifies. |
+| `builds.skip_machines` | `[]` | 0 to 500 thin clients (P279): the thin clients it is off for (the same names), whatever `builds.machines` says. |
+| `builds.memory_percent` | `50` | 25 to 75 (P279): the VM's memory ceiling (`MemoryMax` of its service, no swap), as a share of the PC's memory; the VM gets this less 256 MB for QEMU itself, and is not started under 1024 MB. |
+| `builds.cpu_percent` | `50` | 10 to 90 (P279): the VM's processor ceiling (`CPUQuota`) as a share of all the PC's processor threads, and its processors (at least one); always at the lowest priority (`CPUWeight=idle`, nice 19, idle I/O). |
+| `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
+| `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
+| (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
+| `localsend.receive` | `true` | true or false (P308, in the signed file; owner, 20 December 2026): others' LocalSend apps may send to this thin client while a person is signed in; the Desk asks Accept or Decline and saves accepted files in the person's Drive, Personal, Downloads (see "LocalSend"). |
+| `localsend.send` | `true` | true or false (P308): the person may send any file they can open in Drive to a LocalSend device (owner: not only from Downloads). |
+| `localsend.max_mb` | `10` | 1 to 100 (P308): the largest file, and all files of one transfer together, in either direction; larger ones are refused before the person is asked. |
+| `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once, or `["any"]` alone (P308): the file types taken and sent, by extension and MIME type (`tclocalsend.TYPES`; the table in the guide). |
+| `localsend.peers` | `all` | `all` or `organization` (P308; owner: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization"): `organization` = the private network only (the thin client's private-network list), whatever a LAN device calls itself. All `localsend.*` are read by `thinclient-localsend` every few seconds (nothing restarts) and stay out of the signed file at their defaults, so images built before P308 still take the file. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 | `boot.software_render` | `false` | P219: `true` makes sway draw with the processor (`WLR_RENDERER=pixman` in `/etc/thinclient/kiosk-test.env`), for the virtual PC, which has no GPU. **Test images only:** the check refuses it unless `boot.serial_log` is `true` too. Real thin clients choose their renderer themselves (a PC without a working graphics driver falls back to the processor by itself). In the image, not in the signed file. |
 
@@ -324,6 +373,13 @@ does not open on a trial start, `thinclient-stick giveup` hands back to the good
 the boot programs, the systemd-boot entries or a slot's kernel or initrd on the EFI partition calls `seal_refresh()`
 before the restart. The support report's `vault lock:` line names what changed when the vault did not open
 (`/run/thinclient/seal-failed`). GRUB starts keep the PCR 7 seal; PCs without a TPM 2.0 keep the fingerprint.
+
+**Two devices with the same partition names (P274, 16 December 2026).** Sticks and the disks "Erase this PC and install
+the thin client only" writes carry the same names (`TC_EFI`, `TC_A`, ...). Each start uses only the partitions of the
+device it started from: the loader says which EFI partition it started from, the start-up image takes the slot on that
+disk, and the running system finds the rest there (`tcown.py`). A stick left in a PC that starts from its own disk,
+a stick on an erase-installed PC, and two sticks in at once each run their own kernel, system, data and vault. Sticks
+written from the image give themselves partition IDs of their own once, at their first good start.
 
 ## One download: the stick, its install drive and its install mode (P218, owner, 10 December 2026)
 
@@ -398,6 +454,84 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   signed settings `boot_menu.seconds` and `boot_menu.default` (above; since P249 the menu is hidden by default and
   Space shows it). Debian's Microsoft-signed shim and grub stay the loader (Secure Boot on); Limine and rEFInd were set
   aside because they are not Microsoft-signed.
+
+### "Make a new stick": what the screen says (P264, owner, 15 December 2026: "ok, agreed. add it to next update")
+
+| Situation | Text | Choices |
+|---|---|---|
+| Start | **Make a new thin-client stick.** Plug in the USB stick you want to make (at least 8 GB). Everything on it will be erased. | Enter: look for it · Q: back |
+| No stick found | No new USB stick found. Plug one in and press Enter. | Enter: look again · Q: back |
+| Stick too small | This stick is too small (N GB). Plug in one with at least 8 GB and press Enter. | Enter: look again · Q: back |
+| One stick found | Found: **<maker model>, N GB.** Make the new stick on it? Everything on it will be erased. | YES: go ahead · Enter: stop |
+| Several found | Which stick should become the new one? **1. <maker model>, N GB** · **2. …** | number · Q: back |
+| Writing | Making the new stick… about 5 minutes. Don't remove any stick. | wait |
+| Done | **Done.** Remove the new stick and press Enter to restart the PC. | Enter: restart |
+| Failed | The new stick could not be made. Nothing on this PC was changed. Try another stick. | Enter: back to the start |
+
+How the choices work: Q on the Start screen leaves and restarts the PC (nothing changed); Q or Enter on any other
+screen goes back to Start. A number under "Several found" leads to "One stick found" for that stick, so YES is always
+typed before a stick is erased. The stick the PC started from is never listed, counted, written or asked to be
+removed (it is known again by its serial, or its table's ID and size, if it is taken out and plugged back in); the
+PC's own disks, the floppy and CD drives are never shown; a stick that is read-only, mounted or has sectors other
+than 512 bytes is not shown either (the reason goes to the support report). Sizes are shown rounded down to one
+decimal (a stick just short of 8 GB is never shown as "8 GB"). Every failure, even one never expected, ends on
+"Failed"; device paths, labels, serials, the step reached and the error go to `make-stick.log` only. Enter on Done
+restarts only once the new stick is out (with it still in, Done shows again: two sticks with the same partition names
+at a start can mix their systems and boot files), and a stick whose write failed is wiped again if it is still in.
+After Done (or Q) the PC restarts: with the stick it started from still in, through systemd; with it gone, through the kernel
+(`kernel_restart` writes bytes with `os.write`, so it needs nothing more from the missing stick: the HP of
+15 December 2026 stopped there with "LookupError: unknown encoding: ascii").
+
+A stick plugged in before this screen asked for one (P293; owner, 17 December 2026, the old PC: "Enter: look again"
+only repeated) is offered like any other once the start knows which stick it came from (P274's
+`/run/thinclient-own-device` says `result=own` for the stick this runs from). Only a start without that note (a menu
+from before P274) still leaves out a thin-client stick that was in at the start. The texts above are unchanged.
+
+### "Check PC compatibility to install Thin Client alongside your OS": what the screen says (P293, owner, 17 December 2026)
+
+A line of the stick's start menu only (`tc_mode=check`; never on a PC's own disk or an office desktop), above "Install
+on this PC (keep Windows)". `thinclient-check-pc` checks the PC and shows one result:
+
+| Situation | Text | Choices |
+|---|---|---|
+| Shift menu on the stick | Check PC compatibility to install Thin Client alongside your OS (owner, 18 December 2026; replaces "Check this PC") | |
+| Checking | Checking this PC… about one minute. | none |
+| All fine | **This PC is ready.** The thin client can be installed next to Windows. (The line "It can run N desks." was removed, owner, 18 December 2026: "not necessary. how many desks to run is dependent on the resources. its not a decision nor a commitment"; the count stays in the full result.) | I: Install next to Windows (the install screens of "Install on this PC (keep Windows)", in the same start) · Enter: restart |
+| Stick only | This PC can run the thin client from the stick, but it can't be installed next to Windows yet: <reason>. | Enter: restart |
+| No disk (owner, 18 December 2026; replaces Stick only with "no disk was found inside it") | No disk was found inside it. This PC can run the thin client from the stick however, installing on a hard disk will give you advantage of running multiple desks. Contact your Administrator. | Enter: restart |
+| Can't run | This PC can't run the thin client: <reason>. | Enter: restart |
+| Virtualization off (owner, 18 December 2026), on every result above the last line | Virtualization is switched off in this PC's BIOS. Switch it on to run more than one desk. | |
+| Last line of every result | The full result goes to your administrator once this PC is approved. | |
+
+Reasons: "the disk uses Intel RST: switch the storage mode to AHCI in the BIOS"; "only N GB free next to Windows; it
+needs at least M GB"; "BitLocker is on: turn it off first, or have the recovery key ready"; "no Wi-Fi driver for this
+PC's Wi-Fi: use a network cable or a USB Wi-Fi adapter"; "no network found". Several reasons are joined with "; ".
+Agreed by the owner on 18 December 2026 (situations the first table had none for): "it starts the old way (BIOS):
+switch it to UEFI in the BIOS"; "Windows' disk is not set up the UEFI way" (an MBR disk, or no EFI partition); and the
+virtualization line above, which replaces the informational reason
+"virtualization is switched off in the BIOS: it runs one desk only" (owner, 18 December 2026: "somewhere in the
+dialogues, the user should be guided to switch on virtualization in bios if its set to off"). The line is shown only
+when the processor has virtualization and the firmware switched it off; nothing extra when it has none.
+
+How it decides (one rule with the install it leads to: `thinclient-install`'s `classify`):
+- **Can't run:** no Wi-Fi interface and no cable in a wired card (a wired card that is off is switched on for up to
+  6 seconds to see its carrier, then off again). With a Wi-Fi card or USB adapter that has no working driver, the Wi-Fi
+  reason; else "no network found".
+- **Stick only:** the PC started the BIOS way; Intel RST (an Intel controller in RAID mode with NVMe disks remapped
+  behind it, VMD without its driver, or RAID mode with no disk that can take the thin client); BitLocker on a disk; no
+  disk that "Install on this PC (keep Windows)" can use: less than 2056 MB (shown as 2.2 GB) unallocated next to
+  Windows' EFI partition, an MBR disk or one without an EFI partition. A blank second disk, or a disk that has the
+  thin client already (upgrade or remove), counts as usable.
+- **No disk:** none of the PC's own disks seen (and no Intel RST to explain it): the No disk screen; any other reason
+  (a BIOS start) goes to the full result only.
+- **All fine:** otherwise. Desks, for the full result only (P281's rules): virtualization on (`/dev/kvm`), at least 8 GB as sold (90 % of it as
+  MemTotal), at least 4 processor cores, capped by the monitors the graphics drive at once, `host.desks_max`'s default (2) and 4; else 1.
+- Secure Boot, TPM, Bluetooth and the graphics outputs are in the full result only.
+- Every fact, the result and what was shown, then tc-diag's `hardware`, `storage`, `disks`, `boot` and `windows`
+  sections, go to `check-pc.txt` on the stick's `TC_DATA` (the last check, up to 256 KB) and one line per check to
+  `check-pc.log`; the support report carries both (the first 48 KB of the result) at the stick's next normal start, so
+  the administrator sees it once the PC is approved. A check that breaks gives its cautious value (no network, no disk)
+  and is named in the result.
 
 ## The private network and the support screen (P194, owner, 7 December 2026)
 
@@ -543,16 +677,33 @@ SMB share or the office network.
   everything: the browser's whole control group, any process of `tcweb`, both memory folders.
 - **The Web browser** (`thinclient-web.service`, user `tcweb`, started by the root service only) sees its own policy
   folder (`/etc/thinclient-web/policy` in place of the kiosk's): the sites' hosts only, `chrome://` and `file://`
-  blocked except our tiles page, no developer tools, no printing, PDFs downloaded, downloads into `~/Files`, nothing
+  blocked except our tiles page and our extension's tab strip (P257), no developer tools, no printing, PDFs downloaded, downloads into `~/Files`, nothing
   kept. Its sandbox hides the home folders, other users' runtime folders, the printers, the settings, the support
   socket and the stick's data, and gives it a hosts file without the office's names. Its firewall rule (nftables,
   `table inet thinclient_web`, for the user `tcweb` only) allows name lookups through the local resolver and the
   outside world on `web.ports`, and refuses this machine, the office networks and the private network; the unit's
   `IPAddressDeny` is a second layer.
-- **Our Web extension** (`/usr/share/thinclient/web-extension`, the only one its policy allows) keeps one window: a
-  site may open one second window (a payment or sign-in page) only to an allowed address; Ctrl+N, Ctrl+T, a third
-  window or one to another site is closed; a site the Desk asks for while the Web browser runs loads in the first
-  window; a blocked page goes back (or to the tiles page).
+- **Tabs** (P257; owner, 15 December 2026, replacing "one window, the Desk's menu switches sites"): the Web browser's
+  first window is our **tab strip** (`tabs.html` in the extension; started with
+  `--app=chrome-extension://<extension id>/tabs.html`): a row like the Desk bar with the tiles' grid icon (no word since
+  15 December 2026; its name "Sites" stays as the tooltip and for screen readers) and one tab per open
+  site (its icon or first letter, its name, and an × that closes it; a middle click closes it too), and below the row
+  the sites' tiles. Each open site is an app window of its own (`chromium --app=<site address>`, opened by
+  `thinclient-web-ctl`), so switching tabs never reloads a page: the site in front is shown under the row, the others
+  wait in sway's scratchpad with their pages, as the whole Web app does while another Desk app is in front. A tile, or
+  the Desk's menu, on a site that is open brings its tab to the front; on one that is not, adds its tab. The strip
+  tells `tcwindow` what to show through its window title, `tcweb-tabs ACTIVE HEIGHT OPEN` (the site in front or `-`,
+  the row's height in screen pixels, and `SITE:SEQ`, the last request to open a site); `tcwindow` believes that title
+  only from the strip's own window, known by its app id (made by Chromium from the extension's address, which a site
+  cannot have). Nothing changes on the Desk: its menu still lists the sites, and `POST /web/show` `{"site"}` brings a
+  site's tab to the front.
+- **Our Web extension** (`/usr/share/thinclient/web-extension`, the only one its policy allows) keeps the windows: the
+  strip, one app window per open site, and one second window a site may open (a payment or sign-in page) only to an
+  allowed address, which belongs to that site's tab; Ctrl+N, Ctrl+T, a third window or one to another site is closed;
+  a plain tab from outside with a site's address is closed and becomes a request to open that site's tab; a blocked
+  page goes back (or to the site's own address). Closing the strip (Ctrl+W in it) closes every window, so the Web
+  browser ends as when its last window closes. Which window is which site, the site in front and the last request are
+  kept in the extension's session storage (in memory), which the strip draws itself from.
 - **The window side** is behind one small interface, `tcwindow.py` (`show_desk`, `show_web(top)`, `web_running`,
   `web_shown`, `web_focused`, `users`, `sandbox_socket`, `watch`); the image names its compositor in
   `/etc/thinclient/build.json`. With **sway** (owner, 11 December 2026; labwc was the alternative; P231, owner,
@@ -567,7 +718,41 @@ SMB share or the office network.
   socket, so a program cannot pretend): the Web user's float under the Desk bar and are never full screen (the
   policy's `FullscreenAllowed: false` too), the kiosk's stay on the Desk, anything else is closed. A support request brings
   the Desk to the front first (`thinclient-vnc-gate`), so the consent prompt is seen. With cage (older images) the Web
-  app is unavailable.
+  app is unavailable. With the tab strip (P257) the same interface also follows the strip (`activate`, `expect`,
+  `is_open`, `reset_tabs`, `on_open`): the strip floats at the Desk bar's height, its row high while a site is in front
+  (all of the area on **Sites**), the site in front at the bar's height plus the row, every other site's windows in the
+  scratchpad; a new Web window belongs to the site `thinclient-web-ctl` just opened, or to the site whose window has
+  the same app id (a site's second window), or else to the site in front; a click on the strip while a site is in
+  front leaves the keyboard with the site. Without a strip window every Web window is placed as before P257. sway's
+  `floating_minimum_size 75 x 20` lets the strip be its row high.
+- **Nothing beside the Desk; links to the Desk go to the Desk; tab keys; the window log** (P276; owner, 16 December
+  2026, after photos of the Desk bar on the left half of the screen and an ordinary browser window with the Desk's
+  Drive on the right). The cause: Chromium opens a page's link to a new window from the Desk's app window as an
+  ordinary browser window; the watch made it full screen, sway ended that full screen when the Web window got the
+  keyboard, and the window fell back to sway's default: tiled beside the Desk. Now:
+  - a kiosk window other than the Desk floats under the Desk bar (the screen's width) before it is made full screen,
+    and goes back there when its full screen ends; after every window event (`new`, `fullscreen_mode`, `floating`,
+    `move`) and when the watch connects, any window tiled beside the Desk is placed again
+    (`tcwindow.Sway.keep_desk_alone`: a Web window as the Web app is, a kiosk window under the bar, anything else
+    closed), so the Desk is the only tiled window and the Desk bar keeps its full width;
+  - the kiosk's extension loads an address of the Desk that opened in an ordinary new window (the Desk page itself, or
+    a page of the business system under `/desk/` or `/insights`) in the Desk's own window, through the Desk's deep
+    links with `?thinclient=1` (so the Desk loads again and opens that place), and closes the window; pop-ups (print
+    view, sign-in) and other addresses keep their windows;
+  - the Web browser's policy refuses the Desk's host (`URLBlocklist`, more specific than a site's domain); the Web
+    extension hands such an address over through a fifth word of the strip's title, `SEQ:PATH` (base64url, at most 2000
+    characters, once per SEQ); `thinclient-web-ctl` accepts only a path on the Desk's origin, hides the Web window and
+    hands `origin + path` to the running kiosk browser (a second `chromium` as the kiosk user, without `--kiosk`), whose
+    extension loads it in the Desk;
+  - a site's second window that Chromium opened as an ordinary window (tabs, address bar) is moved into a window
+    without them;
+  - Alt+PageUp / Alt+PageDown are the Web extension's `commands`: the previous / next tab of the strip (the tiles, then
+    the open sites, round); sway keeps no binding;
+  - `thinclient-web-ctl` logs every new and closed window (`window: new desk browser window`, `window: new web app
+    window of site tax (www.tax.example.org)`, ...), every window placed again and every address handed to the Desk
+    (`link: ...`); the consent host logs the kiosk extension's moves as `thinclient-links`. Only who opened a window
+    and a host: never a title, a path or a page's contents. The support report has them in "The Web app's windows and
+    links (P276)".
 - **The Web browser's Wayland socket** (`tcwayland.py`): `thinclient-web-ctl` makes `wayland-web` in the session folder
   (root, group `tcweb`) and registers it with sway's `wp_security_context_manager_v1`. sway then hides from the Web
   browser screen capture, fake keyboard and pointer input, the background clipboard (data-control), the list of other
@@ -625,8 +810,35 @@ any company. Each device learns its company once, at its first start:
    every company; the settings against the company's key from the enrolment. The enrolment's private-network server
    and update address stand in only while the signed settings leave them empty.
 
+8. **One code** (P235 follow-up; owner, 15 December 2026: "ONE code"). *Replaces the enrolment code and its QR code in
+   step 3 for images from this update on.* The first-start page asks for the company server's address only (no code,
+   no QR code, no list of companies). `thinclient-enrol` fetches `enrol.json` there (https), checks that it is signed
+   by the key in it and that its private-network server is the address typed (`other-login-server` otherwise), keeps
+   it in memory only (`/run/thinclient/enrol-pending.json`), writes that server as the one to join
+   (`/etc/thinclient/tailnet.json`) and starts the node: the PC shows its **one approval code**
+   (`thinclient-tailnet`, "This PC needs your company administrator's approval", with the address typed), and tells
+   the ERP that it waits when the company's signed settings name a Desk (P234). Once the company's administrator
+   approves it and the PC has joined that server's private network, `thinclient-enrol complete`
+   (`thinclient-tailnet.service`, `ExecStartPost`) fetches the bundle again from the same server, checks that the key
+   is the one seen before the approval (`key-changed` otherwise) and keeps it as the enrolment (source `approved`;
+   its code is the keyring's fingerprint, as before): the company's key is pinned from then on and the settings
+   follow. **Trust comes from the approval**: nothing is kept and no settings are used before it. A PC enrolled
+   before (code, or migrated) keeps its company and key unchanged. No server change: the settings server serves
+   `enrol.json` as before, and `sign_settings.py` still prints the code for sticks written from images that ask for
+   it (20261214 and earlier, until they take this update).
+9. **Reset this thin client** (P235 follow-up, 15 December 2026): a line of the start menu (since P296 our own menu,
+   `thinclient-menu`: Space while the PC starts, then Enter on the one line; "Reset the installed thin client" from a
+   stick), never the default. It runs `thinclient-install` with `tc_mode=reset` in that start (before P296 a
+   systemd-boot line `tc-l0-reset` started the good slot so): `thinclient-reset` asks for RESET typed and leaves
+   `reset-requested` on TC_DATA, and the PC restarts. At that start `thinclient-enrol start` (after the vault opens,
+   before the node, the settings and the Wi-Fi) removes the enrolment and pinned key, the node state and its record,
+   the kept settings and logo, the address hint and a single-use key, notes `company-reset` (the earlier system's
+   company is never migrated again) and shows the first-start page. Kept: the slots, updates, our update keys, saved
+   Wi-Fi networks, the vault and the support log.
+
 The enrolment page's refusals (`tcenrol.REFUSALS`): `code-format`, `code-typo`, `server`, `unreachable`, `not-found`,
-`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`, `no-network` (P248). The guide lists each
+`not-settings-server` (the address redirects, for example to an ERP's sign-in page, or answers with a page), `too-large`, `bad-bundle`, `code-mismatch`, `bad-signature`, `bad-logo`, `enrolled`, `no-place`, `no-network` (P248), and since the one code `other-login-server` and `key-changed`
+(`code-format`, `code-typo` and `code-mismatch` only on images that still ask for a code). The guide lists each
 with what the person sees, and the SOP "Enrolling a company's thin clients" the steps.
 
 ## Work and Personal (P236, owner, 13 December 2026)
@@ -728,16 +940,197 @@ touchpad input; 0 turns either off. The guide is `docs/guides/thin-clients.md` (
 - **Waking up again:** a powered-off thin client starts again with its power button (or the PC's own wake settings
   in its firmware); nothing on the thin client switches it on.
 
+## The restart notice after an update (P258, owner, 15 December 2026)
+
+The owner: "when a delta is installed, can we give a small popup asking them to reboot to get new updates?". The guide
+is `docs/guides/thin-clients.md` ("The restart notice after an update").
+
+- **The sign:** `thinclient-stick update` (a stick and an office desktop alike) writes
+  `/run/thinclient/update-ready.json` (the version and the slot) once the new version is in the spare slot and marked
+  for the next start. It is in memory: the restart clears it.
+- **The notice:** the kiosk's extension asks `thinclient-profile-ctl` every 30 seconds, through its helper
+  (`thinclient-consent-host`, verbs `update`, `update-later`, `update-restart`), and `update-notice.js` draws the notice
+  in the bottom-left corner of the kiosk's top page, in a closed shadow root: no focus taken, a press on it keeps the
+  focus where it was, only real clicks count.
+- **Restart now:** on the Desk (the page has `#ph-signout`), the thin client is told to restart after a sign-out, then
+  the notice presses the Desk's own sign-out, with its notices (Web downloads not saved yet, unsaved work). When the
+  Desk tells the thin client the sign-out went ahead (`/session/end`) and nobody has been signed in for 8 seconds,
+  `thinclient-profile-ctl` runs `systemctl reboot`. Without a Desk session it restarts at once. Refused (409) with
+  `no-update`, `busy` (an update or install is being written) or `signed-in` (someone is signed in and the page has no
+  sign-out). A restart asked for lapses after 5 minutes ("Stay signed in").
+- **Later:** hidden for `update.remind_hours` (`/etc/thinclient/update-notice.json`, group `update`, nothing
+  restarted). `THINCLIENT_UPDATE_REMIND_SECONDS` in `thinclient-profile-ctl`'s environment sets seconds instead, for a
+  virtual PC's test only.
+
+## The admins' SSH and tc-diag (P287, owner, 17 December 2026)
+
+"You should be able to probe and see inside without waiting forever"; then "dont limit yourself. those are company
+owned computers and we can do whatever is needed. internal policy is what should be the limit."
+
+- **SSH, key only, private network only:** every image carries OpenSSH's server, started only by
+  `thinclient-ssh.service` (Debian's own `ssh.service` and `ssh.socket` are masked) and only while the signed
+  settings name an admin key (`admin.ssh_keys`, written to `/etc/thinclient/admin_authorized_keys`). It listens on the
+  node's private-network address only, port 22, and an nftables rule (`inet thinclient_ssh`) drops port 22 on every
+  other interface: the office network never reaches it. `sshd_config.d/thinclient.conf`: public keys only, no
+  passwords or keyboard-interactive, `PermitRootLogin prohibit-password`, `AllowUsers root`, `LogLevel VERBOSE`. The
+  host keys are each PC's own: made at its first start and kept in its vault, else made at each start (the image
+  ships none). The private network's policy has `tag:admin -> tag:thinclient:22`.
+- **Logged:** every session is in `thinclient-ssh`'s journal (the key's fingerprint, the source address and port, the
+  time); the support report carries those lines.
+- **tc-diag:** one command for the whole bundle, as root: `tc-diag` (all sections) or `tc-diag storage,windows`;
+  `TC_DIAG_LINES=2000 tc-diag journal`. Sections: `hardware` (dmidecode's BIOS, system and board, without serials or
+  UUIDs; processor, memory, start mode, Secure Boot, TPM), `report` (a fresh support report), `storage` (each disk
+  controller with its PCI ID, class, driver and mode: AHCI, Intel RST in RAID mode (NVMe disks remapped behind it are
+  hidden from Linux), Intel VMD with or without the `vmd` driver, NVMe, IDE; `lspci -nnk` of the storage controllers;
+  the kernel's lines about disks), `disks` (`lsblk`, `blkid`), `boot` (`efibootmgr -v`), `journal` (our services and
+  the SSH sessions; never iwd's), `windows` (on the PC's own disks, never a USB disk: each NTFS partition mounted
+  read-only with `ntfs3` for `C:\ProgramData\ThinClient\install.json`, `install.json.damaged`,
+  `install.json.removed-from-stick`, `install-log.txt`, `install-checks.txt`, `install-errors.log`; the EFI partition
+  read-only for `EFI\thinclient-record\install.json`, `loader\loader.conf`, the loader entries and the EFI folders; a
+  BitLocker partition is named, not read). It runs in a mount space of its own, so nothing it mounts is seen elsewhere.
+- **From the admin's machine:** `ssh root@<the thin client's 100.x address> tc-diag > pc.txt`.
+- **The Windows installer's own notes (P287):** `install-thinclient.ps1` keeps a transcript of what it showed
+  (`install-log.txt`) and a note of what it found (`install-checks.txt`: the PC's model and firmware, each disk
+  controller with its PCI ID, class and driver, the disks and their bus, Secure Boot, BitLocker, and how the setup
+  ended), in `C:\ProgramData\ThinClient`. Nothing new on the screen. Every field of a note it reads is set through
+  `Set-Field`, so a note without `version` no longer stops it.
+- Guide: `docs/guides/thin-clients.md` (section 13); SOP: `docs/sop/thin-client-look-inside.md`.
+
+## The build VM (P279, owner, 16 December 2026)
+
+The owner: "i want the vm to run even in thinclient session ... this way the admin can make use of total fleet of
+thinclients for build purposes when needed"; "anytime with low priority"; "lets drop WOL"; "you add this vm into image
+we're pushing to night"; then "set switchon as default. admin is the only person using this anyway. setup strict
+mechanism only admin can access it. also setup that if not under use, the vm will not hold the resources. all of it goes
+to thinclient". The guide is `docs/guides/thin-clients.md` ("The build VM"). No screen text: everything goes to the
+journal and the support report.
+
+- **In every image:** QEMU for x86 (`qemu-system-x86`, without Recommends; P279 adds no screen, sound, USB redirection
+  or SPICE module, and the build VM never opens a screen (`-display none`) even where P281's desks add
+  `qemu-system-gui`), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
+  `thinclient-buildvm-check.service` and `thinclient-buildvm-fetch.timer` are enabled.
+- **The check** (at every start, and again whenever the signed `builds` or `admin` group changes): on for this thin
+  client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick
+  or a USB disk (P274's `tcown.own_disk`, then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on
+  the same disk, at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`, P287); at least 1024 MB for the VM
+  within the memory share; the VM's system on `TC_BUILD`. The first that fails is the reason
+  (`/run/thinclient/buildvm/status.json`, root only; the journal; the report), and nothing listens.
+- **`TC_BUILD` is made by the check** when everything else but the VM's system holds (an admin key and enough memory
+  included: a PC nobody could use gives up no disk space) and the disk's largest free space (a GPT disk;
+  P266's "Remove Windows" frees Windows' space) holds `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
+  there (type 8300, name `TC_BUILD`), `partx --add` tells the running kernel of that one partition (the running
+  system's own partitions are never re-read), then `mkfs.ext4 -L TC_BUILD`. No other partition is moved, resized or
+  written; a partition that has any filesystem is never formatted. When the kernel cannot be told, it is found after the
+  next restart.
+- **The VM's own system is fetched once** (`thinclient-buildvm-fetch.service`, started by the check when only the
+  system is missing, and daily by its timer for a newer one): `<update_url>/builder/latest.json` and `.sig`, checked by
+  `gpgv` with the update keyring built into the image (the same key as the thin client's own updates), then
+  `builder/<version>/vmlinuz`, `initrd.img` and `system.qcow2`, each by size and SHA-256, into `TC_BUILD/<version>/`,
+  at the lowest priority and within `update_max_kbps`; a broken download continues where it stopped. Only then does
+  `image.json` name the version. Older versions are deleted (the one a running VM uses stays until its next start).
+  How the image is built and signed: `buildvm/` (`build_builder.sh`, `builder_manifest.py`, `builder-lock.json`).
+- **Its own private-network machine** (optional): the admin makes a single-use `tag:builder` key on Headscale and hands
+  it over P287's admin SSH, `ssh root@<thin client> thinclient-buildvm join < keyfile` (standard input only; refused as
+  an argument). It is kept root-only on `TC_BUILD` (`join.json`) until the VM's next start, passed once through fw_cfg
+  (`opt/in.unformat.builder/join`), and deleted from the thin client once QEMU runs. The VM joins as
+  `builder-<6 hex>`, keeps its node state on its data disk and comes back by itself at every start;
+  `tag:admin-builder` reaches `tag:builder:22`, a build VM reaches nothing. The key is never in the signed settings
+  (every thin client fetches that file, over plain HTTP where allowed, and keys are never admin settings), never on a
+  command line, never in the journal or the report. SOP: `docs/sop/private-network-devices.md`.
+- **When every condition holds**, only a socket listens: port 2222, bound to the private-network interface
+  (`BindToDevice=tailscale0`, and an input rule that drops the port on every other interface), enabled for this start
+  only (`systemctl enable --runtime`), following `tailscale0`. The private network's rules
+  (`integrations/headscale/policy.hujson`) let only `tag:admin-builder` reach `tag:thinclient:2222` (and the
+  administrators, who reach every node).
+- **A connection** starts `thinclient-buildvm-proxy@.service` (user `tcbuildproxy`), which needs
+  `thinclient-buildvm.service`: the VM starts, the proxy logs the source address (never what passes), waits up to
+  240 s for the VM's SSH banner and passes the connection through. `thinclient-buildvm run` decides once more, sets
+  `CPUQuota` and `MemoryMax` on its own unit (`set-property --runtime`), loads the firewall rule, writes the admin's
+  keys, its name and a pending join (root only), makes the VM's data disk the first time (`TC_BUILD/data.img`, sparse,
+  `TC_BUILD` less 20 GB for two system versions, at least 10 GB) and becomes QEMU: KVM, `-cpu host`, the capped
+  processors and memory, a balloon with free page reporting, direct kernel boot (`vmlinuz`, `initrd.img`,
+  `root=/dev/vda rw console=ttyS0 panic=10`), two virtio disks (the system, replaced at each update; the data disk:
+  `/home/build`, the SSH host key, the node state, the Android SDK), `TC_BUILD` mounted in the service's own mount
+  namespace, QEMU's user network (outbound only) with the VM's SSH forwarded to `127.0.0.1:22220`, fw_cfg
+  (`opt/in.unformat.builder/authorized_keys`, `hostname`, `join` while one is pending), its console to
+  `/run/thinclient/buildvm/console.log` (root only), no screen, monitor, USB or shared folder, QMP on a root-only
+  socket, the seccomp sandbox, `-run-with user=tcbuild`.
+- **The firewall rule while it runs** (`inet thinclient_buildvm`): new connections to `22220` only from
+  `tcbuildproxy` (the kiosk, the Web and personal browsers and every other user get a reset); the VM's own traffic
+  (as `tcbuild`) to systemd-resolved's stub for names and then the outside world only: never this machine, the office
+  networks or the private network.
+- **Nothing held while idle:** `thinclient-buildvm-idle.timer` (started with the VM, stopped with it) checks every
+  minute; no proxy connection and under 30 % of one thread since the last round for `builds.idle_stop_minutes`, and
+  the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
+  rule are gone.
+- **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
+  `OOMScoreAdjust=1000`, and the service (and its download) in `tcbuildvm.slice` (shipped here): a top-level slice
+  with the idle weight, so the VM is last against `system.slice` (the kiosk and the PC's services), `user.slice` and
+  P281's `thinclient-host.slice` (the desks) alike. Its name has no dash: systemd nests `a-b.slice` under `a.slice`,
+  where an idle weight would only count against its siblings. The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
+  goes off.
+- **Inside the VM** (built by `buildvm/`): Debian 13, user `build` (no password, no sudo; root locked), SSH by key
+  only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and
+  `builder-android-sdk`, which the admin runs once inside the VM to fetch Google's Android SDK (platform 37) after
+  accepting Google's licences there: that SDK may not be passed on, so it is never in our image.
+- **Direct connections to `builder-<6 hex>`** keep the VM up only while it works (over 30 % of one thread): the thin
+  client counts only the connections through its port 2222. An admin who wants an idle session to hold the VM connects
+  through port 2222.
+
+## LocalSend (P308, owner, 20 December 2026)
+
+Files to and from ordinary [LocalSend](https://github.com/localsend/localsend) apps (Windows, macOS, Linux, Android,
+iOS) on the office network and, through the private network, from anywhere (owner: "i think this is useful for sharing
+files on lan with other non-TS users / they're on vpn so remote sharing also possible?"). Our own implementation of its
+open protocol, version 2 (no LocalSend code is copied): `thinclient-localsend` (service) and `tclocalsend.py`.
+
+- **While a person is signed in** (a Work session, from `thinclient-profile-ctl`), the thin client is `LS_<sign-in name
+  up to "@">`: it announces itself by multicast (224.0.0.167:53317), answers LocalSend's HTTPS API on TCP 53317, and
+  asks the private network's other thin clients (peers tagged `tag:thinclient` in `tailscale status --json`) every 2 minutes,
+  since multicast does not cross the private network. Nobody signed in, a Personal session, or both switches off:
+  silent, refusing, port closed.
+- **Receiving:** the Desk asks the person Accept or Decline (60 s); only then are the bytes taken, into memory only,
+  and the Desk saves them in Drive, Personal, Downloads ("Saved to Drive → Downloads: <file>"). Too large, a
+  type not allowed, declined, no answer or another transfer under way: the protocol's refusal.
+- **Sending:** the Desk hands a file from Drive to `POST /localsend/send` on 127.0.0.1:8770 with a device from the
+  list (or an address); the thin client checks the receiver's certificate against the fingerprint it announced.
+- **Certificate:** this PC's own (RSA 2048, self-signed), made by openssl at its first start and kept in the vault
+  (`/run/thinclient-vault/localsend`); without a vault, one for this start only.
+- **Firewall:** the table `inet thinclient_localsend` accepts 53317 (TCP while receiving, UDP for discovery) on `en*`,
+  `eth*`, `wl*` and `tailscale0` (`peers: organization`: `tailscale0` only) and drops it elsewhere; closed whenever
+  nobody is signed in or the service is stopped (`ExecStopPost`).
+- **Limits:** one incoming transfer at a time, 20 requests a minute per address, 16 office-network requests at once,
+  at most 2 x `max_mb` waiting for the Desk, held files dropped after 10 minutes and at sign-out; root with only
+  `CAP_NET_ADMIN` and `CAP_DAC_READ_SEARCH`, a read-only system, `MemoryMax=400M`.
+- **The transfer record (P311; owner, 20 December 2026: "LS: server need to keep a track of who sent whom and
+  what"):** every finished send and receive (time, the other device, the file's name, size and SHA-256, the result,
+  the receiver's copy in Drive; never the file) is reported to the ERP with the Work session's ticket
+  (`thinclient-profile-ctl`'s root-only `work-ticket`). Reports wait on TC_DATA (`localsend/reports.json`) while the
+  ERP cannot be reached, at most 2000, for 30 days. Details in the guide's section 5.
+- **The Desk's calls, the refusal codes and the types:** [the guide](../../docs/guides/thin-client-localsend.md).
+- **Tests:** `tests/test_thinclient_localsend.py` (a thin client against a fake peer over HTTPS on one machine). Not
+  covered by them: multicast on a real office network and real LocalSend apps; those are checked on the test site.
+
 ## Build, try and roll out
 
 The steps, roles and what to do when a PC does not start are in the SOP,
 [`docs/sop/thin-client-image.md`](../../docs/sop/thin-client-image.md). In short:
 
 ```
-sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out OUT
+sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out OUT [--cache CACHE [--rebuild-base]]
 sudo integrations/thinclient/stick_in_container.sh --out OUT --version VERSION       # the stick image: the one download
 sudo integrations/thinclient/qemu_stick_test.sh ...                                   # the stick in a virtual PC, Secure Boot on
 ```
+
+With `--cache` (P303) the installed Debian system is made once per key (snapshot, packages, the package-only script
+`customize-base.sh` and the pins it uses) and reused: each build copies it, runs `customize.sh` (our files, users,
+services, keyrings, the start-up image) and packs it. The base is checked against its file manifest before every use
+(`tcbase.py`), made again after 7 days or with `--rebuild-base`, and the build stops when `customize.sh` changes a
+package. `stick_in_container.sh --bundle-only` writes only `install.tar` and `boot.tar`. The test tool, the tier
+table and the quick check are in [`testing/`](testing/README.md); the guide's section 16 has the rules and the
+measurements.
+
+**Build once (P303, 19 December 2026).** A release is built once, with the production profile; the round tests those six files on a test stick that also loads the test add-on (`test_addon.py`), and the same six files, compared with the tested set and scanned (`release_scan.py`), are signed and released. There is no second, test-keyed build. The workflow is in the guide, `docs/guides/thin-clients.md` section 17.
 
 The stick image carries the install bundle for office desktops on its TC_INSTALL drive (P218); there is no separate
 desktop download any more. A new version reaches the sticks and the office desktops through their update address
@@ -770,7 +1163,11 @@ ignored.
   the bundle's checks, a typing mistake refused without a fetch, another company's code, a tampered bundle and a
   forged signature refused, a bundle changed where it is kept not used, settings signed by another company's key
   refused once enrolled, migration from a company-built system (and not from one that fails the slot check), the
-  Universal image rendering no company, and the signing tool's bundle and code.
+  Universal image rendering no company, and the signing tool's bundle and code. One code (15 December 2026: `OneCode`, `FirstStart`,
+  `OneCodeSigned`): the page asks for the address only; the PC joins only the server typed; nothing is kept or used
+  before it has joined; the key is pinned after the approval and a key changed meanwhile is refused; a PC enrolled
+  with a code keeps its company. The reset (`Reset`): the company goes and nothing else, the earlier system is never
+  taken again, the menu lines and the RESET word.
 - P248: `tests/test_thinclient_wifi.py` (`UsbWifi`: `usb-modeswitch` in every image with Wi-Fi; a USB adapter in its
   driver CD mode, and one whose Wi-Fi driver did not take it, named by its USB ID on the Wi-Fi page and in the support
   lines; a working adapter, a mouse, a Bluetooth dongle and an unknown device not named), `tests/test_thinclient_enrol.py`
@@ -788,6 +1185,9 @@ ignored.
 - `tests/test_thinclient_touchpad.py` (P247): the touchpad settings' defaults and ranges, the signed file leaving them
   out at their defaults, sway's configuration line, the `swaymsg` commands (touchpads only, never mice) and the live
   apply when a new signed file changes them.
+- `tests/test_thinclient_buildvm.py` (P279): the `builds` settings (defaults, ranges, keys, left out of the signed
+  file at their defaults), the decision and its order, the shares and ceilings, the free space of a GPT, QEMU's command,
+  the firewall rules, the idle stop, the power-off waiting, the report section, the private network's rule and the units.
 - `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements

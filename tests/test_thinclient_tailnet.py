@@ -57,7 +57,9 @@ class Settings(unittest.TestCase):
         self.assertRegex(tc.TAILSCALE['sha256'], r'^[0-9a-f]{64}$')
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service', customize)
-        self.assertIn('is not the pinned', customize, 'the download is checked against the pinned SHA-256')
+        # P303: the pinned download is laid into the cached base (stage 1)
+        self.assertIn('is not the pinned', (MODULE / 'customize-base.sh').read_text(encoding='utf-8'),
+                      'the download is checked against the pinned SHA-256')
 
     def test_the_login_server_reaches_the_image(self):
         s = tc.check_profile({'tailnet': {'login_server': 'https://vpn.example.com'}})
@@ -876,6 +878,76 @@ class SigninGate(unittest.TestCase):
         self.assertEqual(gate['tailnet']['signin_hosts'], ['sso.example.com'])
         files = __import__('tcsettings').files(__import__('tcsettings').check(gate))
         self.assertEqual(json.loads(files['etc/thinclient/tailnet.json'][0])['signin_address'], '100.100.0.9')
+
+
+class NodeName(unittest.TestCase):
+    """P287 (17 December 2026): a laptop without a wired card joined as the bare prefix ("thinclient"); every PC now
+    gets prefix-<six hex digits>, from the wired card as before, else the built-in Wi-Fi card, else a hash of one of
+    its own IDs, else a random end kept on the data partition."""
+    setUp = Fingerprint.setUp
+    put = Fingerprint.put
+    pc = Fingerprint.pc
+
+    def link(self, name, device):
+        target = self.sys / device.lstrip('/')
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            (self.sys / 'sys/class/net' / name).mkdir(parents=True, exist_ok=True)
+            os.symlink(target, self.sys / 'sys/class/net' / name / 'device', target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest('symlinks not allowed here')
+
+    def source(self):
+        return (self.root / 'run' / 'node-name-source').read_text(encoding='utf-8').strip()
+
+    def test_a_wired_card_names_the_pc_as_before(self):
+        try:
+            self.pc()
+        except OSError:
+            self.skipTest('symlinks not allowed here')
+        self.link('wlp0s20f3', '/sys/devices/pci0000:00/0000:00:14.3')
+        self.put('/sys/class/net/wlp0s20f3/address', '8c:17:59:aa:bb:cc\n')
+        self.assertEqual(self.mod.hostname('thinclient'), 'thinclient-3c4d5e')
+        self.assertEqual(self.source(), 'wired card')
+
+    def test_a_laptop_without_a_wired_card_is_named_by_its_built_in_wifi_card(self):
+        self.link('wlp0s20f3', '/sys/devices/pci0000:00/0000:00:14.3')
+        self.put('/sys/class/net/wlp0s20f3/address', '8c:17:59:aa:bb:cc\n')
+        self.assertEqual(self.mod.hostname('thinclient'), 'thinclient-aabbcc')
+        self.assertEqual(self.source(), 'Wi-Fi card')
+
+    def test_a_usb_wifi_adapter_or_a_made_up_address_does_not_name_the_pc(self):
+        self.link('wlx00e04c001122', '/sys/devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2:1.0')
+        self.put('/sys/class/net/wlx00e04c001122/address', '00:e0:4c:00:11:22\n')
+        self.link('wlp1s0', '/sys/devices/pci0000:00/0000:00:1c.0/0000:01:00.0')
+        self.put('/sys/class/net/wlp1s0/address', '3a:11:22:33:44:55\n')   # locally administered: random
+        self.put('/sys/class/dmi/id/product_uuid', '4c4c4544-0042-3510-8051-b4c04f4d3132\n')
+        name = self.mod.hostname('thinclient')
+        self.assertRegex(name, r'^thinclient-[0-9a-f]{6}$')
+        self.assertNotIn(name[-6:], ('001122', '334455'))
+        self.assertEqual(self.source(), 'hardware ID product_uuid')
+
+    def test_no_card_names_the_pc_by_a_hash_of_its_own_id_never_the_id(self):
+        self.put('/sys/class/dmi/id/product_uuid', '4c4c4544-0042-3510-8051-b4c04f4d3132\n')
+        first = self.mod.hostname('thinclient')
+        self.assertRegex(first, r'^thinclient-[0-9a-f]{6}$')
+        self.assertNotIn(first[-6:], '4c4c4544-0042-3510-8051-b4c04f4d3132')
+        self.assertEqual(self.mod.hostname('thinclient'), first, 'the same PC keeps its name')
+        self.put('/sys/class/dmi/id/product_uuid', '4c4c4544-0042-3510-8051-b4c04f4d9999\n')
+        self.assertNotEqual(self.mod.hostname('thinclient'), first, 'another PC gets another name')
+
+    def test_a_pc_with_nothing_to_tell_it_apart_keeps_a_random_end_and_is_never_bare(self):
+        self.put('/sys/class/dmi/id/product_uuid', '03000200-0400-0500-0006-000700080009\n')
+        self.put('/sys/class/dmi/id/board_serial', 'Default string\n')
+        with mock.patch.object(self.mod, 'data_mounted', return_value=True):
+            first = self.mod.hostname('thinclient')
+            self.assertRegex(first, r'^thinclient-[0-9a-f]{6}$')
+            self.assertEqual(self.mod.hostname('thinclient'), first, 'kept on the data partition')
+        self.assertEqual(self.source(), 'random, kept on the data partition')
+        with mock.patch.object(self.mod, 'data_mounted', return_value=False):
+            (self.root / 'data' / 'node-name-suffix').unlink()
+            self.assertRegex(self.mod.hostname('thinclient'), r'^thinclient-[0-9a-f]{6}$')
+        self.assertEqual(self.source(), 'random, for this start only')
 
 
 if __name__ == '__main__':

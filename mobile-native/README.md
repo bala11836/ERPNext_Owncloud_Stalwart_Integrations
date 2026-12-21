@@ -406,7 +406,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the call with its arguments. Without a connection (never on a refusal, a failure or a sign-out) the screen shows the
   copy read-only under "No connection. Shown as of today, 10:42." with Try again, and its change buttons say "Needs a
   connection" and send nothing; the bar's numbers, alert removals, the team's last sync and the clock offset never come
-  from a copy. Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
+  from a copy. Without a connection the bar's Inbox and Tasks numbers stay as last read live, drawn outlined in muted
+  figures and said "as last read" (b120, P286). The frame's background readings of those two numbers keep their whole live
+  answers as copies too, as the screens' own readings do (the same calls, the same user and the same checks).
+  So the bar's background reading now saves the Inbox (and Tasks) list's offline copy under these same rules: the same
+  user, the same checks, hidden after the offline hours, wiped at sign-out (b120, P286). Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
   one already on screen, until the server answers again. Covered: Cockpit's attendance cards and figures; Tasks (Mine,
   Team, a task page already opened); Inbox's waiting list and an attendance entry already opened; My attendance; My
   team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and
@@ -667,23 +671,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more; compact since the delta
   of 5 December: about 190 to 200 dp, 22 dp corners, 16 dp padding, the chips at the right of the label on the same
   line, the figure 30 sp, the pill 48 dp), the one dark card,
-  only when something needs the person: a short label, the total as the big figure ("20 waiting" for decisions alone,
-  "11 need you" once something is to correct), one summary line of at most two kinds, the most pressing first (a kind
-  due today or already, then to decide, to verify, rejected: "8 to decide, the oldest 2 h · 1 rejected to correct",
-  "12 to verify, due 23:30"; a third kind is in the figure only), the small chip row ("! 12 urgent" for decisions due
-  today or overdue, and a chip to the other kind's place, "1 rejected", to My team's sent records) and one white pill
-  as wide as the card ("Open Inbox" when anything is to decide or verify, else "Correct rejected" to the sent
-  records). What it holds follows from what the server gives the person and which places they
-  have, never from a role's name: staff and a supervisor see what came back, a verifier what to verify, an approver
-  or a manager what to decide, HR both. Its label says "Waiting for fingerprint" only when everything counted is
-  decided with the fingerprint on the phone (an entry to approve or verify, a day HR may confirm, the other approvals
-  the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
-  confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
-  sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
-  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": the Inbox items with the reason `returned` and the team's sent records that are not among them are joined by document name (the server does not promise that either list holds the other's entries). The pill leads to Inbox for anything that is there, since Inbox is where such an entry can still be corrected; entries only in the sent records get "Correct rejected", or a chip with their own count beside the Inbox pill. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
-  bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
-  a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
-  rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
+  only when something needs the person: a short label, the total as the big figure ("20 waiting"), one summary line of
+  the two kinds, the most pressing first (a kind due today or already, then to decide, then to verify: "8 to decide,
+  the oldest 2 h · 2 to verify", "12 to verify, due 23:30"), the chip "! 12 urgent" for decisions due today or overdue,
+  and one white pill as wide as the card, "Open Inbox". **One number per thing (b125, seen on the Samsung 17 Dec):** the
+  card counts exactly the rows the bar's Inbox number counts (core `Approvals.counted`), so the figure, the line and the
+  bar never differ. An entry returned before 1 December (R9, HR closes it) and a rejected team entry (P159: the day is
+  not counted, the project manager reviews it; the supervisor corrects nothing) are never counted and never make a card;
+  they stay in Inbox and My sent records as information with their state word. What the card holds follows from what
+  the server gives the person, never from a role's name: a verifier what to verify, an approver or a manager what to
+  decide, HR both. Its label says "Waiting for fingerprint" only when everything counted is decided with the
+  fingerprint on the phone (an entry to approve or verify, a day HR may confirm, the other approvals the phone opens);
+  an away-day incident or an HR row the person cannot confirm make it "Needs you now". Never an amount, a name or a
+  title: those are inside the place it leads to, after the fingerprint. The pill signs nothing. Nothing needs the
+  person: no card (the status line says "Up to date."). Without a connection the card keeps the count the bar keeps and
+  says "· no connection, as last read". A list that could not be read: the card stays under a plain label ("Offline"
+  without a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said
+  there once. In the night look its line makes it stand off the dark page.
   Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure,
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
@@ -724,6 +728,32 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
   changes to these records are not in the app yet (cleanup list).
+- **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
+  People in HR, only on a server with `hr_request_make` (contract `fedeecfdd66f` or newer; `no_employee`, `link_untrusted` and "Link to this user again" (`hr_employee_relink`) from `ca564738c547`). A person's page lists their
+  days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and
+  shifts (Shift Assignment), each with its status as a pill (mark and words: Waiting for a decision, Approved,
+  Closed), "Ask ..." for each kind, and on a row "Withdraw this request" (waiting) or "Cancel this request"
+  (approved). A closed row's page reads `hr_request_outcome`: Rejected (✕), Withdrawn or Cancelled, with HR's reason
+  (a rejected request is kept, never deleted). "Requests waiting for a decision" lists the drafts of the three kinds that someone else asked for;
+  the person's approver on record (HR for a shift or when none) approves or rejects each; a request's page first reads who decides it (`hr_request_outcome`'s `you_decide`, HQ13) and shows why, without buttons, to HR who does not. Every write is a signed decision with a reason (the admin's change page:
+  one fingerprint, the answer in words, a lost answer kept and sent again by itself, outbox C66 to C68). The server
+  refuses one's own and the owner's records, the maker's decision, duplicates, days payroll is done, field workers'
+  attendance requests and work from home outside approved days, in the words of `HrRequests.refusal`.
+
+  off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions. On a server
+  with HR's writes (`core` `HrWrites`, HW1 to HW17), HR asks for leave for the person, withdraws or cancels it, gives
+  leave days (a Leave Allocation), changes the contact details, the mobile and the personal mail (a new mobile: "ask
+  them to verify it"; one number belongs to one person), and, only while the owner's `hr_attendance_on_phone` (B75) is
+  yes, marks or corrects a day; each a signed decision with a reason, never on HR's own record or the owner's, never a
+  leave whose approver is HR itself. Leave days above the server's `leave_allocation_second_approver_days` wait for a
+  second HR manager: they are listed at the top of People in HR ("Leave days waiting for a second HR manager") for an
+  HR manager only, never the rows they asked for themself, where another HR manager approves or rejects them, signed;
+  the one who asked never does (HW18). A write kept without signal says when it was made ("made at ..."); "Made offline
+  at ..." comes only from the server's answer.
+  On a server with P290 (`core` `NewFaces`, N1 to N5), "New face registrations" lists every first face registration,
+  newest first, 20 at a time (`face_registrations_list`, HR only; the server decides each site): the worker, who
+  registered it and when, the closest score against another person's face, and its state in a mark and words
+  (waiting, confirmed with who and when, rejected, stopped). No photos; a damaged row makes the page unreadable.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without
@@ -972,9 +1002,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Look at it again", and "I have looked" is asked again. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
-  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
-  a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
-  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
+  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon and,
+  since b125, the information chip "HR closes it" (R9: nothing is asked of the person; it is not in the bar's number);
+  under the list the muted line "No other requests need you right now."
+  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
   are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
   "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
@@ -1430,6 +1461,7 @@ when one is added or removed without its line here.
 | `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |
 | `android.permission.ACCESS_FINE_LOCATION` | Attendance: where the phone is at check-in, while the app is in use |
 | `android.permission.ACCESS_COARSE_LOCATION` | The same, when the person allows only the approximate place |
+| `android.permission.ACCESS_BACKGROUND_LOCATION` | Site entry and exit times (P288): only where the company switched it on and the person allowed "all the time"; the phone notes only when it enters or leaves the person's own site during the shift, never a position |
 | `android.permission.CAMERA` | The in-app camera: selfie, the worker's photo, the computer sign-in's QR code |
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
@@ -1446,9 +1478,12 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1338), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2002, one of them skipped) and a
+runs the rules module's unit tests (1351), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2009, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
-`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
+`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
+(a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
+job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
+edit, and with Gradle's downloads kept between runs.
 
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the

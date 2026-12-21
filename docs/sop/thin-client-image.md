@@ -57,8 +57,11 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 
 1. Make the stick image of the version (`stick_in_container.sh --out <folder>/out --version <version>`; for a try, no
    `--authkey-file`; optional `--menu-seconds N` for installed desktops' menu, `--install-mb N` for TC_INSTALL). It
-   prints the **install bundle's fingerprint** (the SHA-256 of `SHA256SUMS`): write it in the release record, build the same commit once more with the **test profile** (reserved addresses, `boot.serial_log`
-   true, and `boot.software_render` true so sway draws with the processor in the virtual PC, which has no GPU; see the private companion) if the profile differs, and run
+   prints the **install bundle's fingerprint** (the SHA-256 of `SHA256SUMS`): write it in the release record, and test **these same files** (P303, build once; owner, 19 December 2026): never build the commit a second
+   time with a test profile. Record the six files' SHA-256 as the tested set (`release_scan.py sums`) and run the
+   cleanliness scan (`release_scan.py scan`). The round's stick is a test stick: a copy of the six files, a list signed
+   with the throwaway test key, `--no-xz`, and the test add-on laid on it (`test_addon.py build` and `apply`: the test
+   key's public part, the test shell, the software renderer, in memory only; guide section 17). For a quick look, run
    `sudo integrations/thinclient/qemu_stick_test.sh --out <folder>/out --version <version>`. It starts a virtual PC
    with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
@@ -79,7 +82,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 
 ### 3. Roll out (owner's go)
 
-1. **The sticks:** write `latest.json` and its signature for the version with
+1. **Before signing (P303):** compare the six files with the tested set (`release_scan.py compare <folder> <tested
+   set>`) and run the cleanliness scan (`release_scan.py scan <folder> --profile <production profile>`); either one
+   refusing stops the release: bring it to the owner, never re-sign or rebuild to make it pass. **After signing**, run
+   the release check (guide section 17, step 6): the signed list with the production public keys only, the files
+   served locally, and the release stick started in a virtual PC without the test add-on ("verified <version>", no
+   test shell). The sticks: write `latest.json` and its signature for the version with
    `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
    key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
    `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files,
@@ -354,8 +362,13 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
 4. Then as for any new PC: the approval code on the screen, `approve-thinclient.sh 'CODE'`, the device record. Nothing
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **A PC that already has the thin client** (owner, 11 December 2026), set up from a stick, inside Windows or inside
-   Linux: start from the stick, hold Space (on every PC; Shift or Esc too on a BIOS PC), choose **"Remove from this PC"** (or "Install on this PC": it lists it too),
-   pick the disk. The screen shows **"Installed: X · This stick: Y"** and **1 Upgrade, 2 Remove, 3 Cancel**:
+   Linux: start from the stick, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: USB stick"; on an old BIOS PC Space opens the start menu at once). Since P296 (owner, 18 December 2026) the start menu sees the installed thin
+   client and offers **"Update the installed thin client from this stick"** (only when the stick is newer: "Updating
+   the installed thin client from this stick… Don't remove the stick.", then "Done. The new version starts at the next
+   restart. Press Enter to restart."; the PC restarts twice, the second time by itself; no new approval) and
+   **"Remove the installed thin client"** (the Remove screens below). Before P296: choose **"Remove from this PC"** (or
+   "Install on this PC": it lists it too), pick the disk. The screen shows **"Installed: X · This stick: Y"** and
+   **1 Upgrade, 2 Remove, 3 Cancel**:
    - **Upgrade** (type 1): the new system goes into the slot not in use and is checked, the boot files and the menu are
      replaced, the boot entry is put first, and the trial is written last. Restart: the new version starts; **no new
      approval**; if it does not start twice, the version before starts again. A `TC_DATA` smaller than 4 GB grows when
@@ -367,11 +380,13 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
      Windows, open the stick's TC_INSTALL drive and run `.\uninstall-thinclient.ps1` as administrator, which gives the
      space back to C: and sets Fast startup back (or Disk Management: right-click C:, "Extend Volume").
    - **Refused from the stick:** a PC with BitLocker (use `install.cmd` in Windows: the same choice), a setup whose
-     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade), a setup that
-     stopped part-way (only Remove).
+     `TC_DATA` is not found (remove it inside its own system), the same version (nothing to upgrade). A setup that
+     stopped part-way shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it
+     can be set up again.", 1 Remove or 2 Cancel (P296): type 1, then set it up again.
    Delete the PC's node on the private network's server after a Remove.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
-   It is hidden (P249): **hold Space** while the PC starts to see it (Shift or Esc too on a desktop that starts GRUB).
+   It is hidden (P249): **hold Space** while the PC starts and press Enter on "Started from: this PC (installed thin
+   client)" to open the start menu (P296: Thin client · Windows or Linux · Reset this thin client · Make a new stick).
    Its wait and default line are the signed settings `boot_menu.seconds` (0 to 30, default 0: hidden) and
    `boot_menu.default` (`thinclient` or `other`); change them in the private profile and sign the settings again
    (below). Set them only once every thin client runs a P218 image (an older image refuses a file that carries them);
@@ -396,8 +411,8 @@ administrator. It needs at least 4 GB of memory.
 
 1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
 2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
-   The PC's own system is untouched: hold Space (or Shift) while the stick starts and choose "This PC's own system", or take the
-   stick out.
+   The PC's own system is untouched: hold Space while the stick starts (the start menu opens at once, P296) and choose
+   its line ("Windows" or "Linux": it starts once, at the next start), or take the stick out.
 3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
    network"). Record the PC with the device record, with "BIOS" in its notes.
 4. Check the support report after the first start: `start: BIOS`, `vault lock:` (a TPM 2.0 seal or the hardware IDs),
@@ -416,35 +431,35 @@ When it goes wrong:
 
 When a stick is needed and the downloaded image is not at hand (lost, or no internet at a project site). Who: the
 operator (IT or the administrator). It needs a running thin client (a stick or an office desktop) and an empty USB
-stick of 8 GB or more; everything on that stick is erased.
+stick of 8 GB or more; everything on that stick is erased. The screen texts are the agreed table (P264) in
+`integrations/thinclient/README.md`.
 
-1. A stick: start the PC from it and hold Space while it starts (on every PC since P249; Shift or Esc too on an old
-   BIOS PC), then choose **"Make a new stick"**. An office desktop: hold Space while it starts and choose **"Make a
-   new stick"** in its start menu (hidden by default since P249).
-2. The screen shows the version and its image check. "verified": the new stick starts checked too. "unverified":
-   it starts unchecked until its first update online; carry on only if no current stick or download is at hand.
-   "Stopped: the image check refused this slot": the stick is changed or damaged; do not use it, and tell the
-   administrator (an incident).
-3. Plug in the empty stick **now** (not before: a thin-client stick that was in at the start is refused), and press
-   Enter. The screen lists the disks; the one to write has a number, every other one says why it is refused. Check
-   the model and size against the stick in your hand.
-4. Type its number, read the line "Write the new stick on: …", and type **ERASE**. Writing takes a few minutes; the
-   screen ends with "The new stick is ready: version …, image check on it: verified".
-5. Take out the stick or disk the PC started from, press Enter: the PC restarts from the new stick, which shows an
-   approval code. Approve it as for any new stick (step 8 of "A USB stick that joins the private network"), and record
-   the stick with the device record.
+1. A stick or an office desktop: start the PC, hold **Space** while the PC starts and press Enter on the one line that shows ("Started from: ..."; on an old BIOS PC Space opens the start menu at once),
+   then choose **"Make a new stick"**, the last line of the start menu (P296).
+2. The screen says "Make a new thin-client stick. Plug in the USB stick you want to make (at least 8 GB). Everything
+   on it will be erased." Plug in the empty stick and press Enter. Leave the stick the PC started from where it is:
+   the screen never offers it and never asks for it.
+3. With one stick in, the screen says "Found: <maker model>, N GB. Make the new stick on it?". Check the maker and
+   size against the stick in your hand, then type **YES** and Enter (Enter alone goes back to the start). With several
+   sticks in, type the number of the one to make, then YES.
+4. "Making the new stick… about 5 minutes. Don't remove any stick." Wait.
+5. "Done. Remove the new stick and press Enter to restart the PC." Take out the new stick and press Enter (with the
+   new stick still in, Enter only shows the same screen again: the PC does not restart until it is out). Start a
+   PC from the new stick: it shows an approval code. Approve it as for any new stick (step 8 of "A USB stick that
+   joins the private network"), and record the stick with the device record.
 
 What to record: the new stick in the device record; the support report of the thin client it was made from lists the
-run under "Sticks made from this thin client".
+run under "Sticks made from this thin client" (with the stick's serial and, after a failure, the step and the error).
 
 When it goes wrong:
-- **"No disk can be written"**: each disk's reason is on the screen. "too small": use an 8 GB stick or larger; "not a
-  removable (USB) disk": the program never writes a PC's own disk; "plug it in again": take the stick out, press
-  Enter, plug it in, press Enter.
-- **"this version carries no set of boot files"** (a version from before 11 December 2026): let the thin client update
-  first, or write a stick from the image.
-- **"Stopped" while writing, or "did not read back as written":** the new stick is not usable; try another stick.
-  The run is in `make-stick.log`.
+- **"No new USB stick found"**: the stick is not seen. Plug it into another port and press Enter. A thin-client stick
+  that was already in when the PC started is not offered on a PC started from a stick: take it out, press Enter, plug
+  it in again, press Enter. A read-only or broken stick is not offered either: try another one.
+- **"This stick is too small"**: use a stick of 8 GB or more.
+- **"The new stick could not be made"**: Enter goes back to the start; try another stick. If it fails again with a
+  good stick, tell the administrator: the support report of this thin client says why (for example a version from
+  before 11 December 2026, which has no set of boot files: let it update first, or write a stick from the image, or a
+  slot the image check refused, which is an incident).
 
 ### Office desktop without a stick (P195)
 
@@ -507,9 +522,12 @@ holds **no key**: each desktop's first join is approved by an administrator.
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
 deleted, then Windows' `cipher /w` over its free space, a few minutes; P218, 11 December 2026), deletes it and gives the
-space back to C:. It says how much it wiped. **If the wipe fails**, it stops before deleting `TC_DATA` and says so;
-nothing of `TC_DATA` or C: has changed: run `.\uninstall-thinclient.ps1` again, or tell IT. Then delete the PC's node on
-the private network's server.
+space back to C:. It says how much it wiped. A `TC_DATA` on which BitLocker has started (also one BitLocker locked after
+a restart, which keeps a drive letter such as T:), or one that cannot be read, is deleted without a wipe; **a wipe that
+fails** is noted in `C:\ProgramData\ThinClient\install-errors.log` and `TC_DATA` is deleted all the same (P296, 19
+December 2026). Only a partition that is not `TC_DATA` stops it before the delete. "The removal did not finish. Run it
+again to complete it.": run it again, or tell IT and send that log. Then delete the PC's node on the private network's
+server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.
@@ -528,8 +546,21 @@ earlier efi image"). Who: the owner or IT, signed in to Windows as an administra
    - last, writes the trial into `TC_DATA\grubenv`. Until that step, the PC still starts the version it had.
 2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
    back to the version before by itself.
-3. A setup that stopped part-way is not upgraded: choose Remove (or run `.\uninstall-thinclient.ps1`), then
-   `install.cmd`.
+3. **A setup that stopped part-way** (P296, owner, 18 December 2026; also when its note is empty or damaged, P271):
+   `install.cmd` shows only "The thin client's setup on this PC stopped part-way. It has to be removed before it can be
+   set up again.", "1. Remove (the PC starts Windows as before)", "2. Cancel". Type 1; when it says Done, run
+   `install.cmd` again to set it up (a new approval is needed afterwards). Upgrade is never offered then.
+   - "The removal did not finish. Run it again to complete it.": run `install.cmd` again and type 1 again. A PC whose
+     Windows had started its device encryption (BitLocker) on the thin client's partition is removed too: that
+     partition is deleted without a wipe, and C: grows back; C:'s own BitLocker is not changed.
+   - "It did not work. Nothing was changed." with "Run install.cmd again, or tell IT.": run it once more; if it says so
+     again, tell the administrator.
+   - "The update did not finish. The thin client still starts its previous version.": the PC still starts the
+     version it had; run `install.cmd` again and choose Upgrade, or tell IT.
+   - Telling the administrator: send `C:\ProgramData\ThinClient\install-errors.log` (what failed, in detail),
+     `install-log.txt`, `install-checks.txt` and, if there is one, `install.json.damaged`.
+   **The installed version shown is the one the PC really starts** (the slot it starts from), not the note's: a
+   version whose trial fell back is offered as an upgrade again.
 4. If the script says TC_DATA has no room for a second version, free space on C: and run `install.cmd` again (an
    upgrade makes it 4 GB when C: can give the room), or remove it and set it up again (4 GB by default). A new setup
    needs a new approval.

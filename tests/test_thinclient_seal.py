@@ -355,7 +355,7 @@ class StickGlue(unittest.TestCase):
             entries = root / 'loader/entries'
             entries.mkdir(parents=True)
             for name, slot in (('tc-z1-good-A.conf', 'A'), ('tc-z2-trial-B+2-0.conf', 'B'), ('tc-z0-grub.conf', 'A'),
-                               ('tc-m2-install.conf', 'A')):
+                               ('tc-m4-install.conf', 'A')):
                 (entries / name).write_text(f'# thinclient-sdboot\ntitle x\nlinux /EFI/thinclient/slots/{slot}/vmlinuz\n'
                                             f'initrd /EFI/thinclient/slots/{slot}/initrd.img\noptions tc_slot={slot}\n',
                                             encoding='utf-8')

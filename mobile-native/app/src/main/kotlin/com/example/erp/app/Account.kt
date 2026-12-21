@@ -284,12 +284,18 @@ class Account(
      * Before a key is made for [user] (P82 enrolment): the data of a different person on this phone is wiped first,
      * the lock's key too, as at a sign-in (S24). The user names are mail addresses: compared without case.
      * Assumed, and for the server's owner to confirm: the sign-in service's user name (the registration's
-     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here.
+     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here. b121: nothing on
+     * the phone maps one to the other (the registration carries only the sign-in service's user name, the start answer
+     * only the ERP's user ID), so this stays strict until the server gives the sign-in user name.
+     * b121: the earlier person is signed out here too (the door Out). The wipe took the tokens; a door still "In" kept the
+     * app's screens up for nobody (Cockpit "signed out", This phone the earlier person) and hid the key being made.
      */
     @Synchronized
     fun forgetEarlier(user: String) {
         val kept = this.user ?: return
-        if (!kept.equals(user, ignoreCase = true)) wipe()
+        if (samePerson(kept, user)) return
+        wipe()
+        show(Door.Out())
     }
 
     /** A link opened the app. Believed only as the one return of the attempt in progress (S1 to S10). */
@@ -751,6 +757,8 @@ class Account(
                 tellAlerts()
                 // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
                 user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
+                // P288: the site circles of the key phone (its token), from this start answer; none: nothing is watched.
+                user?.let { me -> (door as? Door.In)?.let { d -> com.example.erp.app.fence.FenceWatch.update(app, me, d.contract, keptStart(), SettingsInUse.now, outbox.clockOffsetS) } }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
@@ -1127,6 +1135,13 @@ class Account(
     }
 
     companion object {
+        /**
+         * b121: the same user name: ASCII only, compared in lower case with the root locale (never the phone's language).
+         * A name with any other letter is taken as a different person (never wrongly the same).
+         */
+        internal fun samePerson(a: String, b: String): Boolean =
+            a.all { it.code < 128 } && b.all { it.code < 128 } && a.lowercase(java.util.Locale.ROOT) == b.lowercase(java.util.Locale.ROOT)
+
         /** G4 for the team's marks (b38), registered once; it uses the newest account. */
         internal val teamLastSync = com.example.erp.face.PhoneFaces.LastSync { context, _, sameSignIn, progress ->
             val account = teamAccount ?: return@LastSync
@@ -1227,7 +1242,7 @@ class Account(
                         // The lists of `bootstrap` (API.md; P142 `role_words`, M3 `mailboxes`): kept as text, read as lists.
                         name in LISTS -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
                         // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158), `hr_head` (P159) and `has_mailbox`.
-                        name == "manager" || name == "hr" || name == "hr_head" || name == "has_mailbox" -> value == "true" || value == "1"
+                        name == "manager" || name == "hr" || name == "hr_head" || name == "has_mailbox" || name == "fence_times" -> value == "true" || value == "1"
                         else -> value
                     }
                 } catch (e: JSONException) {

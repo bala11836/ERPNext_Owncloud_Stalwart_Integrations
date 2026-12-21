@@ -82,6 +82,14 @@ Editor (this module, `editor-wopi.ejs`):
   button.
 - **Click relay:** a click in the editor tells Drive to close its open file
   menu (no data sent).
+- **Open another file (P275, owner, 16 December 2026):** Drive's ⋮ → Open shows Drive's file list over the
+  editor at about 75% of the screen; Esc closes it like Cancel; its left pane lists the person's ten files changed
+  recently (Drive's `workspace.js`, register DRIVE-1).
+- **Sheet keys (P275, 20 December 2026):** Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous and next sheet
+  again; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down lists, pick from list, filter); the "Visible cells" plugin
+  (`scripts/sheetkeys.js`) only keeps ONLYOFFICE's key tips away after them and no longer takes Alt+Home / Alt+End or
+  posts file-tab messages. After Alt+; the plugin shows "N visible rows selected" for about 3 seconds. Guide
+  `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):
 - Drive's top bar is hidden; its ⋮ (file menu) and ✕ (close) float in the
@@ -100,6 +108,16 @@ Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open)
 
 Saving: auto-assembly writes changes to Drive every 2 to 3 minutes while open
 and within seconds of closing (`deployment/config/onlyoffice-local-production-linux.json`).
+
+## Saving state for the Desk's file tabs (P277)
+
+The start page always tells Drive when the document's changes are saving and when they are saved
+(`{source: 'cloud-editor-ui', type: 'saving', value}`), from ONLYOFFICE's `onDocumentStateChange`. The Desk closes
+a file from its tab row only once its changes are saved ("Saving… the file closes when it's saved."). Alt+PageUp / Alt+PageDown
+are sent to the Desk (`window.top`) as `{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`: in the
+other editors by the start page (`cloudFileTabKeys`); in spreadsheets the add-on no longer sends them (P275, 20 December
+2026: Alt+PageUp / Alt+PageDown are ONLYOFFICE's sheet keys again; the file tabs move to Ctrl+PageUp / Ctrl+PageDown,
+P277). See `docs/guides/desk-portal.md`, "Files open at once".
 
 ## Contents
 

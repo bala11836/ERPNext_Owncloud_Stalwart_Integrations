@@ -22,6 +22,7 @@ import urllib.request
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 import tcsettings  # noqa: E402
 import tcenrol  # noqa: E402  P235: the Universal Client's enrolment
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
 
 SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 KEYRING = os.environ.get('THINCLIENT_SETTINGS_KEYRING', '/etc/thinclient/settings-keyring.gpg')
@@ -50,6 +51,19 @@ RESTART = {                # what each group of changed files needs
     # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
     'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
+    # P279: whether the build VM is offered is decided again (a VM that is no longer allowed is shut down).
+    'builds': [['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
+    # P287: the admins' SSH keys: the SSH server starts with the first key and stops when the last goes.
+    # P279: the build VM takes the same keys: whether it is offered (at least one key) is decided again.
+    'admin': [['systemctl', '--no-block', 'restart', 'thinclient-ssh.service'],
+              ['systemctl', '--no-block', 'restart', 'thinclient-buildvm-check.service']],
+    # P281: on a host, thinclient-host reads the file every few seconds: nothing restarts. P295: the PC keeps it on
+    # TC_DESKS at once, also while it runs one desk, so the next start decides with it.
+    'host': [['/usr/local/sbin/thinclient-host', 'keep-settings']],
+    # P308: thinclient-localsend reads its file every few seconds (its port opens or closes with it): nothing restarts.
+    'localsend': [],
+    # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
+    'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
 }
 
 
@@ -65,11 +79,12 @@ def kernel_value(key):
 
 def data_device():
     """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
-    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) the one on the disk this start came
+    from (P274), by the label only when that disk is not known."""
     uuid = kernel_value('tc_data')
     if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
         return f'/dev/disk/by-uuid/{uuid}'
-    return '/dev/disk/by-label/TC_DATA'
+    return tcown.own_partition('TC_DATA')
 
 
 DATA_LABEL = data_device()
@@ -107,8 +122,21 @@ def keep_dir():
     return folder
 
 
+SAYS = ('/usr/local/sbin/thinclient-host',)   # commands whose own lines go on to the journal (see run_command)
+
+
 def run_command(command):
-    subprocess.run(command, capture_output=True)
+    """Run one command of RESTART. Its output is not kept, except for the commands in SAYS: what they print is printed
+    here as it is, so it reaches the journal. Found on the virtual PC, 19 December 2026: on a PC that runs one desk,
+    "new host settings kept" was written by thinclient-host keep-settings and dropped here, so an admin saw nothing."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors='replace')
+    except OSError:
+        return
+    if command and command[0] in SAYS:
+        for line in (done.stdout or '').splitlines():
+            if line.strip():
+                print(line, flush=True)
 
 
 def fetch(url):

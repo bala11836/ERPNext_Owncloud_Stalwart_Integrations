@@ -168,7 +168,8 @@ object PhoneReports {
     @Synchronized
     internal fun claim(context: Context, who: String, now: Long = System.currentTimeMillis()): Mark {
         mark(context)?.takeIf { it.owner == who }?.let { return it }
-        val cut = maxOf(now, ends(context, 0).maxOfOrNull { it.timestamp } ?: now)
+        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context, 0).maxOfOrNull { it.timestamp } else null
+        val cut = maxOf(now, newest ?: now)
         return Mark(cut, who, cut).also { save(context, it) }
     }
 

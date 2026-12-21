@@ -51,7 +51,9 @@ class FenceWatchTest {
     }
 
     @After
-    fun tearDown() = SendSafe.wipe(app)
+    fun tearDown() {
+        SendSafe.wipe(app)
+    }
 
     private fun ms(at: String) = LocalDateTime.parse(at).atZone(zone).toInstant().toEpochMilli()
 

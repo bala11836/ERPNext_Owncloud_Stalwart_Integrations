@@ -97,6 +97,8 @@ class SendJob : JobService() {
          * nothing and empties this safe; the open app shows why at its next opening. No token, nothing it may send: done.
          */
         internal fun runOnce(context: Context): PassEnd {
+            // P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished.
+            if (Account.wipeDue(context)) return PassEnd.DONE
             val alive = if (PhoneLock.hasKey(context)) lockKey(context) else false
             if (alive == null) return PassEnd.AGAIN
             if (!alive) {

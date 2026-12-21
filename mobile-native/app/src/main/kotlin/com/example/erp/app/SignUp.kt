@@ -91,7 +91,9 @@ class SignupStore(context: Context) {
     /** The key cannot sign in (refused, gone): the person asks for access again. */
     fun forgetKey() = prefs.edit(commit = true) { remove(NAME); remove(KEY); remove(ENROLLED) }
 
-    fun forget() = prefs.edit(commit = true) { clear() }
+    /** P323: false when the file could not be emptied. */
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun forget(): Boolean = prefs.edit().clear().commit()
 
     private fun decodeId(text: String): ByteArray? = try {
         java.util.Base64.getUrlDecoder().decode(text).takeIf { WebAuthn.b64url(it) == text }
@@ -661,7 +663,8 @@ class SignupDesk internal constructor(
                 // request kept, and only then the key made (the wipe takes every sign-in key of the phone).
                 if (erases != null) {
                     val asked = record // the wipe clears it here too ([wiped])
-                    account.forgetEarlier(now.userName)
+                    // P323: an earlier person's wipe that cannot finish now: no key is made (the door says so).
+                    if (!account.forgetEarlier(now.userName)) return
                     // Only a request still open is this person's own; a closed one of the earlier person goes with the wipe.
                     asked?.takeIf { !it.state.closed }?.let {
                         store.keep(it)

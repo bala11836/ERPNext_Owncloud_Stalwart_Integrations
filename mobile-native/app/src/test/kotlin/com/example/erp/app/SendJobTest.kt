@@ -568,4 +568,18 @@ class SendJobTest {
         assertTrue(calls.isEmpty())
         assertEquals(1, SendBox.items(app)!!.items.size)
     }
+
+    /** P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished. */
+    @Test
+    fun p323_nothingIsSentWhileAWipeIsUnfinished() {
+        assertTrue(SendBox.keep(app, item()))
+        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        note.edit(commit = true) { putBoolean(Account.WIPE_STARTED, true) }
+        try {
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue("nothing sent", calls.isEmpty())
+        } finally {
+            note.edit(commit = true) { clear() }
+        }
+    }
 }

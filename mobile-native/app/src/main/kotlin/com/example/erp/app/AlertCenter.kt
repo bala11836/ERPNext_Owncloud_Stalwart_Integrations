@@ -549,12 +549,14 @@ object AlertCenter {
 
     /** Sign-out and a lost key: every alert goes, and what was remembered about them. */
     @Synchronized // with receive(), so a signal being handled cannot write back what is cleared here
-    fun clear(context: Context) {
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun clear(context: Context): Boolean {
         RingActivity.close(null)
         context.getSystemService(AlarmManager::class.java).cancel(reminder(context))
         NotificationManagerCompat.from(context).cancelAll()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        val emptied = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit() // P323
         changedAt.clear()
+        return emptied
     }
 
     /**
@@ -651,7 +653,8 @@ class AlertService : FirebaseMessagingService() {
                 AlertCenter.sendWake?.invoke()
                 // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
                 // network is there. Without Google's services this never comes; the job still runs at a network's return.
-                SendJob.plan(this)
+                // P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished.
+                if (!Account.wipeDue(this)) SendJob.plan(this)
             }
             return
         }

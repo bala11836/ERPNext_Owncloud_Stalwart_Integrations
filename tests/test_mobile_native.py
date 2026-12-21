@@ -906,7 +906,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
                          ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('var failed = !wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()', account)
+        self.assertIn('fun note() = wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()\n        var failed = !(note() || note())', account)
+        # P323 (Opus re-review of a508a5c75): every clearing step checks its write; an unfinished wipe starts no sign-in
+        # and sends nothing.
+        for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
+            self.assertIn(step, account)
+        self.assertIn('if (!wipeDue(app) || wipe()) return true\n        show(Door.Out(SIGNOUT_UNFINISHED))', account)
+        self.assertIn('if (Account.wipeDue(context)) return PassEnd.DONE', (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8'))
+        self.assertIn('if (!Account.wipeDue(this)) SendJob.plan(this)', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
         self.assertIn('wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
@@ -1681,11 +1688,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
-        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',
+        for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'check(lock.forget())', 'check(prefs.edit().clear().commit())',
                      'tracer.clear()', 'TestParts.forgetDrafts()', 'SettingsInUse.now = AppSettings.parse(base).settings'):
             self.assertIn(gone, wipe)
-        forget = kotlin['PhoneLock.kt'].split('fun forget() {')[1].split('\n    }\n')[0]
-        for gone in ('store().deleteEntry(ALIAS)', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit(commit = true) { clear() }', 'AlertCenter.clear(app)'):
+        forget = kotlin['PhoneLock.kt'].split('fun forget(): Boolean {')[1].split('\n    }\n')[0]
+        for gone in ('store().deleteEntry(ALIAS)', 'Safe.wipe(app)', 'Session.lock()', 'prefs.edit().clear().commit()', 'AlertCenter.clear(app)'):
             self.assertIn(gone, forget)
         # The lock numbers only ever get stricter, and the door has them before the fingerprint.
         self.assertIn('LockNumbers(minOf(awayMinutes, other.awayMinutes), minOf(misses, other.misses), minOf(offlineHours, other.offlineHours))', rules)
@@ -2120,7 +2127,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (faces) com.example.erp.face.FaceKit.withdraw(app)', ended)
         self.assertIn('if (serverSaid) ChatStore.forget(app)', ended)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
-        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
+        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget(): Boolean {', '            Safe.wipe(app) // a new key starts with an empty safe'):
             self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
         link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)

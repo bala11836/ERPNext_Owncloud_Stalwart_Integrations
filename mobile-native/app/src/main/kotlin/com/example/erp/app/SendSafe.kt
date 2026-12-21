@@ -140,13 +140,15 @@ object SendSafe {
 
     /** Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works while locked. */
     @Synchronized
-    fun wipe(context: Context) {
+    @SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun wipe(context: Context): Boolean {
         SendJob.cancel(context)
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
         chip.forget()
-        prefs(context).edit(commit = true) { clear() }
+        val emptied = prefs(context).edit().clear().commit() // P323: false when the file could not be emptied
         dir(context).deleteRecursively()
+        return emptied
     }
 
     private const val DIR = "send-items"

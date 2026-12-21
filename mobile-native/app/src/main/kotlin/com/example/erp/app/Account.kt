@@ -252,6 +252,7 @@ class Account(
      */
     @Synchronized
     fun begin(): String? {
+        if (!wipeCleared()) return null
         val made = Attempt(secret(), secret(), running())
         val address = SignIn.authorise(config, made.state, made.verifier)
         if (address == null) {
@@ -291,11 +292,17 @@ class Account(
      * app's screens up for nobody (Cockpit "signed out", This phone the earlier person) and hid the key being made.
      */
     @Synchronized
-    fun forgetEarlier(user: String) {
-        val kept = this.user ?: return
-        if (samePerson(kept, user)) return
-        wipe()
+    fun forgetEarlier(user: String): Boolean {
+        // P323 (Opus re-review of a508a5c75, 1): a wipe left unfinished is finished first; still unfinished, no key is made.
+        if (!wipeCleared()) return false
+        val kept = this.user ?: return true
+        if (samePerson(kept, user)) return true
+        if (!wipe()) {
+            show(Door.Out(SIGNOUT_UNFINISHED))
+            return false
+        }
         show(Door.Out())
+        return true
     }
 
     /** A link opened the app. Believed only as the one return of the attempt in progress (S1 to S10). */
@@ -318,6 +325,8 @@ class Account(
             if (made != null || door is Door.Out) show(Door.Out(((checked as? Returned.Refused)?.why ?: SignInFailure.NOT_SET_UP).sentence))
             return
         }
+        // P323 (Opus re-review of a508a5c75, 1): a wipe left unfinished is finished first; still unfinished, no sign-in.
+        if (!wipeCleared()) return
         show(Door.Busy)
         // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
@@ -912,7 +921,14 @@ class Account(
             if (SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
                 // S24: the earlier person's data goes, the key too, before anything of this one is written.
                 val mine = tokens()
-                wipe()
+                if (!wipe()) {
+                    // P323 (Opus re-review of a508a5c75, 1): nothing of this person beside what is left; the new pair
+                    // dropped (the wipe took it from memory) and ended at the server, best effort, as at a sign-out.
+                    show(Door.Out(SIGNOUT_UNFINISHED))
+                    val tell = tellServer(mine, null, registered = false)
+                    kotlin.concurrent.thread { tell() }
+                    return false
+                }
                 fresh = mine
             }
             prefs.edit(commit = true) {
@@ -1118,7 +1134,9 @@ class Account(
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
         // P323 (Opus review of 73c687413, 5): a note that did not reach the storage is a failed wipe, never a silent one.
-        var failed = !wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()
+        // Opus re-review of a508a5c75, 3: tried once more before the steps.
+        fun note() = wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()
+        var failed = !(note() || note())
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
             failed = true
@@ -1136,19 +1154,20 @@ class Account(
                 freshKey = null
                 alertsTold = null
             },
-            { lock.forget() },
+            // P323 (Opus re-review of a508a5c75, 3): a file that could not be emptied fails its step.
+            { check(lock.forget()) },
             // P323 (Opus review of 73c687413, 1a): the app locked as a step of its own, should the lock's forget stop
             // before its own lock.
             { Session.lock() },
             // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job.
             // PhoneLock.forget does it too; here as well, so this list stays whole whatever the lock does.
-            { SendSafe.wipe(app) },
+            { check(SendSafe.wipe(app)) },
             // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
             // does it too; here as well, so this list stays whole whatever the lock does.
             { com.example.erp.face.FaceKit.forget(app) },
             { ChatStore.forget(app) }, // item 12; PhoneLock.forget does it too
-            { prefs.edit(commit = true) { clear() } },
-            { SignupStore.forget(app) }, // the sign-up's record, and the sign-in key's name and ID (P82)
+            { check(prefs.edit().clear().commit()) },
+            { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
             { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
             { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
             { tracer.clear() },
@@ -1189,7 +1208,18 @@ class Account(
     // P323 (owner's condition 2): a wipe stopped half-way is finished here, before this account is handed to anyone: no
     // stored sign-in, QR or key sign-in, alert or call can use what is left. Last in the class, after every field it uses.
     init {
-        if (wipeDue(app)) wipe()
+        wipeCleared()
+    }
+
+    /**
+     * P323 (Opus re-review of a508a5c75, 1): a wipe left unfinished runs again; true when none is due any more. Still
+     * unfinished: the door says so and the caller starts no sign-in (no endless "Busy").
+     */
+    @Synchronized
+    private fun wipeCleared(): Boolean {
+        if (!wipeDue(app) || wipe()) return true
+        show(Door.Out(SIGNOUT_UNFINISHED))
+        return false
     }
 
     companion object {

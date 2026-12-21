@@ -116,10 +116,11 @@ class PhoneLock(context: Context) {
      * gone" page follows. If the chip does not answer, its key stays behind unusable: the locked data key it opened
      * is erased here, and the next key made replaces it.
      */
-    fun forget() {
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the file was emptied
+    fun forget(): Boolean {
         runCatching { store().deleteEntry(ALIAS) }
-        Safe.wipe(app)
-        SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
+        val safe = Safe.wipe(app)
+        val send = SendSafe.wipe(app) // BG-1: the second safe and its key, and the job
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
         ChatStore.forget(app) // and the chat store (chat plan, C19)
@@ -129,8 +130,10 @@ class PhoneLock(context: Context) {
         SignupStore(app).forgetKey()
         AppKey.forget(app) // and the app's own sign-in key (P82)
         ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
-        prefs.edit(commit = true) { clear() }
-        AlertCenter.clear(app)
+        val lock = prefs.edit().clear().commit()
+        val alerts = AlertCenter.clear(app)
+        // P323 (Opus re-review of a508a5c75, 3): false when a file could not be emptied; the wipe then counts as unfinished.
+        return safe && send && lock && alerts
     }
 
     private fun generate(strongBox: Boolean) {

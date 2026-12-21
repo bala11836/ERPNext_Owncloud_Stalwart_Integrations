@@ -340,6 +340,7 @@ class AccountTest {
         Account.afterWipeStep = {}
         Account.wipeStepFault = {}
         Safe.wipeFault = {}
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     /**
@@ -3531,5 +3532,77 @@ class AccountTest {
         assertTrue("the door still out", account.door is Door.Out)
         Session.lock()
         assertWiped(account(server), "stopped half-way in the lock")
+    }
+
+    /**
+     * P323 (Opus re-review of a508a5c75, 1): a wipe that cannot finish starts no sign-in, in the same process and at the
+     * next start: each new sign-in runs it again first, the door says it is not finished (no endless "Busy"), and the
+     * sign-in starts once the step works again.
+     */
+    @Test
+    fun p323_anUnfinishedWipeStartsNoSignInUntilItIsFinished() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        var runs = 0
+        Account.afterWipeStep = { if (it == 0) runs++ }
+        assertNull("same process: no sign-in started", account.begin())
+        assertEquals("the wipe ran again first", 1, runs)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        Session.lock()
+        val next = account(server)
+        assertEquals("next start: the wipe ran again", 2, runs)
+        assertEquals("next start: the door says so", Account.SIGNOUT_UNFINISHED, (next.door as Door.Out).why)
+        assertNull("next start: no sign-in started", next.begin())
+        Account.wipeStepFault = {}
+        assertNotNull("the step works again: the wipe finishes, then the sign-in starts", next.begin())
+        assertFalse(Account.wipeDue(app))
+        assertTrue(next.door is Door.Out)
+    }
+
+    /** P323 (Opus re-review of a508a5c75, 1): a sign-in's return while a wipe cannot finish signs nobody in. */
+    @Test
+    fun p323_aReturnWhileAWipeCannotFinishSignsNobodyIn() = Pretend().use { server ->
+        val account = account(server)
+        val address = account.begin()!!
+        server.challenge = param(address, "code_challenge")
+        // A wipe left unfinished meanwhile (its note), with a step that still fails.
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertNull("nobody signed in", account.user)
+        assertTrue(Account.wipeDue(app))
+    }
+
+    /** P323 (Opus re-review of a508a5c75, 1): no key for another person while the earlier person's wipe cannot finish. */
+    @Test
+    fun p323_noKeyForAnotherPersonWhileTheWipeCannotFinish() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        assertFalse(account.forgetEarlier("b@example.com"))
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue(Account.wipeDue(app))
+        Account.wipeStepFault = {}
+        assertTrue("finished first; nobody is left", account.forgetEarlier("b@example.com"))
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus re-review of a508a5c75, 4): the lock's forget never ran (its step failed), so the safe keeps its file;
+     * with the app opened again the safe can be read, and still no pair and no kept start are handed out.
+     */
+    @Test
+    fun p323_nothingIsHandedOutWhileAWipeIsDueEvenWithTheSafeReadable() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.wipeStepFault = { if (it == 1) throw Broken() }
+        account.signOut(null)
+        assertTrue(Account.wipeDue(app))
+        assertFalse("no sign-in taken up", open(account))
+        assertNotNull("the safe is readable: the old pair is still in it", stored(Account.TOKENS))
+        val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
+        assertNull("no pair handed out", tokens.invoke(account))
+        assertNull("no kept start handed out", account.keptStart())
     }
 }

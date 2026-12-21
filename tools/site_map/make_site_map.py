@@ -565,7 +565,8 @@ def parser():
     p.add_argument('--buildings-index', default=BUILDINGS_INDEX)
     p.add_argument('--state-dir', help='keeps which scene the server has, per site')
     p.add_argument('--out', help='also write the file here')
-    p.add_argument('--server', help='the ERP address, e.g. https://erp.example.org')
+    p.add_argument('--server', help="the ERP's own address on the server or private network, e.g. "
+                   'http://10.0.0.5:8000 with --allow-http (the public address is stopped by the sign-in gateway)')
     p.add_argument('--token-file', help='a file (chmod 600) holding the upload token; else SITE_MAP_TOKEN')
     p.add_argument('--allow-http', action='store_true', help='allow http to --server (a private network only)')
     p.add_argument('--no-upload', action='store_true')

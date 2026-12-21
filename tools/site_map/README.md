@@ -42,7 +42,7 @@ the gateway's redirect, which would carry the token to the sign-in page).
 
 ```
 /opt/site-map/.venv/bin/python tools/site_map/make_site_map.py --site <Field Site name> --center 17.4000,78.4000 \
-    --server https://<erp address> --token-file /opt/site-map/token --state-dir /opt/site-map/state
+    --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state
 ```
 
 `--bbox W,S,E,N` instead of `--center` (and `--size-km`, default 2); `--max-cloud 20` (percent); `--days 120`;
@@ -50,7 +50,7 @@ the gateway's redirect, which would carry the token to the sign-in page).
 `--no-buildings`. Every five days, by cron (one line per site):
 
 ```
-17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --server https://<erp address> --token-file /opt/site-map/token --state-dir /opt/site-map/state
+17 3 */5 * * /opt/site-map/.venv/bin/python /opt/site-map/tools/site_map/make_site_map.py --site SITE-1 --center 17.4,78.4 --server http://<the ERP's private address>:<port> --allow-http --token-file /opt/site-map/token --state-dir /opt/site-map/state
 ```
 
 ## Credits (written into every file's `attribution`, shown by the app)

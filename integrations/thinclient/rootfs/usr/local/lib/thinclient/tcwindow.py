@@ -52,6 +52,7 @@ import struct
 import threading
 import time
 
+import tclock
 import tcwayland
 
 SWAYSOCK = os.environ.get('THINCLIENT_SWAYSOCK', '/run/thinclient-sway/ipc.sock')   # thinclient-kiosk.service
@@ -310,11 +311,26 @@ class Sway(Compositor):
         self.on_switch = None
         self.log = log
         self.labels = {}                # con id -> what the window is, for the log ("desk", "web site tax", ...)
+        self.lock_state = tclock.STATE  # the session lock's state file (thinclient-lock, root)
 
     def users(self, web_uid, kiosk_uid):
         self.web_uid, self.kiosk_uid = web_uid, kiosk_uid
 
+    def locked(self):
+        """The session lock: None when the screen is not locked, else the lock browser's pid (0 before it runs)."""
+        return tclock.locked_pid(self.lock_state)
+
+    def is_lock_window(self, pid):
+        """A window of the lock browser (thinclient-lock places it itself; nothing here touches it)."""
+        locked = self.locked()
+        return bool(locked) and pid == locked
+
     def command(self, text):
+        if self.locked() is not None:
+            # The screen is locked: nothing is brought forward, given the keyboard, made full screen or switched to.
+            text = tclock.while_locked(text)
+            if not text:
+                return []
         ipc = self.connect()
         try:
             answer = ipc.request(RUN_COMMAND, text)
@@ -672,7 +688,7 @@ class Sway(Compositor):
         closed."""
         cid = container.get('id')
         uid = owner_uid(container.get('pid'), self.proc)
-        if not isinstance(cid, int):
+        if not isinstance(cid, int) or self.is_lock_window(container.get('pid')):
             return None
         c = f'[con_id={cid}]'
         if self.personal_uid is not None and uid == self.personal_uid:
@@ -757,7 +773,8 @@ class Sway(Compositor):
             return []
         sent = []
         for v in views:
-            if v['workspace'] != DESK or v['floating'] or v['fullscreen'] or v['id'] == desk['id']:
+            if v['workspace'] != DESK or v['floating'] or v['fullscreen'] or v['id'] == desk['id'] or \
+                    self.is_lock_window(v['pid']):
                 continue
             what = self.labels.get(v['id']) or self.label(v, web_uid, kiosk_uid)
             self.log(f'window: tiled beside the Desk, placed again: {what}')
@@ -776,7 +793,7 @@ class Sway(Compositor):
         """A window asked for full screen: a Web window never gets it (it is placed again under the Desk bar); the
         Desk's app window neither (the Web window could not float above it). Returns the command, or None."""
         cid = container.get('id')
-        if not isinstance(cid, int):
+        if not isinstance(cid, int) or self.is_lock_window(container.get('pid')):
             return None
         uid = owner_uid(container.get('pid'), self.proc)
         if not container.get('fullscreen_mode'):

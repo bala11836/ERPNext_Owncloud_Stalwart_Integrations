@@ -107,6 +107,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     });
     return true;   // the answer comes later
   }
+  if (msg && msg.type === 'tc-name') {
+    // The session lock: the Desk's full name and user, from the Desk's own page only (the same check as the token's).
+    let origin = sender.origin || '';
+    try { origin = origin || new URL(sender.url).origin; } catch (e) { origin = ''; }
+    deskReady.then(() => {
+      if (port && deskOrigin && origin === deskOrigin && typeof msg.name === 'string' && typeof msg.user === 'string') {
+        port.postMessage({type: 'tc-name', name: msg.name.slice(0, 140), user: msg.user.slice(0, 254)});
+      }
+    });
+    return;
+  }
   if (port && msg && (msg.type === 'answer' || msg.type === 'end')) port.postMessage(msg);
 });
 

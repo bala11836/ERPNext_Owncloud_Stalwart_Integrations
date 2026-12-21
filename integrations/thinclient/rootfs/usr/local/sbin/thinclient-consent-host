@@ -18,7 +18,10 @@ unavailable). Anywhere else there is no such socket and the answer is "none": th
 20 December 2026 (owner: "pl move that to within user menu. Also add TS ver. in user menu"): "tc-info" gives the Desk's
 page (the extension asks for the Desk's origin only) tc_desk, the desk's number when the PC runs two or more desks
 (else ""), and tc_version, the thin client's short number (tcshort.running: "v1.13", "v1.14 test"; "" when not
-known). The page shows them in its user menu; the sway bar's "D1" label is gone."""
+known). The page shows them in its user menu; the sway bar's "D1" label is gone.
+
+The session lock (22 December 2026): "tc-name" carries the full name the Desk shows and its user (the extension sends it
+for the Desk's origin only) to thinclient-lock (/run/thinclient/lock.sock), for "Locked. <first name> is signed in."."""
 import json
 import os
 import socket
@@ -41,6 +44,7 @@ LINK_EVENTS = {'desk-link-moved-into-the-desk': 'an address of the Desk opened i
 HOST = __import__('re').compile(r'^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$')
 DESK_BT_SOCK = os.environ.get('THINCLIENT_DESK_BT_SOCK', '/run/thinclient/desk-bt.sock')   # P281, desk VMs only
 BT_STATES = ('ready', 'wait', 'busy', 'unavailable', 'done')
+LOCK_SOCK = os.environ.get('THINCLIENT_LOCK_SOCK', '/run/thinclient/lock.sock')   # the session lock (thinclient-lock)
 UPDATE_VERBS = {'update-status': 'update', 'update-later': 'update-later', 'update-restart': 'update-restart'}
 
 
@@ -101,6 +105,20 @@ def bluetooth_answer(msg, sock_path=None):
     except (OSError, ValueError, AttributeError):
         state = None
     return {'type': 'bluetooth', 'state': state if state in BT_STATES else 'none'}
+
+
+def lock_name(msg, call=None):
+    """The session lock: the full name the Desk shows and its user, handed to thinclient-lock for the lock screen's
+    first name. Nothing comes back; a lock service that is not there changes nothing."""
+    name, user = msg.get('name'), msg.get('user')
+    if not isinstance(name, str) or not isinstance(user, str) or not name.strip() or len(name) > 140 or len(user) > 254:
+        return False
+    call = call or (lambda verb, args: tcweb.Client(LOCK_SOCK).call(verb, args))
+    try:
+        call('name', {'user': user, 'name': name})
+    except tcweb.CtlError:
+        return False
+    return True
 
 
 def link_line(msg):
@@ -190,6 +208,8 @@ def main():
             write_native(out, bluetooth_answer(msg), lock)
         elif isinstance(msg, dict) and msg.get('type') == 'web-token':
             write_native(out, {'type': 'web-token', 'token': web_token()}, lock)
+        elif isinstance(msg, dict) and msg.get('type') == 'tc-name':   # the session lock's first name
+            lock_name(msg)
         elif isinstance(msg, dict) and msg.get('type') == 'tc-info':   # the Desk page's user menu (20 December 2026)
             write_native(out, tc_info(), lock)
         elif isinstance(msg, dict) and msg.get('type') in ('answer', 'end') and joined.get('gate'):

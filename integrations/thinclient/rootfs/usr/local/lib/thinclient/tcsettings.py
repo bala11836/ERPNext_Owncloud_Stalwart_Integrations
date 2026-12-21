@@ -97,7 +97,10 @@ DEFAULTS = {
         # the url's host); icon: '' (the Desk draws the first letter) or an inline image, a data:image/... address
         # of at most 16 KB (the Desk cannot load an image from this machine or from the site).
         'sites': [],
-        'idle_minutes': 15,          # no key or mouse input in the Web window for this long: saved, then wiped
+        # No key or mouse input in the Web window for this long: saved, then wiped. 60 since the session lock (owner,
+        # 21 December 2026: "15min is too short. when we're planning a locked session, make it something bigger, say
+        # 1hr?"); the session itself ends after this long without input anywhere (thinclient-lock), range kept.
+        'idle_minutes': 60,
         'save_seconds': 60,          # after the idle time, how long the Desk has to save downloads before the wipe
         'handover_mb': 256,          # the handover folder's size in memory (files from Drive and downloads)
         'memory_max_mb': 1200,       # the Web browser's memory ceiling, so it can never push the Desk out
@@ -136,6 +139,21 @@ DEFAULTS = {
     'power': {
         'screen_off_minutes': 10,
         'poweroff_minutes': 60,
+    },
+    # The session lock (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey
+    # again"; "setup win+L for locking / also, make 15min as autolock interval / this is not changing our already setup
+    # screen off time and switch off timers"). Win+L locks at once; the screen locks by itself after idle_minutes without
+    # input while someone is signed in, and only that person's passkey unlocks it (thinclient-lock, tclock.py). Read by
+    # thinclient-lock at every round: nothing restarts. Left out of the signed file at its defaults, so images built
+    # before it still take the file.
+    'lock': {
+        'idle_minutes': 15,          # no key, mouse or touchpad input for this long: the screen locks
+        'unlock_seconds': 120,       # an unlock (the sign-in service's passkey page) not finished within this: back
+                                     # to the lock screen with "Unlock did not work. The screen is still locked."
+        # Decision 2 (owner, 22 December 2026: "build but dont apply until mobile app is ready"): unlock from the
+        # company phone app. Off until the phone app and its server part exist; its texts are not agreed yet
+        # (tclock.TEXT_PENDING_OWNER).
+        'phone_unlock': False,
     },
     # P258 (owner, 15 December 2026: "when a delta is installed, can we give a small popup asking them to reboot to get
     # new updates?"). Once an update is written into the spare slot, the kiosk shows "An update is ready. Restart to
@@ -278,6 +296,7 @@ LIMITS = {
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
+    'lock.idle_minutes': (1, 120), 'lock.unlock_seconds': (30, 600),
     'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
     'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
     'builds.host_reserve_mb': (1024, 16384), 'builds.give_back_minutes': (1, 15),
@@ -291,11 +310,12 @@ LIMITS = {
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds', 'admin', 'host', 'localsend', 'usb')
+          'builds', 'admin', 'host', 'localsend', 'usb', 'lock')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
+LOCK_FILE = '/etc/thinclient/lock.json'        # the session lock: what thinclient-lock reads at every round
 BUILDS_FILE = '/etc/thinclient/builds.json'   # P279: what thinclient-buildvm reads at every start
 BUILD_MACHINE = re.compile(r'^([a-z][a-z0-9-]{0,30}-)?[0-9a-f]{6}$')   # thinclient-1a2b3c, or 1a2b3c
 ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's AuthorizedKeysFile (thinclient-ssh)
@@ -581,6 +601,10 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
+    _int(errors, 'lock.idle_minutes', s['lock']['idle_minutes'])     # the session lock
+    _int(errors, 'lock.unlock_seconds', s['lock']['unlock_seconds'])
+    if not isinstance(s['lock']['phone_unlock'], bool):
+        errors.append('lock.phone_unlock must be true or false')
     errors.extend(builds_errors(s))     # P279
     errors.extend(admin_errors(s))     # P287
     errors.extend(host_errors(s['host']))     # P281
@@ -1048,6 +1072,12 @@ def web_settings(s):
             **{k: w[k] for k in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb', 'ports')}}
 
 
+def lock_settings(s):
+    """What thinclient-lock reads: the lock's own settings, and when the session ends (web.idle_minutes without input,
+    then the Web app's save time)."""
+    return dict(s['lock'], session_minutes=s['web']['idle_minutes'], save_seconds=s['web']['save_seconds'])
+
+
 def company_hosts(s, settings_url=''):
     """P236: every host name of the company the personal profile must never reach: the Desk, the allowed hosts
     (sign-in, mail, Drive, chat), the sign-in gate's hosts, the private network's control server, the update server and
@@ -1160,6 +1190,9 @@ def files(s, build=None):
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
+        # The session lock: thinclient-lock reads it at every round (nothing restarts). The session's end after
+        # web.idle_minutes without input and the Web app's save time go with it, so the lock reads one file.
+        LOCK_FILE.lstrip('/'): (json.dumps(lock_settings(s), indent=2) + '\n', 'lock'),
         # P279: the build VM. thinclient-settings restarts thinclient-buildvm when this changes (it reads it at start).
         BUILDS_FILE.lstrip('/'): (json.dumps(s['builds'], indent=2) + '\n', 'builds'),
         # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh

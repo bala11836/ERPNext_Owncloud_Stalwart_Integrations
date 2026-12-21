@@ -68,3 +68,18 @@ chrome.runtime.sendMessage({type: 'tc-info'}, (reply) => {
     window.postMessage({type: 'thinclient-info', tc_desk: reply.tc_desk, tc_version: reply.tc_version}, location.origin);
   }
 });
+
+// The session lock (owner, 22 December 2026, Table 6: "Locked. <first name> is signed in."): the full name the Desk shows
+// on its user button and the Desk's user, for the lock screen. The background passes them on for the Desk's own page
+// only (its origin), to thinclient-lock through the helper.
+(() => {
+  const button = document.getElementById('ph-user');
+  let data = null;
+  try { data = JSON.parse((document.getElementById('ph-tc-data') || {}).textContent || 'null'); } catch (e) { data = null; }
+  const name = button && typeof button.title === 'string' ? button.title.trim() : '';
+  const user = data && typeof data.user === 'string' ? data.user.trim() : '';
+  if (name && user) {
+    chrome.runtime.sendMessage({type: 'tc-name', name: name.slice(0, 140), user: user.slice(0, 254)},
+      () => void chrome.runtime.lastError);
+  }
+})();

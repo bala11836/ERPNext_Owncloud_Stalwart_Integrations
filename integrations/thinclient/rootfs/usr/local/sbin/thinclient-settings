@@ -64,6 +64,8 @@ RESTART = {                # what each group of changed files needs
     'localsend': [],
     # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
     'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
+    # The session lock: thinclient-lock reads its file at every round: nothing restarts (a lock on the screen stays).
+    'lock': [],
 }
 
 

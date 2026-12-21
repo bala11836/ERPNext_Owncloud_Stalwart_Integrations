@@ -66,7 +66,7 @@ class Settings(unittest.TestCase):
     def test_off_by_default_and_left_out_of_the_signed_file(self):
         s = tcsettings.check({'desk_url': DESK})
         self.assertEqual(s['web']['sites'], [])
-        self.assertEqual(s['web']['idle_minutes'], 15)
+        self.assertEqual(s['web']['idle_minutes'], 60)   # 60 since the session lock (owner, 21 December 2026)
         signed = tc.settings_file(tc.check_profile({}), 7)
         self.assertNotIn('web', signed)          # images built before P219 still take the file
         signed = tc.settings_file(tc.check_profile({'web': {'sites': SITES}}), 7)

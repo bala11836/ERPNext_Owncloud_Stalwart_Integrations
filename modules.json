@@ -773,7 +773,8 @@
       "readme": "erpnext_drive_integrations/chat_rooms/README.md",
       "paths": [
         "erpnext_drive_integrations/chat_rooms/**",
-        "tests/test_chat_rooms.py"
+        "tests/test_chat_rooms.py",
+        "tests/test_chat_names.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -781,7 +782,8 @@
         "chat"
       ],
       "tests": [
-        "tests/test_chat_rooms.py"
+        "tests/test_chat_rooms.py",
+        "tests/test_chat_names.py"
       ],
       "upstream": [
         {

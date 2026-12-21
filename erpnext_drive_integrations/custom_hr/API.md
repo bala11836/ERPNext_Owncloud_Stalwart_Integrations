@@ -904,15 +904,23 @@ app knows every warning of a row and can offer "Approve all" for the rows withou
 ### `review` and `review_many` (POST)
 
 `review` takes `name`, `decision` (`Approve` or `Reject`), `remarks` (optional, also for `Reject`; at most 2,000
-characters), and optionally `revision` and `request_id`. It answers `name`, `state` (`Approved` or `Rejected`),
+characters), and optionally `revision`, `request_id` and `cause` (P316, below). It answers `name`, `state` (`Approved` or `Rejected`),
 `attendance` (the HR Attendance made by the approval; `null` for a rejection), `revision` (the new one), and for
-`Reject` also `exception` (the name of the attendance exception the rejection opened).
+`Reject` also `exception` (the name of the attendance exception the rejection opened) and `exception_state` (its state
+now, also on a repeat, which keeps the first answer: #460 review).
 
 - **`Reject` is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be captured or
   corrected again, and the person who recorded it is told that the day is not counted. **It needs no reason**
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
+  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
+  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+  someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
+  is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
+  decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.
+  The cause is part of what was sent for `request_id` only when given.
 - **`Return`** is refused at every site (owner, 1 December 2026), with the code `return_off` (417), the code
   older apps already know from a site that did not allow it. The Field Site setting `return_for_correction` is gone;
   `save_site` ignores it when sent.
@@ -1249,7 +1257,9 @@ the exception's site, as `entry`'s `captured_by_role_word`).
 
 ### `attendance_exception_detail` (GET)
 
-Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order) and `entry_details`, the
+Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order), `follow_up_causes`
+(P316: the causes that need the action taken before closing), `action_choices` (P316: by cause, the tap choices of
+what was done; `Other` has none) and `entry_details`, the
 rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`, `work_mode`, `asset`,
 `captured_at`, `check_in_time`, `remarks`, `review_remarks`, `latitude`, `longitude`, `accuracy_m`,
 `location_missing`, `captured_offline`, `face_chosen_by`, `face_score`, `face_registration_unconfirmed`,
@@ -1284,7 +1294,9 @@ records the day in its own Attendance screen as before). A rejected **face captu
 characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
-only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
+only to the site's HR Exec or the HR Head while the rejection's exception is open, or was closed at the Reject itself
+with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
+confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
 once make one record: the second is answered `already_linked` or `attendance_exists`. On MariaDB 11.8 with snapshot
 isolation the second of two calls at the same moment may first get a deadlock error (Frappe's `QueryDeadlockError`);
@@ -1320,6 +1332,14 @@ the person opened), `request_id` (as on the other saves: a repeat answers the fi
 `repeated: true`), and for a rejection `attendance_record` (an HR Attendance) with `correction_reason` (at most 500
 characters). A value that is not sent keeps what is there; an empty one clears it.
 
+**`action_choice`** (P316; owner, 20 December 2026), optional: one of `action_choices` for the cause the review ends
+with (refused otherwise: `action_choice_unknown`). It is stored apart from the typed note, in `action_choice`, with
+`action_choice_by` and `action_choice_at` (who tapped it and when), so a report tells a choice from a typed note.
+With no `action_taken` typed, the choice's words are also the action taken (closing still needs one). The Desk form
+never changes these three fields. The exception's rows carry them (`action_choice_by` with `_name` and `_role_word`).
+A later review that changes the cause clears them (#460 review). A note of only spaces or zero-width characters is no
+note (`action_needed` where one is needed).
+
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
@@ -1338,8 +1358,9 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now: refresh before saving |
 | `exception_closed` | the exception is closed; a closed exception is final |
-| `cause_needed`, `action_needed` | closing needs a cause and the action taken |
+| `cause_needed`, `action_needed` | closing needs a cause, and the action taken unless the cause needs no follow-up (`Supervisor`; P316) |
 | `cause_unknown` | the cause is not one of `causes` |
+| `action_choice_unknown` | the tapped choice is not one of `action_choices` for the cause (P316) |
 | `state_unknown` | the state is not `Under review` or `Closed` (nobody moves one back to `Open`) |
 | `action_too_long` | the action taken is over 2,000 characters |
 | `correction_reason_needed`, `correction_reason_too_long` | an attendance record needs a reason, at most 500 characters |

@@ -227,7 +227,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     WALK("Walk a site", "Record a site's edge or a new zone by walking or riding along it.", R.drawable.ic_fact_check, Group.WORK),
     /** A3 (core `Access.teams`): ask for a worker's first team or a change of team; only with the server's part. */
     TEAMS("Teams", "Ask for a new worker's first team, or a change of team. The approver decides.", R.drawable.ic_groups, Group.WORK, module = "hr"),
-    EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
+    EXCEPTIONS("Attendance problems", "Rejected days, and workers marked by hand or without a location: say why each happened.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
 
     /** R29 (core `Access.hrArea`): HR and the HR Head find a person and read their leave and attendance; only with the server's part. */
     HR_PEOPLE("People in HR", "Find a person: their leave and attendance. HR's approvals are in Inbox.", R.drawable.ic_groups, Group.WORK, module = "hr"),
@@ -873,7 +873,7 @@ fun AppFrame(
  * A stated exception to "every text follows the phone's font size": the bar's labels and badge follow the phone's font
  * size up to 1.15 only; the owner, 5 December 2026.
  */
-private const val BAR_FONT_SCALE = 1.15f
+internal const val BAR_FONT_SCALE = 1.15f
 
 /** A part of the bar, with the phone's font size set to [scale] (the bar caps it itself). */
 @Composable

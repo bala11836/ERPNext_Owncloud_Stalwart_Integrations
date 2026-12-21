@@ -95,6 +95,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   0.45 for both"); captures older than a day are never recorded alone.
 - **A mark by face is the server's word** (1 December 2026): an online "matched" mark must name the server's own
   match (`match_not_confirmed`).
+- **Each online check's row keeps its score and why it failed** (owner, 21 December 2026, P354): a match keeps the
+  matched worker's score; a failed check keeps one of five reasons (`none`, `uncertain`, `not_live`, `photo_of_photo`,
+  `other_team`) and the engine's best score before the team filter, with no worker named. Server only: the phone's
+  answer gains neither.
 - **A made-up location is refused** for team marks as for one's own check-in (owner, 30 November 2026; P136).
 - **Marks of someone removed since** reach the project manager, marked (owner, 1 December 2026, G4).
 - **The supervisor is told early when a phone's marks can never go** (TM-W1, 10 December 2026, the MD's yes): when
@@ -138,6 +142,12 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 **Approval and exceptions**
 - **A rejection is final** (owner, 30 November 2026), **needs no reason** (owner, 1 December 2026; ~~a reason on every
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
+- **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
+  exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
+  follow-up: the exception opens **Closed** at once and nobody is told. The other three open it **Under review** until
+  the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
+  `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
+  decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.
 - **No sending back** anywhere (owner, 1 December 2026; ~~the site setting `return_for_correction`~~); the engineer
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.

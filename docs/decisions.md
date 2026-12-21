@@ -4,7 +4,9 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P309 (owner, 20 December 2026)
+### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
+
+(numbered P309 before 21 December 2026)
 
 - **Decision (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
   usb.sticks are specifically restricted", then "go, both into this build" for the agreed table; later the same day:
@@ -35,7 +37,9 @@ discussion that led to a decision is not repeated here.
   `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
   tests `tests/test_thinclient_usb.py`.
 
-### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P310 (owner, 20 December 2026)
+### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P328 (owner, 20 December 2026)
+
+(numbered P310 before 21 December 2026)
 
 - **Decision (owner's go, 20 December 2026, "all go"):** on a PC running several desks, the PC's Bluetooth is lent to
   the desk whose website asks for a passkey, the same way it is already lent for our own sign-in (P281), and given back
@@ -12899,7 +12903,9 @@ check themselves in keep their existing workflows.
   `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
   `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
 
-## Thin client: sharing files with LocalSend (P308, 20 December 2026)
+## Thin client: sharing files with LocalSend (P326, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
 
 - **Decided** (owner, 20 December 2026): "can you build local send within ts.image and make it a configurable item ...
   i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also
@@ -12952,7 +12958,9 @@ check themselves in keep their existing workflows.
   `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
   `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
 
-### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P313 (owner, 20 December 2026)
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P330 (owner, 20 December 2026)
+
+(numbered P313 before 21 December 2026)
 
 - **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
   installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
@@ -12993,7 +13001,9 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.
 - **Renumbered:** Start screens renumbered P312 -> P313 on 20 December 2026: P312 was already used by #448.
 
-## Thin client: LocalSend reports every send and receive to the ERP (P311, 20 December 2026)
+## Thin client: LocalSend reports every send and receive to the ERP (P329, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
 
 - **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
   requried", "only admin", then "go, add it to this build"):** each thin client reports every LocalSend send and
@@ -13100,7 +13110,9 @@ check themselves in keep their existing workflows.
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
   `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
 
-### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P326 (owner, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
 
 - **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
   recipient with name ... get this in the current build"; thin clients only):**
@@ -13138,7 +13150,7 @@ check themselves in keep their existing workflows.
      send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
      yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
 - **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
-  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  `docs/guides/thin-client-localsend.md`, P326's thin-client side), with the token its extension hands the page, as
   P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
   point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
   item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
@@ -13156,7 +13168,9 @@ check themselves in keep their existing workflows.
   `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
   DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
 
-### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P329 (owner, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
 
 - **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
   "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
@@ -13193,7 +13207,7 @@ check themselves in keep their existing workflows.
   the default of each setting not stored yet (never changing a saved value).
 - **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
   an id already used by another person or thin client is refused (`ls_id_taken`).
-- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+- **The Desk's part** (P326's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
   received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
 - **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
   `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
@@ -13202,6 +13216,67 @@ check themselves in keep their existing workflows.
   `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
   (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
 - **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
+
+### Offline time limits per approval kind, and the send-key idle limit — P311 (owner and MD, 20 December 2026)
+
+- **Why:** a signed decision made without signal could be sent up to `decision_resend_hours` (one number, 24 hours)
+  later for every kind: a leave approval and a bank payment had the same window; the send-only token had no limit
+  while the app was not opened (proposal 8 on #225).
+- **Decided (owner, #225, 20 December 2026: "owner-only, within limits fixed in code, because these guard money";
+  the MD's agreement the same day; code limits changed by the owner, 21 December 2026, on #459: "code limits of 0–24
+  hours for every kind and 0–4 for payments, with bank details counted as payments", replacing proposal 8's 0–72):**
+  - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
+    machinery hours 24 hours (0 to 24); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
+    0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
+    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
+    (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) and every employee
+    document review (`pay_privacy.review_document`; the owner's agent, 21 December 2026, #459, within the owner's words "bank details counted as payments", since its document
+    types are not a fixed list on our side and a bank proof is never told apart by a name match) are payments, since
+    they decide where money goes (stricter only, the MD's standing rule);
+  - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
+    the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
+    takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
+    takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
+    against its own kind with the same age; the one-use mark lasts the longest window that may be set (72 hours: `decision_resend_hours`, a call of no
+    kind);
+  - with 0 hours the refusal says the decision needs signal, and a signature from a phone whose clock is ahead says
+    so, with `reason`: `clock_ahead` beside the code, so the app keeps that sentence (it tells them apart by the
+    field, never by the words); the code stays `signature_expired`;
+  - an upgrade never loosens: the patch `decision_windows_never_looser` brings every kind whose hours are more down
+    to the `decision_resend_hours` the site enforces (out of range = 24, held = the version's value; never the raw
+    stored value), money kinds and payments too when it is below them (only lowers; nothing on a fresh site;
+    recorded as a settings version, except when owner-only values are held back: then only an error-log note for
+    the owner, so held values are never saved as the Administrator's);
+  - a held value stays held through every migrate and every save of the other page: `record_version` keeps held
+    values held, except that a settings page's own checked save trusts its own page only (`trust=('app',)` or
+    `('face',)`); the other page's held values stay held on a page save. Since P141 (1 December) the version that
+    install or migrate records (after the patches), and the version of either page's save, took the raw stored
+    values of both pages, so a value written around a page became official at the next deploy or at any save of
+    the other page (the face page even by a System Manager who is not the owner); P311's money limits rely on the
+    hold, so this changed;
+  - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
+    days without opening the app with the fingerprint; not ended;
+  - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
+    hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
+    nothing (the strictest); a document whose approval may pay at once (`may_pay`: a Purchase Invoice paid at once)
+    takes the fewest hours on the phone, since the page cannot tell;
+  - the four signed calls of #391 (merged into P311 on 21 December 2026): `hr_employee_relink` (who a staff record
+    belongs to, for HR's requests) is `signal_only`: 0 hours, fixed in code, no setting (`hours` carries
+    `signal_only: 0`); `hr_request_make`, `hr_request_decide` and `hr_request_cancel` (a Compensatory Leave Request,
+    an Attendance Request or a Shift Assignment for another person) are `attendance`, with the fewer hours of the
+    document's own kind when it has one (`leave` for a Compensatory Leave Request; for `hr_request_make`, which
+    decides the Employee, the request's type is named for the hours only, `presence.window_document`, never for
+    routing a computer's request to the phone); the phone, too, takes the fewer hours of a fixed-kind call and the
+    known document type it names.
+- **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
+  payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
+  `decision_resend_hours`.
+- **Not changed:** the phone key, the fingerprint lock, the signature counter, TLS, `decision_signature_seconds`.
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code", the send-only token's limits);
+  `presence_rules.py`, `presence.py`, `app_settings.py`, `send_token.py`, the Phone App Settings doctype, README and
+  API.md; `mobile-native` `core` `DecisionWindows.kt`, `SignedDecision.kt`, app `Account.kt`, `OutboxStore.kt`,
+  `ServerApprovals.kt`; tests `tests/test_decision_windows.py`, `tests/test_presence_gates.py`,
+  `tests/test_send_token.py`, `DecisionWindowsTest`. AI-assisted by Claude Code.
 
 ### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
 
@@ -13225,3 +13300,89 @@ check themselves in keep their existing workflows.
 - **Where:** guides `docs/guides/operations-build-and-deploy.md` (Checks row) and
   `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
   `.github/workflows/check.yml`. AI-assisted by Claude Code.
+
+### The whole-site sheet's "Approve all" comes back; a check-out away from the site is approved on its own (P313, 20 December 2026)
+
+- **Decided (owner, 20 December 2026, on #225):** "agree", to proposal 1 with the condition "`review_entry` in a
+  batch refuses `checkout_outside_fence` (`review_one_by_one`, skipped), as it does for `outside_zones`, with a test.
+  The rule then lives on the server, not only in the app."
+- **What:** `approvals` also sends `checkout_outside_fence`. The app counts a row's warnings as known only when every
+  warning field the entry page reads is in the row; this was the last one missing, so every row counted as "warnings
+  not known" and "Approve all" never showed. `review_entry` called from `review_many` with `Approve` refuses an entry
+  with `checkout_outside_fence` with `review_one_by_one`, and the batch marks it `skipped`, exactly as for
+  `outside_zones` (P215). Rejecting in a batch and approving with `review` stay as before.
+- **Why:** a project manager approves 20 clean workers in one step instead of 20 one by one; a warned entry still
+  opens on its own page.
+- **App:** no change. `checkout_outside_fence` is already a warning field (SheetReview `WARNING_FIELDS`), so such a
+  row is never in "Approve all" and is listed one by one; a test checks that every warning field the app reads is in
+  `approvals`. Contract fingerprint renewed (additive) and added to every app contract set.
+- **Where:** `custom_hr/api.py` (`approvals`), `custom_hr/service.py` (`review_entry`, `review_many`),
+  `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
+  `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
+
+### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
+  the ticket's own signed time, a small clock allowance and tests at 23 h 59 min and 24 h 1 min.
+- **Why:** a thin-client ticket was checked for its signature and its shape but never for its age, so a very old ticket
+  could still add session rows (a deleted row is written again from the ticket) and LocalSend records for its person.
+- **What:** `rules.read_ticket` (used by `event` and the LocalSend `report`) refuses a ticket whose signed time `t` is
+  more than `ticket_max_hours` before the server's clock (`tc_old_ticket`, 403) or more than 5 minutes after it
+  (`TICKET_FUTURE_SECONDS`), and a ticket without a signed whole-number time (`tc_bad_ticket`; no grace for an older
+  format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
+  caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
+  1 to 24 (an admin may shorten it, never lengthen it; owner's review on #467), stored at the next migrate like the others.
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+  sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
+- **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
+  renew the ticket during a session (more change on the thin client; not needed for the decision).
+- **Where:** `thinclient_sessions/rules.py`, `api.py`, `localsend_api.py`, `README.md`; the settings doctype; guides
+  `docs/guides/thin-client-personal.md` and `docs/guides/desk-portal.md`; tests in
+  `tests/test_thinclient_sessions.py`. AI-assisted by Claude Code.
+
+### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
+
+- **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
+  the test VM and the other VMs until old snapshots were deleted.
+- **Why:** TrueNAS's own capacity alert mailed only the NAS's own admin user; nothing reached the admin's alert
+  inbox. The guests had discard available, but Ubuntu's `fstrim.timer` ran weekly at a random time, so the nightly
+  snapshots kept blocks the guests had already deleted.
+- **Decision:**
+  - **A pool-space check reports to the alert inbox** (key `storage-pool`): `integrations/monitoring/truenas_pool_probe.py`,
+    every five minutes from the test VM, through the alert sender. It reads `pool.query` with the upstream watch's
+    read-only NAS key (P130) and the same pinned websocket client (`tools/truenas_versions.py`). A warning at 80%
+    used, critical at 90%: defaults in the probe, settable in `/etc/cloud-monitoring/storage-pools.json` (warning 50
+    to 95, critical above the warning and at most 98). A check that cannot run (no key, NAS unreachable) is a warning.
+  - **TrueNAS's own capacity alert and its mail stay on as the backup:** the check runs in a VM on the pool it
+    watches, so a full pool pauses the check too.
+  - **TRIM daily at 01:30 in every VM guest on the NAS,** before TrueNAS's 02:00 snapshots, with a drop-in for the
+    distribution's `fstrim.timer` (`deployment/vm-guest/fstrim.timer.d/`). Replaces the weekly default.
+- **Alternatives:** read the pools over SSH as the NAS admin (it would put an administrator credential on the test VM); rely on
+  TrueNAS's mail only (it never reached the inbox); run the check on production (it would hold a NAS key on
+  production; the test VM already holds the read-only one); online discard (`discard` mount option) instead of a
+  daily `fstrim` (a cost on every delete, and the daily run already lands before the snapshot).
+- **Where:** `integrations/monitoring/truenas_pool_probe.py`, `cloud-storage-pool-monitor.service`/`.timer`,
+  `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
+  `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
+  `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
+  score is added to the phone's answer outside the trial site.
+- **What:** an online face check sent with an `attempt_id` is kept as a Field Face Attempt row (P155). A `match` row
+  now keeps the winning score (the matched worker's own entry in `candidates`, the number the app is shown); before,
+  it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
+  row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
+  (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
+- **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
+- **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
+  it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract
+  change.
+- **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
+  `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.

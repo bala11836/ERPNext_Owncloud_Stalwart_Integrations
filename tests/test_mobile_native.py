@@ -965,7 +965,7 @@ class MobileNativeTests(unittest.TestCase):
         # A link is opened only from the question that shows its real host, and nowhere else.
         self.assertEqual(screen.count('onOpenLink(link)'), 1)
         # Asked in a dialog, so the question is on screen wherever the link was (walk F13).
-        asked = screen.split('if (asked == link && host != null) AlertDialog(')[1].split('\n            )')[0]
+        asked = screen.split('if (asked == link && host != null) AppAlertDialog(')[1].split('\n            )')[0]
         self.assertIn('It leads to $host.', asked)
         self.assertIn('onOpenLink(link)', asked)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
@@ -1199,7 +1199,7 @@ class MobileNativeTests(unittest.TestCase):
         decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
-        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
+        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true, cause))'
         self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
@@ -1937,6 +1937,17 @@ class MobileNativeTests(unittest.TestCase):
             if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
                 self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
+    def test_calm_camera_only_for_the_self_check_in(self):
+        # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
+        senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
+        self.assertEqual(senses.count('calm = true'), 3)
+        for way in ('override fun cued(', 'override fun stepped(', 'override fun ownFace('):
+            self.assertIn('calm = true', senses.split(way)[1].split('override fun')[0].split('settings =')[0])
+        for way in ('override fun take(', 'override fun face('):
+            self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
+        screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
         take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
@@ -1945,7 +1956,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
-        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        # b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
+        # P318: only on the self check-in (calm); the new phone's step keeps "not seen" as before.
+        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + it }', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
         said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
@@ -1957,6 +1970,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(callback.index(refuse), callback.index(said))
         self.assertLess(callback.index(said), callback.index('else -> onDone(photo)'))
         self.assertEqual(callback.count('onDone('), 1)
+        # b136 (O48): the online check-in's photo goes on only with a step answered before the photo and still usable.
+        self.assertIn('val shotAt = SystemClock.elapsedRealtime()', before)
+        # The rule itself (`handOn`, `StepWatch.hands`) is unit-tested (HandOnTest, core o47_o48).
+        stepped = 'step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT'
+        self.assertIn(stepped, callback)
+        self.assertLess(callback.index(refuse), callback.index(stepped))
+        self.assertEqual(callback.count('onStepped('), 0)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
@@ -2207,6 +2227,31 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(text, r'transport\s*=\s*\{', path.name)
 
 
+    def test_a_test_build_takes_its_number_from_erpVersionCode_and_a_release_never(self):
+        """Owner, 21 Dec 2026: debug builds take -PerpVersionCode (digits, > 10000) and the name 1.0.0-test.<code>;
+        without it 10000 and 1.0.0-test; the release keeps MAJOR*10000 + MINOR*100 + PATCH, untouched."""
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        # The property is read once, checked (digits only, above 10000, Android's ceiling) and used only for debug.
+        self.assertEqual(build.count('erpVersionCode"'), 1)
+        self.assertIn('val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->', build)
+        self.assertIn('require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000)', build)
+        uses = [line.strip() for line in build.splitlines() if 'testVersionCode' in line and 'val testVersionCode' not in line]
+        self.assertEqual(uses, [
+            'versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"',
+            'onVariants(selector().withBuildType("debug")) { variant -> testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }',
+        ])
+        debug = build.split('        debug {\n')[1].split('\n        }\n')[0]
+        self.assertIn('testVersionCode', debug)
+        self.assertIn('require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name))', debug)
+        # The release block and the fixed default do not change; checkReleaseContents keeps the formula check.
+        release = build.split('        release {\n')[1].split('\n        }\n')[0]
+        self.assertNotIn('testVersionCode', release)
+        self.assertNotIn('versionCode', release)
+        self.assertIn('versionCode = 10000\n        versionName = "1.0.0"\n', build)
+        self.assertIn('check(versionCode.get() == parts[0] * 10000 + parts[1] * 100 + parts[2])', build)
+        # The name pattern holds for the largest number allowed.
+        self.assertRegex('1.0.0-test.2100000000', r'^[0-9A-Za-z.+-]{1,40}$')
+
     def test_the_release_is_unsigned_shrunk_numbered_and_guarded(self):
         """Release plan (6 Dec 2026): RC1, RC2, RC4, RC5, RC6, RC8, RC9, RC13 and the version rule of section 1."""
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
@@ -2247,12 +2292,19 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
         self.assertIn('Native libraries name Java classes that R8 left out', build)
         self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)
+        # P324: JNA and uniffi are reached by reflection, so no APK scan catches a dropped rule; pin the rules here.
+        for keep in ('-keep class com.sun.jna.** { *; }', '-keep class * implements com.sun.jna.** { *; }', '-dontwarn java.awt.**',
+                     '-keep class org.matrix.rustcomponents.sdk.** { *; }', '-keep class uniffi.** { *; }'):
+            self.assertIn(keep, rules)
+        self.assertIn('ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db",', build)
+        self.assertIn('"!MiniFASNetV2.onnx"', build)
+        self.assertIn('"!MiniFASNetV1SE.onnx"', build)
         # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
         code = int(re.search(r'versionCode = (\d+)', build)[1])
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
         self.assertEqual(code, major * 10000 + minor * 100 + patch)
         self.assertIn('if (!production) versionNameSuffix = "-test"', release)
-        self.assertIn('debug { versionNameSuffix = "-test" }', build)
+        self.assertIn('debug {\n            versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"', build)
         # RC5: a production release refuses empty private values, the test site's host and the face models; the
         # messages name settings, never values, and the switch and the test site's address are never in the repository.
         guard = build.split('fun productionProblem(')[1].split('\n}\n')[0]

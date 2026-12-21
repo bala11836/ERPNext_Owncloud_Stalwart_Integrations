@@ -621,6 +621,7 @@ def make(employee, doctype, payload, reason):
     (HR when they have none)."""
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides(EMPLOYEE, employee, protective=True)
+    presence.window_document(doctype)  # P311: the request's own kind too (leave for a Compensatory Leave Request)
     presence.guard('approve')
     _fresh()
     user = require_hr()

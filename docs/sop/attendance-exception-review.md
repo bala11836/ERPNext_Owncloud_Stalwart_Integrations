@@ -1,6 +1,6 @@
 # Review a rejected attendance (attendance exception)
 
-**Status:** draft, applies when built (P156, P159) · **Owner of this SOP:** HR · **Last reviewed:** 1 December 2026
+**Status:** draft, applies when built (P156, P159) · **Owner of this SOP:** HR · **Last reviewed:** 21 December 2026
 
 ## Purpose
 
@@ -11,6 +11,16 @@ exception** for the entry (owner, 1 December 2026). Since P159 the **project man
 attendance the project manager is the only authority), finds the cause and records what was done, so the same lapse
 does not repeat. Without this review a rejection only takes a day's pay away and teaches nobody
 anything.
+
+Since P316 (owner and MD, 20 December 2026) the project manager may answer **Why?** at the rejection itself (see
+[attendance approval](attendance-approval.md), step 4). The exception then opens already answered, with that cause
+and the project manager as its reviewer:
+
+- **Supervisor** (the supervisor's mistake): it is **closed at once**. Nobody is told, and nothing is left to do.
+- **Process**, **Technical** or **Other**: it opens **Under review**, and is reviewed as below until the action taken
+  is written.
+
+A rejection without a Why opens **Open**, as before.
 
 The system also opens a **supervisor review** exception when a supervisor marked many workers by hand in a rolling
 seven days (at most one per supervisor in seven days). It names the supervisor, the site, the seven days and the
@@ -50,6 +60,9 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
 
 ## Steps
 
+An exception answered at the rejection as **Supervisor** is already closed: there are no steps. One answered with
+another cause starts at step 3, with the cause set; change it in step 5 if you find a different one.
+
 1. Open it: Desk, **Field Attendance Exception** (filter by kind, site, cause or state), or the Inbox item, or the
    app.
 2. Set **State** to **Under review** when you start (saving a cause or a note does this by itself).
@@ -82,7 +95,10 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
      **Attendance** screen, with the reason in its remarks, and records it through an attendance exception for that
      entry (cause, action taken, the cancelled attendance linked), so every correction of an approved day has a
      record. A project manager never cancels or edits attendance; they open the exception.
-7. Set **State** to **Closed** and save. Closing needs a cause and the action taken; **a closed exception is final**.
+   - **What was done, tapped** (P316): for **Technical** and **Process** the app offers a few choices (for example
+     "App updated", "Supervisor told"); tap one, and add a note when it helps. **Other** has none: write it.
+7. Set **State** to **Closed** and save. Closing needs a cause, and the action taken unless the cause is
+   **Supervisor**; **a closed exception is final**.
 
 ## Checks
 
@@ -106,7 +122,9 @@ change is in its version history. The admin alert is resolved and the Inbox item
 - **The Attendance screen refuses the day:** the exception is closed, or it is for another employee or date, or the
   person recording it is no HR Exec of the project nor the HR Head, or marked it, or is a project manager. The HR
   Exec or the HR Head records it while the exception is open.
-- **An exception was closed with the wrong cause:** it cannot be reopened. Write to the admin; they note the
+- **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
+  and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.
+- **An exception was closed with the wrong cause** (also one closed at the rejection): it cannot be reopened. Write to the admin; they note the
   correction in the private records.
 - **Nobody receives the notices:** check that the site has an enabled project manager (a rejection) and, for a
   supervisor review, what **Field Approval Settings** names and that an enabled HR Head exists if it names the HR

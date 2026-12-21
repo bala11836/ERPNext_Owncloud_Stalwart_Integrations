@@ -154,7 +154,7 @@ class HrWritesTest {
     @Test
     fun hw10Refusals() {
         assertEquals(HrWrites.OWN, HrWrites.refusal("own_record"))
-        assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance exceptions"))
+        assertTrue(HrWrites.refusal("field_managed")!!.contains("Attendance problems"))
         assertNull("Frappe HR's own sentence", HrWrites.refusal("refused"))
         assertNull(HrWrites.refusal("not_allowed"))
         for (code in listOf("attendance_exists", "not_submitted", "nothing_to_do", "changed", "leave_decided", "leave_approver_invalid", "day_invalid", "status_unknown", "field_not_allowed", "too_long", "reason_needed", "reason_too_long", "hr_invalid", "not_found", "payroll_done", "status_changed",

@@ -197,9 +197,13 @@ object Inbox {
             marks = 0
             out.appendCodePoint(cp)
         }
-        // Cut at a whole character: never half of a pair that makes one, never a joiner left at the end.
-        if (out.length <= MAX_TITLE) return out.toString()
-        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
+        return cut(out.toString(), MAX_TITLE)
+    }
+
+    /** [text] at most [max] UTF-16 units, cut at a whole character: never half of a pair that makes one, never a joiner left at the end. */
+    fun cut(text: String, max: Int): String {
+        if (text.length <= max) return text
+        return text.substring(0, if (Character.isHighSurrogate(text[max - 1])) max - 1 else max).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
     }
 
     private const val ZWJ = 0x200D
@@ -267,6 +271,7 @@ object Inbox {
  * | L2  | what is out of the ordinary                                | the engineer's flag and remark, no location, by hand or picked, the photo check, each with a warning |
  * | F1  | the fingerprint question                                   | the decision, the worker, the site's name, the day, the shift; a flag's remark, shortened; no hidden characters |
  * | F2  | the fields sent                                            | name, decision, revision, request_id; a remark only with Flag, or a reason with a Reject the server asked one for (A6) |
+ * | F5  | P316: the optional "Why?" at Reject                        | `cause` (a server value) only with Reject and only to a server that takes it ([Exceptions.takesCause]); in the question as our words; the answer says closed or open |
  * | F3  | Flag without a remark, or longer than 2,000 characters     | not sent; the rule says why                                         |
  * | F4  | N26: a reason asked for a Reject, under 5 visible characters | not sent; Presence's rule sentence ([Presence.REASON_SHORT])       |
  * | A1  | accepted                                                   | the decision's own sentence; the ID is spent                        |
@@ -411,6 +416,9 @@ object Approvals {
     private val HERE = setOf("approval", "verify", HR_REASON)
     private const val REMARK_SHOWN = 60
 
+    /** A remark as the fingerprint question shows it: made safe ([Inbox.short]) and cut at [REMARK_SHOWN] characters. */
+    fun shownRemark(remark: String): String = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) Inbox.cut(it, REMARK_SHOWN).trimEnd() + "..." else it }
+
     /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
     const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
 
@@ -522,7 +530,7 @@ object Approvals {
     fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false, zonesTool: Boolean = false, faceTool: Boolean = false): String {
         if (item.doctype == FACE) return if (faceTool) "New face to confirm" else "New face"
         if (item.reason == RETURNED) return RETURNED_HEADING
-        if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        if (item.doctype == EXCEPTION) return "Attendance problem to answer"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         if (item.doctype == NUMBER_CHECK) return if (numberTool) "Number check to confirm" else "Number check"
@@ -564,7 +572,7 @@ object Approvals {
 
     /** W3 (walk R1): what a row the phone does not open is, in plain words; never its record name. */
     private fun what(item: WaitingItem): String = when {
-        item.doctype == EXCEPTION -> "an attendance exception"
+        item.doctype == EXCEPTION -> "an attendance problem"
         else -> item.about?.noun?.lowercase()?.let { (if (it.first() in "aeiou") "an " else "a ") + "$it approval" } ?: "this kind of approval"
     }
 
@@ -633,13 +641,15 @@ object Approvals {
     fun decidable(page: EntryPage): Boolean = page.revision != null
 
     /** F1: exactly what the fingerprint signs: who, where, which day and shift, and for a flag what it says. */
-    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = "", checkoutOnly: Boolean = false): String {
-        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = "", checkoutOnly: Boolean = false, cause: String? = null): String {
+        val said = shownRemark(remark)
         return "${verdict.word} ${if (checkoutOnly) "check-out" else "attendance"}: " + listOfNotNull(
             Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
         ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "") +
             // N26: the reason of a rejection the server asked one for (empty otherwise).
             (if (verdict in REJECTS && said.isNotEmpty()) ". Reason: $said" else "") +
+            // F5 (P316): the optional Why of a Reject, in our words.
+            (if (verdict == Verdict.REJECT && cause != null) ". Why: ${Exceptions.causeWord(cause)}" else "") +
             // L3: what HR confirms is where the PM was.
             (if (verdict == Verdict.HR_APPROVE || verdict == Verdict.HR_REJECT) place(page).joinToString("") { ". " + it.removeSuffix(".") } else "")
     }
@@ -665,23 +675,25 @@ object Approvals {
     private fun carries(verdict: Verdict) = verdict == Verdict.FLAG || verdict in REJECTS
 
     /** F2: the fields of one decision. A remark goes with a flag, and with a rejection only when a reason was typed (N26). */
-    fun args(verdict: Verdict, page: EntryPage, remark: String, requestId: String): Map<String, String?> = listOfNotNull(
+    fun args(verdict: Verdict, page: EntryPage, remark: String, requestId: String, cause: String? = null): Map<String, String?> = listOfNotNull(
         "name" to page.name, "decision" to verdict.server, "request_id" to requestId,
         page.revision?.let { "revision" to it.toString() },
         remark.trim().takeIf { carries(verdict) && it.isNotEmpty() }?.let { "remarks" to it },
+        // F5 (P316): the caller passes a cause only to a server that takes it.
+        cause?.takeIf { verdict == Verdict.REJECT && it in Exceptions.REJECT_CAUSES }?.let { "cause" to it },
     ).toMap()
 
-    /** Which request ID a retry of the same decision uses: one per entry, version, decision and remark. */
-    fun idKey(verdict: Verdict, page: EntryPage, remark: String): String =
-        listOf(page.name, page.revision?.toString().orEmpty(), verdict.name, if (carries(verdict)) remark.trim() else "").joinToString("\n")
+    /** Which request ID a retry of the same decision uses: one per entry, version, decision, remark and Why. */
+    fun idKey(verdict: Verdict, page: EntryPage, remark: String, cause: String? = null): String =
+        listOf(page.name, page.revision?.toString().orEmpty(), verdict.name, if (carries(verdict)) remark.trim() else "", if (verdict == Verdict.REJECT) cause.orEmpty() else "").joinToString("\n")
 
     /** A1 to A8: the answer, for the person. */
-    fun said(verdict: Verdict, result: SaveResult, code: String?): Said = when {
+    fun said(verdict: Verdict, result: SaveResult, code: String?, cause: String? = null): Said = when {
         result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             when (verdict) {
                 Verdict.APPROVE -> "Approved."
-                Verdict.REJECT -> REJECTED
+                Verdict.REJECT -> Exceptions.rejectedSaid(result.fields["exception_state"], cause) ?: REJECTED
                 Verdict.VERIFY -> "Verified. It goes on to the project manager."
                 Verdict.FLAG -> "Flagged. The project manager is told to look at it."
                 // H3: `checkout_confirmed` comes only for a day already approved (`checkout_only`).
@@ -714,6 +726,8 @@ object Approvals {
         code == "reason_needed" && verdict in REJECTS -> Said(REASON_ASKED, false, reason = true)
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
+        // F5 (P316): the Why was refused; nothing was decided.
+        code == "cause_not_for_approve" || code == "cause_unknown" -> Said(Exceptions.refusal(code)!!, false)
         code == "return_off" || code == "decision_unknown" -> Said("The company system does not take this decision. Nothing was decided. Update the app.", false)
         // P157: the ID is spent or belongs to other content: a new one next time (keepId false); needed: update.
         code == "request_id_used" -> Said("The company system could not take this request. Open it again and decide again.", false)

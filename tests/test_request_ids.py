@@ -466,7 +466,8 @@ class EveryWrite(unittest.TestCase):
         api = (HR / 'api.py').read_text(encoding='utf-8')
         body = api.split('def review_many(')[1].split('\n\n\n')[0]
         self.assertIn("content['site'] = site", body)
-        self.assertIn('service.review_many(data(names), decision, remarks, site=site)', body)
+        self.assertIn('service.review_many(data(names), decision, remarks, cause=cause, site=site)', body)
+        self.assertIn("content['cause'] = cause", body)  # P316: only when given
 
     def test_rows_kept_before_have_no_fingerprint_and_tasks_rows_keep_theirs_in_the_name(self):
         site = Site()

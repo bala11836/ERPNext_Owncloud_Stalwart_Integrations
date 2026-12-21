@@ -316,9 +316,12 @@ def submit(name, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name,
-                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
+def review(name, decision, remarks='', revision=None, request_id=None, cause=None):
+    # P316: the cause joins what was sent only when given, so a request kept from before keeps its fingerprint.
+    return request_log.once('review', request_id,
+                            lambda: service.review_entry(name, decision, remarks, revision, cause=cause), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision,
+                                         **({'cause': cause} if cause else {})))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -334,15 +337,19 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision=None, remarks='', request_id=None, site=None):
+def review_many(names, decision=None, remarks='', request_id=None, cause=None, site=None):
     """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
     `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
     2026): the list is of that site only; an entry of another site that the caller may approve refuses the whole call
-    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review)."""
+    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review). P316: `cause`, only with
+    Reject, answers every rejection's exception."""
     content = dict(names=data(names), decision=decision, remarks=remarks)
+    if cause:
+        content['cause'] = cause  # P316: only when given, so a request kept from before keeps its fingerprint
     if site:
         content['site'] = site  # only when sent: an older app's request is the same as before
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, site=site),
+    return request_log.once('review_many', request_id,
+                            lambda: service.review_many(data(names), decision, remarks, cause=cause, site=site),
                             content=content)
 
 
@@ -360,13 +367,15 @@ def attendance_exception_detail(name):
 
 @frappe.whitelist(methods=['POST'])
 def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
-                                attendance_record=None, correction_reason=None):
+                                attendance_record=None, correction_reason=None, action_choice=None):
+    # P316: the tapped choice joins what was sent only when given, so a request kept from before keeps its fingerprint.
     return request_log.once('attendance_exception_review', request_id,
                             lambda: attendance_exception.review(name, cause, action_taken, state, revision,
-                                                                attendance_record, correction_reason),
+                                                                attendance_record, correction_reason, action_choice),
                             content=dict(name=name, cause=cause, action_taken=action_taken, state=state,
                                          revision=revision, attendance_record=attendance_record,
-                                         correction_reason=correction_reason))
+                                         correction_reason=correction_reason,
+                                         **({'action_choice': action_choice} if action_choice else {})))
 
 
 @frappe.whitelist(methods=['GET'])

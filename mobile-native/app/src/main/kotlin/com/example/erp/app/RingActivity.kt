@@ -112,7 +112,9 @@ class RingActivity : ComponentActivity() {
         showing = WeakReference(this)
         read()
         setContent {
-            ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = false)) {
+            // P317: the text size picked on Display, as in the app itself.
+            val textSize = keptTextSize(this)
+            ErpTheme(Palettes.pick(phoneIsDark = isSystemInDarkTheme(), outdoor = false), textSize) {
                 BackHandler(onBack = ::stop) // Back only stops the ringing; the alert stays in the list
                 Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                     RingPage(

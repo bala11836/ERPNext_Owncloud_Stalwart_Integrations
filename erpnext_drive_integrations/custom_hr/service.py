@@ -12,7 +12,7 @@ from frappe.utils import get_datetime, getdate, now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, eligible_supervisor, site_access, is_manager, is_hr_or_admin, site_ids, self_sites
 from erpnext_drive_integrations.custom_hr.access import approval_access, can_verify, supervised_users, verifier_for, has_membership, APPROVER
 from erpnext_drive_integrations.custom_hr.access import refuse_project_manager, member_site_ids, engineer_leads
-from erpnext_drive_integrations.custom_hr import app_settings, checkout, domain
+from erpnext_drive_integrations.custom_hr import app_settings, checkout, domain, exception_rules
 
 
 def stop(message,code='refused',exc=None):
@@ -1193,16 +1193,18 @@ def wfh_check_out(doc,data,site):
             'outside_fence':bool(outside),'hr_confirmation_required':False}
 
 
-def review_many(names,decision,remarks=''):
+def review_many(names,decision,remarks='',cause=None):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
     every zone of its site (P313: or checked out away from it) is not approved in a batch (`review_one_by_one`,
-    `skipped`); it is approved on its own."""
+    `skipped`); it is approved on its own.
+    P316: `cause`, only with Reject, answers every rejection's exception (`review_entry`)."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
     require_user()
+    cause=fail_rule(exception_rules.reject_cause,decision,cause)  # refused for the whole batch, before any entry
     seen={}
     for item in names if isinstance(names,list) else []:
         given=item if isinstance(item,dict) else {'name':item}
@@ -1212,7 +1214,7 @@ def review_many(names,decision,remarks=''):
     for name,revision in seen.items():
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done'))
+            results.append(dict(review_entry(name,decision,remarks,revision,batch=True,cause=cause),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
@@ -1287,7 +1289,9 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
-def review_entry(name,decision,remarks='',revision=None,batch=False):
+def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
+    # P316: `cause` (optional, only with Reject) answers the rejection's exception at once (`open_for`).
+    cause=fail_rule(exception_rules.reject_cause,decision,cause)
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.decides('Field Attendance Entry', name)
@@ -1309,8 +1313,10 @@ def review_entry(name,decision,remarks='',revision=None,batch=False):
         stop('Checked out away from the site: open it and approve it on its own.','review_one_by_one')
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
+        name=attendance_exception.exception_of(doc.name)
+        # #460 review: the state the exception has, so the app says what happened and not what this repeat asked for.
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
-                'exception':attendance_exception.exception_of(doc.name)}
+                'exception':name,'exception_state':attendance_exception.state_of(name)}
     if not ready_for_approval(doc):
         stop('This record is not ready for final approval.', 'not_ready')
     # Approve, or Reject: final, no reason needed, and it opens an attendance exception for HR and the admin. There
@@ -1326,5 +1332,6 @@ def review_entry(name,decision,remarks='',revision=None,batch=False):
     notify(doc.captured_by,'Attendance rejected: the day is not counted' if doc.state=='Rejected' else f'Attendance {doc.state.lower()}',doc)
     answer={'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
     if doc.state=='Rejected':
-        answer['exception']=attendance_exception.open_for(doc,user)  # in the rejection's transaction, once per entry
+        answer['exception']=attendance_exception.open_for(doc,user,cause)  # in the rejection's transaction, once per entry
+        answer['exception_state']=attendance_exception.state_of(answer['exception'])
     return answer

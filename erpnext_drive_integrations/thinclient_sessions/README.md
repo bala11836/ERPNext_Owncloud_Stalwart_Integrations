@@ -132,7 +132,7 @@ else. Only this server can make or check one; the thin client keeps it for the s
 which is the session's start (a ticket asked again for the same session carries the same time). The caller never
 supplies the time. A ticket without a signed time is refused; there is no grace for an older format. So an old ticket
 cannot add events or LocalSend records for its person later; a Work session still open after 24 hours is no longer
-heard from, and the hourly job closes it as `unknown` 30 minutes later. The next sign-in gets a fresh ticket.
+heard from, and it is closed as `unknown` at the first run of the hourly job once it has been silent for 30 minutes. The next sign-in gets a fresh ticket.
 
 **Every event may come more than once** (the thin client keeps it until it gets an answer, also across a lost network
 and a restart): a start keeps the earliest time, a beat the latest, an end only the first; a session the server closed

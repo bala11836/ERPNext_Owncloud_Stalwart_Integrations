@@ -13317,8 +13317,8 @@ check themselves in keep their existing workflows.
   format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
   caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
   1 to 72, stored at the next migrate like the others.
-- **Visible change:** a Work session still open after 24 hours is no longer heard from and the hourly job closes it as
-  `unknown`; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
   sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
 - **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
   renew the ticket during a session (more change on the thin client; not needed for the decision).

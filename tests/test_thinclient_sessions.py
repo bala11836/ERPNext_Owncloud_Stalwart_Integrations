@@ -963,6 +963,13 @@ class LocalSendRecord(CallsBase):
         self.assertEqual(self.report(t, user='ann@example.com', device='thinclient-a1b2c3'), {'ok': True})
         self.assertEqual(len(FRAPPE.store.transfers), 1)
 
+    def test_an_old_ticket_adds_no_transfer(self):
+        t = self.ticket('work')['ticket']
+        self.now = self.T0 + 24 * 3600 + 60
+        got = self.report(t, at=self.now)
+        self.assertEqual((got['error'], FRAPPE.local.response['http_status_code']), ('tc_old_ticket', 403))
+        self.assertEqual(FRAPPE.store.transfers, {})
+
     def test_a_forged_ticket_or_a_personal_session_is_refused(self):
         self.assertEqual(self.report('v1.e30.AAAA')['error'], 'tc_bad_ticket')
         t = self.ticket('personal', SID2)['ticket']

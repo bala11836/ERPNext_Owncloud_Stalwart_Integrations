@@ -1291,8 +1291,9 @@ class SignedDecisions(Site):
         body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
         made = []
         maker = types.SimpleNamespace(
-            phone_key=lambda tag, seconds, ephemeral: made.append(seconds) or ('one-time-key-value', '17'),
-            expire_phone_key=lambda *a: None)
+            phone_key=lambda tag, seconds, ephemeral: made.append(seconds) or ('one-time-key-value', '17',
+                                                                               '2026-12-13T09:59:00Z'),
+            ack_phone_key=lambda key_id: None, expire_phone_key=lambda *a: None)
         values = {'private_network': 'yes', 'private_network_roles': [], 'private_network_key_minutes': 10,
                   'private_network_joins_per_day': 6}
         config = {'phones': {'control_url': 'https://vpn.example.com', 'server_address': '100.100.0.1:443'}}

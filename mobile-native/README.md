@@ -1253,7 +1253,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Signing in on a computer, the own QR route (P82; ported from the owner's trial `Hybrid.kt`, 2 Dec; switched off again
   9 Dec, b66, until the live test):** the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core`
   `hybrid/` (the QR code, the advert, the Noise KNpsk0 handshake, the encrypted channel, CTAP2 getAssertion, the time
-  limits, one sign-in at a time, each code once; path table H1-H23) and `app` `hybrid/` (the relay's WebSocket over
+  limits, one sign-in at a time, each code once; path table H1-H24) and `app` `hybrid/` (the relay's WebSocket over
   the phone's own TLS, the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The
   crypto is the platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and
   tested, also against fixed outside values: RFC 5869 cases 1-3, Chromium's KnownQRs point in full and SEC 2's base
@@ -1268,10 +1268,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
   ("invalid option"); getInfo claims only "FIDO_2_0"; the tunnel ID is upper-case hex as Chromium writes it; list
   entries of another type than "public-key" are skipped; the end fills the code's secret, the handshake's keys and
-  the channel's keys with zeros. One switch (`HybridRoute.ON`, now false: More and Cockpit's QR button say it is not
-  ready); when on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner
-  says otherwise) that can send Bluetooth LE adverts. It goes back on only after a live sign-in against current
-  Chrome on the Samsung passes (Android 13 and 15; CLEANUP-AND-TEMPORARY.md). Whether the test site's sign-in service
+  the channel's keys with zeros. One switch, a per-build setting since the owner's K11 review (17 Dec 2026, b130):
+  `HybridRoute.ON` is `BuildConfig.QR_ROUTE`, from the Gradle property `erpQrRoute` (`on` or `off`, default `off`;
+  anything else stops the build). Off, More and Cockpit's QR button say it is not ready. A test build is made with
+  `-PerpQrRoute=on`; `checkAll` runs without it (the tests check the default is off), and a production release refuses
+  it (RC5) until the owner decides. When on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c,
+  refused until the owner says otherwise) that can send Bluetooth LE adverts. After the K11 review also: a code of
+  kind "mc" (make a key) is refused when scanned, before the relay or the advert (H24); a fault while starting opens
+  the one-at-a-time gate again; the handshake is tested against a computer without the QR code's private key (its
+  frames are never accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
+  made again with `tools/noise_vector.py`, not run by `checkAll`). Whether the test site's sign-in service
   accepts a computer signed in through the app's key is not known here.
   Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
   the room: someone with a Bluetooth relay near the phone can forward the advert to a computer far away, and the
@@ -1451,7 +1457,8 @@ It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignI
 or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
 server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
 private) (compared in any letter case, a port, a path or a final
-dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
+dot ignored), when `erpFaceModels` is set (RC16: the regular app only), or when `erpQrRoute` is `on` (the QR route,
+until the owner decides). `checkProductionGuard` (part of `checkAll`)
 runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.
 

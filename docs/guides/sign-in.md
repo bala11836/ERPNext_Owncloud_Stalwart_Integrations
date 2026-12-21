@@ -189,6 +189,11 @@ calls in `custom_hr/API.md`, "Phone sign-up".
 the phone app and the Desk allow one phone and one computer session per person; sessions end after 30 minutes without
 activity.
 
+**The QR route is a per-build setting (P322):** the phone app's "Sign in on a computer" is on only in a build made with
+the Gradle property `erpQrRoute=on` (a test build); the default is off, and a production release refuses `on` (RC5)
+until the QR sign-in works end to end on the test site and the owner decides. Steps for people: SOP
+[second devices](../sop/second-devices.md).
+
 **Exceptions:**
 - **The passkey prompt appears twice:** it should not. The business system accepts a sign-in from the last
   10 minutes.

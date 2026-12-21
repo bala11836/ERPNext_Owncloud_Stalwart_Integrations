@@ -28,3 +28,5 @@ doc_events = {"Notification Log": {"after_insert": _home + "on_bell"}}
 scheduler_events["cron"]["* * * * *"] = [_home + "sweep"]
 # P331: every answer of the report calls (upload and reader) is sent with no-store and nosniff, a refusal too.
 after_request = ["erpnext_drive_integrations.phone_app.test_reports.after_request"]
+# P331: the upload's length is checked before the call runs; no length, or over 2.5 MB, is refused.
+before_request = ["erpnext_drive_integrations.phone_app.test_reports.check_upload_size"]

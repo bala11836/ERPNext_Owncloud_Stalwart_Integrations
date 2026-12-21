@@ -14,11 +14,12 @@ discussion that led to a decision is not repeated here.
   months after the app first sends from production (the date is written here as an exception when it is known); then
   logs only, for good. The wake-up push goes at normal priority and "send a report" is the only remote action.
 - **Server rules:** `phone_app.api.upload_test_report` takes JSON fields from the app's own people and goes the way
-  `report_crash` goes; the reader's calls are reached over the private network only. Refusals for good answer 417,
+  `report_crash` goes; the reader's calls answer only from the listed private address ranges (checked in code). Refusals for good answer 417,
   limits and a full store answer 429 (the phone keeps the report). The two parts are encrypted with the site's key in
-  the site's private folder, outside every served folder and not a doctype. The reader account holds only
-  `Phone Report Reader`, is a Website User and not Administrator; every read is logged (who, which report, which part,
-  when; `read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
+  the site's private folder, outside every served folder and not a doctype. The reader is the one account named
+  in the server's site config (`phone_report_reader`), holding only `Phone Report Reader`, a Website User, signed in
+  by its API key only, from an address in `phone_report_reader_networks`; only an owner gives the role or changes its
+  keys. Every reader call is logged in a separate file kept one year (`read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
   every change is in the version history. Reports older than 14 days are deleted daily and by every upload and reader
   call, since nothing watches the scheduler. The reader's API key is never in the repository, a pull request or a log.
 - **Why:** a USB cable ties a phone to one desk; with reports sent by the app, problems on real phones are seen at once.

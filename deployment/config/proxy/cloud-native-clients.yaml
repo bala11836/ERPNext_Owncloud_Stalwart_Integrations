@@ -186,6 +186,20 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P331: the agents' reader calls of reports from phones are never answered on the public ERP host, in any of the
+    # forms Frappe accepts; refused here before any other route (nothing is served: no backend, every address refused).
+    # The phone's upload (phone_app.api.upload_test_report) is not under this prefix and goes the bearer route.
+    cloud-native-phone-report-reader-denied:
+      rule: Host(`erp.example.com`) && (PathPrefix(`/api/method/erpnext_drive_integrations.phone_app.test_reports.`)
+        || PathPrefix(`/api/v1/method/erpnext_drive_integrations.phone_app.test_reports.`)
+        || PathPrefix(`/api/v2/method/erpnext_drive_integrations.phone_app.test_reports.`))
+      entryPoints:
+      - https
+      priority: 1000
+      service: noop@internal
+      middlewares:
+      - cloud-native-refused
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer
@@ -199,6 +213,10 @@ http:
       - cloud-native-auth
       tls: {}
   middlewares:
+    cloud-native-refused:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.1/32
     cloud-native-clean-headers:
       headers:
         customRequestHeaders:

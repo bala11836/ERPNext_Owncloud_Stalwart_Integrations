@@ -462,10 +462,16 @@ every value text or null, at most 2.5 MB in all.
 Any other field: `report_field_not_allowed`. While `phone_report_screens` is no the picture is dropped, the log is
 kept and the answer says `screen_kept: false` (`screen_note` stored as `server_off`).
 
-The reader's calls (`test_reports.py`; the account holding only `Phone Report Reader`, a Website User): `reports(user)`
+The reader's calls (`test_reports.py`; only the account named in site config `phone_report_reader`, holding only
+`Phone Report Reader`, a Website User, signed in by its API key, from an address in `phone_report_reader_networks`,
+without `X-authentik-*` headers): `reports(user)`
 (GET, metadata), `report_log(name)` (GET, `{report, log, exits}`), `report_screen(name)` (GET, `image/jpeg`;
 `screens_off` while the owner has the screen part off), `send_now(user)` (POST, the data message `test_report`, normal
-priority, at most one a minute per phone, 30 an hour per reader). `read_log()` (a bench command) lists the reads.
+priority, at most one a minute per phone, 30 an hour per reader). `read_log()` (a bench command) lists every reader
+call (separate append-only file, one year). On the server, `bench_reports`, `bench_report_log`,
+`bench_report_screen` and `bench_send_now` do the same with bench (no web request; logged as `bench`). The public ERP
+host refuses `.../phone_app.test_reports.*` at the gateway (`cloud-native-phone-report-reader-denied`). Only an owner gives or takes the reader role or changes its keys
+(`guard_reader_account`, User validate).
 
 ## Tests
 

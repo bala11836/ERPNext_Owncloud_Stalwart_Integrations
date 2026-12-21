@@ -72,8 +72,12 @@ class Cache:
 fake.cache = Cache()
 READER = 'reader@example.com'
 ROLES = {'admin@example.com': ['System Manager', 'All', 'Guest'], READER: ['Phone Report Reader', 'All', 'Guest'],
+         'other@example.com': ['Phone Report Reader', 'All', 'Guest'],
          'Administrator': ['Administrator', 'Phone Report Reader', 'System Manager']}
-TYPES = {READER: 'Website User', 'visitor@example.com': 'Website User'}
+TYPES = {READER: 'Website User', 'visitor@example.com': 'Website User', 'other@example.com': 'Website User'}
+KEYS = {READER: 'readerkey', 'other@example.com': 'otherkey'}
+HEADERS = {}
+fake.get_request_header = lambda name: HEADERS.get(name)
 
 
 class Db:
@@ -89,6 +93,8 @@ class Db:
         return self.devices.get(filters['user'], 0)
 
     def get_value(self, doctype, name, field):
+        if field == 'api_key':
+            return KEYS.get(name)
         return TYPES.get(name, 'System User')
 
 
@@ -144,8 +150,12 @@ class Base(unittest.TestCase):
         fake.cache.values.clear()
         fake.local.response = {}
         fake.session.user = 'tester@example.com'
-        fake.conf = {}  # a production site: no test-tier mark
-        fake.request = types.SimpleNamespace(content_length=1000)
+        # a production site: no test-tier mark; the one reader and its private range named on the server
+        fake.conf = {'phone_report_reader': READER, 'phone_report_reader_networks': ['100.64.0.0/10']}
+        fake.request = types.SimpleNamespace(content_length=1000, headers={}, cookies={}, path='/api/method/x')
+        fake.local.request_ip = '100.100.0.7'
+        fake.session.data = {}
+        HEADERS.clear()
         self.values = dict(DEFAULTS, test_reports_per_hour=60, test_reports_per_day=100)
         patch = mock.patch.object(app_settings, 'values', lambda *a, **k: dict(self.values))
         patch.start()
@@ -160,8 +170,9 @@ class Base(unittest.TestCase):
             call(*args, **kwargs)
         self.assertEqual(fake.local.response.get('code'), code)
 
-    def as_reader(self):
-        fake.session.user = READER
+    def as_reader(self, user=READER, key='readerkey'):
+        fake.session.user = user
+        HEADERS['Authorization'] = f'token {key}:secret'
 
 
 class WhoSends(Base):
@@ -241,11 +252,11 @@ class Repeats(Base):
         again = api.upload_test_report(**sent)
         self.assertEqual((again['name'], again['repeated']), (first['name'], True))
         self.refused('request_id_mismatch', api.upload_test_report, **dict(sent, log='something else'))
-        from erpnext_drive_integrations.custom_hr import request_log
-        # another test file may have loaded request_log under its own fake Frappe: point it at this one
-        with mock.patch.object(request_log, 'frappe', fake), \
-                mock.patch.object(fake, 'get_request_header', lambda name: str(uuid.uuid4()), create=True):
-            self.refused('request_id_mismatch', self.send)
+        HEADERS['X-Request-ID'] = str(uuid.uuid4())
+        self.refused('request_id_mismatch', self.send)
+        same = body()
+        HEADERS['X-Request-ID'] = same['report_id'].upper()  # compared without case
+        self.assertFalse(api.upload_test_report(**same)['repeated'])
 
 
 class Storage(Base):
@@ -331,13 +342,156 @@ class Reader(Base):
         with mock.patch.dict(sys.modules, {'werkzeug.wrappers': types.SimpleNamespace(Response=FakeResponse)}):
             test_reports.report_screen(name)
         found = test_reports.read_log()
-        self.assertEqual(sorted(e['part'] for e in found), ['log', 'screen'])
-        self.assertEqual({(e['reader'], e['report']) for e in found}, {(READER, name)})
+        self.assertEqual(sorted(e['part'] for e in found), ['list', 'log', 'screen'])
+        self.assertEqual({e['report'] for e in found}, {name, '-'})
+        self.assertEqual({(e['reader'], e['sign_in'], e['address']) for e in found},
+                         {(READER, 'api_key', '100.100.0.7')})
         self.assertTrue(all(e['at'].endswith('Z') for e in found))
+        # a separate append-only file outside every report folder, with no report content
+        reads = os.path.join(SITE, 'private', 'test-phone-report-reads.log')
+        self.assertEqual(sorted(os.listdir(os.path.join(STORE, name))), ['log.enc', 'report.json', 'screen.enc'])
+        self.assertNotIn('line one', Path(reads).read_text(encoding='utf-8'))
         if os.name == 'posix':
-            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(STORE, name, 'reads.log')).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(reads).st_mode), 0o600)
+        # kept one year: the daily job prunes older lines, and the log outlives its report
+        old = json.dumps({'at': '2025-01-01T00:00:00Z', 'reader': READER, 'report': name, 'part': 'log'})
+        with open(reads, 'a', encoding='utf-8') as out:
+            out.write(old + '\n')
+        test_reports.clean_up()
+        self.assertEqual(len(test_reports.read_log()), 3)
+        test_reports.remove(name)
+        self.assertEqual(len(test_reports.read_log()), 3)
         # no desk screen: no doctype holds the reports or their reads
         self.assertFalse(list(ROOT.glob('erpnext_drive_integrations/**/doctype/*report*read*')))
+
+
+class ReaderAccount(Base):
+    # blocking 1: which account, not what it looks like
+    def test_only_the_configured_account_by_its_own_api_key(self):
+        self.send()
+        self.as_reader('other@example.com', 'otherkey')
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.as_reader()
+        self.assertEqual(len(test_reports.reports()['reports']), 1)
+        for change in ({'Authorization': None}, {'Authorization': 'token otherkey:secret'},
+                       {'Authorization': 'Bearer abc'}):
+            with mock.patch.dict(HEADERS, change):
+                self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.request.cookies = {'sid': 'a-cookie-session'}
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.request.cookies = {}
+        fake.session.data = {'impersonated_by': 'Administrator'}
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.session.data = {}
+        fake.conf.pop('phone_report_reader')
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+
+    # blocking 2: the private network, in code
+    def test_only_from_a_listed_private_range_without_public_sign_in_headers(self):
+        self.as_reader()
+        self.assertEqual(test_reports.reports(), {'reports': []})
+        for address in ('203.0.113.9', '', 'not an address'):
+            fake.local.request_ip = address
+            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.local.request_ip = '::ffff:100.100.0.7'
+        self.assertEqual(test_reports.reports(), {'reports': []})
+        fake.request.headers = {'X-Authentik-Username': 'someone'}
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.request.headers = {}
+        for networks in (None, [], 'not a list', ['nonsense']):
+            fake.conf['phone_report_reader_networks'] = networks
+            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+
+
+class Bench(Base):
+    # the owner's agent (21 December 2026): until a private-network way in exists, the reader works with bench
+    def test_bench_reads_without_a_web_request_and_every_read_is_logged(self):
+        name = self.send()['name']
+        fake.session.user = 'Administrator'
+        HEADERS.clear()
+        fake.local.request = None
+        self.addCleanup(lambda: setattr(fake.local, 'request', None))
+        self.assertEqual([r['name'] for r in test_reports.bench_reports()['reports']], [name])
+        self.assertEqual(test_reports.bench_report_log(name)['log'], 'line one\n')
+        out = os.path.join(SITE, 'screen.jpg')
+        self.assertEqual(test_reports.bench_report_screen(name, out)['file'], out)
+        self.assertEqual(Path(out).read_bytes(), JPG)
+        self.refused('not_found', test_reports.bench_report_screen, name, out)  # never overwrites a file
+        with mock.patch.object(sender, 'configured', lambda: True), mock.patch.object(sender, 'send') as send:
+            test_reports.bench_send_now('tester@example.com')
+            send.assert_called_once_with(['tester@example.com'], 'test_report', include_actor=True)
+        found = test_reports.read_log()
+        self.assertEqual(sorted(e['part'] for e in found), ['ask:tester@example.com', 'list', 'log', 'screen'])
+        self.assertEqual({(e['sign_in'], e['address']) for e in found}, {('bench', '')})
+        self.assertTrue(all(e['reader'].startswith('bench') for e in found))
+        # inside a web request the bench functions refuse
+        fake.local.request = types.SimpleNamespace(path='/api/method/x')
+        self.refused('not_allowed', test_reports.bench_reports, exc=fake.PermissionError)
+        # and they are no web calls at all
+        source = (ROOT / 'erpnext_drive_integrations/phone_app/test_reports.py').read_text(encoding='utf-8')
+        for call in ('bench_reports', 'bench_report_log', 'bench_report_screen', 'bench_send_now'):
+            self.assertNotIn(f'whitelist(methods=[\'GET\'])\ndef {call}', source)
+            self.assertNotIn(f"])\ndef {call}(", source)
+
+
+class Row:
+    def __init__(self, role):
+        self.role = role
+
+
+class UserDoc:
+    def __init__(self, name, roles=(), api_key=None, api_secret=None, before=None):
+        self.name, self.before = name, before
+        self.values = {'roles': [Row(r) for r in roles], 'api_key': api_key, 'api_secret': api_secret}
+
+    def is_new(self):
+        return self.before is None
+
+    def get_doc_before_save(self):
+        return self.before
+
+    def get(self, key):
+        return self.values.get(key)
+
+
+class RoleGuard(Base):
+    # blocking 1 (c): only an owner gives or takes the role or changes the reader's keys, and the owners hear of it
+    def test_only_an_owner_gives_the_role_or_new_keys(self):
+        from erpnext_drive_integrations.custom_hr import access
+        plain = UserDoc('x@example.com', ['HR User'], before=UserDoc('x@example.com', ['HR User']))
+        given = UserDoc('x@example.com', ['Phone Report Reader'], before=UserDoc('x@example.com'))
+        new = UserDoc('y@example.com', ['Phone Report Reader'])
+        rekeyed = UserDoc(READER, ['Phone Report Reader'], 'readerkey', 'new-secret',
+                          before=UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****'))
+        taken = UserDoc(READER, [], 'readerkey', '*****',
+                        before=UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****'))
+        with mock.patch.object(access, 'is_owner', lambda *a: False), \
+                mock.patch.object(app_settings, 'tell_owners') as told:
+            test_reports.guard_reader_account(plain)
+            for doc in (given, new, rekeyed, taken):
+                self.refused('owner_only', test_reports.guard_reader_account, doc, exc=fake.PermissionError)
+            told.assert_not_called()
+        with mock.patch.object(access, 'is_owner', lambda *a: True), \
+                mock.patch.object(app_settings, 'tell_owners') as told:
+            for doc in (given, new, rekeyed, taken):
+                test_reports.guard_reader_account(doc)
+            self.assertEqual(told.call_count, 4)
+        hooks = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')
+        self.assertIn('phone_app.test_reports.guard_reader_account', hooks)
+
+
+class UploadLength(Base):
+    # also fix 4: the length is checked before the call runs, on the upload's path only
+    def test_no_length_or_too_long_is_refused_before_the_call(self):
+        for path in ('/api/method/' + test_reports.UPLOAD, '/api/v2/method/' + test_reports.UPLOAD + '/'):
+            fake.request = types.SimpleNamespace(path=path, content_length=None)
+            self.refused('length_required', test_reports.check_upload_size)
+            fake.request.content_length = rules.BODY_MAX + 1
+            self.refused('report_too_large', test_reports.check_upload_size)
+            fake.request.content_length = 1000
+            test_reports.check_upload_size()
+        fake.request = types.SimpleNamespace(path='/api/method/frappe.ping', content_length=None)
+        test_reports.check_upload_size()
 
 
 class ScreensOff(Base):
@@ -437,12 +591,42 @@ class ContractAndSettings(unittest.TestCase):
         self.assertLessEqual(app_settings.BY_KEY['test_reports_kept_per_phone'].high, rules.KEPT_CEILING)
         self.assertLessEqual(app_settings.BY_KEY['test_report_store_mb'].high, rules.STORE_CEILING_MB)
 
-    # addition 4
-    def test_no_public_gateway_route_names_the_reader_calls(self):
-        for route in (ROOT / 'deployment').rglob('*.y*ml'):
-            text = route.read_text(encoding='utf-8')
-            self.assertNotIn('test_reports', text, route)
-            self.assertNotIn('upload_test_report', text, route)
+    # addition 4 and the owner's agent's deny rule (21 December 2026): the reader calls are refused on the public ERP
+    # host in every form Frappe accepts; the upload still goes the bearer route; the rule opens nothing.
+    def test_the_public_host_denies_the_reader_calls_and_keeps_the_upload(self):
+        import re
+
+        import yaml
+        found = []
+        for path in sorted((ROOT / 'deployment').rglob('*.y*ml')):
+            http = (yaml.safe_load(path.read_text(encoding='utf-8')) or {}).get('http') or {}
+            for name, router in (http.get('routers') or {}).items():
+                if isinstance(router, dict) and 'rule' in router:
+                    found.append((path.name, name, router, http.get('middlewares') or {}))
+        mine = [(f, n, r, m) for f, n, r, m in found if 'test_reports' in r['rule'] or 'upload_test_report' in r['rule']]
+        self.assertEqual([(f, n) for f, n, _, _ in mine],
+                         [('cloud-native-clients.yaml', 'cloud-native-phone-report-reader-denied')])
+        _, _, deny, middlewares = mine[0]
+        self.assertEqual(deny['service'], 'noop@internal', 'no backend: nothing is served')
+        self.assertEqual(deny['middlewares'], ['cloud-native-refused'])
+        self.assertEqual(middlewares['cloud-native-refused'], {'ipAllowList': {'sourceRange': ['127.0.0.1/32']}})
+        erp = [r.get('priority', len(r['rule'])) for f, n, r, m in found
+               if 'erp.example.com' in r['rule'] and 'https' in (r.get('entryPoints') or []) and r is not deny]
+        self.assertGreater(deny['priority'], max(erp), 'decided before any other route of the host (no priority: its length)')
+        prefixes = re.findall(r'PathPrefix\(`([^`]+)`\)', deny['rule'])
+        self.assertEqual(prefixes, [f'/api/{v}method/erpnext_drive_integrations.phone_app.test_reports.'
+                                    for v in ('', 'v1/', 'v2/')])
+        self.assertTrue(deny['rule'].startswith('Host(`erp.example.com`) && ('))
+        self.assertNotIn('Method(', deny['rule'])
+        for call in ('reports', 'report_log', 'report_screen', 'send_now', 'bench_reports'):
+            for form in ('/api/method/', '/api/v1/method/', '/api/v2/method/'):
+                path = f'{form}erpnext_drive_integrations.phone_app.test_reports.{call}'
+                self.assertTrue(any(path.startswith(p) for p in prefixes), path)
+        upload = '/api/method/' + test_reports.UPLOAD
+        self.assertFalse(any(upload.startswith(p) for p in prefixes), 'the upload is not denied')
+        bearer = next(r for f, n, r, m in found if n == 'cloud-native-bearer')
+        self.assertIn('PathPrefix(`/api/`)', bearer['rule'])
+        self.assertGreater(deny['priority'], bearer['priority'])
 
     def test_every_answer_of_these_calls_is_no_store_and_nosniff(self):
         for path in ('/api/method/erpnext_drive_integrations.phone_app.api.upload_test_report',

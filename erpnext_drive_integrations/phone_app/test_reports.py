@@ -3,10 +3,15 @@
 phone to send one, and deletes old ones.
 
 Who: the phone app's own people send (`phone_app.api.upload_test_report`, the same sign-in and gateway path as
-`report_crash`). Only one account reads: it holds the role `Phone Report Reader` and nothing else, is a Website User
-(no desk), and is not Administrator. No admin, System Manager or desk screen reads a report. The reader's calls
-(`reports`, `report_log`, `report_screen`, `send_now`) are reached over the private network only; no public gateway
-route names them. Every read of a log or a screen is written to the report's read log (`read_log`, by a bench command).
+`report_crash`). Only one account reads: the one named in the server's private site config `phone_report_reader`
+(none named: nobody reads). It holds the role `Phone Report Reader` and nothing else, is a Website User (no desk), is
+not Administrator, and signs in only with its API key (`Authorization: token ...`): no cookie session, no
+impersonation. Its calls (`reports`, `report_log`, `report_screen`, `send_now`) answer only to an address inside the
+site config's `phone_report_reader_networks` (none listed: none answers), and never to a request that carries the
+public sign-in service's `X-authentik-*` headers. Only an owner (`custom_hr_owners`) may give or take the role or
+change the keys of an account that holds it (`guard_reader_account`); every such change is told to the owners. No
+admin, System Manager or desk screen reads a report. Every call of the reader (a list, a log, a screen) is written to
+the read log (`read_log`, by a bench command): a separate append-only file, kept one year, with no report content.
 
 Where a report lives: a folder of its own under the site's `private/test-phone-report/` (`tr-<32 hex>`, mode 0700,
 files 0600). That folder is outside `/files/` and `/private/files/`, no route serves it, it is no Frappe File and no
@@ -21,12 +26,14 @@ setting), no screen is stored or served and the stored ones are deleted at the n
 
 Not in the app contract except the upload (`phone_app/api.py`): only the agents call the rest.
 """
+import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import frappe
 from frappe.rate_limiter import rate_limit
@@ -38,7 +45,13 @@ FOLDER = ('private', 'test-phone-report')
 META_FILE = 'report.json'
 LOG_FILE = 'log.enc'
 SCREEN_FILE = 'screen.enc'
-READS_FILE = 'reads.log'
+READS = ('private', 'test-phone-report-reads.log')  # outside every report folder; append-only
+READS_KEEP_DAYS = 365
+READER_KEY = 'phone_report_reader'  # site config: the one reader account
+NETWORKS_KEY = 'phone_report_reader_networks'  # site config: the private address ranges the reader calls answer to
+TOKEN = re.compile(r'(?i)token\s+([^:\s]+):\S+')
+METHOD_PATH = re.compile(r'/api/(?:v[12]/)?method/([^/]+)')
+UPLOAD = 'erpnext_drive_integrations.phone_app.api.upload_test_report'
 UNFINISHED = '.tmp-'
 READER_ROLE = 'Phone Report Reader'
 AUTOMATIC_ROLES = {'All', 'Guest'}
@@ -50,15 +63,104 @@ HOUR, DAY = 3700, 25 * 3600  # a count outlives its hour (day) a little
 
 # ---------- who ----------
 
+def _header(name):
+    read = getattr(frappe, 'get_request_header', None)
+    try:
+        return read(name) if read else None
+    except RuntimeError:  # no request at all (a job, `bench execute`)
+        return None
+
+
+def _address():
+    """The caller's address as Frappe saw it, or None."""
+    try:
+        address = ipaddress.ip_address(str(getattr(frappe.local, 'request_ip', '') or '').strip())
+    except ValueError:
+        return None
+    return address.ipv4_mapped or address if isinstance(address, ipaddress.IPv6Address) else address
+
+
+def from_private_network():
+    """The caller's address lies inside a range of `phone_report_reader_networks`; none listed: never."""
+    address, ranges = _address(), frappe.conf.get(NETWORKS_KEY)
+    if not address or not isinstance(ranges, (list, tuple)):
+        return False
+    for entry in ranges:
+        try:
+            if address in ipaddress.ip_network(str(entry), strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _public_sign_in_headers():
+    headers = getattr(getattr(frappe, 'request', None), 'headers', None) or {}
+    return any(str(key).lower().startswith('x-authentik-') for key in headers.keys())
+
+
+def _token_sign_in(user):
+    """Signed in by the account's own API key in this request: no cookie session, no impersonation."""
+    match = TOKEN.fullmatch(str(_header('Authorization') or '').strip())
+    if not match or match.group(1) != frappe.db.get_value('User', user, 'api_key'):
+        return False
+    cookies = getattr(getattr(frappe, 'request', None), 'cookies', None) or {}
+    if cookies.get('sid') not in (None, '', 'Guest'):
+        return False
+    return not (getattr(frappe.session, 'data', None) or {}).get('impersonated_by')
+
+
 def require_reader():
-    """The reader account: holds `Phone Report Reader` and no other role, is a Website User, is not Administrator. An
-    admin who gives himself the role still holds his own roles, so he is refused."""
+    """The one reader account named in the site config, holding `Phone Report Reader` and no other role, a Website
+    User, signed in by its API key, calling from a listed private address without the public sign-in service's
+    headers. Anything else, or nothing configured: refused (`not_allowed`)."""
     user = crash.require_user()
+    reader = frappe.conf.get(READER_KEY)
     roles = set(frappe.get_roles(user))
-    if (user == 'Administrator' or READER_ROLE not in roles or roles - AUTOMATIC_ROLES - {READER_ROLE}
-            or frappe.db.get_value('User', user, 'user_type') != 'Website User'):
+    if (not isinstance(reader, str) or not reader or user != reader or user == 'Administrator'
+            or READER_ROLE not in roles or roles - AUTOMATIC_ROLES - {READER_ROLE}
+            or frappe.db.get_value('User', user, 'user_type') != 'Website User'
+            or not from_private_network() or _public_sign_in_headers() or not _token_sign_in(user)):
         crash.refuse('Only the report reader account can do this.', 'not_allowed', frappe.PermissionError)
     return user
+
+
+def guard_reader_account(doc, method=None):
+    """User validate (registered always): only an owner gives or takes `Phone Report Reader`, or changes the API key
+    of an account that holds it (or is the configured reader); each such change is told to the owners."""
+    before = None if doc.is_new() else doc.get_doc_before_save()
+
+    def holds(user_doc):
+        return bool(user_doc) and READER_ROLE in {row.role for row in user_doc.get('roles') or []}
+
+    had, has = holds(before), holds(doc)
+    old_key = (before.get('api_key') if before else None) or None
+    old_secret = (before.get('api_secret') if before else None) or None
+    concerned = had or has or doc.name == frappe.conf.get(READER_KEY)
+    keyed = concerned and ((doc.get('api_key') or None) != old_key
+                           or bool(doc.get('api_secret')) and doc.get('api_secret') != old_secret)
+    if had == has and not keyed:
+        return
+    from erpnext_drive_integrations.custom_hr import access, app_settings
+    if not access.is_owner():
+        crash.refuse('Only the owner can give or take the report reader role or change its keys.', 'owner_only',
+                     frappe.PermissionError)
+    what = 'given' if has and not had else 'taken away' if had and not has else 'its API key changed'
+    app_settings.tell_owners('Report reader account changed',
+                             f'The report reader account {doc.name}: role {what}, by {frappe.session.user}.')
+
+
+def check_upload_size():
+    """before_request, on the upload's path only: no Content-Length, or one over the cap, is refused."""
+    request = getattr(frappe, 'request', None)
+    match = METHOD_PATH.fullmatch(str(getattr(request, 'path', '') or '').rstrip('/'))
+    if not match or match.group(1) != UPLOAD:
+        return
+    size = getattr(request, 'content_length', None)
+    if size is None:
+        crash.refuse('A report must say its length.', 'length_required')
+    if size > rules.BODY_MAX:
+        crash.refuse('A report may be at most 2.5 MB.', 'report_too_large')
 
 
 def ensure_role():
@@ -214,8 +316,20 @@ def expire(values=None):
 
 
 def clean_up():
-    """Daily, also while the feature is switched off (registered in the app's hooks.py)."""
-    return expire()
+    """Daily, also while the feature is switched off (registered in the app's hooks.py): old reports, and read-log
+    lines older than a year."""
+    removed = expire()
+    path = frappe.get_site_path(*READS)
+    if os.path.isfile(path):
+        limit = (datetime.now(timezone.utc) - timedelta(days=READS_KEEP_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        with open(path, encoding='utf-8') as stored:
+            kept = [line for line in stored if line.strip() and json.loads(line).get('at', '') >= limit]
+        work = path + '.tmp'
+        if os.path.exists(work):
+            os.remove(work)
+        _write(work, ''.join(kept).encode('utf-8'))
+        os.replace(work, path)
+    return removed
 
 
 # ---------- the phone's upload ----------
@@ -248,8 +362,9 @@ def receive(fields):
         record, log, exits, screenshot = rules.check(fields, now)
     except rules.ReportError as error:
         crash.refuse(str(error), error.code)
-    from erpnext_drive_integrations.custom_hr import request_log
-    request_log.given(fields['report_id'])  # the X-Request-ID header, when sent, must be the report ID
+    sent = _header('X-Request-ID')
+    if sent and str(sent).strip().lower() != record['report_id']:
+        crash.refuse('The request ID is not this report\'s ID.', 'request_id_mismatch')
     expire(values)
     digest = rules.content_hash(fields)
     name = rules.name_for(crash.secret(), user, record['report_id'])
@@ -283,22 +398,24 @@ def receive(fields):
 
 # ---------- the reader's calls ----------
 
-def _note_read(reader, name, part):
+def _note_read(reader, name, part, sign_in):
+    """One line of the read log: when, who, which report (or `-` for a list), which part, how signed in (`api_key`
+    or `bench`), from where. No report content."""
     line = json.dumps({'at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'reader': reader,
-                       'report': name, 'part': part}, sort_keys=True) + '\n'
-    _write(report_path(name, READS_FILE), line.encode('utf-8'), os.O_APPEND)
+                       'report': name, 'part': part, 'sign_in': sign_in,
+                       'address': str(_address() or '') if sign_in == 'api_key' else ''}, sort_keys=True) + '\n'
+    os.makedirs(os.path.dirname(frappe.get_site_path(*READS)), mode=0o700, exist_ok=True)
+    _write(frappe.get_site_path(*READS), line.encode('utf-8'), os.O_APPEND)
 
 
 def read_log():
-    """Who read which report's which part, and when, newest first: for the owner's admin, by
-    `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`. Kept as long as the
-    report."""
-    lines = []
-    for record in all_records():
-        path = report_path(record['name'], READS_FILE)
-        if os.path.isfile(path):
-            with open(path, encoding='utf-8') as stored:
-                lines += [json.loads(line) for line in stored if line.strip()]
+    """Who read which report's which part, how and from where, and when, newest first: for the owner's admin, by
+    `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`. Kept one year."""
+    path = frappe.get_site_path(*READS)
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding='utf-8') as stored:
+        lines = [json.loads(line) for line in stored if line.strip()]
     return sorted(lines, key=lambda e: e['at'], reverse=True)
 
 
@@ -309,37 +426,31 @@ def _found(name):
     return record
 
 
-@frappe.whitelist(methods=['GET'])
-def reports(user=None):
-    """The kept reports, newest first, metadata only (no log, no picture); `user` narrows them to one person."""
-    require_reader()
+# ---------- what the reader does, by its API key or on the server with bench ----------
+
+def _list(reader, sign_in, user=None):
     expire()
+    _note_read(reader, '-', 'list' if not user else 'list:' + str(user)[:140], sign_in)
     found = sorted((r for r in all_records() if not user or r.get('user') == user), key=rules.newest_first_key,
                    reverse=True)
     return {'reports': [rules.summary(r) for r in found]}
 
 
-@frappe.whitelist(methods=['GET'])
-def report_log(name=None):
-    """One report's metadata, its redacted log as text and its exit records. The read is logged."""
+def _log(reader, sign_in, name):
     from frappe.utils.password import decrypt
-    reader = require_reader()
     expire()
     record = _found(name)
     with open(report_path(name, LOG_FILE), encoding='utf-8') as stored:
         part = json.loads(decrypt(stored.read()))
-    _note_read(reader, name, 'log')
+    _note_read(reader, name, 'log', sign_in)
     return {'report': rules.summary(record), 'log': part['log'], 'exits': part['exits']}
 
 
-@frappe.whitelist(methods=['GET'])
-def report_screen(name=None):
-    """One report's screen picture (image/jpeg), never stored by a cache, never sniffed. Refused while the owner has
-    the screen part off (`screens_off`). The read is logged."""
+def _screen(reader, sign_in, name):
+    """The JPEG's bytes. Refused while the owner has the screen part off (`screens_off`)."""
     import base64
 
     from frappe.utils.password import decrypt
-    reader = require_reader()
     values = settings()
     if values['phone_report_screens'] != 'yes':
         crash.refuse('Screens are no longer taken; only the log is kept.', 'screens_off', frappe.PermissionError)
@@ -350,7 +461,44 @@ def report_screen(name=None):
         crash.refuse('This report has no screen picture.', 'not_found', frappe.DoesNotExistError)
     with open(path, encoding='utf-8') as stored:
         content = base64.b64decode(decrypt(stored.read()))
-    _note_read(reader, name, 'screen')
+    _note_read(reader, name, 'screen', sign_in)
+    return content
+
+
+def _ask(user):
+    from erpnext_drive_integrations.mobile_push import rules as push_rules, sender
+    if not isinstance(user, str) or not user or not frappe.db.exists('User', {'name': user, 'enabled': 1}):
+        crash.refuse('There is no such person.', 'not_found', frappe.DoesNotExistError)
+    if (frappe.conf.get('cloud_features') or {}).get('mobile_push') is False or not sender.configured():
+        crash.refuse('Phone alerts are not set up on this site.', 'push_off')
+    phones = frappe.db.count('Mobile Device', {'user': user, 'enabled': 1})
+    if not phones:
+        crash.refuse('This person has no phone registered.', 'no_phone')
+    key = frappe.cache.make_key(f'phone_app:test_report:ask:{_person(user)}')
+    if not frappe.cache.set(key, 1, ex=rules.ASK_GAP_SECONDS, nx=True):
+        crash.refuse('A report was asked for less than a minute ago. Wait a minute.', 'too_soon')
+    sender.send([user], push_rules.TEST_REPORT, include_actor=True)
+    return {'ok': True, 'phones': phones}
+
+
+# ---------- the reader's calls by its API key ----------
+
+@frappe.whitelist(methods=['GET'])
+def reports(user=None):
+    """The kept reports, newest first, metadata only (no log, no picture); `user` narrows them to one person."""
+    return _list(require_reader(), 'api_key', user)
+
+
+@frappe.whitelist(methods=['GET'])
+def report_log(name=None):
+    """One report's metadata, its redacted log as text and its exit records. The read is logged."""
+    return _log(require_reader(), 'api_key', name)
+
+
+@frappe.whitelist(methods=['GET'])
+def report_screen(name=None):
+    """One report's screen picture (image/jpeg), never stored by a cache, never sniffed. The read is logged."""
+    content = _screen(require_reader(), 'api_key', name)
     from werkzeug.wrappers import Response
     response = Response(content, status=200, mimetype='image/jpeg')
     response.headers['Content-Disposition'] = 'inline; filename="screen.jpg"'
@@ -368,16 +516,43 @@ def send_now(user=None):
     `request`). No other command exists. At most one a minute per phone (`too_soon`). Refusals: not_allowed,
     not_found (no such person), no_phone (no phone registered for alerts), push_off, too_soon."""
     require_reader()
-    from erpnext_drive_integrations.mobile_push import rules as push_rules, sender
-    if not isinstance(user, str) or not user or not frappe.db.exists('User', {'name': user, 'enabled': 1}):
-        crash.refuse('There is no such person.', 'not_found', frappe.DoesNotExistError)
-    if (frappe.conf.get('cloud_features') or {}).get('mobile_push') is False or not sender.configured():
-        crash.refuse('Phone alerts are not set up on this site.', 'push_off')
-    phones = frappe.db.count('Mobile Device', {'user': user, 'enabled': 1})
-    if not phones:
-        crash.refuse('This person has no phone registered.', 'no_phone')
-    key = frappe.cache.make_key(f'phone_app:test_report:ask:{_person(user)}')
-    if not frappe.cache.set(key, 1, ex=rules.ASK_GAP_SECONDS, nx=True):
-        crash.refuse('A report was asked for less than a minute ago. Wait a minute.', 'too_soon')
-    sender.send([user], push_rules.TEST_REPORT, include_actor=True)
-    return {'ok': True, 'phones': phones}
+    return _ask(user)
+
+
+# ---------- the same on the server itself, with bench (no web request; not whitelisted) ----------
+# Until the agents have a private-network way in, they read on the server:
+#   bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_reports [--kwargs ...]
+
+def _bench_reader():
+    """Who runs the bench command (the server's own account name); refused inside a web request."""
+    if getattr(getattr(frappe, 'local', None), 'request', None) is not None:
+        crash.refuse('This runs on the server only, with bench.', 'not_allowed', frappe.PermissionError)
+    import getpass
+    try:
+        return 'bench:' + getpass.getuser()
+    except Exception:  # noqa: BLE001 - no account name: still logged as bench
+        return 'bench'
+
+
+def bench_reports(user=None):
+    return _list(_bench_reader(), 'bench', user)
+
+
+def bench_report_log(name=None):
+    return _log(_bench_reader(), 'bench', name)
+
+
+def bench_report_screen(name=None, out=None):
+    """Writes the JPEG to `out` (a new file, mode 0600) and answers its path."""
+    reader = _bench_reader()
+    if not isinstance(out, str) or not out or os.path.exists(out):
+        crash.refuse('Give a new file to write the picture to (out).', 'not_found')
+    _write(out, _screen(reader, 'bench', name))
+    return {'ok': True, 'file': out}
+
+
+def bench_send_now(user=None):
+    reader = _bench_reader()
+    answer = _ask(user)
+    _note_read(reader, '-', 'ask:' + str(user)[:140], 'bench')
+    return answer

@@ -236,7 +236,9 @@ NAME = re.compile(r'tr-[0-9a-f]{32}')
 def name_for(secret, user, report_id):
     """The report's folder name from the person and the report ID, keyed by the site's secret: a resend lands on the
     same name, and the name tells nothing about who sent it."""
-    key = secret.encode() if isinstance(secret, str) else secret
+    site_key = secret.encode() if isinstance(secret, str) else secret
+    # a key of its own, derived from the site key with a fixed label, so the raw encryption key is never used here
+    key = hmac.new(site_key, b'phone-report-folder-name-v1', hashlib.sha256).digest()
     return 'tr-' + hmac.new(key, f'{user}\n{report_id}'.encode(), hashlib.sha256).hexdigest()[:32]
 
 

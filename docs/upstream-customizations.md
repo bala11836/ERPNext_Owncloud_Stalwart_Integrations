@@ -1819,7 +1819,7 @@ clean upload 200, the EICAR test file 400).
 - **How:** `integrations/chat/configure.py` (`links`, `write_links`), `integrations/chat/links-nginx.conf`,
   `deployment/stacks/chat.compose.json` (`links`, volume `links`), `tools/prepare_ingress.py` (`chat-server-name`,
   only with `chat_server_name_route`). Production route file: not written yet (P146).
-- **Made against:** nginx 1.30.8, Synapse 1.166.0.
+- **Made against:** nginx 1.30.8, Synapse 1.166.0. The link server moved to nginx 1.30.9 (the one nginx image since P202) on 21 December 2026.
 - **Upgrade:** **re-check:** **silent** if Synapse adds keys to its own client discovery file that ours lacks (the
   test compares them).
 - **Tests:** `tests/test_chat_stack.py`; live: `https://<server name>/.well-known/matrix/client` is served as

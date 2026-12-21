@@ -553,6 +553,9 @@ requried", "only admin", then "go, add it to this build".
   [Looking up a LocalSend transfer](../sop/localsend-transfer-lookup.md).
 - **Setting** (Thin Client Profile Settings, System Manager): `localsend_retention_days`, default 365, 30 to 3650;
   older records are deleted by a daily job.
+- **Ticket age (P350):** a report is taken only with a Work ticket younger than `ticket_max_hours` (24 by default),
+  counted from the session's start; a report the thin client could not send within that time is refused
+  (`tc_old_ticket`) and dropped by the thin client.
 - **In the code:** `www/place_holder.html` (`savedNote` in the P326 model; `lsApi.saved(fid, note)`);
   `integrations/drive/workspace.js` (`saveDownload` adds `fileId`). Tests: `tests/test_desk_localsend.py`
   (`savedNote`, Drive's `fileId`), `tests/test_thinclient_sessions.py` (`LocalSendRecord`).

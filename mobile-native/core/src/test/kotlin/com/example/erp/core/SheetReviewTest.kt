@@ -121,25 +121,26 @@ class SheetReviewTest {
         // P215 (S8): `review_many` answers such an entry `skipped: true`, code `review_one_by_one` (the rule the same).
         val skipped = mapOf("name" to "A", "ok" to false, "error" to "Outside every zone", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
         val got = SheetReview.results(listOf(skipped, mapOf("name" to "B", "ok" to true, "code" to "done")), listOf("A", "B"))
-        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), got[0])
+        // P332: no `warnings` named (an older server): the plain words.
+        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true), got[0])
         assertTrue(got[1].done)
         assertFalse(SheetReview.allDone(got))
         assertEquals("1 approved. 1 to approve on its own: open it below.", SheetReview.summary(got))
         // By the server's fields: `skipped` alone, or the code alone.
         assertTrue(SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().onItsOwn)
-        // A bare `skipped` gets the plain words: the zone sentence only for `review_one_by_one`.
+        // A bare `skipped` gets the plain words too.
         assertEquals(
             SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true),
             SheetReview.results(listOf(skipped + ("code" to "refused")), listOf("A")).single(),
         )
-        assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().sentence)
+        assertEquals(SheetReview.ON_ITS_OWN_PLAIN, SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().sentence)
         val two = SheetReview.results(listOf(skipped, skipped + ("name" to "B")), listOf("A", "B"))
         assertEquals("2 to approve on their own: open each below.", SheetReview.summary(two))
         assertTrue("an older server never sends the field: warnings not known", "outside_zones" in SheetReview.WARNING_FIELDS)
     }
 
     @Test
-    fun s13_aServerThatNamesTheWarningsGetsThePlainWordsUnlessOnlyOutsideEveryZone() {
+    fun s13_theZoneWordsOnlyWhenTheServerNamesOutsideEveryZoneAlone() {
         // P332: the server keeps an entry out for any warning and names them in `warnings`; an older server sends none.
         val skipped = mapOf("name" to "A", "ok" to false, "error" to "x", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
         fun said(vararg warnings: String) = SheetReview.results(listOf(skipped + ("warnings" to warnings.toList())), listOf("A")).single()
@@ -149,7 +150,7 @@ class SheetReviewTest {
         // Outside every zone alone (the server sends `outside_fence` with it): today's zone words.
         assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), said("outside_fence", "outside_zones"))
         assertEquals(SheetReview.ON_ITS_OWN, said("outside_zones").sentence)
-        assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped), listOf("A")).single().sentence)
+        assertEquals("an older server names none: the plain words", SheetReview.ON_ITS_OWN_PLAIN, SheetReview.results(listOf(skipped), listOf("A")).single().sentence)
     }
 
     @Test

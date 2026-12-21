@@ -554,18 +554,40 @@ class BatchSafety(Base):
         query = next(q for q, *v in self.locked if q.startswith('SELECT verification_flagged'))
         self.assertTrue(query.endswith('FOR UPDATE'), query)
 
-    def test_overlapping_batches_lock_in_one_order(self):
-        # Worker X owns e1 and e3, worker Y e2: in the phone's order batch 1 would hold X and wait for Y while batch 2
-        # holds Y and waits for X.
-        s = self.m.service
+    def test_overlapping_approvals_lock_every_employee_first_in_one_order(self):
+        # Review (Opus, 21 Dec): each approval inserts an HR Attendance, whose naming series row Frappe's getseries locks
+        # (FOR UPDATE) until the end of the request. So every Employee row of a batch is locked first, sorted, before any
+        # series or insert; then the entries in (employee, name) order. Worker X owns e1 and e3, worker Y e2.
+        s, f = self.m.service, self.frappe
+        real_lock_entry = next(v for _, n, v in self.patched if n == 'lock_entry_for_submission')
+        get_value = f.db.get_value
+        lock = lambda table, key: f.db.sql(f'SELECT name FROM `tab{table}` WHERE name=%s FOR UPDATE', (key,))
+        self.patch(f.db, 'get_value', lambda doctype, name=None, field=None, **kw: self.entries[name].employee
+                   if (doctype, field) == ('Field Attendance Entry', 'employee') else get_value(doctype, name, field, **kw))
+        self.patch(s, 'lock_entry_for_submission', real_lock_entry)  # reads the employee, locks it, then the entry
+        self.patch(s, 'lock_doc', lambda doctype, name: (lock(doctype, name), self.entries[name])[1])
+        self.patch(s, 'lock_employee', lambda employee: lock('Employee', employee))
+        self.patch(s, 'hr_attendance', lambda doc: (lock('Series', 'HR-ATT-'), doc.__setitem__('state', 'Submitted')))
         self.entry('e1').employee = 'EMP-X'
         self.entry('e2').employee = 'EMP-Y'
         self.entry('e3').employee = 'EMP-X'
-        s.review_many(['e1', 'e2', 'e3'], 'Reject')
-        first, self.order = self.order, []
-        s.review_many(['e2', 'e3'], 'Reject')
-        self.assertEqual(first, [('EMP-X', 'e1'), ('EMP-X', 'e3'), ('EMP-Y', 'e2')])
-        self.assertEqual(self.order, [('EMP-X', 'e3'), ('EMP-Y', 'e2')], 'X before Y in both')
+
+        def locks(names):
+            self.locked.clear()
+            self.assertEqual([r['code'] for r in s.review_many(names, 'Approve')], ['done'] * len(names))
+            return [(re.search(r'`tab(\w[\w ]*)`', q).group(1), v[0]) for q, v in self.locked if q.endswith('FOR UPDATE')
+                    and not q.startswith('SELECT verification_flagged')]
+
+        for names, employees, entries in ((['e1', 'e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e1', 'e3', 'e2']),
+                                          (['e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e3', 'e2'])):
+            with self.subTest(names=names):
+                got = locks(names)
+                first = len(employees)
+                self.assertEqual(got[:first], [('Employee', e) for e in employees], 'every Employee first, sorted')
+                self.assertEqual({k for t, k in got[first:] if t == 'Employee'} - set(employees), set(),
+                                 'later only rows the batch already holds')
+                self.assertGreater(got.index(('Series', 'HR-ATT-')), first, 'the series only after them')
+                self.assertEqual([k for t, k in got if t == 'Field Attendance Entry'], entries)
 
     def test_the_answer_keeps_the_requests_order(self):
         for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):
@@ -588,6 +610,12 @@ class BatchSafety(Base):
         app = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
         self.assertEqual(sorted(self.m.service.BATCH_WARNINGS), sorted(fields))
+        # The values too: the app's words for `face_chosen_by` and `hand_photo_check` (Approvals.cautions, Inbox.kt).
+        inbox = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        cautions = inbox[inbox.index('fun cautions('):][:2000]
+        chosen = re.findall(r'"(\w+)" ->', cautions[cautions.index('when (page.chosenBy)'):].split('else ->')[0])
+        photo = re.findall(r'page\.photoCheck == "([^"]+)"', cautions)
+        self.assertEqual(self.m.service.WARNING_VALUES, {'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)})
 
 
 class RejectWithoutReason(Base):

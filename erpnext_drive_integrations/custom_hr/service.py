@@ -1210,11 +1210,16 @@ def review_many(names,decision,remarks='',cause=None):
         given=item if isinstance(item,dict) else {'name':item}
         if given.get('name'):seen.setdefault(str(given['name']),given.get('revision'))
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
-    # P332 (M2, owner, 21 Dec 2026): every batch locks in one order, (employee, entry), so two overlapping batches never
-    # wait for each other (Employee rows are locked before entry rows). One plain read of the employees, before any
-    # lock; the answer stays in the request's order.
+    # P332 (M2, owner, 21 Dec 2026): never a deadlock between batches. Each approval inserts an HR Attendance, and its
+    # naming series row stays locked (FOR UPDATE, Frappe's getseries) until the end of the request; an Employee locked
+    # after it could make two approvers wait for each other. So every Employee row of the batch is locked first, in one
+    # pass in sorted order, before any insert; then the entries are reviewed in (employee, name) order. A single
+    # decision locks one Employee row and then the series row, the same order. One plain read of the employees, before
+    # any lock; the answer stays in the request's order.
     employee={r['name']:r['employee'] for r in frappe.get_all('Field Attendance Entry',filters={'name':['in',list(seen)]},
                                                              fields=['name','employee'])}
+    for each in sorted({e for e in employee.values() if e}):
+        frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE',(each,))
     results={}
     for name in sorted(seen,key=lambda n:(employee.get(n) or '',n)):
         revision=seen[name]

@@ -37,7 +37,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '21970997e75f'  # renewed 21 December 2026: P298 on P302 (2d87382645f9), additive: `bootstrap` adds `drawn_zones`, site_zones adds `propose_drawn` and `drawn_needs_site_confirm` in `zone_settings`, site_boundary_service.start adds `confirm` and `close` names the walk's signing context, the new module site_map.py (`upload`, `site_map` with the site URL-encoded in its `url`, `site_map_file`); older apps keep working, no minimum raised.
+FINGERPRINT = '3140ae79b584'  # renewed 21 December 2026: P298 (a zone drawn on the map: `drawn_zones`, `propose_drawn`, `site_map`, `start` with `confirm`) merged with the owner's main 6e7fe5b7 (b931936690b6); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

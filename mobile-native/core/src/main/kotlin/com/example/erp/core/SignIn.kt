@@ -126,7 +126,7 @@ enum class SignInFailure(val sentence: String) {
     /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
     TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect to the internet. The app tries again by itself."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -266,8 +266,13 @@ sealed interface Door {
 
     data class Update(val have: String, val need: String) : Door
 
-    /** Signed in, but the app cannot go on. */
-    data class Stuck(val sentence: String, val retry: Boolean) : Door
+    /**
+     * Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's
+     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): no answer or a server failure (5xx),
+     * also past the offline hours; any other stuck start (a gateway's 403, a refused safe connection, a paused app) keeps
+     * Recovery's pace.
+     */
+    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false, val quick: Boolean = false) : Door
 }
 
 object SignIn {
@@ -382,6 +387,10 @@ object SignIn {
         // a3beb9083b9d: the owner's P284 (#407, 16 Dec 2026, additive): `/login` forwards the phone client's OAuth
         // authorize to the sign-in service; `signin_user` in bootstrap. Carries everything 215c6c8cbc7d does.
         "a3beb9083b9d",
+        // 17 Dec 2026, 18 Dec 2026: P284 (additive) 4eb884e227ec, and P288 db4e6b1afd16 on the owner's main 28cdbc4b, with the site entry and exit
+        // times (`fence_event`, `fence_claim`, `fence_day`; core FenceTimes.CONTRACTS); 19 Dec 2026: 8ae66ec98b64, P288 on the owner's
+        // main b75b0c49 (#361, #393), both sides kept, nothing of P288 changed.
+        "db4e6b1afd16", "8ae66ec98b64",
         // 17 Dec 2026, #361 (P238) merged with the owner's main 462bbf62 (additive, no app-visible change): 04853b047267
         "04853b047267",
         // 19 Dec 2026: what the owner's main b75b0c49 serves (#361 with main 3d676dce, then #393; additive): e364eb40225b
@@ -395,12 +404,54 @@ object SignIn {
         "0a9857c26983",
         // 19 Dec 2026 (additive): fd05fb30087d, P297 (#426) merged with the owner's main 650d0171 (P299 #418).
         "fd05fb30087d",
+        // 19 Dec 2026 (additive): d594da4ad1f9, P290 merged with the owner's main 78d6080f (not merged):
+        // `face_registrations_list` (HR's list of new face registrations, core NewFaces) and `face_registration_decide`
+        // without "check in first" for a first registration while the deciding project manager has no confirmed face;
+        // with everything of that main. It replaced the unreleased d1407fa05658, 4bbf0eed2835, cc8870aac3e3 and 59aeb792f3be.
+        "d594da4ad1f9",
+        // 19 Dec 2026 (additive): 3e67820e6eab, P288 (#417) merged with the owner's main d24a8c70 (fd05fb30087d).
+        "3e67820e6eab",
+        // 20 Dec 2026 (additive): 272004e00d84, P288 (#417) merged with the owner's main b3d1db70 (d594da4ad1f9).
+        "272004e00d84",
+        // 16 Dec 2026: ca1b57b0b8a3, the owner's main after #383 merged (462bbf62): HR's work for other people (core
+        // HrWrites.CONTRACTS), with everything of 215c6c8cbc7d; no HR requests (not in HrRequests.CONTRACTS).
+        // fedeecfdd66f: #391 on that main (additive): HR's requests for other people (core HrRequests.CONTRACTS) too.
+        // dc5d92087e8c (#391 alone: sh-hr-requests on the owner's main a20c8933) was never merged.
+        // 19 Dec 2026: 84283ae39460, #391 with the owner's main b75b0c49 (#361 P238, #393) merged in; additive, both sides kept.
+        // 20 Dec 2026 (additive): fc2bda881496, #391 (HR's requests) merged with the owner's main 6621fdd9; both sides kept.
+        "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496",
+        // 20 Dec 2026 (additive): 16a549d1e82a, #391 (HR's requests) merged with the owner's main 83b6feab (P288 #417); both sides kept.
+        "16a549d1e82a",
+        // P291 (#419), the approver's role, on #391: 0fa4b2bb04ff (18 Dec 2026); 2f58301064fe (19 Dec 2026, on #391 at e03bffd5).
+        // 20 Dec 2026 (additive): c6c9bc675119, P291 (#419) on #391 at faacd011 (the owner's main 6621fdd9); both sides kept.
+        "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
+        // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
+        "020a21ee72f5",
+        // 20 Dec 2026 (additive): cd5d3d2ab7ee, P316: `review` / `review_many` take an optional `cause` with Reject, and `attendance_exception_review` a tapped `action_choice` (it replaced the unreleased 431c959f3c90).
+        "cd5d3d2ab7ee",
+        // 20 Dec 2026 (additive): 8e95269e8bd6, P316 merged with the owner's main 08b55513; both sides kept.
+        "8e95269e8bd6",
         // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
         "2d87382645f9",
+        // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
+        "fe2180b24980",
+        // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
+        "1311a1388d16",
+        // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
+        "6798e23f5201",
+        // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
+        // 21 Dec 2026 (additive): b1d0ba18307e, P313 on the owner's main 08b55513; both sides kept.
+        "490ec160f0ec", "b1d0ba18307e",
+        // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
+        "72a591ce189d",
+        // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
+        "b931936690b6",
         // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
         "6dbc54010b83",
         // 21 Dec 2026, P298 after the Opus review (additive): 21970997e75f, `site_map` URL-encodes the site in its `url`.
         "21970997e75f",
+        // 21 Dec 2026 (additive): 3140ae79b584, P298 merged with the owner's main 6e7fe5b7 (b931936690b6); both sides kept.
+        "3140ae79b584",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

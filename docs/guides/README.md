@@ -58,6 +58,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Cameras](cameras.md) | Recording and watching through the business system |
 | [Insights and the front page](insights-and-website.md) | Reports and the company front page |
 | [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
+| [Sharing files with LocalSend on thin clients](thin-client-localsend.md) | Thin clients send and take files with ordinary LocalSend apps on the office and private network (P326) |
 | [The Web app on thin clients](thin-client-web.md) | Government sites in a separate window beside the Desk; files from Drive; downloads saved to Drive (P219) |
 | [The "thin client only" group](thin-client-only.md) | Members sign in only on our thin clients, through the sign-in gate (P193) |
 | [Work and Personal on thin clients](thin-client-personal.md) | A sealed personal browser next to Work; the role, site switch, restricted hours and short sessions; the session log of both (P236) |
@@ -69,7 +70,9 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 |:--|:--|
 | [Files and links](files-and-links.md) | Drive as the one home, and links that expire (P181, P182) |
 | [Approvals on the phone](phone-approvals.md) | Push from the computer and the kill switch (P183) |
+| [Site entry and exit times](fence-times.md) | The key phone notes only entering and leaving the person's own site during the shift, as evidence for a missed check-in the approver decides; [its texts](fence-times-texts.md) (P288) |
 | [HR acting for someone](hr-writes.md) | HR's leave, leave days, days and contact changes for other people; the second approver; [its texts](hr-writes-texts.md) (#383, P282) |
+| [HR's requests for other people](hr-requests.md) | HR's day off for holiday work, attendance requests and shifts for other people; [its texts](hr-requests-texts.md) (#391, P283) |
 | [Checking a mobile number](number-verification.md) | Reverse SMS and vendor QR (P184) |
 | [Vendor page and view by contact](vendor-and-contact-view.md) | Next release (P185, P186) |
 | [Letters](correspondence.md) | Paper correspondence through the system (P21) |

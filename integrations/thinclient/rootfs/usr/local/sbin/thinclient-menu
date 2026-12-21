@@ -7,6 +7,10 @@ Space comes straight here). Enter on that line starts the thin client's own line
 that the menu was opened: this start then runs thinclient-install.target (no kiosk, no network, no vault) and
 thinclient-install hands over to this program. It looks at the PC first and shows only the lines that apply, under the
 same heading:
+(P313, owner 20 December 2026: on a stick the loader shows no screen any more; the thin client shows "Starting the thin
+client… Press Space for the start menu" for boot_menu.stick_seconds and Space opens this menu (thinclient-start-key).
+On the PC's own disk with systemd-boot, the loader's list holds Thin client, Windows, Reset this thin client and Make a
+new stick itself, so this menu opens there only on an old BIOS PC, through GRUB.)
 
   started from the PC's own disk (an office desktop next to Windows or Linux, or a disk written with the stick's
   layout):
@@ -46,6 +50,20 @@ What each line does:
     thin client's idle slot, checked (tc-verify-slot), and marked on its TC_DATA (update-staged.json); its next start
     seals its vault for it and restarts into it (thinclient-stick staged), so the PC restarts twice.
 
+Short version numbers (P296 follow-up; owner, 20 December 2026: "the one menus change we saved for next build.
+include that as well"; the lines agreed the same day). Every published update has a short number, v1.N (tcshort.py;
+a test build shows "v1.N test"); the long build ID stays in the support report. The heading carries the number of what
+runs here: "Started from: USB stick (v1.12)", "Started from: this PC (installed thin client) (v1.11)". With a thin
+client installed, the stick's menu reads "Thin client (from this stick) (v1.10)" and "Thin client (installed on this
+PC) (v1.11)", and offers at most one of:
+  - "Update the installed thin client from this stick (v1.10 → v1.12)", when the stick is newer (as above);
+  - "Update this stick from the installed thin client (v1.10 → v1.11)", when the installed thin client is newer and
+    this stick can finish a staged update (its own boot state says staged_ok=1, as above): the installed thin
+    client's good slot is copied into this stick's idle slot, checked, and marked on this stick's TC_DATA
+    (update-staged.json), so the stick's next start seals its vault for it and restarts into it.
+Neither when both have the same version. A number that cannot be told is left out (the line without its brackets);
+the new line needs the installed thin client's number, for its "done" text.
+
 Written with AI assistance (Claude Code).
 """
 import contextlib
@@ -65,6 +83,7 @@ import tcfwentry  # noqa: E402
 import tcothers  # noqa: E402
 import tcown  # noqa: E402
 import tcsdboot  # noqa: E402
+import tcshort  # noqa: E402  (P296 follow-up: the short numbers, v1.N)
 
 CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 MARK = os.environ.get('THINCLIENT_MENU_MARK', '/run/thinclient-menu')     # thinclient-menu-generator's
@@ -76,13 +95,14 @@ MEDIUM = tcown.MEDIUM
 STAGED = 'update-staged.json'     # thinclient-stick's STAGED
 STAGED_OK = 'staged_ok'           # thinclient-stick's STAGED_OK: the installed version takes a staged update
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
-EXTRAS = ('latest.json', 'latest.json.sig', 'boot.tar')   # what an update keeps in a slot besides the system
+EXTRAS = ('latest.json', 'latest.json.sig', 'boot.tar', tcshort.FILE)   # what an update keeps in a slot besides the
+#                                                                        system (and the build's short number)
 RELEASE_MARK = 'release-stick'
 DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
 STATE_SIZE = 1024
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
-DROP = ('tc_menu', 'tc_wait', 'tc_mode', 'tc_os', 'systemd.unit', 'vt.global_cursor_default')   # never carried
+DROP = ('tc_menu', 'tc_wait', 'tc_list', 'tc_mode', 'tc_os', 'systemd.unit', 'vt.global_cursor_default')   # never carried
 
 # The agreed texts (owner, 18 December 2026). No other text is shown on these screens.
 HEADING = {'stick': tcsdboot.HEADING_STICK, 'disk': tcsdboot.HEADING_DISK}
@@ -102,15 +122,20 @@ STICK_IN = ('A thin-client stick is plugged in. To start from it, restart and ch
             'start-up menu (usually F12).')
 UPDATING = 'Updating the installed thin client from this stick… Don\'t remove the stick.'
 UPDATED = 'Done. The new version starts at the next restart. Press Enter to restart.'
-# Placeholders, not agreed (20 December 2026), shown until the owner agrees the words:
+# Agreed (owner, 20 December 2026: "3= go to all = 5th point change company to organization"):
 # - an installed version from before the staged update seals its vault for the new version at its next start, and the
 #   new version starts at the restart after that one;
-UPDATED_TWICE = 'Done. The new version starts after the PC has restarted twice. Press Enter to restart.'   # PLACEHOLDER, not agreed
+UPDATED_TWICE = 'Done. The new version starts after the PC has restarted twice. Press Enter to restart.'   # agreed, 20 December 2026
 # - the last update of the installed thin client could not start on this PC (its marker, GAVE_WAY), shown above this
 #   menu on that PC.
-GAVE_WAY_TEXT = 'The update could not start on this PC. It is still on the previous version; nothing was changed.'   # PLACEHOLDER, not agreed
+GAVE_WAY_TEXT = 'The update could not start on this PC. It is still on the previous version; nothing was changed.'   # agreed, 20 December 2026
 UPDATE_FAILED = 'The update did not work. The installed thin client was not changed. Press Enter to go back.'
 REFUSED = 'This could not be started. Nothing was changed. Press Enter to go back.'
+# P296 follow-up (owner, 20 December 2026): the stick is older than the installed thin client
+UPDATE_STICK = 'Update this stick from the installed thin client'
+UPDATING_STICK = 'Updating this stick from the installed thin client… Don\'t remove the stick.'
+UPDATED_STICK = 'Done. This stick now has {}, the same as this PC. Press Enter to restart.'
+UPDATE_STICK_FAILED = 'The stick could not be updated. Nothing was changed. Press Enter to go back.'
 
 
 class Failed(Exception):
@@ -272,6 +297,58 @@ def stick_version():
     return text if VERSION.match(text) else ''
 
 
+def own_folder():
+    """The running version's slot folder: the stick's (or a stick-layout disk's) slot partition, or a desktop's slot
+    folder on TC_DATA (its live-media is TC_DATA itself)."""
+    if kernel_value('tc_route') == 'desktop':
+        return os.path.join(MEDIUM, DESKTOP_DIRS.get(kernel_value('tc_slot') or 'A', 'live'))
+    return MEDIUM
+
+
+def own_short(table):
+    """The short number of what runs here (P296 follow-up): v1.N, or "v1.N test" for a build not published."""
+    folder = own_folder()
+    try:
+        with open(os.path.join(folder, 'version'), encoding='ascii', errors='replace') as handle:
+            version = handle.read().strip()
+    except OSError:
+        return ''
+    return tcshort.of_folder(folder, version, table, own=True) if VERSION.match(version) else ''
+
+
+def installed_short(setup, state, table):
+    """The installed thin client's short number (its good slot's signed list or short-version, or this stick's
+    list), read-only; '' when it cannot be told."""
+    version = installed_version(state)
+    if not VERSION.match(version or ''):
+        return ''
+    with installed_slot(setup, state.get('slot') or 'A') as folder:
+        return tcshort.of_folder(folder, version, table)
+
+
+@contextlib.contextmanager
+def installed_slot(setup, slot, rw=False):
+    """The installed thin client's slot folder, mounted (read-only unless rw)."""
+    if setup['layout'] == 'desktop':
+        with mounted(setup['parts']['TC_DATA']['path'], rw=rw) as data:
+            yield os.path.join(data, DESKTOP_DIRS[slot])
+        return
+    part = setup['parts'].get(f'TC_{slot}')
+    if part is None:
+        raise Failed(f'the installed thin client has no TC_{slot}')
+    with mounted(part['path'], rw=rw) as folder:
+        yield folder
+
+
+def stick_state():
+    """This stick's own boot state (grubenv on its TC_EFI), read-only; {} when it cannot be read."""
+    device = tcown.own_partition('TC_EFI')
+    if not device or not os.path.exists(device):
+        return {}
+    with mounted(device) as efi:
+        return read_state(os.path.join(efi, 'EFI', 'debian', 'grubenv'))
+
+
 def version_key(version):
     return tuple((0, int(p), '') if p.isdigit() else (1, 0, p) for p in re.findall(r'\d+|[A-Za-z]+', version))
 
@@ -332,8 +409,11 @@ def facts():
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
         log(f'the other systems on this PC could not be looked at: {exc}')
         others = []
+    table = tcshort.load()
     out = {'case': case, 'uefi': uefi(), 'others': others, 'installed': None, 'state': {}, 'newer': False,
-           'stick_in': False, 'blank': blank_disk(devs), 'used': used_disk(devs, running), 'running': running}
+           'stick_in': False, 'blank': blank_disk(devs), 'used': used_disk(devs, running), 'running': running,
+           'older': False, 'mine_short': own_short(table), 'theirs_short': '', 'stick_state': {},
+           'running_disk': next((d for d in devs if d.get('path') == running), None)}
     if case == 'disk':
         out['stick_in'] = stick_plugged_in(devs, running)
         return out
@@ -347,6 +427,13 @@ def facts():
             log(f'the installed thin client\'s state could not be read: {exc}')
         mine, theirs = stick_version(), installed_version(out['state'])
         out['newer'] = newer(mine, theirs)
+        out['older'] = newer(theirs, mine) if VERSION.match(mine or '') else False   # the installed one is newer
+        try:
+            out['theirs_short'] = installed_short(setup, out['state'], table)
+            if out['older']:
+                out['stick_state'] = stick_state()
+        except (Failed, OSError, subprocess.SubprocessError) as exc:
+            log(f'the short numbers or this stick\'s state could not be read: {exc}')
         log(f'installed thin client on {setup["disk"].get("path")} ({setup["layout"]}), version {theirs or "?"}; '
             f'this stick {mine or "?"}; an update written from this stick: {update_way(out["state"]) or "not now"}')
     return out
@@ -359,8 +446,8 @@ def lines(found):
     others = [(s['name'], ('system', s)) for s in found['others']]
     if found['case'] == 'disk':
         return [(THIN, ('thin',))] + others + [(RESET_HERE, ('tool', 'reset')), (MAKESTICK, ('tool', 'makestick'))]
-    out = [(THIN_STICK, ('thin',))]
     if found['installed'] is None:
+        out = [(THIN_STICK, ('thin',))]
         out += others + [(CHECK, ('tool', 'check'))]
         if found['uefi']:
             out.append((INSTALL_LINE, ('tool', 'install')))
@@ -369,15 +456,39 @@ def lines(found):
         if found['used']:   # never on a blank disk: "Install the thin client on this PC" takes it whole
             out.append((ERASE, ('tool', 'erase')))
         return out + [(MAKESTICK, ('tool', 'makestick'))]
-    out += [(THIN_INSTALLED, ('installed',))] + others + [(CHECK, ('tool', 'check'))]
+    mine, theirs = found.get('mine_short', ''), found.get('theirs_short', '')
+    out = [(tcshort.suffix(THIN_STICK, mine), ('thin',)), (tcshort.suffix(THIN_INSTALLED, theirs), ('installed',))]
+    out += others + [(CHECK, ('tool', 'check'))]
     if found['newer'] and update_way(found['state']):   # every installed version takes it (20 December 2026)
-        out.append((UPDATE, ('update',)))
+        out.append((arrow(UPDATE, theirs, mine), ('update',)))
+    elif found.get('older') and stick_takes(found):   # P296 follow-up: never both, neither when the same
+        out.append((arrow(UPDATE_STICK, mine, theirs), ('update-stick',)))
     out += [(RESET_INSTALLED, ('tool', 'reset-installed')), (REMOVE_TC, ('tool', 'remove'))]
     out += [(REMOVE_OS.format(s['name']), ('tool', 'remove-os', s)) for s in found['others']]
     # No "Erase this PC and install the thin client only" here (owner, 20 December 2026: "just remove 2nd lane from
     # bottom"): with a thin client installed, "Remove <system> (keep the thin client)" already ends with only the
     # thin client. The line stays where no thin client is installed.
     return out + [(MAKESTICK, ('tool', 'makestick'))]
+
+
+def arrow(text, old, new):
+    """An update line with its numbers (P296 follow-up): "<text> (v1.10 → v1.12)"; the text alone when one is not
+    known."""
+    return f'{text} ({old} → {new})' if old and new else text
+
+
+def stick_takes(found):
+    """This stick can take the installed thin client's version: it finishes a staged update itself (its boot state
+    says staged_ok=1), it is not trying a version now, and the installed thin client's number is known (the "done"
+    text names it)."""
+    state = found.get('stick_state') or {}
+    return bool(can_finish(state) and not state.get('trial') and not state.get('boot_trial')
+                and found.get('theirs_short'))
+
+
+def heading_of(found):
+    """The menu's heading with the number of what runs here (P296 follow-up): "Started from: USB stick (v1.12)"."""
+    return tcshort.suffix(HEADING[found['case']], found.get('mine_short', ''))
 
 
 def notice(found):
@@ -612,20 +723,28 @@ def stick_file(name):
     return os.path.join(MEDIUM, 'live', name) if name == 'filesystem.squashfs' else os.path.join(MEDIUM, name)
 
 
-def write_slot(target, layout, version, release):
-    """The stick's running version into the installed thin client's idle slot (emptied first), checked."""
-    need = sum(os.path.getsize(stick_file(n)) for n in FILES)
+def slot_file(folder, layout, name):
+    """Where a slot keeps a file: all in a desktop's slot folder; the system image in live/ on the stick's layout."""
+    return os.path.join(folder, 'live', name) if layout == 'disk' and name == 'filesystem.squashfs' else \
+        os.path.join(folder, name)
+
+
+def write_slot(target, layout, version, release, source=None):
+    """A version into an idle slot (emptied first), checked: the stick's running version into the installed thin
+    client's, or (source: where the installed thin client's slot keeps a file) the installed one into the stick's."""
+    source = source or stick_file
+    need = sum(os.path.getsize(source(n)) for n in FILES)
     empty(target)
     if shutil.disk_usage(target).free < need * 1.05:
         raise Failed('the installed thin client\'s idle slot is too small')
     for name in FILES:
         dest = os.path.join(target, 'live', name) if layout == 'disk' and name == 'filesystem.squashfs' else \
             os.path.join(target, name)
-        copy_checked(stick_file(name), dest)
+        copy_checked(source(name), dest)
     extras = EXTRAS + (('install.tar',) if layout == 'disk' else ())
     for name in extras:
-        if os.path.isfile(stick_file(name)):
-            copy_checked(stick_file(name), os.path.join(target, name))
+        if os.path.isfile(source(name)):
+            copy_checked(source(name), os.path.join(target, name))
     if release:   # a release stick (or desktop) stays one: the slot it updates carries the mark too
         with open(os.path.join(target, RELEASE_MARK), 'w', encoding='utf-8') as handle:
             handle.write(f'release stick, updated to {version} from a stick\n')
@@ -801,6 +920,69 @@ def write_mark(data, version, slot):
     os.replace(path + '.new', path)
 
 
+def update_stick(found):
+    """"Update this stick from the installed thin client" (P296 follow-up): the installed thin client's good slot
+    into this stick's idle slot, checked, and marked on this stick's TC_DATA; this stick's next start seals its vault
+    for it and restarts into it (thinclient-stick staged). True when written and marked."""
+    setup, state = found['installed'], found['state']
+    version = installed_version(state)
+    good = state.get('slot') or 'A'
+    try:
+        if not found.get('older') or not stick_takes(found) or not VERSION.match(version or ''):
+            raise Failed('the installed thin client is not newer, or this stick cannot take it now')
+        mine = found.get('stick_state') or {}
+        my_good = mine.get('slot') or 'A'
+        if (kernel_value('tc_slot') or my_good) != my_good:
+            raise Failed('this stick is not running its good slot')
+        idle = 'B' if my_good == 'A' else 'A'
+        target_dev, data_dev = tcown.own_partition(f'TC_{idle}'), tcown.own_partition('TC_DATA')
+        if not target_dev or not data_dev or not os.path.exists(target_dev) or not os.path.exists(data_dev):
+            raise Failed(f'this stick\'s TC_{idle} or TC_DATA was not found')
+        release = os.path.isfile(os.path.join(MEDIUM, RELEASE_MARK))
+        with installed_slot(setup, good) as source:
+            try:
+                with open(os.path.join(source, 'version'), encoding='ascii', errors='replace') as handle:
+                    held = handle.read().strip()
+            except OSError:
+                held = ''
+            if held != version:
+                raise Failed(f'the installed thin client\'s slot {good} holds "{held}", not {version}')
+            with mounted(target_dev, rw=True) as target:
+                write_slot(target, 'disk', version, release,
+                           source=lambda name: slot_file(source, setup['layout'], name))
+        with mounted(data_dev, rw=True) as data:
+            write_mark(data, version, idle)
+    except (Failed, OSError, ValueError, subprocess.SubprocessError) as exc:
+        log(f'this stick was not updated from the installed thin client: {exc}')
+        return False
+    log(f'version {version} written into this stick\'s slot {idle}: its next start seals the vault for it and '
+        'restarts into it')
+    return True
+
+
+def start_stick_next(found):
+    """This stick starts at the next start (UEFI: the firmware's BootNext to its own entry, when it has one). Not
+    set up: the PC starts what it starts by default."""
+    try:
+        if found['uefi'] and found.get('running_disk'):
+            number = firmware_entry(lambda path: path == tcfwentry.FALLBACK_LOADER.lower(), found['running_disk'])
+            if number:
+                efibootmgr(['-n', number])
+    except (Failed, OSError, subprocess.SubprocessError) as exc:
+        log(f'this stick is not set to start next: {exc}')
+
+
+def do_update_stick(found, heading):
+    show(heading, UPDATING_STICK)
+    if not update_stick(found):
+        wait_enter(heading, UPDATE_STICK_FAILED)
+        return 'back'
+    wait_enter(heading, UPDATED_STICK.format(found['theirs_short']))
+    start_stick_next(found)
+    subprocess.run(['systemctl', 'reboot'])
+    return 0
+
+
 def do_update(found, heading):
     show(heading, UPDATING)
     if not update_installed(found):
@@ -861,6 +1043,8 @@ def act(found, action, heading):
         return start_once(found, action)
     if action[0] == 'update':
         return do_update(found, heading)
+    if action[0] == 'update-stick':
+        return do_update_stick(found, heading)
     return run_tool(found, action)
 
 
@@ -875,7 +1059,7 @@ def main():
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         log(f'the PC could not be looked at ({exc}): the thin client starts')
         return start_thin_client()
-    heading = HEADING[found['case']]
+    heading = heading_of(found)
     while True:
         menu = lines(found)
         chosen = choose(heading, notice(found), [text for text, _ in menu])

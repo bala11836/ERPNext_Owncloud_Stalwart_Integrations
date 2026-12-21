@@ -135,7 +135,7 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         # b144: MapLibre's Wi-Fi state permission is removed from the merged manifest (the fence map reads only a file).
         self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)" tools:node="remove"', manifest), ['ACCESS_WIFI_STATE'])
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"(?! tools:node="remove")', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"(?! tools:node="remove")', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE', 'RECEIVE_SMS'])
         # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
         # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
         # b120: Firebase's automatic start (no settings file here) goes too; the alerts start their own FirebaseApp.
@@ -471,10 +471,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('kotlinx.coroutines.runBlocking { OfflineReads.read({ (list, failed): Pair<List<WaitingItem>?, Boolean> -> list != null && !failed }) { server.list() } }', frame)
         self.assertIn('inboxOrder.answer(ticket, items?.takeIf { !failed && read.asOf == null }, noConnection = read.asOf != null)', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
-        # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
+        # The frame keeps the list it read: the bar's number counts its rows the person can act on (b125), and Cockpit's
+        # vault card counts the same rows of the same list.
         # b120: from the kept copy the number stays, drawn "as last read"; a live answer is the number again.
-        self.assertIn('ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->', frame)
-        self.assertIn('lastRead.remove(Place.INBOX)\n            if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size', frame)
+        self.assertIn('ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->\n            inboxRead = Reading(true, list)\n            lastRead.remove(Place.INBOX)\n        }', frame)
+        # b128: the number is the list's counted rows plus Faces to check; not read: no number (unless kept as last read).
+        self.assertIn('if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)\n        else if (inboxRead.done && lastRead[Place.INBOX] != true) counts.remove(Place.INBOX)', frame)
         self.assertIn('.semantics { contentDescription = "${item.label}: $count" + if (asLastRead) ", as last read" else "" }', frame)
         # What the frame keeps is one sign-in's: another server's Inbox or Tasks starts with nothing kept.
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
@@ -965,7 +967,7 @@ class MobileNativeTests(unittest.TestCase):
         # A link is opened only from the question that shows its real host, and nowhere else.
         self.assertEqual(screen.count('onOpenLink(link)'), 1)
         # Asked in a dialog, so the question is on screen wherever the link was (walk F13).
-        asked = screen.split('if (asked == link && host != null) AlertDialog(')[1].split('\n            )')[0]
+        asked = screen.split('if (asked == link && host != null) AppAlertDialog(')[1].split('\n            )')[0]
         self.assertIn('It leads to $host.', asked)
         self.assertIn('onOpenLink(link)', asked)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
@@ -1096,7 +1098,8 @@ class MobileNativeTests(unittest.TestCase):
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
-                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
+                      '                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },\n'
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n                    )', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
@@ -1120,30 +1123,31 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')
         # The vault card only when something waits or the count is not known; never "Waiting for fingerprint" then.
         vault_fn = rules.split('fun vault(')[1].split('\n    }')[0]
-        self.assertIn('if (count + rejected == 0) return null', vault_fn)
+        self.assertIn('if (count == 0) return null', vault_fn)
+        self.assertIn('if (Lead.INBOX !in open) return null', vault_fn)
         self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
-        # A line never appears for a place the person lacks; the small Rejected card is gone (the green card says it once).
-        self.assertIn('val inboxBack = if (inbox) facts.inboxReturned.size else 0', vault_fn)
-        # An entry that came back is counted once, by its document name: Inbox's, and the sent records' that are not among them.
-        self.assertIn('inbox && facts.returnedIds.isNotEmpty() -> (facts.returnedIds - facts.inboxReturned).size', vault_fn)
+        # b125: one number per thing. The card counts only what the person can act on, the rows the bar's Inbox number
+        # counts; an entry returned before 1 Dec (R9) and a rejected team entry (P159) are never counted.
+        self.assertIn('val (verify, decide) = items.filter { inboxCounted(it, facesApart) }.partition { it.reason == "verify" }', rules)
+        self.assertIn('counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) }', frame)
+        self.assertNotRegex(vault_fn, r'returned|rejected|TEAM_RECORDS')
+        self.assertNotIn('Correct rejected', rules)
         self.assertIn('val hero = Today.vault(facts, now, open)', screen)
         self.assertIn('it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED', screen)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
         self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },', screen)
-        self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
         # The QR notice is the owner's fixed sentence (5 Dec, cleanup row 2.15); no other text of the page says "Sign".
         self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
         # Tasks on Cockpit: counts by kind, never a task's own words.
         self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')
         self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote) }', preview)
-        # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of at most two kinds, one pill, chips for the rest.
-        # The two kinds are the first and what came back through Inbox, ahead of any other; without a connection then "as last read".
-        self.assertIn('val ahead = listOfNotNull(kinds.first(), kinds.firstOrNull { it.rank == 2 && inboxBack > 0 }).distinct()', rules)
-        self.assertIn('ahead.map { it.piece } + "no connection, as last read" else (ahead + kinds).distinct().take(2).map { it.piece }', rules)
-        self.assertIn('return Vault(label, figure, pieces.joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)', rules)
+        # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of the two kinds, one pill to Inbox;
+        # without a connection the first kind, then "as last read".
+        self.assertIn('val pieces = if (!facts.online) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }', rules)
+        self.assertIn('return Vault(label, "$count waiting", pieces.joinToString(" · "), waiting.sumOf { it.urgent }, action, chips = listOfNotNull(toFaces.takeIf { faces != null && waiting.isNotEmpty() }))', rules)
         self.assertIn('chips = hero.chips.map { it.label to { onOpen(it.lead) } },', screen)
         self.assertNotIn('second =', screen.split('VaultCard(')[1].split(')\n')[0])
 
@@ -1197,7 +1201,7 @@ class MobileNativeTests(unittest.TestCase):
         decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
-        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
+        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true, cause))'
         self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
@@ -1937,6 +1941,17 @@ class MobileNativeTests(unittest.TestCase):
             if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
                 self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
+    def test_calm_camera_only_for_the_self_check_in(self):
+        # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
+        senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
+        self.assertEqual(senses.count('calm = true'), 3)
+        for way in ('override fun cued(', 'override fun stepped(', 'override fun ownFace('):
+            self.assertIn('calm = true', senses.split(way)[1].split('override fun')[0].split('settings =')[0])
+        for way in ('override fun take(', 'override fun face('):
+            self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
+        screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
         take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
@@ -1945,7 +1960,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
-        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        # b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
+        # P318: only on the self check-in (calm); the new phone's step keeps "not seen" as before.
+        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + it }', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
         said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
@@ -1957,6 +1974,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(callback.index(refuse), callback.index(said))
         self.assertLess(callback.index(said), callback.index('else -> onDone(photo)'))
         self.assertEqual(callback.count('onDone('), 1)
+        # b136 (O48): the online check-in's photo goes on only with a step answered before the photo and still usable.
+        self.assertIn('val shotAt = SystemClock.elapsedRealtime()', before)
+        # The rule itself (`handOn`, `StepWatch.hands`) is unit-tested (HandOnTest, core o47_o48).
+        stepped = 'step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT'
+        self.assertIn(stepped, callback)
+        self.assertLess(callback.index(refuse), callback.index(stepped))
+        self.assertEqual(callback.count('onStepped('), 0)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
@@ -2288,9 +2312,17 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('### Permissions in the release', readme)
         self.assertIn('check(asked == reasons)', build)
         self.assertIn('elements("uses-permission-sdk-23")', build)
-        # RC8: every PendingIntent immutable (the app's and the face part's code).
+        # RC8: every PendingIntent immutable (the app's and the face part's code), but the one the phone's geofencing must
+        # fill in (P288): explicit, to the app's own receiver that is not open to other apps.
+        fence = 'FenceWatch.kt'
         for path in (APP / 'kotlin').rglob('*.kt'):
             text = path.read_text(encoding='utf-8')
+            if path.name == fence:
+                self.assertEqual(text.count('FLAG_MUTABLE'), 1)
+                self.assertIn('private const val FLAGS = PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT', text)
+                self.assertIn('PendingIntent.getBroadcast(context, 0, Intent(context, FenceReceiver::class.java).setAction(ACTION), FLAGS)', text)
+                self.assertIn('<receiver android:name=".fence.FenceReceiver" android:exported="false">', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
+                continue
             self.assertNotIn('FLAG_MUTABLE', text, path.name)
             for call in re.findall(r'PendingIntent\.get\w+\([^\n]*', text):
                 self.assertTrue(call.rstrip(')').endswith('FLAGS'), call)
@@ -2549,7 +2581,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.setUnlockedDeviceRequired(false)', safe)
         self.assertIn('ChipKey.preferStrongBox(strongBox)', safe)
         self.assertIn('Seal.seal(it, name, value.toByteArray())', safe)
-        self.assertIn('private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS)', safe)
+        self.assertIn('private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS, FENCE_PLAN, FENCE_EVENTS)', safe)
         self.assertIn('SendSafe.putItem(context, item.id, itemText(item.copy(what = "")))', safe)
         self.assertIn('dir(context).deleteRecursively()', safe)
         for banned in ('Account.TOKENS', 'erp-tokens', 'Session.open', 'Safe(', 'NotificationCompat'):

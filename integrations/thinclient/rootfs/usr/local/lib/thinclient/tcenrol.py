@@ -70,16 +70,16 @@ UNSAFE = set(' "\'\\<>`$')
 FIELDS = {'format', 'name', 'settings_url', 'settings_keyring_b64', 'login_server', 'update_url', 'logo',
           'logo_sha256'}
 FORMAT = 1
-# The refusal codes (the guide lists each, with what the person sees).
+# The refusal codes (the guide lists each, with what the person sees). No sample address in them (20 December 2026).
 REFUSALS = {
     'code-format': 'The enrolment code has 24 letters and digits.',
     'code-typo': 'The enrolment code has a typing mistake. Check it and type it again.',
-    'server': 'The server address is not a plain address such as vpn.example.com.',
+    'server': 'The server address is not a plain address.',
     'unreachable': 'The server could not be reached. Check the network and the address.',
     'not-found': 'This server has no enrolment for thin clients.',
     'not-settings-server': 'This address is not the company\'s settings server. Type the settings server\'s address '
-                           'from your administrator\'s sheet (often the private-network server, such as '
-                           'vpn.example.com), or hold the sheet\'s QR code in front of the camera.',
+                           'from your administrator\'s sheet (often the private-network server), or hold the sheet\'s QR code in '
+                           'front of the camera.',
     'too-large': 'The server sent more than an enrolment holds.',
     'bad-bundle': 'The server sent an enrolment this device cannot read.',
     'code-mismatch': 'The code does not belong to this server\'s company. Check the code and the address.',
@@ -91,7 +91,7 @@ REFUSALS = {
     'no-network': 'No network. Connect a network cable, or choose a Wi-Fi network.',
     # One code (P235 follow-up, 15 December 2026)
     'other-login-server': 'This server sends its PCs to another private-network server, so it is not the company\'s '
-                          'server. Type the address of your company\'s private-network server (such as vpn.example.com).',
+                          'server. Type the address of your organization\'s private-network server.',
     'key-changed': 'The company\'s settings key changed while this PC waited for its approval. Nothing was kept. '
                    'Type the address again.',
 }

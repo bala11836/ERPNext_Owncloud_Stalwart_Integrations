@@ -581,7 +581,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         if (busy) return
         val sentAs = how
         call({ server.post("Save a walk", BoundaryWalk.CLOSE, BoundaryWalk.closeArgs(s, signed, signature, zone = if (zoneWalk) zone else null, reason = reason)) }) { reply ->
-            val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk)
+            val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk, corners)
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
             // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
             // b92 follow-up: a guard refusal may come as 401 (Frappe's AuthenticationError): said by its code, not as signed

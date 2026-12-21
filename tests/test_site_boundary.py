@@ -161,6 +161,10 @@ class Corners(unittest.TestCase):
             site_boundary.validate(walked([L_SITE[0], L_SITE[2], L_SITE[1], site_boundary.corner(*L_SITE[3], 10, 0)]),
                                    site_boundary.settings())
         self.assertEqual(caught.exception.code, 'boundary_crosses')
+        self.assertEqual(str(caught.exception), 'The boundary crosses itself. Walk the edge in one direction and record it again.')
+        with self.assertRaises(RuleError) as caught:
+            site_boundary.validate(walked([L_SITE[0], L_SITE[2], L_SITE[1], L_SITE[3]]), site_boundary.settings(), corners=True)
+        self.assertEqual(str(caught.exception), 'The corners cross over each other. Tap them in order around the site.')
 
 class Fence(unittest.TestCase):
     """domain.validate_location keeps the point+radius rule and uses the polygon only when one is given."""

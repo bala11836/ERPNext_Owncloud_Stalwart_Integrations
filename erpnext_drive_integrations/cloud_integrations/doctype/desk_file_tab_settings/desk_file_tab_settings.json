@@ -15,8 +15,8 @@
       "fieldname": "files_open_max",
       "fieldtype": "Int",
       "label": "Files open at once (at most)",
-      "default": "4",
-      "description": "2 to 12. Default 4, for thin clients with 4 GB of memory."
+      "default": "8",
+      "description": "2 to 12. Default 8 (owner, 20 December 2026). Drive's own tab does not count."
     }
   ],
   "permissions": [

@@ -67,6 +67,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
     team say "No answer in time." (with a copy: "No answer in time. Shown as of ..."). Not bounded beyond each call's
     own limits yet: the one-call reads of away-day incidents, number checks, payslips, pay, exceptions, phones, access
     requests, an approval's page and face registration's workers (cleanup list).
+  - `StartWait` (b133, 18 Dec 2026): the gate after a long time closed does not wait on one slow server answer. Past
+    the offline hours nothing kept is shown until the server answers (B46 stays); the start is asked at once, and a
+    stuck start (no answer within its 20 s limit, a server failure) is asked again by itself after 2, 4, 8, 15, 30 s,
+    then every 30 s while the screen is in front, and at every return of the network (Recovery). After 5 s the screen
+    says "The company system is slow. Still trying… 7 s" with the seconds; a failed try says so; no network says "No signal".
+    "Try again" stays as an extra, never the only way. A try the server answered (try later, unreadable) gets the
+    neutral "Trying again by itself… 23 s"; only a try without any answer says "No answer from the company system yet".
+    Unchanged: "Open" on a ringing approval leads into MainActivity's gate, so it shows the same screen and line.
+    P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
+    unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
+    (one try counted per door change, planned only in front, nothing runs while locked).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -301,7 +312,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
   unchanged (no photo, no signature). **Not yet:** `check_in_cue_seconds` is not read (the server's `expires_in_s` and
-  refusals decide; it is not shown as a countdown). Cleanup row 2.76.
+  refusals decide). Cleanup row 2.76.
+  **Smooth check-in (b136, MD 18 Dec; `core` O45-O49, `HeldStep`, `StepRenewals`, `SteadyFace`, `StepWatch`):** the
+  camera opens first; the step is asked only once one steady, well-lit single face has been in view for 0.5 s, so the
+  step's time is not spent finding the face. The step's time is counted on the phone from the ask (`expires_in_s`);
+  with 2 s (a fifth of a shorter window) or less left, or on the server's `cue_expired`, a new step and a new photo
+  follow by themselves ("One moment…"), at most 2 per tap (the person's own "Again" after a failed face check is not
+  counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
+  is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
+  only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
+  slim line without a number shows under the camera. The face voice plays on the media volume and only when the phone
+  is not set quiet: on silent, vibrate or media volume 0 it says nothing, and one line, never spoken, says "Sound is
+  off. Turn up the volume or switch off silent to hear the steps." P318 (owner and MD, 20 Dec): the calm hints and this
+  voice rule are for the self check-in only (a flag from its caller); registration, team marking, the new phone's step
+  and the trial page keep their earlier look and voice. Cleanup row 3.79.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
@@ -671,23 +695,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more; compact since the delta
   of 5 December: about 190 to 200 dp, 22 dp corners, 16 dp padding, the chips at the right of the label on the same
   line, the figure 30 sp, the pill 48 dp), the one dark card,
-  only when something needs the person: a short label, the total as the big figure ("20 waiting" for decisions alone,
-  "11 need you" once something is to correct), one summary line of at most two kinds, the most pressing first (a kind
-  due today or already, then to decide, to verify, rejected: "8 to decide, the oldest 2 h · 1 rejected to correct",
-  "12 to verify, due 23:30"; a third kind is in the figure only), the small chip row ("! 12 urgent" for decisions due
-  today or overdue, and a chip to the other kind's place, "1 rejected", to My team's sent records) and one white pill
-  as wide as the card ("Open Inbox" when anything is to decide or verify, else "Correct rejected" to the sent
-  records). What it holds follows from what the server gives the person and which places they
-  have, never from a role's name: staff and a supervisor see what came back, a verifier what to verify, an approver
-  or a manager what to decide, HR both. Its label says "Waiting for fingerprint" only when everything counted is
-  decided with the fingerprint on the phone (an entry to approve or verify, a day HR may confirm, the other approvals
-  the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
-  confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
-  sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
-  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": the Inbox items with the reason `returned` and the team's sent records that are not among them are joined by document name (the server does not promise that either list holds the other's entries). The pill leads to Inbox for anything that is there, since Inbox is where such an entry can still be corrected; entries only in the sent records get "Correct rejected", or a chip with their own count beside the Inbox pill. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
-  bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
-  a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
-  rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
+  only when something needs the person: a short label, the total as the big figure ("20 waiting"), one summary line of
+  the two kinds, the most pressing first (a kind due today or already, then to decide, then to verify: "8 to decide,
+  the oldest 2 h · 2 to verify", "12 to verify, due 23:30"), the chip "! 12 urgent" for decisions due today or overdue,
+  and one white pill as wide as the card, "Open Inbox". **One number per thing (b125, seen on the Samsung 17 Dec):** the
+  card counts exactly the rows the bar's Inbox number counts (core `Approvals.counted`), so the figure, the line and the
+  bar never differ. An entry returned before 1 December (R9, HR closes it) and a rejected team entry (P159: the day is
+  not counted, the project manager reviews it; the supervisor corrects nothing) are never counted and never make a card;
+  they stay in Inbox and My sent records as information with their state word. What the card holds follows from what
+  the server gives the person, never from a role's name: a verifier what to verify, an approver or a manager what to
+  decide, HR both. Its label says "Waiting for fingerprint" only when everything counted is decided with the
+  fingerprint on the phone (an entry to approve or verify, a day HR may confirm, the other approvals the phone opens);
+  an away-day incident or an HR row the person cannot confirm make it "Needs you now". Never an amount, a name or a
+  title: those are inside the place it leads to, after the fingerprint. The pill signs nothing. Nothing needs the
+  person: no card (the status line says "Up to date."). Without a connection the card keeps the count the bar keeps and
+  says "· no connection, as last read". A list that could not be read: the card stays under a plain label ("Offline"
+  without a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said
+  there once. In the night look its line makes it stand off the dark page.
   Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure,
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
@@ -726,6 +750,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (the person's own `%` and `_` are letters, never wildcards), 20 at a time with "Show more"; a person's page lists
   their leave requests and their submitted attendance days, each read live as HR through `frappe.client.get_list`
   (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
+  off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
+  changes to these records are not in the app yet (cleanup list).
+- **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
+  People in HR, only on a server with `hr_request_make` (contract `fedeecfdd66f` or newer; `no_employee`, `link_untrusted` and "Link to this user again" (`hr_employee_relink`) from `ca564738c547`). A person's page lists their
+  days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and
+  shifts (Shift Assignment), each with its status as a pill (mark and words: Waiting for a decision, Approved,
+  Closed), "Ask ..." for each kind, and on a row "Withdraw this request" (waiting) or "Cancel this request"
+  (approved). A closed row's page reads `hr_request_outcome`: Rejected (✕), Withdrawn or Cancelled, with HR's reason
+  (a rejected request is kept, never deleted). "Requests waiting for a decision" lists the drafts of the three kinds that someone else asked for;
+  the person's approver on record (HR for a shift or when none) approves or rejects each; a request's page first reads who decides it (`hr_request_outcome`'s `you_decide`, HQ13) and shows why, without buttons, to HR who does not. Every write is a signed decision with a reason (the admin's change page:
+  one fingerprint, the answer in words, a lost answer kept and sent again by itself, outbox C66 to C68). The server
+  refuses one's own and the owner's records, the maker's decision, duplicates, days payroll is done, field workers'
+  attendance requests and work from home outside approved days, in the words of `HrRequests.refusal`.
+
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions. On a server
   with HR's writes (`core` `HrWrites`, HW1 to HW17), HR asks for leave for the person, withdraws or cancels it, gives
   leave days (a Leave Allocation), changes the contact details, the mobile and the personal mail (a new mobile: "ask
@@ -736,6 +774,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   HR manager only, never the rows they asked for themself, where another HR manager approves or rejects them, signed;
   the one who asked never does (HW18). A write kept without signal says when it was made ("made at ..."); "Made offline
   at ..." comes only from the server's answer.
+  On a server with P290 (`core` `NewFaces`, N1 to N5), "New face registrations" lists every first face registration,
+  newest first, 20 at a time (`face_registrations_list`, HR only; the server decides each site): the worker, who
+  registered it and when, the closest score against another person's face, and its state in a mark and words
+  (waiting, confirmed with who and when, rejected, stopped). No photos; a damaged row makes the page unreadable.
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without
@@ -999,9 +1041,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Look at it again", and "I have looked" is asked again. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
-  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
-  a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
-  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
+  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon and,
+  since b125, the information chip "HR closes it" (R9: nothing is asked of the person; it is not in the bar's number);
+  under the list the muted line "No other requests need you right now."
+  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
   are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
   "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
@@ -1457,6 +1500,7 @@ when one is added or removed without its line here.
 | `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |
 | `android.permission.ACCESS_FINE_LOCATION` | Attendance: where the phone is at check-in, while the app is in use |
 | `android.permission.ACCESS_COARSE_LOCATION` | The same, when the person allows only the approximate place |
+| `android.permission.ACCESS_BACKGROUND_LOCATION` | Site entry and exit times (P288): only where the company switched it on and the person allowed "all the time"; the phone notes only when it enters or leaves the person's own site during the shift, never a position |
 | `android.permission.CAMERA` | The in-app camera: selfie, the worker's photo, the computer sign-in's QR code |
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
@@ -1475,7 +1519,18 @@ gradle checkAll
 
 runs the rules module's unit tests (1351), Android lint with warnings as errors, the app's screen, connection and sign-in tests (2009, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
-`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
+`.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
+(a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
+job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
+edit, and with Gradle's downloads kept between runs.
+
+**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
+this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
+is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
+SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it the test is skipped and says "SKIPPED".
+The other files in that folder are pinned in the repository too: `deployment/face-models.json` (each file's
+SHA-256) and, for the two `.tflite` files, `face/FaceFiles.kt`; a build machine's folder is checked against those sums.
 
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the

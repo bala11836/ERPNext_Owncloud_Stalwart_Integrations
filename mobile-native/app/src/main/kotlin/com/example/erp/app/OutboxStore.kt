@@ -247,7 +247,7 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * S10 (core `SignedDecision` SD6): a signed decision sent once whose answer was lost, or that met no signal or a
      * busy server, kept with its [header] (the same request ID and signature are sent again, never signed again) for
-     * `decision_resend_hours`. Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
+     * its kind's hours (P311, SD14; `bootstrap`'s `decision_windows`). Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
      * outbox sends again, nobody signed in, or the safe could not take it). Kept already: true, unchanged.
      */
     fun keepDecision(
@@ -256,10 +256,13 @@ class OutboxStore private constructor(private val app: Context) {
         mark: ClockMark? = phoneClock(), madeAt: Long = mark?.wallMs ?: System.currentTimeMillis(),
     ): Boolean {
         if (!SignedDecision.resends(method)) return false
+        // P311 (SD15): a kind with 0 hours (payments by default), or no table read: never kept.
+        val limitMs = SignedDecision.resendMs(SettingsInUse.windows, method, args)
+        if (limitMs <= 0) return false
         val me = user() ?: return false
         val item = Pending(
             id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
-            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
+            limitMs = limitMs, tried = true, offsetS = clockOffsetS, decision = header, mark = mark,
         )
         return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
     }

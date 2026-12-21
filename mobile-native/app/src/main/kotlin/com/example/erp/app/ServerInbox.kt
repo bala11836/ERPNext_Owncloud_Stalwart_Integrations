@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -24,14 +25,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
 import com.example.erp.core.Approvals
+import com.example.erp.core.Exceptions
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
 import com.example.erp.core.PendingTeamRequest
+import com.example.erp.core.FaceWork
 import com.example.erp.core.Lead
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
@@ -64,7 +68,12 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null, user: () -> String?) {
+class ServerInbox(
+    private val reader: Transport, writer: Transport, tracer: Tracer, fetcher: FileFetch? = null,
+    /** b128: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
+    private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
+    user: () -> String?,
+) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
     val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)
@@ -77,6 +86,9 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         return if (reply is Reply.Answer && reply.status in 200..299) reply.fields else null
     }
+
+    /** b128: the entry's photo (`entry_photo`, which the server gives whoever may view the entry), decoded in memory only; null: none. */
+    fun photo(name: String): ImageBitmap? = picture(ServerAttendance.ENTRY_PHOTO, mapOf("name" to name))?.let { ServerAttendance.decoded(it) }
 
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
@@ -152,7 +164,13 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
      * The person's sites with their names and shifts (`bootstrap` `sites[]`), for the words of the detail and the
      * fingerprint question. Unreadable: none, and the site's and the shift's IDs are said instead.
      */
-    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { contract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+
+    /** The contract of the last live `bootstrap` read by [sites]: no extra call. */
+    @Volatile private var contract: String? = null
+
+    /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
+    fun takesCause(): Boolean = Exceptions.takesCause(contract)
 
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -235,6 +253,13 @@ fun ServerInboxScreen(
     onException: ((String) -> Unit)? = null,
     /** P215 (S8): opens Site zones, where a waiting zone is decided; null when this person has no such tool. */
     onZones: (() -> Unit)? = null,
+    /** P290: Faces to check, where a waiting first face registration is confirmed; null when this person has no such tool. */
+    onFaceChecks: (() -> Unit)? = null,
+    /**
+     * b128: what waits in Faces to check (counts only), read by the frame; null: not read or not this person's. Shown as
+     * its own rows leading to [onFaceChecks]; a face registration's row of the list is then not shown again.
+     */
+    faces: FaceWork? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
@@ -363,6 +388,11 @@ fun ServerInboxScreen(
             onNumber()
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.FACE_CHECKS && onFaceChecks != null) {
+            onJumped()
+            onFaceChecks()
+            return@LaunchedEffect
+        }
         if (found != null && Approvals.lead(found.doctype) == Lead.ZONES && onZones != null) {
             onJumped()
             onZones()
@@ -411,7 +441,9 @@ fun ServerInboxScreen(
         SectionHeader("Waiting for me", bucket = true)
         note?.let { Notice(StatusKind.INFO, it) }
         if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
-        val items = list
+        val faceRows = faces?.takeIf { onFaceChecks != null }
+        if (faceRows != null && onFaceChecks != null) FaceRows(faceRows, onFaceChecks)
+        val items = if (faceRows != null) list?.filter { it.doctype != Approvals.FACE } else list
         // b42: nothing read, the list as last read, or HR's part missing: read again by itself.
         AutoRecover(loaded && !reading && (items == null || stale || hrFailed)) { version++ }
         // b34: from the copy kept on the phone: its time on top; hidden past the offline hours.
@@ -422,16 +454,17 @@ fun ServerInboxScreen(
                     Notice(StatusKind.NONE, "No connection, or no answer came. Nothing could be read. ${Recovery.BY_ITSELF}")
                     QuietRetry { loaded = false; version++ }
                 }
-                items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
+                items.isEmpty() -> if (!hrFailed && (faceRows?.total ?: 0) == 0) Notice(StatusKind.OK, "Nothing is waiting for you.")
                 else -> for (row in items) {
                     // PP2: a row the computer sent carries its chip.
                     val sent = pending?.firstOrNull { it.mark == row.mark }
-                    // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
-                    val back = row.reason == Approvals.RETURNED
+                    // R9 (b125): an entry returned before 1 December is information: its own icon and its state word,
+                    // never "Needs fix" (nothing is asked of the person; HR closes it) and not in the bar's number.
+                    val back = !Approvals.counted(row)
                     RowCard(
-                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
-                        pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
-                        warn = back, chevron = true, minHeight = 84.dp,
+                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null, faceTool = onFaceChecks != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                        pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.INFO to Approvals.RETURNED_WORD else null,
+                        chevron = true, minHeight = 84.dp,
                         onClick = {
                             note = null
                             val lead = Approvals.lead(row.doctype)
@@ -440,6 +473,7 @@ fun ServerInboxScreen(
                                 lead == Lead.NUMBER && onNumber != null -> onNumber()
                                 lead == Lead.EXCEPTIONS && onException != null -> onException(row.name)
                                 lead == Lead.ZONES && onZones != null -> onZones()
+                                lead == Lead.FACE_CHECKS && onFaceChecks != null -> onFaceChecks()
                                 else -> {
                                     open = row
                                     openFrom = listAsOf
@@ -507,6 +541,9 @@ private fun ItemView(
     var flagging by remember(item.mark) { mutableStateOf(false) }
     // N26: the server asked a reason for this rejection: the field shows, and the rejection goes again with it.
     var rejecting by remember(item.mark) { mutableStateOf<Verdict?>(null) }
+    // F5 (P316): Reject was tapped and the optional Why shows; [why] the server cause chosen, none at first.
+    var whyStep by remember(item.mark) { mutableStateOf(false) }
+    var whyCause by remember(item.mark) { mutableStateOf<String?>(null) }
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
@@ -546,7 +583,8 @@ private fun ItemView(
         asking = true
         // A remark goes only with a flag, or with a rejection the server asked a reason for.
         val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""
-        sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true)) { signed, why ->
+        val cause = whyCause.takeIf { verdict == Verdict.REJECT && server.takesCause() }
+        sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true, cause)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
             asking = false
@@ -554,17 +592,18 @@ private fun ItemView(
                 trouble = why
                 return@sign
             }
-            val key = Approvals.idKey(verdict, entry, words)
+            val key = Approvals.idKey(verdict, entry, words, cause)
             val id = InboxIds.of(key)
-            val args = Approvals.args(verdict, entry, words, id)
+            val args = Approvals.args(verdict, entry, words, id, cause)
             onSending(true)
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
-                    val answer = Approvals.said(verdict, result, code)
+                    val answer = Approvals.said(verdict, result, code, cause)
                     if (!answer.keepId) InboxIds.forget(key)
                     // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
                     if (answer.reason) {
+                        whyStep = false
                         rejecting = verdict
                         trouble = answer.sentence
                     } else {
@@ -598,7 +637,7 @@ private fun ItemView(
                 }
                 if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
-                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
+                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
@@ -623,6 +662,8 @@ private fun ItemView(
                 Status(attendanceKind(state.tone), state.word)
                 Panel { for (line in Approvals.lines(entry)) Text(line, style = MaterialTheme.typography.bodyLarge) }
                 for (caution in Approvals.cautions(entry, sites)) Status(StatusKind.WARN, caution)
+                // b128: the entry's photo on request, before any decision (as My team's entry page shows it).
+                EntryPhoto(entry.name, entry.hasPhoto, { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } })
                 above()
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
@@ -659,6 +700,16 @@ private fun ItemView(
                         MainButton("Flag with your fingerprint", { decide(Verdict.FLAG) })
                         OutlineButton("Do not flag", { flagging = false; trouble = null })
                     }
+                    // F5 (P316): after Reject, the optional Why (one row of four, nothing chosen at first), then the fingerprint.
+                    whyStep && seen && Verdict.REJECT in choices -> {
+                        Text(Exceptions.WHY_OPTIONAL, style = MaterialTheme.typography.labelLarge, color = Look.Ink)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (cause in Exceptions.REJECT_CAUSES) ChoiceChip(Exceptions.causeWord(cause), cause == whyCause, { whyCause = if (cause == whyCause) null else cause })
+                        }
+                        trouble?.let { Notice(StatusKind.WARN, it) }
+                        OutlineButton("Reject with your fingerprint", { decide(Verdict.REJECT) }, danger = true)
+                        OutlineButton("Do not reject", { whyStep = false; whyCause = null; trouble = null })
+                    }
                     // Only after "I have looked", and only for a decision the server still offers here.
                     asked != null && seen && asked in choices -> {
                         Text("Why do you reject it? The reason is sent with the rejection.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -674,7 +725,10 @@ private fun ItemView(
                         SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, { seen = it })
                         if (seen) for (verdict in choices) when (verdict) {
                             Verdict.APPROVE, Verdict.VERIFY, Verdict.HR_APPROVE -> MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
-                            Verdict.REJECT, Verdict.HR_REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
+                            // F5 (P316): a server that takes the Why shows it first; any other rejects at once, as before.
+                            Verdict.REJECT -> if (server.takesCause()) OutlineButton("Reject", { trouble = null; whyStep = true }, danger = true)
+                                else OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
+                            Verdict.HR_REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
                             Verdict.FLAG -> OutlineButton("Flag", { trouble = null; flagging = true }, danger = true)
                         }
                     }
@@ -686,3 +740,13 @@ private fun ItemView(
 
 /** b34: an Inbox row from the copy while HR's part of the live list could not be read: nothing is decided on it. */
 internal const val HR_NOT_READ_DECIDE = "Nothing can be decided until HR's part of the list is read again."
+
+/** b128: Inbox's rows for Faces to check, one per kind with something waiting (counts only); each opens Faces to check. */
+@Composable
+internal fun FaceRows(faces: FaceWork, onOpen: () -> Unit) {
+    if (faces.toConfirm > 0) RowCard(R.drawable.ic_person, "$FACES_TO_CONFIRM: ${faces.toConfirm}", "New face registrations wait for your fingerprint.", pill = StatusKind.WAIT to "Waiting", chevron = true, minHeight = 84.dp, onClick = onOpen)
+    if (faces.photos > 0) RowCard(R.drawable.ic_groups, "$PHOTOS_TO_CHECK: ${faces.photos}", "The face match was not sure. Check them in Faces to check.", pill = StatusKind.WAIT to "Waiting", chevron = true, minHeight = 84.dp, onClick = onOpen)
+}
+
+internal const val FACES_TO_CONFIRM = "Faces to confirm"
+internal const val PHOTOS_TO_CHECK = "Team photos to check"

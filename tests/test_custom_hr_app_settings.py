@@ -57,6 +57,26 @@ class Ranges(unittest.TestCase):
             a.check(a.BY_KEY['chat_announcement_posters'], 'HR User\nNobody', existing_roles={'HR User'})
         self.assertEqual(caught.exception.code, 'role_unknown')
 
+    def test_the_trusted_linkers_are_named_accounts(self):
+        # #391 (owner's agent's review of 0b557e1a, 2): named accounts, never roles; owner only; empty by default.
+        setting = a.BY_KEY['hr_link_trusted_users']
+        self.assertEqual((setting.default, setting.kind, setting.owner_only, setting.phone), ([], 'users', True, False))
+        self.assertEqual(a.check(setting, 'hrhead@example.com\n'), ['hrhead@example.com'])
+        with self.assertRaises(a.SettingError):
+            a.check(setting, 'two words')
+        self.assertNotIn('hr_link_trusted_roles', a.BY_KEY)
+        # A name newly put on the list must be an existing, enabled account; one already on it may stay.
+        with self.assertRaises(a.SettingError) as caught:
+            a.trusted_users_problem(['head@x', 'new@x'], [], {'head@x'})
+        self.assertEqual(caught.exception.code, 'user_unknown')
+        a.trusted_users_problem(['head@x', 'left@x'], ['left@x'], {'head@x'})
+        cut = a.BY_KEY['hr_link_stamp_since']
+        self.assertEqual((cut.default, cut.owner_only, cut.phone), ('', True, False))
+        self.assertEqual(a.check(cut, '2026-12-18 09:00:00'), '2026-12-18 09:00:00')
+        for wrong in ('yesterday', '2026-13-45 99:99:99', '2026-02-30 09:00:00'):  # impossible dates are refused
+            with self.assertRaises(a.SettingError):
+                a.check(cut, wrong)
+
     def test_a_release_needs_both_its_version_and_its_checksum(self):
         with self.assertRaises(a.SettingError) as caught:
             a.resolve({'latest_app_version': '1.4.0'})
@@ -121,6 +141,19 @@ class Ranges(unittest.TestCase):
         self.assertEqual(held, ['lock_misses'])
         self.assertEqual((found['lock_misses'], found['remind_hours']), (5, 4))  # only the owner's numbers
         self.assertEqual(a.held_back(a.resolve({}), None), [])
+
+    def test_a_version_saved_under_older_limits_is_never_held_P311(self):
+        # Owner, 21 December 2026: every kind at most 24 hours. A version saved under the old 0-72 keeps no 72 alive.
+        from unittest import mock
+        stored = {'decision_resend_hours_attendance': 72}
+        with mock.patch.object(a, '_stored', return_value=(stored, None)), \
+                mock.patch.object(a, 'newest_record', return_value={'app': dict(stored)}):
+            report = {}
+            self.assertEqual(a.values(report=report)['decision_resend_hours_attendance'], 24)
+        self.assertEqual((report['bad'], report['held']), (['decision_resend_hours_attendance'], []))
+        found = a.resolve({})
+        self.assertEqual(a.held_back(found, {'decision_resend_hours_attendance': '6'}), ['decision_resend_hours_attendance'])
+        self.assertEqual(found['decision_resend_hours_attendance'], 6, 'a value inside the limits is held, as a number')
 
     def test_the_stricter_of_then_and_now(self):
         self.assertEqual(a.stricter(5, 2), 2)

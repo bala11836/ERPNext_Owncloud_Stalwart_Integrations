@@ -374,7 +374,7 @@ class Walk(unittest.TestCase):
         self.patch(s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(s.site_boundary, 'matches_signed', lambda *a: None)
 
-        def validate(raw, limits):
+        def validate(raw, limits, corners=False):
             if shape_error:
                 raise s.RuleError('Too small.', shape_error)
             return [(p['latitude'], p['longitude'], p['accuracy_m']) for p in raw], 1234.0
@@ -549,7 +549,10 @@ class Walk(unittest.TestCase):
         self.patch(self.s, 'phone_key_spki', lambda user: 'key')
         self.patch(self.s.site_boundary, 'verify_recording', lambda key, signed_, signature, *_: {})
         self.patch(self.s.site_boundary, 'matches_signed', lambda *a: None)
-        self.assertEqual(self.s.close(session, 'signed', 'signature')['code'], 'boundary_crosses')
+        answer = self.s.close(session, 'signed', 'signature')
+        self.assertEqual(answer['code'], 'boundary_crosses')
+        # Owner, 21 December 2026 (#430): a corner walk is told in its own words.
+        self.assertEqual(answer['message'], 'The corners cross over each other. Tap them in order around the site.')
         self.assertEqual(Walk.sessions[session].status, 'Refused')
 
     def test_a_corner_walk_started_before_the_switch_went_off_still_finishes_or_cancels(self):

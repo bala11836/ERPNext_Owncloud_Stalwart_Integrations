@@ -280,8 +280,10 @@ android {
         // Screen tests run on the computer (Robolectric), with the app's real resources.
         unitTests {
             isIncludeAndroidResources = true
-            // The face rules' test reads the strangers from the models folder; without it the test is skipped, and says so.
-            all { it.systemProperty("erpFaceModels", faceModels) }
+            // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
+            // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
+            // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
+            all { it.systemProperty("erpFaceModelsForTests", providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels)) }
         }
     }
     lint {
@@ -308,6 +310,9 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Alerts when the app is closed. The messaging part only: no analytics, no crash reports, no advertising ID.
     implementation("com.google.firebase:firebase-messaging:26.0.2")
+    // P288: the phone's own geofencing (entered / left the person's own site circle, nothing else); Android Software
+    // Development Kit License; its manifest adds no permission and no component; OSV and GitHub advisories: none (17 Dec 2026).
+    implementation("com.google.android.gms:play-services-location:21.4.0")
     // The in-app camera and the face finder for good photos (face plan, piece F-1): the same versions the face trial
     // ran on the Samsung; Apache-2.0; OSV: no advisories (30 Nov 2026). The recognition models come with the face
     // add-on (erpFaceModels), never in this repository. MediaPipe sends usage statistics to Google with no switch

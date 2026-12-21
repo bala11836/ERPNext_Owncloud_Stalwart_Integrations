@@ -66,11 +66,15 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Approvals
+import com.example.erp.core.FaceWork
+import com.example.erp.core.Part
 import com.example.erp.core.Lead
 import com.example.erp.core.Palette
 import com.example.erp.core.Screen
 import com.example.erp.core.TaskBook
 import com.example.erp.core.Tasks
+import com.example.erp.core.Today
 import com.example.erp.core.Trace
 import com.example.erp.core.WaitingItem
 
@@ -126,6 +130,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.NUMBER -> Place.MORE to Tool.NUMBER
     Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
     Lead.ZONES -> Place.MORE to Tool.ZONES
+    Lead.FACE_CHECKS -> Place.MORE to Tool.FACE_CHECKS
 }
 
 /**
@@ -222,7 +227,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     WALK("Walk a site", "Record a site's edge or a new zone by walking or riding along it.", R.drawable.ic_fact_check, Group.WORK),
     /** A3 (core `Access.teams`): ask for a worker's first team or a change of team; only with the server's part. */
     TEAMS("Teams", "Ask for a new worker's first team, or a change of team. The approver decides.", R.drawable.ic_groups, Group.WORK, module = "hr"),
-    EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
+    EXCEPTIONS("Attendance problems", "Rejected days, and workers marked by hand or without a location: say why each happened.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
 
     /** R29 (core `Access.hrArea`): HR and the HR Head find a person and read their leave and attendance; only with the server's part. */
     HR_PEOPLE("People in HR", "Find a person: their leave and attendance. HR's approvals are in Inbox.", R.drawable.ic_groups, Group.WORK, module = "hr"),
@@ -230,7 +235,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
     SESSIONS("Sign out other devices", "Your other sign-ins: computers, tablets, Apple. End them all; this phone stays.", R.drawable.ic_computer, Group.APP),
-    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
+    DISPLAY("Display", "The look in use, Outdoor mode and text size.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone_lock, Group.APP, screen = Screen.PHONE),
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
@@ -299,6 +304,10 @@ object SettingsInUse {
             field = value
             com.example.erp.core.Format.use(value.dateFormat, value.timeFormat)
         }
+    /** P311 (core `SignedDecision` SD14): how long each kind of signed decision is kept; none until a start answer. */
+    @Volatile
+    var windows: com.example.erp.core.DecisionWindows = com.example.erp.core.DecisionWindows.NONE
+
     private var started = false
 
     /** Once per process: the server's settings. A recreated screen keeps what a test build changed. */
@@ -321,6 +330,8 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
+    /** P317: the text size picked on Display; kept on this phone. */
+    val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -435,6 +446,7 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit = {},
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -508,6 +520,7 @@ fun AppFrame(
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
         Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools }, Lead.ZONES.takeIf { Tool.ZONES in tools },
+        Lead.FACE_CHECKS.takeIf { Tool.FACE_CHECKS in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -551,7 +564,6 @@ fun AppFrame(
         ReadOrder<List<WaitingItem>>(offline = { inboxRead = Reading(true, null); if (Place.INBOX in counts) lastRead[Place.INBOX] = true }) { list ->
             inboxRead = Reading(true, list)
             lastRead.remove(Place.INBOX)
-            if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size
         }
     }
     var firstRead by remember(state.inbox) { mutableStateOf(true) }
@@ -634,9 +646,51 @@ fun AppFrame(
         tasksRead = Reading(true, read.value.takeIf { read.asOf == null })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
+    // b128: Faces to check read for its counts only (the bar's Inbox number, Cockpit's green card, Inbox's face rows),
+    // with the same list Faces to check shows: when Inbox is read, and again when Faces to check is left. Not readable: no
+    // count of it, and a face registration's row in the Inbox list is counted as before.
+    val facesServer = state.faceChecks?.takeIf { Tool.FACE_CHECKS in tools }
+    var facesRead by remember(facesServer) { mutableStateOf(Reading<FaceWork>()) }
+    // b120 with b128: the faces last read are kept, without a connection, for the bar's Inbox number only (drawn "as
+    // last read"); never shown as live (Inbox, Cockpit), read again by themselves, gone past the offline hours.
+    var facesOffline by remember(facesServer) { mutableStateOf(false) }
+    LaunchedEffect(facesOffline) {
+        while (facesOffline) {
+            if (OfflineReads.hidden()) {
+                facesRead = Reading(true, null)
+                facesOffline = false
+            }
+            delay(30_000)
+        }
+    }
+    val onFaces = tool == Tool.FACE_CHECKS
+    LaunchedEffect(facesServer, onFaces, inboxChanged, reload, inboxLeft) {
+        val server = facesServer?.takeIf { !onFaces } ?: return@LaunchedEffect
+        if (inboxChanged != 0) delay(INBOX_BURST_MS)
+        val read = OfflineReads.background { OfflineReads.within({ null }) { server.read() } }
+        val work = (read as? Part.Shown)?.value?.let { FaceWork.of(it.registrations, it.captures, it.me) }
+        // b120 with b128: without a connection the faces last read stay, for the Inbox number kept as last read only.
+        val noConnection = (read as? Part.Missing)?.why == com.example.erp.core.Why.NO_CONNECTION
+        if (work == null && noConnection && facesRead.value != null) facesOffline = true
+        else {
+            facesRead = Reading(true, work)
+            facesOffline = false
+        }
+    }
+    // The bar's Inbox number (b125: the rows the person can act on) with what waits in Faces to check (b128). Not read: no number.
+    LaunchedEffect(inboxRead, facesRead, facesOffline) {
+        val list = inboxRead.value
+        val faces = facesRead.value
+        if (list != null) counts[Place.INBOX] = list.count { Today.inboxCounted(it, facesApart = faces != null) } + (faces?.total ?: 0)
+        else if (inboxRead.done && lastRead[Place.INBOX] != true) counts.remove(Place.INBOX)
+        // A number with faces kept from before the connection went is drawn as last read; live on both sides, it is live.
+        if (facesOffline && Place.INBOX in counts) lastRead[Place.INBOX] = true
+        else if (list != null && !facesOffline) lastRead.remove(Place.INBOX)
+    }
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
     val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
-    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
+    val facesLost = facesServer != null && !onFaces && facesRead.done && (facesRead.value == null || facesOffline)
+    AutoRecover(inboxLost || tasksLost || facesLost) { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
 
     LaunchedEffect(tasksRead, settings.tasksCount) {
@@ -669,7 +723,14 @@ fun AppFrame(
     }
     LaunchedEffect(goTo, goTool, goItem) {
         if (goTo != null) {
-            if (goTo in places && (goTool == null || goTool in tools)) {
+            // b128: an alert about a face waiting opens Faces to check itself, never a row of Inbox.
+            val toFaces = Today.alertLead(goItem?.about) == Lead.FACE_CHECKS && Tool.FACE_CHECKS in tools
+            if (toFaces) {
+                fromCockpit = false
+                go(Place.MORE)
+                open(Tool.FACE_CHECKS)
+                jump = null
+            } else if (goTo in places && (goTool == null || goTool in tools)) {
                 // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
                 fromCockpit = false
                 go(goTo)
@@ -717,7 +778,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
@@ -743,6 +804,7 @@ fun AppFrame(
                     Lead.NUMBER -> open(Tool.NUMBER)
                     Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
                     Lead.ZONES -> open(Tool.ZONES)
+                    Lead.FACE_CHECKS -> open(Tool.FACE_CHECKS)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -762,7 +824,8 @@ fun AppFrame(
                     state.attendance != null -> ServerCockpitScreen(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
-                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
+                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
+                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,
                         onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,
                     )
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
@@ -783,6 +846,8 @@ fun AppFrame(
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
                         onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
+                        onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
+                        faces = facesRead.value.takeIf { facesServer != null && !facesOffline },
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
@@ -812,7 +877,7 @@ fun AppFrame(
  * A stated exception to "every text follows the phone's font size": the bar's labels and badge follow the phone's font
  * size up to 1.15 only; the owner, 5 December 2026.
  */
-private const val BAR_FONT_SCALE = 1.15f
+internal const val BAR_FONT_SCALE = 1.15f
 
 /** A part of the bar, with the phone's font size set to [scale] (the bar caps it itself). */
 @Composable
@@ -896,6 +961,7 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -1062,7 +1128,7 @@ private fun MoreScreen(
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.HR_PEOPLE, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) })
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) }, fence = { com.example.erp.app.fence.FenceCard() })
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()
@@ -1079,6 +1145,8 @@ private fun MoreScreen(
                     lux = if (state.testBuild) state.lux else null,
                     onAutomatic = onAutomaticOutdoor,
                     onForced = onForcedOutdoor,
+                    textSize = state.textSize,
+                    onTextSize = onTextSize,
                 )
             }
         }

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -153,7 +152,7 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
         unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list),
         com.example.erp.core.DrawnFence.SIGN_OUT_WAITING.takeIf { DrawnWaiting.count > 0 },
     ).joinToString(" ").takeIf { it.isNotEmpty() }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
         text = {

@@ -13,7 +13,7 @@ can be minimized", with "a small allowance ... to avoid workers suffering from a
 | Role | In the system | Does | Never |
 |:--|:--|:--|:--|
 | Admin | System Manager (the user Administrator approves nothing) | sets up sites, members, settings, the approval screen | approves attendance, confirms faces, confirms a project manager's away check-in |
-| HR Head | HR Manager, every project | approves team requests (per the screen), confirms a project manager's away check-in, removes and lifts phones | marks attendance |
+| HR Head | HR Manager, every project | approves team requests (per the screen), confirms a project manager's away check-in, removes and lifts phones; P290's one narrow exception to "only the project manager confirms faces" (P159): confirms or rejects the first face of a site's **only** project manager, checked in, on the key phone, signed | marks attendance; confirms any other face |
 | HR Exec | HR User named "HR Exec" on a site's member list, that project only | asks for teams and team changes, registers faces, may mark a few support employees | approves; registers their own face |
 | Project manager | the site's Approver member | approves or rejects attendance, decides the face queue, confirms every face registration, reviews exceptions | marks anyone, registers or removes faces, moves workers, at any site |
 | Engineer | Verifier member | marks their team (may lead one), checks supervisors' marks where the site asks | checks their own marks |
@@ -138,6 +138,12 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 **Approval and exceptions**
 - **A rejection is final** (owner, 30 November 2026), **needs no reason** (owner, 1 December 2026; ~~a reason on every
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
+- **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
+  exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
+  follow-up: the exception opens **Closed** at once and nobody is told. The other three open it **Under review** until
+  the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
+  `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
+  decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.
 - **No sending back** anywhere (owner, 1 December 2026; ~~the site setting `return_for_correction`~~); the engineer
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.
@@ -205,9 +211,15 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   work-from-home entry is corrected by the same rule as its check-in; one whose day is no longer approved cannot be
   approved (`wfh_not_approved`; rejected, the day is put right in its attendance exception). Every own-face check (a site that requires it, without a location, from home)
   refuses a photograph without a live reading. No delegation is needed
-  for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
-  approver, or who may edit their department's approvers, gets work from home only once someone else sets their
-  leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of
+  for it. An approver the person set themselves does not count. **Changed by #391 (P283, 17 December 2026; the owner's rule that the approver on record decides):** who is a
+  person's leave approver on record is now read as Frappe HR's `get_approvers` reads it, and only the person's own
+  hand is skipped. (1) A leave approver the person set themselves in their own field is skipped, and their
+  department's leave approver rows then count (before: nobody, so HR decided). (2) An HR person's own leave goes to
+  their department's leave approver rows (before: HR write on Departments made it nobody, so HR decided). (3) The rows
+  are dropped (HR decides) only when the person had a hand in them: added, changed or removed a row, disabled or
+  moved their department or one above it, disabled a listed approver, or put themselves in the department. (4)
+  Departments above count, disabled departments and users do not. One who shaped who approves never decides
+  (`work_from_home.who_shaped`). The approved check-in is linked to Frappe HR's "On Leave" attendance of
   the day, so the day stays leave (an open point for the owner and HR). Why: legitimate work away from the site,
   while nobody works in the system on a day they are absent. The
   work-from-home SOP is P172's (`docs/sop/work-from-home.md`, in the records pull request).

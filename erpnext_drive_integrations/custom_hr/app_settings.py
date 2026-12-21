@@ -51,9 +51,19 @@ LATE_SIGNATURE_KINDS = ('correction', 'check_out', 'tasks')  # P217 (S10): send_
 DATE_FORMATS = ('d MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 26 Nov 2026, 26-11-2026, ...
 VERSION_TEXT = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,39}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
+DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
+# P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
+# of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
+# at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
+DECISION_WINDOWS = (('attendance', 24, 24, 'attendance'), ('team_marks', 24, 24, 'team marks'),
+                    ('leave', 24, 24, 'leave'), ('tasks', 24, 24, 'tasks'),
+                    ('machinery_hours', 24, 24, 'machinery hours'), ('petty_cash', 4, 24, 'petty cash'),
+                    ('purchases', 4, 24, 'purchases'), ('expenses', 4, 24, 'expenses'),
+                    ('store_issues', 4, 24, 'store issues'),
+                    ('payments', 0, 4, 'payments (bank transfers and payouts)'))
 
 
 class SettingError(ValueError):
@@ -63,7 +73,7 @@ class SettingError(ValueError):
 
 
 class Setting:
-    """kind: number (low..high), yes_no, choice (one of choices), choices (an ordered subset), roles, domains, rooms,
+    """kind: number (low..high), yes_no, choice (one of choices), choices (an ordered subset), roles, users, domains, rooms,
     text (matching `pattern`). `phone`: sent in bootstrap's settings (False: the server's own)."""
     __slots__ = ('key', 'default', 'kind', 'low', 'high', 'choices', 'pattern', 'owner_only', 'label', 'why', 'phone')
 
@@ -81,8 +91,11 @@ class Setting:
         if self.kind in ('choice', 'choices'):
             return ', '.join(self.choices)
         if self.kind == 'text':
+            if self.pattern is DATETIME:
+                return 'a date and time, YYYY-MM-DD HH:MM:SS'
             return '64 hexadecimal characters' if self.pattern is SHA256 else 'up to 40 letters, digits, . + -'
-        return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses'}[self.kind]
+        return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses',
+                'users': 'user accounts'}[self.kind]
 
     def fallback(self):
         return list(self.default) if isinstance(self.default, list) else self.default
@@ -145,9 +158,32 @@ SETTINGS = (
             'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
             'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
             phone=False),
+    # #391 (owner, 17 December 2026, option (b); owner's agent's review of 0b557e1a, 2): an Employee's user link counts
+    # for HR's requests only when the server stamped it for the Administrator or one of these named, enabled accounts
+    # (hr_writes.trusted_linker); named accounts, never roles. Every change is a settings version.
+    Setting('hr_link_trusted_users', [], 'users', 'Accounts whose link of an Employee record to a user counts',
+            'empty by default: only the Administrator; name the HR Head\'s account; a link set by anyone else, or by '
+            'the person themselves, does not count for HR\'s requests (link_untrusted) until such an account sets it '
+            'again; a disabled account never counts', owner_only=True, phone=False),
+    # The cut-off of the stamp (#391): records made before it keep their history reading until linked again. Set once
+    # by the migrate that installs the stamp (hr_writes.install), owner only after that.
+    Setting('hr_link_stamp_since', '', 'text', 'Staff records made before this time keep their old link reading',
+            'set once when the link stamp was installed; records made before it are listed in the release report and '
+            'linked again', pattern=DATETIME, owner_only=True, phone=False),
     Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
             'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
             'offers neither; HR marks days in its Attendance screen', owner_only=True),
+    # P288 (owner, 17 December 2026): site fence entry and exit times as evidence for a missed check-in (fence_times.py).
+    # The switch is the owner's: on only once the agreement's version 6 (with the entry and exit line) is set.
+    Setting('fence_times', 'no', 'yes_no', 'Record site entry and exit times for a missed check-in',
+            'yes only after the face and attendance agreement with the entry and exit line (version 6) is set: the key '
+            'phones of people who check themselves in then record only when they enter or leave their own site\'s '
+            'fence, in their shift; no: nothing is recorded or taken (fence_times_off)', owner_only=True),
+    Setting('fence_shift_margin_minutes', 30, 'number', 'Minutes before and after a shift in which site entry and exit '
+            'times are recorded', 'outside the shift and this margin the phone records nothing and the server takes '
+            'nothing (outside_shift)', 0, 180),
+    Setting('fence_keep_days', 45, 'number', 'Days site entry and exit times are kept', 'then deleted by the daily '
+            'job; a missed check-in can be claimed only within these days', 1, 90),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),
@@ -212,6 +248,13 @@ SETTINGS = (
     Setting('decision_resend_hours', 24, 'number', 'Hours the app may resend a signed decision',
             'after a lost answer or no signal, the same request with the same signature, if it was not carried out',
             1, 72, owner_only=True),  # b95: sent to the phone, so the app's resend window is never hard-coded
+    # P311 (owner and MD, 20 December 2026; owner only): how late a signed decision may still arrive, per kind of
+    # decision (presence_rules.decision_kind); 0: only with signal (within `decision_signature_seconds`, never resent
+    # late). A call of no kind keeps `decision_resend_hours` above; a document of no kind takes the fewest hours.
+    *(Setting('decision_resend_hours_' + kind, hours, 'number', f'Hours a signed decision on {words} may arrive late',
+              'after a lost answer or no signal the app resends it with the same signature; 0: only with signal, '
+              'within the seconds a signature stays valid', 0, most, owner_only=True)
+      for kind, hours, most, words in DECISION_WINDOWS),
     # Third review (3): a pay whose outside payout may have gone out before a rollback is resent only when the owner
     # says so (the app does not pay yet; the payment apps are not cleared, PAYMENT-2), and only while the vendor still
     # keys a payout by the Payment Entry's name (PAYMENT-3).
@@ -222,6 +265,11 @@ SETTINGS = (
     Setting('decision_web_view_unsigned', 'no', 'yes_no', 'Approvals from a web page on the phone without a '
             'signature (O3)', "a web page cannot sign; no (the owner, 11 December 2026): only the app's own screens "
             "verify, approve and pay; signed approvals are on in production only once every decision screen is native", owner_only=True, phone=False),
+    # P311 (owner and MD, 20 December 2026; owner only): the send-only token works only while the person opened the app with the
+    # fingerprint (a normal signed-in session of the key phone) within this many days; at the next opening it works again.
+    Setting('send_key_idle_days', 3, 'number', 'Days the phone may send while locked without the app being opened',
+            'the send-only token stops after this many days without opening the app with the fingerprint, and works '
+            'again at the next opening', 1, 30, owner_only=True),
     Setting('late_signature_kinds', list(LATE_SIGNATURE_KINDS), 'choices', 'Saves kept on the phone that may go out '
             'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
             'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '
@@ -331,7 +379,7 @@ def check(setting, raw, existing_roles=None):
         value = str(raw).strip()
         if setting.pattern is SHA256:
             value = value.lower()
-        if not setting.pattern.fullmatch(value):
+        if not setting.pattern.fullmatch(value) or (setting.pattern is DATETIME and not _real_time(value)):
             raise SettingError(f'{label}: not a valid value.', 'setting_out_of_range')
         return value
     values = _lines(raw)
@@ -348,6 +396,8 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: {value} is not a room address (#room:server).', 'setting_out_of_range')
         # Only a role someone chose is checked: the defaults may name a role a site has not made yet (it is then
         # left out of the phone's answer, `phone_values`).
+        if setting.kind == 'users' and (len(value) > 140 or any(ch.isspace() for ch in value)):
+            raise SettingError(f'{label}: {value} is not a user account.', 'setting_out_of_range')
         if (setting.kind == 'roles' and existing_roles is not None and value not in existing_roles
                 and value not in (setting.default or ())):
             raise SettingError(f'{label}: there is no role called {value}.', 'role_unknown')
@@ -409,20 +459,60 @@ def resolve_leniently(stored=None):
     return values, bad
 
 
-def held_back(values, newest):
+def never_looser(values):
+    """P311 (patch `decision_windows_never_looser`): the kinds whose hours must come down to the site's
+    `decision_resend_hours` (the one window of every signed decision before P311), as {key: hours}. `values` are the
+    settings as the site enforces them (`values()`: out of range = the default, held = the version's value), so a bad
+    stored value never reaches a kind, and a fresh site (24 hours) changes nothing. Only ever lowers."""
+    live = values['decision_resend_hours']
+    keys = ['decision_resend_hours_' + kind for kind, _, _, _ in DECISION_WINDOWS]
+    return {key: live for key in keys if values[key] > live}
+
+
+def held_back(values, newest, bad=None):
     """Owner-only values that differ from the newest settings version (a write that went around the page): those
-    keys, with the version's values put back in `values`."""
+    keys, with the version's values put back in `values`. A version's value outside today's limits (saved under older
+    ones, such as P311's 0-72 before the owner's 0-24 of 21 December 2026) is never put back: the key keeps what
+    `values` has and is added to `bad`."""
     if not newest:
         return []
     changed = []
     for key in OWNER_ONLY:
-        if key in newest and values.get(key) != newest[key]:
-            values[key] = newest[key]
+        if key not in newest:
+            continue
+        try:
+            value = check(BY_KEY[key], newest[key])
+        except SettingError:
+            if bad is not None and key not in bad:
+                bad.append(key)
+            continue
+        value = BY_KEY[key].fallback() if value is None else value
+        if values.get(key) != value:
+            values[key] = value
             changed.append(key)
     return changed
 
 
+def _real_time(value):
+    """A DATETIME text that is a real moment (owner's agent's review of b615fc88: no 2026-13-45 99:99:99)."""
+    from datetime import datetime
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
+
+
+def trusted_users_problem(users, before, enabled):
+    """#391: an account newly put on `hr_link_trusted_users` must exist and be enabled ([enabled]: those of [users]
+    that are); one already on it may stay (a departed HR Head's account never counts anyway)."""
+    label = BY_KEY['hr_link_trusted_users'].label
+    for user in users or ():
+        if user not in (before or ()) and user not in enabled:
+            raise SettingError(f'{label}: {user} is not an enabled user account.', 'user_unknown')
 
 
 def validate(stored, previous=None, owner=False, existing_roles=None, held=()):
@@ -594,7 +684,7 @@ def values(trust_stored=False, report=None):
     does, hourly); `report`, a dict, receives the keys under `bad` and `held`."""
     stored, _ = _stored()
     found, bad = resolve_leniently(stored)
-    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'))
+    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'), bad)
     if report is not None:
         report.update(bad=bad, held=held)
     return found
@@ -698,9 +788,11 @@ def value(key):
     return values()[key]
 
 
-def current(trust_stored=False):
+def current(trust=()):
+    """Both pages' settings as they apply; `trust` names the pages ('app', 'face') whose stored values are taken as
+    they are (right after that page's own checked save); every other page keeps its held values held."""
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'app': values(trust_stored), 'face': face_settings.values(trust_stored)}
+    return {'app': values('app' in trust), 'face': face_settings.values('face' in trust)}
 
 
 def settings_version():
@@ -713,14 +805,17 @@ def settings_version():
     return int(found[0].version) if found else 0
 
 
-def record_version(source):
-    """After either settings page is saved (its checks passed): write the whole list as it now applies, when it
-    differs from the newest version. Two saves at once: the newest row is locked, and a number taken meanwhile is
-    retried. Answers the version in force."""
+def record_version(source, trust=()):
+    """Write the whole list as it now applies, when it differs from the newest version. A settings page's own checked
+    save trusts only its own page (`trust=('app',)` or `('face',)`); the other page, and every other caller (install
+    or migrate, a patch), records with held values held back, so a value written around a page never becomes
+    official (P311 reviews, 20 December 2026: before, an install or migrate, or a save of either page, recorded the
+    raw stored values of both). Two saves at once: the newest row is locked, and a number
+    taken meanwhile is retried. Answers the version in force."""
     import frappe
     from frappe.utils import now_datetime
     forget_newest()
-    now = current(trust_stored=True)
+    now = current(trust)
     text = snapshot_text(now['app'], now['face'])
     for attempt in range(3):
         newest = frappe.db.sql(f'SELECT version, settings FROM `tab{VERSION_DOCTYPE}` ORDER BY version DESC LIMIT 1 '
@@ -772,14 +867,18 @@ def auto_check_out_hours(at=None):
 
 
 def for_phone(user):
-    """bootstrap's `settings` and `settings_version` for this person."""
+    """bootstrap's `settings`, `settings_version` and `decision_windows` (P311: how late each kind of signed decision
+    may arrive, and the kind of every call) for this person."""
     import frappe
     _, rules = _stored()
     from erpnext_drive_integrations.custom_hr import face_settings
-    settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
+    found = values()
+    settings = phone_values(found, face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
     if settings.get('private_network') == 'yes':
         # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
         from erpnext_drive_integrations.private_network import phone
         if not phone.ready():
             settings['private_network'] = 'no'
-    return {'settings': settings, 'settings_version': settings_version()}
+    from erpnext_drive_integrations.custom_hr import presence_rules
+    return {'settings': settings, 'settings_version': settings_version(),
+            'decision_windows': presence_rules.decision_windows(found)}

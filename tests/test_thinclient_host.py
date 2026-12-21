@@ -523,7 +523,6 @@ class Screen(unittest.TestCase):
         self.assertEqual(tchost.TEXT_STARTING.format(n=2), 'Desk 2 is starting…')
         self.assertEqual(tchost.TEXT_FAILED.format(n=2),
                          'Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT.')
-        self.assertEqual(tchost.TEXT_LABEL.format(n=1), 'D1')
         self.assertEqual(tchost.TEXT_SUGGEST,
                          'This PC can run more desks. Ask your administrator to install the thin client on it.')
         self.assertEqual(tchost.TEXT_THIS_PC, 'This PC')
@@ -601,7 +600,7 @@ class Channel(unittest.TestCase):
                 tchost.MODE_FILE = os.path.join(tmp, 'mode.json')
                 tchost.CMDLINE = os.path.join(tmp, 'cmdline')
                 write(tchost.CMDLINE, 'boot=live tc_desk=3')
-                self.assertEqual(desk_cli.label_text(), 'D3')
+                self.assertEqual(desk_cli.label_text(), '', 'in the Desk page\'s user menu since 20 December 2026')
                 write(tchost.CMDLINE, 'boot=live tc_slot=A')
                 self.assertEqual(desk_cli.label_text(), '', 'one desk on the PC: no label')
                 write(tchost.MODE_FILE, json.dumps({'mode': 'host'}))

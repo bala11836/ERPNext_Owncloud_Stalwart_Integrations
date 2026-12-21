@@ -108,8 +108,9 @@ object BoundaryWalk {
      * b118 (14 Dec 2026): the owner's main after merging #364 `3d64c8d6d057`, #360 `29d3a1b6e527`, #362 `215c6c8cbc7d`: seq and zones.
      * 15 Dec 2026: #383 (HR's writes) on that main `ca1b57b0b8a3`: seq and zones.
      * 17 Dec 2026: P299 (alert retries) on the owner's main 462bbf62 `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): seq and zones.
+     * P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026): seq and zones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "2d87382645f9", "6dbc54010b83", "21970997e75f")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b", "d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "bf73e5977e28", "11477f79132f", "b0a2a89e096e", "b584ec7f6d4e", "fa6ff30a58d0", "3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "cd5d3d2ab7ee", "8e95269e8bd6", "2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "6dbc54010b83", "21970997e75f", "3140ae79b584")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -118,7 +119,7 @@ object BoundaryWalk {
      * P302: the contracts whose `start` takes `way=corners` and whose `add_points` keeps a typed corner. Only these: an
      * older server drops both silently, and would save the spots stood on as the corners.
      */
-    val CORNER_CONTRACTS = setOf("2d87382645f9", "6dbc54010b83", "21970997e75f")
+    val CORNER_CONTRACTS = setOf("2d87382645f9", "fe2180b24980", "1311a1388d16", "6798e23f5201", "72a591ce189d", "b931936690b6", "6dbc54010b83", "21970997e75f", "3140ae79b584")
 
     /** W27: the longest typed distance (m) when the corner way is offered here; null: only the walk. */
     fun cornerWay(contract: String?, settings: AppSettings): CornerLimits? =
@@ -358,7 +359,7 @@ object BoundaryWalk {
      * locks the walk and refuses one that is no longer open (`session_closed`), so it is never done twice; but that
      * refusal alone does not say whether the walk was accepted, so a lost answer is settled by reading `boundary`.
      */
-    fun afterClose(reply: Reply, session: String, how: CloseSend = CloseSend.FIRST, zoneWalk: Boolean = false): Next {
+    fun afterClose(reply: Reply, session: String, how: CloseSend = CloseSend.FIRST, zoneWalk: Boolean = false, corners: Boolean = false): Next {
         if (reply is Reply.Unsafe) return Next.Stop(reply.sentence)
         // W21: the site's `boundary` never lists a zone walk, so its lost close is sent again unread.
         if (lost(reply)) return if (zoneWalk) Next.CloseAgain(session, CloseSend.UNCHECKED) else Next.CheckClose(session)
@@ -378,6 +379,8 @@ object BoundaryWalk {
             // W20: kept open only when the server says so; otherwise it is told.
             code in NAME_CODES && answer.fields["walk_open"] == "true" -> Next.NewName(session, sentence(code))
             // W19 (3.53 a): any close sent again may have been accepted the first time; the app cannot tell.
+            // P302 (#430): a corner walk whose corners cross, in its own words.
+            code == "boundary_crosses" && corners -> Next.Stop(CORNERS_CROSS)
             code == "session_closed" && how != CloseSend.FIRST -> Next.Stop(if (zoneWalk) ZONE_CLOSE_NOT_KNOWN else CLOSE_NOT_KNOWN)
             else -> Next.Stop(sentence(code))
         }
@@ -541,6 +544,8 @@ object BoundaryWalk {
     const val WAY_INVALID = "This walk could not be read. Start it again."
 
     const val CORNERS_OFF = "The admin has switched off tapping the corners. Walk along the edge instead."
+    /** P302 (owner, 21 December 2026, #430): a corner walk refused `boundary_crosses`. */
+    const val CORNERS_CROSS = "The corners cross over each other. Tap them in order around the site."
     const val CORNERS_WHAT = "Or stand at each corner and tap \"This is a corner\". Only those taps become points."
     const val CORNER_STAND = "Stand at a corner, then tap \"This is a corner\"."
     const val CORNER_FINDING = "Finding this phone's place. Hold still."

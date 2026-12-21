@@ -448,6 +448,16 @@ class HttpTransportTest {
         }
     }
 
+    /** P311: `reason` beside a refusal's code reaches the app (`clock_ahead` beside `signature_expired`). */
+    @Test
+    fun aRefusalHandsOnItsReason() {
+        Pretend(417, """{"exc_type": "ValidationError", "code": "signature_expired", "reason": "clock_ahead"}""").use { server ->
+            val reply = HttpTransport(server.base).call("custom_hr.api.verify", emptyMap(), id) as com.example.erp.core.Reply.Answer
+            assertEquals("signature_expired", reply.fields["code"])
+            assertEquals("clock_ahead", reply.fields["reason"])
+        }
+    }
+
     @Test
     fun signedOutAndNotAllowedAreToldApart() {
         Pretend(401, """{"message": "Not signed in"}""").use { server ->

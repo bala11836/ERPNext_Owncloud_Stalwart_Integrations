@@ -50,6 +50,12 @@ import java.time.LocalDateTime
  * | X16 | the worked day   | R18 (batch S-D): with `can_record_day`, HR records the day  | no `can_record_day`, another status, no reason or   |
  * |     | (R18)            | (`Present` or `Half Day`) with a reason of up to 500, the   | over 500: nothing sent; each refusal its words;     |
  * |     |                  | revision and a request ID: a signed decision                | `already_linked`, `changed`: read again             |
+ * | X17 | one tap (P316)   | a cause without follow-up (`follow_up_causes`) closes with  | a follow-up cause without a note: kept open (Under  |
+ * |     |                  | no note; with a note every cause closes; our words shown    | review); an older server (no list): every cause     |
+ * |     |                  | for the server's causes                                     | needs a note; an unknown cause: its server word     |
+ * | X19 | what was done,   | `action_choices` of the chosen cause: one tap sends its     | a choice not in the cause's list, or none sent by   |
+ * |     | tapped (P316)    | words as `action_choice` (and closes); typing stays         | the server: not offered, never sent                 |
+ * | X18 | Why at Reject    | `cause` only to a server in [CAUSE_CONTRACTS], with Reject  | any other server: no Why row, nothing sent          |
  */
 
 enum class ExceptionKind(val server: String, val word: String) {
@@ -64,9 +70,10 @@ enum class ExceptionKind(val server: String, val word: String) {
 }
 
 enum class ExceptionState(val server: String, val word: String, val tone: Tone) {
-    OPEN("Open", "Open", Tone.CARE),
-    UNDER_REVIEW("Under review", "Being reviewed", Tone.WAITING),
-    CLOSED("Closed", "Closed", Tone.GOOD),
+    // P316 (texts table, owner 20 Dec 2026): what the person must do, in site words.
+    OPEN("Open", "Needs your answer", Tone.CARE),
+    UNDER_REVIEW("Under review", "Waiting for a fix", Tone.WAITING),
+    CLOSED("Closed", "Done", Tone.GOOD),
     ;
 
     companion object {
@@ -106,17 +113,28 @@ data class AttendanceException(
     val rejectedBy: String? = null,
     val supervisor: String? = null,
     val reviewedBy: String? = null,
+    /** X19 (P316): what was done, as tapped (apart from a typed note); null when nothing was tapped. */
+    val actionChoice: String? = null,
 ) {
     /** Who it is about, in words: the name, else the Employee ID; never a user ID or mail address. */
     val person: String? get() = employeeName ?: employee
 }
 
 /** One exception as `attendance_exception_detail` answers it: the causes to choose from and what the record says now, in words. */
-data class ExceptionPage(val exception: AttendanceException, val causes: List<String>, val details: List<String>, val hasPhoto: Boolean, val canRecordDay: Boolean = false)
+data class ExceptionPage(
+    val exception: AttendanceException, val causes: List<String>, val details: List<String>, val hasPhoto: Boolean, val canRecordDay: Boolean = false,
+    /** X17 (P316): the causes that need what was done before closing; an older server names none: all of them. */
+    val followUpCauses: List<String> = causes,
+    /** X19 (P316): by cause, the tap choices of what was done; none from an older server. */
+    val actionChoices: Map<String, List<String>> = emptyMap(),
+    /** P316 (X2): the lines of [details] the server flags as something wrong (no location, no signal, the face, the reasons): shown first. */
+    val warnings: List<String> = emptyList(),
+)
 
+/** X17 (P316): Done closes it; Save keeps a follow-up cause open (Under review) until someone writes what was done. */
 enum class Review(val state: ExceptionState, val button: String, val done: String) {
-    KEEP_OPEN(ExceptionState.UNDER_REVIEW, "Save, keep open", "Saved. It stays open for review."),
-    CLOSE(ExceptionState.CLOSED, "Close it", "Closed."),
+    KEEP_OPEN(ExceptionState.UNDER_REVIEW, "Save", "Saved. It stays open until someone writes what was done."),
+    CLOSE(ExceptionState.CLOSED, "Done", "Done. Thank you."),
 }
 
 object Exceptions {
@@ -159,9 +177,114 @@ object Exceptions {
     const val DAY_REASON_TOO_LONG = "The reason can be at most 500 characters."
     /** The statuses the server takes, with the words shown. */
     val DAY_STATUSES = listOf("Present" to "Present", "Half Day" to "Half day")
-    const val CLOSE_FINAL = "A closed exception cannot be opened again."
-    const val CAUSE_NEEDED = "Choose a cause before closing."
-    const val ACTION_NEEDED = "Write what was done before closing."
+    const val CAUSE_NEEDED = "Tap why it happened first."
+    const val ACTION_NEEDED = "This needs a fix. Write what was done, then tap Done."
+
+    // P316 texts (owner, 20 Dec 2026): the screen's words; the server keeps its own names.
+    const val TITLE = "Attendance problems"
+    const val QUESTION = "Why did this happen?"
+    const val EMPTY = "No attendance problems. Nothing to answer."
+    const val NOT_DONE = "Not done"
+    const val DONE = "Done"
+    const val FILTER = "Filter"
+    const val MORE = "More details"
+    const val FOLLOW_UP = "Someone must fix this. Write what was done, and it closes."
+    const val NOTE_OPTIONAL = "Anything to add? (optional)"
+    const val NOTE_NEEDED = "What was done?"
+    const val DAY_QUESTION = "Did the worker work that day?"
+    const val WHY_OPTIONAL = "Why? (optional)"
+    /** X9: the counter shows only from here on. */
+    const val COUNT_FROM = 1900
+
+    /** X17: our words for the server's causes, in its order; a cause this app does not know shows as the server sends it. */
+    private val CAUSE_WORDS = mapOf(
+        "Supervisor" to "The supervisor's mistake", "Process" to "How we do things on site",
+        "Technical" to "Phone or app problem", "Other" to "Something else",
+    )
+
+    fun causeWord(cause: String): String = CAUSE_WORDS[cause] ?: cause
+
+    /** X18: the causes offered at Reject (the server takes these four), and the server's no-follow-up one. */
+    val REJECT_CAUSES = CAUSE_WORDS.keys.toList()
+    private const val NO_FOLLOW_UP = "Supervisor"
+
+    /** X18: the servers that take `cause` with Reject (P316); any other refuses an unknown argument. */
+    val CAUSE_CONTRACTS = setOf("cd5d3d2ab7ee", "8e95269e8bd6", "6798e23f5201", "b931936690b6", "3140ae79b584")
+
+    fun takesCause(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CAUSE_CONTRACTS
+
+    /** X18: what the approver reads after a rejection sent with [cause]. */
+    fun rejectedWith(cause: String): String = if (cause == NO_FOLLOW_UP) REJECTED_CLOSED else REJECTED_OPEN
+
+    private const val REJECTED_CLOSED = "Rejected. The problem is closed."
+    private const val REJECTED_OPEN = "Rejected. The problem stays open until someone writes what was done."
+
+    /**
+     * X18 (#460 review): what the approver reads after a rejection, from the problem's state the server answers
+     * (`exception_state`, also on a repeat that keeps the first answer); from an older server, by the cause sent; null:
+     * plain "Rejected.".
+     */
+    fun rejectedSaid(state: String?, cause: String?): String? = when (state) {
+        ExceptionState.CLOSED.server -> REJECTED_CLOSED
+        ExceptionState.UNDER_REVIEW.server -> REJECTED_OPEN
+        null, "" -> cause?.let(::rejectedWith)
+        else -> null
+    }
+
+    /** X17: whether [cause] needs what was done before it closes. */
+    fun followUp(page: ExceptionPage, cause: String?): Boolean = cause != null && cause in page.followUpCauses
+
+    /** X17: Save (kept open) only for a cause someone must fix while nothing was written or tapped; else Done (nothing chosen: Done, inactive). */
+    fun reviewFor(page: ExceptionPage, cause: String?, action: String, choice: String? = null): Review =
+        if (followUp(page, cause) && blank(action) && choice(page, cause, choice) == null) Review.KEEP_OPEN else Review.CLOSE
+
+    /**
+     * #460 review: a note with nothing a person can see is no note, by the same rule as the server's
+     * `exception_rules.visible`: only a letter, number, punctuation or symbol counts (Unicode L, N, P, S); spaces,
+     * zero-width, format, control and private-use characters, and combining marks alone do not.
+     */
+    fun blank(action: String): Boolean {
+        var i = 0
+        while (i < action.length) {
+            val cp = action.codePointAt(i)
+            if (Character.getType(cp) !in UNSEEN) return false
+            i += Character.charCount(cp)
+        }
+        return true
+    }
+
+    private val UNSEEN = setOf(
+        Character.UNASSIGNED, Character.CONTROL, Character.FORMAT, Character.PRIVATE_USE, Character.SURROGATE,
+        Character.SPACE_SEPARATOR, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+        Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
+    ).map(Byte::toInt).toSet()
+
+    /** X19: the tap choices of what was done for [cause]; none for a cause without follow-up. */
+    fun choices(page: ExceptionPage, cause: String?): List<String> = if (followUp(page, cause)) page.actionChoices[cause].orEmpty() else emptyList()
+
+    /** X19: [choice] when it is one of [cause]'s, else null (never sent). */
+    fun choice(page: ExceptionPage, cause: String?, choice: String?): String? = choice?.takeIf { it in choices(page, cause) }
+
+    /** X1: the list row's one sentence. */
+    fun title(x: AttendanceException): String = when (x.kind) {
+        ExceptionKind.REJECTION -> "${x.person ?: "A worker"}'s day was rejected" + (x.attendanceDate?.let { ", ${Format.date(it)}" } ?: "")
+        ExceptionKind.SUPERVISOR -> "${x.supervisor ?: "The supervisor"} marked ${x.handMarks} of ${x.teamMarks} workers by hand"
+        ExceptionKind.NO_LOCATION -> "${x.person ?: "Someone"} checked in without a location on ${days(x.noLocationDays ?: 0)}"
+    }
+
+    /** X1: the second line: the site, and how long it has been open. */
+    fun rowLine(x: AttendanceException): String = listOfNotNull(x.site, openFor(x)?.lowercase()).joinToString(" - ")
+
+    /**
+     * X2 (P316): what was done, as the fingerprint question says it: the tapped choice and the typed note (made safe and
+     * cut as an approval's remark, [Approvals.shownRemark]), or null when there is neither.
+     */
+    fun doneSaid(choice: String?, typed: String?): String? =
+        listOfNotNull(choice?.takeIf(String::isNotBlank), typed?.let(Approvals::shownRemark)?.takeIf(String::isNotEmpty)).takeIf { it.isNotEmpty() }?.joinToString("; ")
+
+    /** X2: someone else answered it first (read again after `changed`). */
+    fun answeredBy(x: AttendanceException): String =
+        "Already answered by ${x.reviewedBy ?: "someone else"}" + (x.reviewedAt?.let { " at ${Attendance.clock(it)}" } ?: "") + "."
     const val ACTION_TOO_LONG = "What was done can be at most 2,000 characters."
 
     private fun Map<String, Any?>.text(key: String): String? = when (val v = this[key]) {
@@ -239,6 +362,7 @@ object Exceptions {
                 rejectedBy = row.person("rejected_by"),
                 supervisor = row.person("supervisor"),
                 reviewedBy = row.person("reviewed_by"),
+                actionChoice = row.maybe("action_choice"),
             )
             // X2: each kind carries its own fields.
             val whole = when (kind) {
@@ -262,35 +386,46 @@ object Exceptions {
         return try {
             val entry = answer["entry_details"]?.let { plain(it) ?: return null }
             val capture = answer["capture_details"]?.let { plain(it) ?: return null }
-            val details = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
-            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"))
+            val lines = entry?.let(::entryLines) ?: capture?.let(::captureLines) ?: emptyList()
+            val details = lines.map { it.first }
+            val warnings = lines.filter { it.second }.map { it.first }
+            // X17: absent on an older server: every cause needs what was done; damaged: unreadable.
+            val followUp = answer["follow_up_causes"]?.let { v -> (v as? List<*>)?.map { (it as? String)?.trim() ?: return null } ?: return null } ?: causes
+            // X19: absent: no choices; damaged: unreadable.
+            val choices = answer["action_choices"]?.let { v ->
+                (plain(v) ?: return null).mapValues { (_, list) -> (list as? List<*>)?.map { (it as? String)?.trim()?.takeIf(String::isNotEmpty) ?: return null } ?: return null }
+            } ?: emptyMap()
+            ExceptionPage(exception, causes, details, (entry ?: capture)?.yes("has_photo") == true, answer.yes("can_record_day"), followUp, choices, warnings)
         } catch (e: Damaged) {
             null
         }
     }
 
-    /** X6: the rejected entry as it is now, in words; nothing the person cannot read (no user IDs, no places as numbers). */
-    private fun entryLines(d: Map<String, Any?>): List<String> = listOfNotNull(
-        d.maybe("attendance_status")?.let { "Marked: ${it.lowercase()}" },
-        d.maybe("shift")?.let { "Shift: $it" },
-        d.moment("check_in_time")?.let { "In: ${Attendance.clock(it)}" },
-        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" },
-        "Recorded without a location".takeIf { d.yes("location_missing") },
-        "Recorded without signal, sent later".takeIf { d.yes("captured_offline") },
-        "The face was not yet confirmed".takeIf { d.yes("face_registration_unconfirmed") },
-        d.maybe("remarks")?.let { "Remarks: $it" },
-        d.maybe("review_remarks")?.let { "Reason for rejecting: $it" },
-        (if (d.yes("verification_flagged")) "The engineer flagged it" + (d.maybe("verification_remarks")?.let { ": $it" } ?: "") else null),
+    /**
+     * X6: the rejected entry as it is now, in words; nothing the person cannot read (no user IDs, no places as numbers).
+     * Each line with whether its server field flags something wrong (P316: shown first, [ExceptionPage.warnings]).
+     */
+    private fun entryLines(d: Map<String, Any?>): List<Pair<String, Boolean>> = listOfNotNull(
+        d.maybe("attendance_status")?.let { "Marked: ${it.lowercase()}" to false },
+        d.maybe("shift")?.let { "Shift: $it" to false },
+        d.moment("check_in_time")?.let { "In: ${Attendance.clock(it)}" to false },
+        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" to false },
+        ("Recorded without a location" to true).takeIf { d.yes("location_missing") },
+        ("Recorded without signal, sent later" to true).takeIf { d.yes("captured_offline") },
+        ("The face was not yet confirmed" to true).takeIf { d.yes("face_registration_unconfirmed") },
+        d.maybe("remarks")?.let { "Remarks: $it" to false },
+        d.maybe("review_remarks")?.let { "Reason for rejecting: $it" to true },
+        (if (d.yes("verification_flagged")) "The engineer flagged it" + (d.maybe("verification_remarks")?.let { ": $it" } ?: "") to true else null),
     )
 
-    /** X6: a rejected face capture, in words. */
-    private fun captureLines(d: Map<String, Any?>): List<String> = listOfNotNull(
-        d.maybe("shift")?.let { "Shift: $it" },
-        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" },
-        "Recorded without signal, sent later".takeIf { d.yes("captured_offline") },
-        d.maybe("note")?.let { "Note: $it" },
-        d.maybe("remarks")?.let { "Remarks: $it" },
-        d.maybe("reason")?.let { "Reason: $it" },
+    /** X6: a rejected face capture, in words, each line with whether it flags something wrong. */
+    private fun captureLines(d: Map<String, Any?>): List<Pair<String, Boolean>> = listOfNotNull(
+        d.maybe("shift")?.let { "Shift: $it" to false },
+        d.moment("captured_at")?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" to false },
+        ("Recorded without signal, sent later" to true).takeIf { d.yes("captured_offline") },
+        d.maybe("note")?.let { "Note: $it" to false },
+        d.maybe("remarks")?.let { "Remarks: $it" to false },
+        d.maybe("reason")?.let { "Reason: $it" to true },
     )
 
     private fun span(from: LocalDate?, to: LocalDate?) = "between ${from?.let(Format::date)} and ${to?.let(Format::date)}"
@@ -331,23 +466,24 @@ object Exceptions {
         if (length(typed) <= ACTION_MAX + 1) typed else typed.substring(0, typed.offsetByCodePoints(0, ACTION_MAX + 1))
 
     /** X8, X9: why this review cannot go, or null. */
-    fun problem(page: ExceptionPage, review: Review, cause: String?, action: String): String? = when {
+    fun problem(page: ExceptionPage, review: Review, cause: String?, action: String, choice: String? = null): String? = when {
         !mayReview(page.exception) -> "You cannot review this one."
         cause != null && cause !in page.causes -> refusal("cause_unknown")
         length(action.trim()) > ACTION_MAX -> ACTION_TOO_LONG
         review == Review.CLOSE && cause == null -> CAUSE_NEEDED
-        review == Review.CLOSE && action.isBlank() -> ACTION_NEEDED
+        review == Review.CLOSE && blank(action) && followUp(page, cause) && choice(page, cause, choice) == null -> ACTION_NEEDED
         else -> null
     }
 
     /** X8: the fields of one review, or null when it may not be sent. What was done is always sent: emptied, it is cleared. */
-    fun args(page: ExceptionPage, review: Review, cause: String?, action: String, requestId: String): Map<String, String?>? {
-        if (problem(page, review, cause, action) != null) return null
+    fun args(page: ExceptionPage, review: Review, cause: String?, action: String, requestId: String, choice: String? = null): Map<String, String?>? {
+        if (problem(page, review, cause, action, choice) != null) return null
         return buildMap {
             put("name", page.exception.name)
             put("state", review.state.server)
             if (cause != null) put("cause", cause)
-            put("action_taken", action.trim())
+            put("action_taken", if (blank(action)) "" else action.trim())
+            choice(page, cause, choice)?.let { put("action_choice", it) }
             put("revision", page.exception.revision.toString())
             put("request_id", requestId)
         }
@@ -367,15 +503,18 @@ object Exceptions {
     }
 
     /** X16: a refusal of `attendance_exception_record_day` in words (its `not_allowed` is not a review's). */
-    fun dayRefusal(code: String?): String? =
-        if (code == "not_allowed") "Only the site's HR Exec or the HR Head records the worked day, never the people it is about." else refusal(code)
+    fun dayRefusal(code: String?): String? = when (code) {
+        "not_allowed" -> "Only the site's HR Exec or the HR Head records the worked day, never the people it is about."
+        "payroll_done" -> HrWrites.PAYROLL_DONE // #460 review: HR's own sentence for a paid day
+        else -> refusal(code)
+    }
 
     /** X16: one request ID per exception, revision, status and reason. */
     fun dayKey(x: AttendanceException, status: String, reason: String): String = listOf("day", x.name, x.revision.toString(), status, reason.trim()).joinToString("\n")
 
     /** X13: one request ID per exception, revision, state, cause and text. */
-    fun idKey(x: AttendanceException, review: Review, cause: String?, action: String): String =
-        listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim()).joinToString("\n")
+    fun idKey(x: AttendanceException, review: Review, cause: String?, action: String, choice: String? = null): String =
+        listOf(x.name, x.revision.toString(), review.state.server, cause.orEmpty(), action.trim(), choice.orEmpty()).joinToString("\n")
 
     /** X10: the list's arguments; a filter not chosen is not sent. */
     fun filters(state: ExceptionState?, kind: ExceptionKind?, site: String?): Map<String, String?> =
@@ -387,12 +526,14 @@ object Exceptions {
     /** X11: the plain sentence for a refusal's code. */
     fun refusal(code: String?): String? = when (code) {
         "not_allowed" -> "You cannot review this one. The project manager or HR reviews it, never the person it is about."
-        "not_found" -> "This exception is no longer there."
+        "not_found" -> "This problem is no longer there."
         "changed" -> "This changed after you opened it. It has been read again."
-        "exception_closed" -> "This exception is already closed. It has been read again."
+        "exception_closed" -> "This problem is already done. It has been read again."
         "cause_needed" -> CAUSE_NEEDED
         "action_needed" -> ACTION_NEEDED
-        "cause_unknown" -> "That cause is not on the list. Choose one of the causes shown."
+        "cause_unknown" -> "That answer is not on the list. Tap one of the four."
+        "cause_not_for_approve" -> "A reason goes only with Reject. Nothing was changed."
+        "action_choice_unknown" -> "That choice does not fit this answer. Tap one of the choices shown, or write what was done."
         "state_unknown", "kind_unknown" -> "This version of the app sent something that is not accepted. Nothing was changed. Update the app."
         "action_too_long" -> ACTION_TOO_LONG
         // X16 (R18) and the review's link: each in its own words.

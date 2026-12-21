@@ -57,3 +57,14 @@ chrome.runtime.sendMessage({type: 'web-token'}, (reply) => {
     window.postMessage({type: 'thinclient-web-token', token: reply.token}, location.origin);
   }
 });
+
+// 20 December 2026 (owner: "pl move that to within user menu. Also add TS ver. in user menu"): the desk's number and
+// the thin client's short number, for the Desk's own page (the background answers the Desk's origin only). They reach
+// the page through web-token.js, as the token does: window.thinclientInfo = {tc_desk, tc_version}, and the event
+// "thinclient-info".
+chrome.runtime.sendMessage({type: 'tc-info'}, (reply) => {
+  void chrome.runtime.lastError;
+  if (reply && typeof reply.tc_desk === 'string' && typeof reply.tc_version === 'string') {
+    window.postMessage({type: 'thinclient-info', tc_desk: reply.tc_desk, tc_version: reply.tc_version}, location.origin);
+  }
+});

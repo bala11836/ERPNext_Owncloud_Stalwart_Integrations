@@ -41,12 +41,12 @@ class ClockAndCalendar(unittest.TestCase):
         self.assertEqual(out[1], {'time': 'Sun, 09:07', 'date': '04-Jan-26'})
         self.assertEqual(out[2], {'time': 'Mon, 00:00', 'date': '01-Jul-30'})
 
-    def test_the_month_starts_on_sunday_and_marks_today(self):
+    def test_the_month_starts_on_monday_and_marks_today(self):
         out = node("const T=trayModel();console.log(JSON.stringify(T.month(new Date(2026,11,22,10,0))));")
         self.assertEqual(out['title'], 'December 2026')
-        self.assertEqual(out['head'], ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'])
-        self.assertEqual(out['weeks'][0], [0, 0, 1, 2, 3, 4, 5], '1 December 2026 is a Tuesday')
-        self.assertEqual(out['weeks'][-1], [27, 28, 29, 30, 31, 0, 0])
+        self.assertEqual(out['head'], ['M', 'T', 'W', 'T', 'F', 'S', 'S'], 'owner, 22 December 2026')
+        self.assertEqual(out['weeks'][0], [0, 1, 2, 3, 4, 5, 6], '1 December 2026 is a Tuesday')
+        self.assertEqual(out['weeks'][-1], [28, 29, 30, 31, 0, 0, 0])
         self.assertEqual(out['today'], 22)
         self.assertEqual(sum(1 for w in out['weeks'] for d in w if d), 31)
 
@@ -129,6 +129,11 @@ class TheBar(unittest.TestCase):
         self.assertIn("if(e.source!==window||!d||d.type!=='thinclient-volume'||d.id!==id)return;", GLUE)
         self.assertIn('vol.hidden=true', GLUE)
         self.assertIn('<input id="ph-vol-range" type="range" min="0" max="100" step="1" aria-label="Volume">', PAGE)
+
+    def test_the_copy_button_says_copy(self):
+        # owner, 22 December 2026: the calculator's copy button says "Copy" (it replaced TEXT_PENDING_OWNER)
+        self.assertIn('<button id="ph-calc-copy" type="button" aria-label="Copy" title="Copy">', PAGE)
+        self.assertNotIn('TEXT_PENDING_OWNER', PAGE)
 
     def test_the_calculator_is_in_alt_tab(self):
         self.assertIn("Object.assign(calcForSwitch,{open:()=>inRotation,front:()=>inFront,show:showCalc,", GLUE)

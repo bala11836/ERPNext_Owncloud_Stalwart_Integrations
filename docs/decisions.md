@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: USB cameras on the PC itself, calls on our hosts without asking, the calculator, the calendar, "Copy", volume 70 (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, "yes" to these four, as recommended):**
+  1. **USB cameras (video class `0e`) are allowed on the PC itself.** `0e` is in the default `usb.allow_classes`. They
+     still never pass to desks (`tcusb.DESK_CLASSES` has no `0e`, so a desk is never given a webcam whole).
+  2. **Our own hosts get the camera and the microphone without asking** (`VideoCaptureAllowedUrls`,
+     `AudioCaptureAllowedUrls`: the Desk's host and the allowed hosts), as built on the Desk bar's change below. Any
+     other page still asks; the Web window and Personal have neither.
+  3. **The calculator stays a window inside the Desk page** (a dialog in the page, in the Desk's Alt+Tab), not a
+     separate kiosk window.
+  4. **The calendar's week starts on Monday**, with the day letters M T W T F S S; **the calculator's copy button says
+     "Copy"** (its tooltip and its screen-reader name); **the starting volume is 70** on a PC with no stored level.
+- **Replaces:** (1) the line of the USB table of 20 December 2026 (P309/P327) that blocked video class `0e` ("camera
+  ... blocked"; "anything else (video 0e: cameras, ...): blocked"); still cameras and phones (class `06`) stay blocked.
+  (2) It changes P235's "ask first" ("no page gets the camera without the person's yes") for our own hosts. (4) The
+  proposed Sunday start with Su Mo Tu We Th Fr Sa, and `TEXT_PENDING_OWNER` on the copy button.
+- **Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
+  and the calendar's month title ("December 2026").
+- **Where:** `tcsettings.py` (`usb.allow_classes`), `tcusb.py` (its table and rule text), the module README;
+  `erpnext_drive_integrations/www/place_holder.html` (`trayModel().month`, `#ph-calc-copy`); `tcsound.DEFAULT_LEVEL`
+  (70, unchanged). Guides: `docs/guides/thin-clients.md` sections 19 and 23, `docs/guides/desk-portal.md` ("The Desk
+  bar's clock, volume and calculator"). Tests: `tests/test_thinclient_usb.py`, `tests/test_desk_tray.py`. AI-assisted
+  by Claude Code.
+
 ### The Desk bar's clock, volume and calculator; speaker, microphone and camera on thin clients (22 December 2026)
 
 - **Decision (owner, 22 December 2026):** "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small
@@ -24,18 +48,19 @@ discussion that led to a decision is not repeated here.
   - The default profile left out all of `kernel/sound` and `kernel/drivers/media/usb`, so no thin client had sound or a
     webcam driver. Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out.
   - `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list our own hosts, so a call works without Chromium's
-    question on a kiosk. This replaces "no page gets the camera without the person's yes" (P235). The Web window and
-    Personal still have neither.
-  - The camera stays blocked at the USB port by default (the owner's USB table of 20 December 2026); `0e` in
-    `usb.allow_classes` turns webcams on, and desks never get a webcam (a desk takes a device whole only when every
-    interface is sound, HID, smart card or Bluetooth). Changing either is left to the owner.
+    question on a kiosk. This changes P235's "ask first" ("no page gets the camera without the person's yes"); the
+    owner kept it on 22 December 2026 (see the entry above). The Web window and Personal still have neither.
+  - ~~The camera stays blocked at the USB port by default (the owner's USB table of 20 December 2026); `0e` in
+    `usb.allow_classes` turns webcams on.~~ (replaced 22 December 2026: USB cameras are allowed on the PC itself, see
+    the entry above.) Desks never get a webcam (a desk takes a device whole only when every interface is sound, HID,
+    smart card or Bluetooth).
 - **Where:** `erpnext_drive_integrations/www/place_holder.html` (`trayModel`, `#ph-tray`, `dialog#ph-calc`,
   `calcForSwitch`); `integrations/thinclient`: `tcsound.py`, `thinclient-sound` and its unit, `thinclient-consent-host`,
   the consent extension, `tcsettings.chromium_policy`, `thinclient.py` (`drop_module_dirs`), `customize.sh` (the kiosk
   user in `audio`). Guides: `docs/guides/desk-portal.md` ("The Desk bar's clock, volume and calculator"),
   `docs/guides/thin-clients.md` (section 23). Tests: `tests/test_desk_tray.py`, `tests/test_thinclient_sound.py`.
-- **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a webcam
-  with `0e` allowed, newer Intel laptops that need the SOF driver.
+- **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a USB
+  webcam, newer Intel laptops that need the SOF driver.
 
 ### The thin client's locale, India by default; dates as dd-MMM-yy (22 December 2026)
 

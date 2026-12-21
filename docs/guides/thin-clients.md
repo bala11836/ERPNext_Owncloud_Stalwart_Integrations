@@ -3888,7 +3888,12 @@ signature keys (usb) work".
 | Printer | yes |
 | Wi-Fi / Bluetooth dongle, network adapter | yes |
 | USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked); pcscd, libccid and OpenSC's PKCS#11 module are in the image for Chromium's certificate store |
-| USB stick, USB disk, phone as storage, camera, anything else | blocked, in the session and on every desk |
+| USB camera (webcam, video class 0e) | yes, on the PC itself; never on a desk (owner, 22 December 2026) |
+| USB stick, USB disk, phone as storage, still camera, anything else | blocked, in the session and on every desk |
+
+The camera line replaces "camera ... blocked" for webcams (video class 0e) of 20 December 2026 (owner, 22 December 2026,
+"yes" to allowing USB cameras on the PC itself; they still never pass to desks). Still cameras and phones (class 06)
+stay blocked.
 
 Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start
 menu, before anyone signs in, can still use a new stick; (3) USB sound devices (headsets) are allowed. A blocked device
@@ -3897,7 +3902,8 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Workflow
 
 - **Person at the PC:** plugs in a keyboard, mouse, printer, headset, network or Wi-Fi/Bluetooth dongle or signature
-  token: it works as before. A stick, disk, phone (as storage) or camera does nothing; no message appears.
+  token: it works as before; a USB camera works on the PC itself (since 22 December 2026). A stick, disk, phone (as
+  storage) or still camera does nothing; no message appears.
 - **Making a new stick** (start menu, before sign-in): "Make a new stick" lists sticks as before; while its screen is
   open, sticks work; when it ends (done, back, failed), they are blocked again.
 - **Administrator:** sees each blocked device in the support report and in `tc-diag` (section "USB devices (P309)",
@@ -3907,8 +3913,8 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Logic
 
 - **By USB interface class**, per interface, so a keyboard with a card reader keeps its keys and loses the card reader:
-  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), e0 wireless
-    controller (Bluetooth, RNDIS): `usb.allow_classes`;
+  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), 0e video
+    (USB cameras, on the PC itself; 22 December 2026), e0 wireless controller (Bluetooth, RNDIS): `usb.allow_classes`;
   - vendor-specific (ff): only when the kernel has a network or Bluetooth driver for that interface (its modalias
     matches a module under `drivers/net/` or `drivers/bluetooth/`: USB Wi-Fi such as the TP-Link 0bda:c820 (rtw88),
     USB Ethernet such as r8152 or ax88179), or when the device's ID is in `usb.allow_ids` (a signature token without a
@@ -3916,8 +3922,10 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   - a Wi-Fi adapter in its "driver CD" mode (an ID that usb_modeswitch's own udev rules list, such as Realtek's
     0bda:1a2b): its storage interface is authorized without a driver, so usb_modeswitch can switch it (P248 keeps
     working); usb-storage is never bound by us;
-  - blocked: mass storage 08 and still image 06 (cameras, phones' PTP/MTP), which no class setting can allow; video
-    0e and everything else not listed.
+  - blocked: mass storage 08 and still image 06 (still cameras, phones' PTP/MTP), which no class setting can allow;
+    everything else not listed. (Video 0e was in this line until 22 December 2026.)
+  - desks: a desk is given a USB device only whole, and only when every interface is sound, HID, smart card or
+    Bluetooth (`tcusb.DESK_CLASSES`), so a USB camera stays with the PC itself and never reaches a desk.
 - **A storage driver bound by ID is taken off again** (review, 20 December 2026): usb-storage and uas (and their
   `ums-*` helpers) also bind by vendor and product ID, whatever class an interface declares (a device that says it is a
   smart card with a storage maker's ID), and a driver-CD interface authorized for usb_modeswitch must never become a
@@ -3978,7 +3986,7 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   | Setting | Default | Range | Who |
   |---|---|---|---|
   | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P327 | owner only |
-  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
+  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "0e", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
   | `usb.allow_ids` | `[]` | 0 to 32 IDs `vvvv:pppp` (lower-case hex): their vendor-specific interfaces are allowed (storage stays blocked) | admin |
 
 - Tests: `tests/test_thinclient_usb.py` (the rule, the kernel's lists, the system stick, the new-stick window, udev,
@@ -3988,7 +3996,8 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 ### Setup checklist
 
 1. Nothing to set: the block is on by default in every image from P327.
-2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
+2. A company that needs another class adds it to `usb.allow_classes` in the signed settings (webcams, 0e, are in the
+   default since 22 December 2026; a company that does not want them leaves 0e out of its list);
    a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
 
@@ -4325,15 +4334,15 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   (`sound/soc`, which need DSP firmware the image does not carry) and the USB TV tuners are left out; the PCs' own sound
   (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that sets
   `drop_module_dirs` itself must leave them out of its list too.
-- **The camera stays blocked at the USB port by default.** The owner's USB table of 20 December 2026 (section 19)
-  blocks cameras (video class `0e`); the webcam's microphone (audio class `01`) works. This section does not change
-  that: a company that wants webcams adds `0e` to `usb.allow_classes`. A desk never gets a webcam: a desk takes a USB
-  device only whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a
-  webcam has a video interface. Whether to change either is the owner's decision.
+- **USB cameras work on the PC itself** (owner, 22 December 2026, "yes"): video class `0e` is in the default
+  `usb.allow_classes` (section 19), replacing the line of the USB table of 20 December 2026 that blocked them; the
+  webcam's microphone (audio class `01`) works as before. A desk never gets a webcam: a desk takes a USB device only
+  whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a webcam has
+  a video interface.
 - **Chromium.** The Desk's browser: `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list the Desk's host and
   the allowed hosts (`https://[*.]host`, the same list as Local Network Access). Any other page that can open at all
-  still asks the person. This replaces "no page gets the camera without the person's yes" (P235, until 15 December
-  2026 for the enrolment page's QR code). The Web window (government sites) and Personal are unchanged: no camera, no
+  still asks the person. This changes P235's "ask first" ("no page gets the camera without the person's yes"; until
+  15 December 2026 for the enrolment page's QR code), kept by the owner on 22 December 2026 ("yes"). The Web window (government sites) and Personal are unchanged: no camera, no
   microphone (`AudioCaptureAllowed`/`VideoCaptureAllowed` false in the Web window).
 - **No package is added.** ALSA's library (`libasound.so.2`, already there for Chromium and QEMU) is called through
   `ctypes`; `alsa-utils` (amixer, alsactl) is not in the image.
@@ -4358,14 +4367,15 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
 - Newer Intel laptops whose sound needs the SOF DSP driver (`sound/soc`): they stay silent, as before.
 - A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
 - Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
-- A webcam with `0e` added to `usb.allow_classes`, on a PC without desks, in a Desk call.
+- A USB webcam on a PC without desks, in a Desk call; and on a PC with desks, that it stays with the PC.
 - Whether Chromium in the kiosk shows its own question for a page outside the list.
 
 ### Setup checklist
 
 1. Nothing to set for the speaker and the microphone: every image from this change carries the drivers, the service and
    the policy.
-2. For webcams: add `0e` to `usb.allow_classes` in the signed settings (section 19).
+2. Nothing to set for webcams: `0e` is in the default `usb.allow_classes` (section 19); a company without webcams may
+   leave it out of its list.
 3. After a new image, on a real PC: play a sound on the Desk, move the slider to 0 and back, restart and check that the
    level stayed; on a PC with desks, the same in desk 1 and with a USB headset on desk 2.
 

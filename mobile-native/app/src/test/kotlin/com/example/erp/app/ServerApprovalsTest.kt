@@ -4,10 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +95,9 @@ class ServerApprovalsTest {
     @Volatile
     private var currency: String? = "INR"
 
+    /** b132 (review): the server's `intents` (JSON), or none. */
+    private var intents: String? = null
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
@@ -101,7 +106,7 @@ class ServerApprovalsTest {
         "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
         "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to currency,
-        "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
+        "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]", "intents" to intents,
     )
 
     /** b80: set, the list's read waits until the test lets it go. */
@@ -113,7 +118,7 @@ class ServerApprovalsTest {
             Approvals.WAITING -> Reply.Answer(200, fields = mapOf("items" to "[" + kinds.joinToString(",") { row(it.first, it.second, it.third) } + "," +
                 row("f0000000000000000000000000000000", "Journal Entry", null) + "]"))
             OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[" + kinds.take(2).joinToString(",") { (mark, doctype, about) ->
-                org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others")) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
+                org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others", "intents") && v != null) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
                     .put("mark", mark).toString()
             } + "]", "more" to "false", "next" to null))
             OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
@@ -188,7 +193,7 @@ class ServerApprovalsTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
-                    AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null },
                     onSignOut = { signOuts++ },
                 )
@@ -260,9 +265,9 @@ class ServerApprovalsTest {
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
-        // The amount first in each row; then the title.
-        waitFor("₹1,50,000.00 · Title of payment · From A. Example")
-        assertEquals(2, compose.onAllNodesWithText("₹1,50,000.00", substring = true).fetchSemanticsNodes().size)
+        // b132: the amount on its own first line of each row; the title and the sender under it.
+        waitFor("Title of payment · From A. Example")
+        assertEquals("the amount, on its own line, in the payment row and the purchase row", 2, compose.onAllNodesWithText("₹1,50,000.00").fetchSemanticsNodes().size)
         shown("Payment to approve")
         shown("Purchase to approve")
         shown("Leave to approve")
@@ -297,7 +302,7 @@ class ServerApprovalsTest {
         // The list is read again.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 2 }
         tap("Back to the list")
-        shown("Waiting for me")
+        shown("Needs you now")
     }
 
     @Test
@@ -315,7 +320,7 @@ class ServerApprovalsTest {
             assertEquals(doctype, sent.single().args["doctype"])
             sent.clear()
             tap("Back to the list")
-            waitFor("Waiting for me")
+            waitFor("Needs you now")
         }
     }
 
@@ -360,7 +365,7 @@ class ServerApprovalsTest {
         waitFor("Supplier: Supplier A")
         assertEquals(mapOf("doctype" to "Payment Entry", "name" to "DOC-payment"), read.last { it.method == ApprovalDocument.READ }.args)
         shown("Paid Amount: 1,50,000.00")
-        shown("Amount: ₹1,50,000.00")
+        shown("Amount: ₹1,50,000.00") // the document page names it so
         shown("Now: Submitted · Pending")
         absent("Amounts in")
         // Not cancelled: no corrected copy offered.
@@ -612,7 +617,7 @@ class ServerApprovalsTest {
         absent("Decide later")
         // The page scrolled down to the switch: Back is at its top.
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         shown("Payment to approve")
         assertEquals(0, sent.size)
         assertEquals(emptyList<String>(), signed)
@@ -627,7 +632,8 @@ class ServerApprovalsTest {
         // One short line, the hidden character gone: it reads as the title it is, under it the real amount.
         shown("Cement 50 bags ₹4,500.00")
         // The real amount is named, and stands above the title.
-        shown("Amount: ₹1,50,000.00")
+        reach(compose.onNodeWithText("Amount")).assertIsDisplayed() // the label over the figure, in its own block
+        reach(compose.onNodeWithText("₹1,50,000.00")).assertIsDisplayed()
         assertEquals(1, compose.onAllNodesWithText("Cement 50 bags ₹4,500.00").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\n", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\u202E", substring = true).fetchSemanticsNodes().size)
@@ -683,7 +689,7 @@ class ServerApprovalsTest {
         version = "2026-12-01 09:30:00.000009"
         state = "Pending level 2"
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor("Done: Approve. It is now “Pending level 2”.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
@@ -716,7 +722,7 @@ class ServerApprovalsTest {
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             assertTrue(box.keepDecision(OtherApprovals.DECIDE, sent[0].args, sent[0].args["request_id"]!!, "eyJ1Ijoi.MEUCIQ"))
             tap("Back to the list")
-            waitFor("Waiting for me")
+            waitFor("Needs you now")
             tap("Payment to approve")
             waitFor(com.example.erp.core.SignedDecision.KEPT)
             absent("Approve with your fingerprint")
@@ -736,7 +742,7 @@ class ServerApprovalsTest {
         approve()
         waitFor(NO_ANSWER)
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
         absent("did not reach the company system")
@@ -773,7 +779,7 @@ class ServerApprovalsTest {
         approve()
         waitFor(NO_ANSWER)
         tap("Back to the list")
-        waitFor("Waiting for me")
+        waitFor("Needs you now")
         tap("Payment to approve")
         waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
@@ -1106,5 +1112,46 @@ class ServerApprovalsTest {
             hang?.countDown()
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
+    }
+
+    /** b129: on a payment's page the look and the server's actions are at the foot, on screen; a decision done is in "Done today". */
+    @Test
+    fun b129_thePaymentsDecisionsAreInTheBar_andADecisionDoneIsInDoneToday() {
+        openItem()
+        absent("with your fingerprint")
+        compose.onNode(hasText("I have looked at everything above") and hasClickAction()).assertIsDisplayed().performClick()
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).assertIsDisplayed()
+        // Not offered by this frame (no reminders given): no reminder on the page.
+        absent(AlertCenter.remindLabel())
+        compose.onNode(hasText("Approve with your fingerprint") and hasClickAction()).performClick()
+        waitSent(1)
+        waitFor("Done: Approve.")
+        tap("Back to the list")
+        waitFor("Done today")
+        shown("Approved ")
+        absent("Reject with your fingerprint")
+    }
+
+    /** Review of 628e1cdd (7): a button's look never comes from its words. Without the server's `intents` every action is the same outlined button. */
+    @Test
+    fun b132_actionButtonsLookAlikeWithoutIntents() {
+        openItem()
+        look() // the buttons come after the tick
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTag(ACTION_PLAIN).fetchSemanticsNodes().size == 2 }
+        assertEquals(0, compose.onAllNodesWithTag(ACTION_PRIMARY).fetchSemanticsNodes().size + compose.onAllNodesWithTag(ACTION_DANGER).fetchSemanticsNodes().size)
+        shown("Reject with your fingerprint")
+        shown("Approve with your fingerprint")
+    }
+
+    /** Review of 628e1cdd (7): with `intents`, positive is the primary button and negative the outlined danger one. */
+    @Test
+    fun b132_intentsPickThePrimaryAndTheDangerLook() {
+        intents = """{"Approve": "positive", "Reject": "negative"}"""
+        openItem()
+        look()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithTag(ACTION_PRIMARY).fetchSemanticsNodes().size == 1 }
+        assertEquals(1, compose.onAllNodesWithTag(ACTION_DANGER).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag(ACTION_PLAIN).fetchSemanticsNodes().size)
+        compose.onAllNodesWithTag(ACTION_PRIMARY)[0].assert(hasText("Approve with your fingerprint", substring = true))
     }
 }

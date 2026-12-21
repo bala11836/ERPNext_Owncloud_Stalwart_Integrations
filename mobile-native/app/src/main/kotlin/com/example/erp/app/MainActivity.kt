@@ -903,6 +903,13 @@ class MainActivity : FragmentActivity() {
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
                         waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
                         noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
+                        reminders = Reminders(
+                            read = { AlertCenter.snoozed(applicationContext) },
+                            // Past the most kept one by one: the list's reminder, as from the ring page.
+                            add = if (AlertCenter.remindOffered()) ({ mark, about -> AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true, item = mark, about = about) }) else null,
+                            drop = { mark -> AlertCenter.unsnooze(applicationContext, mark) },
+                            notListed = { before, listed -> AlertCenter.keepSnoozedOnly(applicationContext, before, listed) },
+                        ),
                     ),
                     goTo = goTo,
                     goTool = goTool,

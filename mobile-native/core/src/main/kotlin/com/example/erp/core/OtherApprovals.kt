@@ -74,6 +74,8 @@ data class OtherItem(
     val own: Boolean,
     val others: List<Actor>,
     val mark: String?,
+    /** b132 (review): the server's `intents`, action -> [OtherApprovals.POSITIVE] / [OtherApprovals.NEGATIVE]; empty when it sends none. */
+    val intents: Map<String, String> = emptyMap(),
 )
 
 /** P24, P25: the one way on after a refusal: My attendance to check in, or signing out. */
@@ -104,6 +106,24 @@ sealed interface OtherOpen {
 }
 
 object OtherApprovals {
+    /** b132 (review): the server's `intents` values this app knows; any other word is kept as neutral. */
+    const val POSITIVE = "positive"
+    const val NEGATIVE = "negative"
+
+    /**
+     * The optional `intents` of an item: a map of action -> "positive" / "negative" / "neutral". Absent or not a map:
+     * none. An action not in [actions], or a value that is not a word, is refused (the payload is damaged).
+     */
+    internal fun intents(raw: Any?, actions: List<String>): Map<String, String> {
+        val map = raw as? Map<*, *> ?: return emptyMap()
+        return map.entries.associate { (k, v) ->
+            val action = k as? String ?: throw Damaged()
+            val intent = v as? String ?: throw Damaged()
+            if (action !in actions || intent.any(Char::isISOControl)) throw Damaged()
+            action to intent
+        }
+    }
+
     private const val API = "erpnext_drive_integrations.notifications.api."
     const val LIST = API + "approvals"
     const val ONE = API + "approval"
@@ -203,6 +223,7 @@ object OtherApprovals {
             person(map["sent_by"]), map.text("since")?.let { Attendance.time(it) ?: throw Damaged() },
             map.text("amount")?.let(Money::parse), map.text("currency")?.let(Inbox::short)?.trim()?.ifEmpty { null }, map["money"]?.let { map.yes("money") },
             actions, map.yes("own"), others, map.text("mark")?.also { if (!MARK.matches(it)) throw Damaged() },
+            intents = intents(map["intents"], actions),
         )
     }
 

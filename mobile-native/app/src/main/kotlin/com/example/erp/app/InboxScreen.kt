@@ -54,8 +54,8 @@ class InboxActions(
     val decide: (id: String, modified: String, decision: Decision, reason: String?) -> DecisionResult,
     /** An attendance sheet reviewed worker by worker: these are approved, those rejected, each with its reason. */
     val review: (id: String, modified: String, approve: List<String>, reject: Map<String, String>) -> DecisionResult,
-    /** "Remind me later" (B47): nothing is decided and nothing is sent; this phone rings again. */
-    val remind: () -> Unit,
+    /** "Remind me later" (B47): nothing is decided and nothing is sent; this phone rings again. b132: whether a reminder was set (its cap of two). */
+    val remind: () -> Boolean,
     /** One thing goes to [to]. Nothing counts as delegated until the server said so. */
     val delegate: (id: String, modified: String, to: Receiver, reason: String?) -> DecisionResult,
     /** Everything goes to [to] until [until]. The server checks the leave and who may receive. */
@@ -224,7 +224,7 @@ fun InboxScreen(
                 item, now, online, seen, trouble, onSeen = { seen = it }, onBack = toList, onApprove = { decide(item, Decision.APPROVED, null) },
                 onReject = { trouble = null; step = Screen.REJECT },
                 onReview = { approve, reject -> review(item, approve, reject) },
-                onRemind = { actions.remind(); toList(); note = AlertCenter.remindNote(remindHours) },
+                onRemind = { val set = actions.remind(); toList(); note = if (set) AlertCenter.remindNote(remindHours) else null },
                 remindHours = remindHours,
                 onDelegate = if (Delegations.canDelegate(item)) ({ trouble = null; step = Screen.DELEGATE }) else null,
             )

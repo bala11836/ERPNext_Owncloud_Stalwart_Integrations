@@ -39,7 +39,8 @@ class AlertActions(
     val signal: (data: Map<String, String>) -> Unit,
     val removeAll: () -> Unit,
     /** "Remind me later" (B47), asked for inside the app. */
-    val remind: () -> Unit,
+    /** b132: whether a reminder was set (the cap of two). */
+    val remind: () -> Boolean,
     /** The person is looking at a place ("chat", "notice", "mail"): its alert has done its work and goes. */
     val seen: (what: String) -> Unit,
     /** The marks this phone has alerts for that Inbox lists ([AlertCenter.waitingMarks]). Blocks: off the main thread. */
@@ -50,6 +51,8 @@ class AlertActions(
     val registerAgain: () -> Unit = {},
     /** b120: the phone's own settings read again (battery optimisation and the rest) each time the battery note is shown or comes back to the front. */
     val reread: () -> Unit = {},
+    /** b129: each thing's own "Remind me later", for Inbox. */
+    val reminders: Reminders = Reminders(),
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */

@@ -1,14 +1,7 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,13 +13,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.erp.core.Amendment
 import com.example.erp.core.ApprovalDocument
 import com.example.erp.core.Approvals
-import com.example.erp.core.Amendment
 import com.example.erp.core.DocGot
 import com.example.erp.core.Format
 import com.example.erp.core.Inbox
@@ -155,12 +157,29 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
 
     private companion object {
         /** `approval`'s fields that are a list or an object; every other field is read as the text it came as. */
-        val NESTED = setOf("actions", "sent_by", "others")
+        val NESTED = setOf("actions", "sent_by", "others", "intents")
     }
 }
 
 /** A waiting row's second line from `approvals` (the amount first, the title, who, how long); null when it has none there. */
 internal fun OtherList?.line(row: WaitingItem, now: LocalDateTime): String? = this?.byMark?.get(row.mark)?.let { OtherApprovals.rowLine(it, now) }
+
+/** b132 (E1): the row's third line from `approvals`: the title, the sender, the wait; null when the item is not in the read list. */
+internal fun OtherList?.detailLine(row: WaitingItem, now: LocalDateTime): String? = this?.byMark?.get(row.mark)?.let { d ->
+    listOfNotNull(Inbox.short(d.title), d.sentBy?.shown?.let { "From $it" }, d.since?.let { "Waiting ${Format.waiting(it, now)}" }).joinToString(" · ")
+}
+
+/**
+ * b132 (E1): the money at the right of the row's first line, from the typed amount only: the figure (no mark), or the
+ * warning mark with "Amount hidden from you" / "Currency not sent"; null when the item is not in the read list or has no amount.
+ */
+internal fun OtherList?.figure(row: WaitingItem): Pair<String, StatusKind?>? = this?.byMark?.get(row.mark)?.let {
+    when {
+        OtherApprovals.amountHidden(it) -> "Amount hidden from you" to StatusKind.WARN
+        OtherApprovals.currencyMissing(it) -> "Currency not sent" to StatusKind.WARN
+        else -> OtherApprovals.amount(it)?.let { a -> a to null }
+    }
+}
 
 /** Under the list: the other approvals' details could not all be read; each still opens and is read live. */
 @Composable
@@ -186,6 +205,10 @@ internal fun ApprovalPage(
     above: @Composable () -> Unit = {},
     /** PP3: the `phone_pending` version of this item; each new one (v2, then v3) switches "I have looked" off again. */
     sentVersion: String? = null,
+    /** b129: "Remind me later" in the decision bar; null where it is not offered. */
+    onRemind: (() -> Unit)? = null,
+    /** b129: an action went through (the server's action name), for "Done today". */
+    onDone: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -248,6 +271,7 @@ internal fun ApprovalPage(
             } else {
                 if (words.done) {
                     InboxIds.forget(OtherApprovals.key(found.decision))
+                    onDone(found.decision.action)
                     onDecided()
                 }
                 said = found.decision to words
@@ -294,6 +318,7 @@ internal fun ApprovalPage(
                     step = next
                     if (!answer.keepId) InboxIds.forget(key)
                     said = decision to answer
+                    if (answer.done) onDone(action)
                     // P15: read again and asked again.
                     if (answer.lookAgain) readCount++
                     if (answer.done || answer.reread) onDecided()
@@ -314,53 +339,79 @@ internal fun ApprovalPage(
         }
     }
     if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopBar(onBack = back)
-            Text(Approvals.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            val answer = said
-            if (answer != null && !answer.second.lookAgain) {
-                val (decision, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
-                if (!words.done) then(step)
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
-                // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
-                if (words.web || words.done) document()
+    // b129: the look and the server's actions in the bar at the foot of the page, whenever they are offered.
+    val inBar = item != null && (said == null || said?.second?.lookAgain == true) && !sending && OtherApprovals.notHere(item) == null
+    val bar: (@Composable ColumnScope.() -> Unit)? = if (!inBar || item == null) null else ({
+        DecisionBar(seen, { seen = it }, trouble, onRemind) {
+            for (action in item.actions) {
+                // b132 (the designer's E4, review of 628e1cdd): a button's look never comes from its words. The server's
+                // `intents` (positive / negative) pick the primary and the danger look; without them every action is the
+                // same outlined button with the fingerprint.
+                val label = "${Inbox.short(action)} with your fingerprint"
+                val go = { decide(OtherApprovals.decision(item, action), again = false) }
+                when (item.intents[action]) {
+                    OtherApprovals.POSITIVE -> MainButton(label, go, Modifier.testTag(ACTION_PRIMARY), icon = R.drawable.ic_fingerprint)
+                    OtherApprovals.NEGATIVE -> OutlineButton(label, go, Modifier.testTag(ACTION_DANGER), danger = true, icon = R.drawable.ic_cross_mark)
+                    else -> OutlineButton(label, go, Modifier.testTag(ACTION_PLAIN), icon = R.drawable.ic_fingerprint)
+                }
+            }
+        }
+    })
+    InboxPage(bar) {
+        TopBar(onBack = back)
+        Text(Approvals.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        val answer = said
+        if (answer != null && !answer.second.lookAgain) {
+            val (decision, words) = answer
+            if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+            if (!words.done) then(step)
+            if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
+            // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
+            if (words.web || words.done) document()
+            OutlineButton("Back to the list", back)
+            return@InboxPage
+        }
+        when (val got = open) {
+            null -> Status(StatusKind.WAIT, "Reading it.")
+            is OtherOpen.Unreadable -> {
+                // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                AutoRecover(true) { readCount++ }
+                Notice(StatusKind.NONE, got.sentence)
+                QuietRetry { readCount++ }
+            }
+            is OtherOpen.Refused -> {
+                Notice(StatusKind.INFO, got.sentence)
+                then(got.next)
+                if (got.document) document()
                 OutlineButton("Back to the list", back)
-                return@Column
             }
-            when (val got = open) {
-                null -> Status(StatusKind.WAIT, "Reading it.")
-                is OtherOpen.Unreadable -> {
-                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
-                    AutoRecover(true) { readCount++ }
-                    Notice(StatusKind.NONE, got.sentence)
-                    QuietRetry { readCount++ }
-                }
-                is OtherOpen.Refused -> {
-                    Notice(StatusKind.INFO, got.sentence)
-                    then(got.next)
-                    if (got.document) document()
-                    OutlineButton("Back to the list", back)
-                }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, document, back, above)
-            }
+            is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, document, above)
         }
     }
 }
 
 @Composable
 private fun Shown(
-    item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
-    onAction: (String) -> Unit, document: @Composable () -> Unit, back: () -> Unit, above: @Composable () -> Unit,
+    item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, document: @Composable () -> Unit, above: @Composable () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
     above()
     next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
-    if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
-    else if (OtherApprovals.currencyMissing(item)) Status(StatusKind.INFO, "Currency not sent")
-    else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
+    // b132 (the designer's E4): the amount in its own block (20 dp corners, 16 dp inside): "Amount" over the figure at 28 sp.
+    val amount = OtherApprovals.amount(item)
+    if (OtherApprovals.amountHidden(item) || OtherApprovals.currencyMissing(item) || amount != null) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = Look.Soft, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+            Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Amount", style = MaterialTheme.typography.labelMedium, color = Look.Muted)
+                when {
+                    OtherApprovals.amountHidden(item) -> Status(StatusKind.INFO, "Amount hidden from you")
+                    OtherApprovals.currencyMissing(item) -> Status(StatusKind.INFO, "Currency not sent")
+                    else -> Text(amount!!, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp), color = Look.Ink)
+                }
+            }
+        }
+    }
     Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Panel {
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }
@@ -378,16 +429,12 @@ private fun Shown(
             Notice(StatusKind.INFO, why)
             document()
         }
+        // b129: the look and the actions are in the bar at the foot of the page.
         else -> {
-            trouble?.let { Notice(StatusKind.WARN, it) }
             Text("Its lines, taxes and attachments are in the whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             document()
             // P311 (SignedDecision SD16): how this kind behaves without signal, from the server's hours, before the fingerprint.
             Status(StatusKind.INFO, SignedDecision.beforeDeciding(SettingsInUse.windows.hours(OtherApprovals.DECIDE, mapOf("doctype" to item.doctype))))
-            SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, onSeen)
-            if (seen) for (action in item.actions) {
-                OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))
-            }
         }
     }
 }

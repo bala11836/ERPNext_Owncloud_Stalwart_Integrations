@@ -1,0 +1,30 @@
+# SOP: reports from phones (P331)
+
+**State:** draft, applies when built. Who: the owner, the owner's admin, the agents. Guide:
+[reports from phones](../guides/test-phone-reports.md).
+
+## When a person joins
+
+Tell them once, in the joining notice, that the app sends its own log and, until the screen part ends, a picture of
+the screen in front after a crash or when asked, and that the line "Reporting on" in the app shows it.
+
+## Reading reports (the agents)
+
+1. Use the reader account's API key, over the private network only.
+2. `reports` lists the reports (no content). `report_log` gives one log; `report_screen` one picture. Each read is
+   logged.
+3. To get a fresh report from a phone: `send_now` with the person's account (at most once a minute per phone).
+
+## Checking who read what (the owner's admin)
+
+`bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`.
+
+## Ending the screen part (the owner)
+
+On the date in the decisions file, the owner sets `phone_report_screens` to no on Phone App Settings. Check: an upload
+answers `screen_kept: false`; `report_screen` answers `screens_off`; logs are still readable.
+
+## If the reader key may have leaked
+
+The owner regenerates the reader account's API key at once and gives the new one to the admin; the admin reads the
+read log for reads that were not the agents'.

@@ -12,7 +12,9 @@ scheduler_events = {
     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.phone_app.number_check.watch"]},
 }
 after_migrate = ["erpnext_drive_integrations.phone_app.cockpit.ensure_default_cards",
-                 "erpnext_drive_integrations.phone_app.number_check.ensure_role"]
+                 "erpnext_drive_integrations.phone_app.number_check.ensure_role",
+                 # P331: the agents' reader role for reports from phones (no desk).
+                 "erpnext_drive_integrations.phone_app.test_reports.ensure_role"]
 # P82 (#225 L9): the phone sign-up's invitation address, when it opens in a browser (www/erp_mobile_invite).
 website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'},
                        # P184: the vendor's number check page (open; calls phone_app/vendor_check.py).
@@ -24,3 +26,5 @@ website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mob
 _home = "erpnext_drive_integrations.phone_app.home."
 doc_events = {"Notification Log": {"after_insert": _home + "on_bell"}}
 scheduler_events["cron"]["* * * * *"] = [_home + "sweep"]
+# P331: every answer of the report calls (upload and reader) is sent with no-store and nosniff, a refusal too.
+after_request = ["erpnext_drive_integrations.phone_app.test_reports.after_request"]

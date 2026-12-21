@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
+
+- **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
+  months on production the app sends full reports, its log and one screen picture (sensitive screens included) as two
+  separate parts, after a crash or when the reader account asks; deleted after 14 days; per-phone limits; a visible
+  "Reporting on" line and a notice when a person joins. Only one reader account, used by the agents, reads them;
+  no desk screen, admins do not browse them. The screen part ends by the owner's setting `phone_report_screens` three
+  months after the app first sends from production (the date is written here as an exception when it is known); then
+  logs only, for good. The wake-up push goes at normal priority and "send a report" is the only remote action.
+- **Server rules:** `phone_app.api.upload_test_report` takes JSON fields from the app's own people and goes the way
+  `report_crash` goes; the reader's calls are reached over the private network only. Refusals for good answer 417,
+  limits and a full store answer 429 (the phone keeps the report). The two parts are encrypted with the site's key in
+  the site's private folder, outside every served folder and not a doctype. The reader account holds only
+  `Phone Report Reader`, is a Website User and not Administrator; every read is logged (who, which report, which part,
+  when; `read_log` by a bench command). `phone_report_screens` is owner-only: an admin cannot turn it back on, and
+  every change is in the version history. Reports older than 14 days are deleted daily and by every upload and reader
+  call, since nothing watches the scheduler. The reader's API key is never in the repository, a pull request or a log.
+- **Why:** a USB cable ties a phone to one desk; with reports sent by the app, problems on real phones are seen at once.
+  Agents only and a short life, because a screen picture can show anything the person sees.
+- **Where:** `phone_app/test_reports.py`, `phone_app/test_report_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`,
+  `hooks.py`, `mobile_push/rules.py`, `custom_hr/app_settings.py`, Phone App Settings; contract renewed (additive, no
+  minimum raised); guide [reports from phones](guides/test-phone-reports.md); SOP
+  [reports from phones](sop/test-phone-reports.md); tests `tests/test_phone_test_reports.py`.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

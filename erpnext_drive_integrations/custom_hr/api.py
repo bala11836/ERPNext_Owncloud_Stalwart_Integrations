@@ -230,6 +230,7 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)

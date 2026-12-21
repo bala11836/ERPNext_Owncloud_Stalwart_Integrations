@@ -434,6 +434,13 @@ object SignIn {
         "1311a1388d16",
         // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
         "6798e23f5201",
+        // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
+        // 21 Dec 2026 (additive): b1d0ba18307e, P313 on the owner's main 08b55513; both sides kept.
+        "490ec160f0ec", "b1d0ba18307e",
+        // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
+        "72a591ce189d",
+        // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
+        "b931936690b6",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

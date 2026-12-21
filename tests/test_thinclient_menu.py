@@ -51,6 +51,9 @@ AGREED = {
     # Desk room (owner, 22 December 2026: "agree all eight screens and option a"; Table 7 and Decision 4)
     'Set up desks on this PC', 'Making room for desks…',
     'The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart.',
+    # "Set up desks on this PC" ends (owner, 22 December 2026: "yes, agree all four texts")
+    'Done. The desks are set up at the next restart. Press Enter to restart.',
+    'Desks could not be set up on this PC; it runs one desk. Press Enter to restart.',
 }
 # Placeholders, not agreed (20 December 2026): shown until the owner agrees the words (guide section 18.9)
 PLACEHOLDERS = {
@@ -608,8 +611,11 @@ class UpdateFromTheStick(unittest.TestCase):
         self.assertEqual(screens(True, False), [self.mod.UPDATING, self.mod.MAKING_ROOM, self.mod.ROOM_FAILED])
         self.assertEqual(screens(False, True), [self.mod.UPDATING, self.mod.UPDATED], 'nothing extra otherwise')
         self.assertEqual(made, [])
-        self.assertEqual(screens(True, True, 'desks'), [self.mod.MAKING_ROOM, self.mod.UPDATED])
-        self.assertEqual(screens(True, False, 'desks'), [self.mod.MAKING_ROOM, self.mod.ROOM_FAILED])
+        self.assertEqual(screens(True, True, 'desks'), [self.mod.MAKING_ROOM, self.mod.DESKS_DONE])
+        self.assertEqual(screens(True, False, 'desks'), [self.mod.MAKING_ROOM, self.mod.DESKS_FAILED])
+        self.assertEqual(self.mod.DESKS_DONE, 'Done. The desks are set up at the next restart. Press Enter to restart.')
+        self.assertEqual(self.mod.DESKS_FAILED,
+                         'Desks could not be set up on this PC; it runs one desk. Press Enter to restart.')
         # the line: at the same version only, where the room is missing and the PC can run desks
         state = {'slot': 'A', 'staged_ok': '1'}
         same = [t for t, _ in self.mod.lines(found(installed=SETUP, same=True, room=True, state=state))]

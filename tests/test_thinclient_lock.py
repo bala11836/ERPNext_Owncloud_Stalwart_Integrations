@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,14 @@ class TextsTest(unittest.TestCase):
                          'Only Asha can unlock this screen. To use this PC now, restart it.')
         self.assertEqual(tclock.TEXTS['failed'], 'Unlock did not work. The screen is still locked.')
         self.assertEqual(tclock.TEXTS['button'], 'Unlock')
+
+    def test_the_agreed_texts_without_a_name(self):
+        # owner, 22 December 2026: "yes, agree all four texts"
+        self.assertEqual(tclock.TEXTS['locked_no_name'], 'Locked.')
+        self.assertEqual(tclock.TEXTS['other_no_name'],
+                         'Only the person who is signed in can unlock this screen. To use this PC now, restart it.')
+        text = urllib.parse.unquote(tclock.page_url('other', '', '').split('#')[1].split('&')[0][2:])
+        self.assertEqual(text, tclock.TEXTS['other_no_name'])
 
     def test_the_phone_unlock_texts_are_pending_and_off_by_default(self):
         self.assertIn('phone', tclock.TEXT_PENDING_OWNER)

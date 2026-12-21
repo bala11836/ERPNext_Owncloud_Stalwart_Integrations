@@ -13676,7 +13676,10 @@ check themselves in keep their existing workflows.
   blank screen and a 3 s window nobody could hit; replaces the 3 s window of 20 December 2026 (P330). (2) owner,
   21 December 2026: "no. add this functionality to stick updates instead", then "A it is"; replaces "the desks' 1 GB
   comes from free space or from shrinking Windows" (20 December 2026) for PCs without free space. Screens agreed
-  22 December 2026 ("agree all eight screens and option a": Tables 5 and 7, Decision 4).
+  22 December 2026 ("agree all eight screens and option a": Tables 5 and 7, Decision 4). "Set up desks on this PC"
+  ends with its own texts (owner, 22 December 2026, "yes, agree all four texts"): "Done. The desks are set up at the
+  next restart. Press Enter to restart." or "Desks could not be set up on this PC; it runs one desk. Press Enter to
+  restart."; the update's path keeps Table 7's.
 - **Where:** `init-top/` and `init-bottom/thinclient-start-key`, `0031-thinclient-verify`, `thinclient-start-key`;
   `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
   `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
@@ -13690,7 +13693,9 @@ check themselves in keep their existing workflows.
   1hr?"; screens agreed 22 December 2026, "agree all eight screens and option a", with the first name shown and no
   sign-out button):** Win+L locks at once; the screen locks by itself after `lock.idle_minutes` (15, 1 to 120) without
   input while someone is signed in; nobody signed in: Win+L does nothing. The lock shows the organization's logo,
-  "Locked. <first name> is signed in." and "Unlock"; only the same person's passkey unlocks. The session ends after
+  "Locked. <first name> is signed in." and "Unlock"; only the same person's passkey unlocks. With no name known: "Locked."
+  and, for another person's passkey, "Only the person who is signed in can unlock this screen. To use this PC now,
+  restart it." (owner, 22 December 2026: "yes, agree all four texts"). The session ends after
   `web.idle_minutes` without input, now 60 (was 15; range 5 to 240 kept). Screen off and power off unchanged. Each
   desk locks on its own.
 - **How "same person" is checked:** the lock window (a second Chromium, empty profile in memory) runs the sign-in
@@ -13711,4 +13716,4 @@ check themselves in keep their existing workflows.
   and the Web window are other windows, and the lock would share the Desk's sign-in session).
 - **Where:** `thinclient-lock`, `tclock.py`, `pages/lock.html`, `thinclient-lock.service`, sway config, `tcwindow.py`,
   the consent extension and helper (`tc-name`), `tcsettings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`
-  ("The session lock"); tests in `tests/test_thinclient_lock.py`. AI-assisted by Claude Code.
+  (section 25, "The session lock"); tests in `tests/test_thinclient_lock.py`. AI-assisted by Claude Code.

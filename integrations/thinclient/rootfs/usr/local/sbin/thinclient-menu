@@ -70,7 +70,9 @@ agreed 22 December 2026, Table 7 and Decision 4). On a PC installed next to Wind
 TC_DESKS and no 1 GB free for it, "Update the installed thin client from this stick" then shows "Making room for
 desks…" and makes TC_DESKS from TC_DATA's last 1 GB (tcdeskroom; Windows untouched); done, the usual end text; not
 done, "The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart.". At
-the same version the menu offers "Set up desks on this PC" instead, which does only that step, with the same texts.
+the same version the menu offers "Set up desks on this PC" instead, which does only that step, with its own end texts
+(owner, 22 December 2026, "yes, agree all four texts"): "Done. The desks are set up at the next restart. Press Enter to
+restart." and "Desks could not be set up on this PC; it runs one desk. Press Enter to restart."
 
 Written with AI assistance (Claude Code).
 """
@@ -151,6 +153,10 @@ SETUP_DESKS = 'Set up desks on this PC'
 MAKING_ROOM = 'Making room for desks…'
 ROOM_FAILED = ('The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to '
                'restart.')
+# "Set up desks on this PC" (the same version) ends with its own texts (owner, 22 December 2026: "yes, agree all four
+# texts"); the update's path above keeps Table 7's.
+DESKS_DONE = 'Done. The desks are set up at the next restart. Press Enter to restart.'
+DESKS_FAILED = 'Desks could not be set up on this PC; it runs one desk. Press Enter to restart.'
 
 
 class Failed(Exception):
@@ -1019,9 +1025,9 @@ def do_update(found, heading):
 
 
 def do_desks(found, heading):
-    """"Set up desks on this PC" (Decision 4): only the desk room, with Table 7's texts."""
+    """"Set up desks on this PC" (Decision 4): only the desk room, with its own end texts (owner, 22 December 2026)."""
     show(heading, MAKING_ROOM)
-    wait_enter(heading, UPDATED if make_desk_room(found) else ROOM_FAILED)
+    wait_enter(heading, DESKS_DONE if make_desk_room(found) else DESKS_FAILED)
     start_installed_next(found)
     subprocess.run(['systemctl', 'reboot'])
     return 0

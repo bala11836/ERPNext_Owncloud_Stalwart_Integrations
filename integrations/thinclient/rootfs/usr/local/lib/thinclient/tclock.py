@@ -58,6 +58,10 @@ TEXTS = {
     'other': 'Only {name} can unlock this screen. To use this PC now, restart it.',
     'failed': 'Unlock did not work. The screen is still locked.',
     'button': 'Unlock',
+    # No name known (the Desk did not say, no e-mail): agreed by the owner on 22 December 2026 ("yes, agree all four
+    # texts"); never "Locked.  is signed in.".
+    'locked_no_name': 'Locked.',
+    'other_no_name': 'Only the person who is signed in can unlock this screen. To use this PC now, restart it.',
 }
 # Decision 2 (owner, 22 December 2026: "build but dont apply until mobile app is ready"): the phone-app unlock is
 # built switched off (lock.phone_unlock). Table 9's texts are NOT agreed: they are shown only with the switch on, and
@@ -123,10 +127,8 @@ def page_url(state, name, unlock_url='', digits=''):
     """The lock page with what it shows, in its fragment (a page opened from a file reads nothing else): the text, the
     "Unlock" link (when there is somewhere to go) and, with the phone-app unlock on, its line."""
     text = TEXTS.get(state, TEXTS['locked']).format(name=name or '')
-    if state == 'locked' and not name:
-        text = 'Locked.'        # never "Locked.  is signed in." (no name known: the Desk did not say, no e-mail)
-    if state == 'other' and not name:
-        text = 'Only the person who is signed in can unlock this screen. To use this PC now, restart it.'
+    if state in ('locked', 'other') and not name:
+        text = TEXTS[state + '_no_name']
     parts = {'t': text, 'b': TEXTS['button'], 'f': TEXTS['failed']}
     if unlock_url:
         parts['u'] = unlock_url

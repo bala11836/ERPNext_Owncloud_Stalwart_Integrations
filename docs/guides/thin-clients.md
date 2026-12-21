@@ -4167,7 +4167,9 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   starts at the next restart. Press Enter to restart.", or the "restarted twice" one). Not done: **"The thin client is
   updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart."** When the stick and the
   installed thin client have the same version, the stick's menu offers **"Set up desks on this PC"** instead (after
-  "Check this PC"), which does only the room, with the same texts. Elsewhere nothing extra is shown.
+  "Check this PC"), which does only the room and ends with its own texts (owner, 22 December 2026, "yes, agree all four
+  texts"): **"Done. The desks are set up at the next restart. Press Enter to restart."** or **"Desks could not be set up
+  on this PC; it runs one desk. Press Enter to restart."** Elsewhere nothing extra is shown.
 
   | Situation | Text shown | What the person can do |
   |---|---|---|
@@ -4176,6 +4178,8 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   | Room not made, update done | "The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart." | Enter |
   | The PC cannot run desks, or has the room | nothing extra | as before |
   | The update itself fails | "The update did not work. The installed thin client was not changed. Press Enter to go back." | Enter |
+  | "Set up desks on this PC": room made | "Done. The desks are set up at the next restart. Press Enter to restart." | Enter |
+  | "Set up desks on this PC": room not made | "Desks could not be set up on this PC; it runs one desk. Press Enter to restart." | Enter |
 - **Logic:** owner, 21 December 2026: "no. add this functionality to stick updates instead", then "A it is" (the room
   from TC_DATA, 4 GB -> 3 GB, when the disk has no free space; this changes the agreement of 20 December 2026, where
   the 1 GB came from free space or from shrinking Windows). Decision 4 (22 December 2026): PCs next to Windows normally
@@ -4204,7 +4208,7 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   the default.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcdeskroom.py` (new: `Fat32` with `walk`, `hashes`, `relocate`,
   `shrink`; `read_table`, `write_table`, `plan`, `needed`, `make_room`, `fsck_fine`), `rootfs/usr/local/sbin/thinclient-menu`
-  (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
+  (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `DESKS_DONE`, `DESKS_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
   `do_desks`, `lines`, `facts`), `tchost.DESKS_PART_MB` (1024), `tcsettings.py` (`host.desk_room_margin_mb`). Tests:
   `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk),
   `tests/test_thinclient_menu.py`.
@@ -4479,7 +4483,9 @@ screens and option a"), with the first name shown and no sign-out button. Decisi
 | Signed in, Win+L, or 15 min without input | the organization's logo, "Locked. <first name> is signed in." and "Unlock" | press Unlock |
 | Unlock pressed | the sign-in service's passkey prompt, as at sign-in | use the phone or key |
 | The same person's passkey | back exactly where they were | work |
+| Locked, no name known (the Desk did not say, no e-mail) | the organization's logo, "Locked." and "Unlock" (owner, 22 December 2026) | press Unlock |
 | Another person's passkey | "Only <first name> can unlock this screen. To use this PC now, restart it." | restart the PC |
+| Another person's passkey, no name known | "Only the person who is signed in can unlock this screen. To use this PC now, restart it." (owner, 22 December 2026) | restart the PC |
 | Passkey cancelled, timed out or failed | "Unlock did not work. The screen is still locked." and "Unlock" | press Unlock again |
 | Phone sign-in not available (desks, Bluetooth) | "Phone sign-in is not available on this PC right now. Ask your administrator." | ask the administrator |
 | 1 hour without input | the session ends; the sign-in page | sign in |

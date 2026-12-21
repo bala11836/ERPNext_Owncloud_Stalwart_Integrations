@@ -565,8 +565,10 @@
         "erpnext_drive_integrations/www/admin_alerts.*",
         "erpnext_drive_integrations/public/app-logos/alerts.svg",
         "tools/send_alert.py",
+        "tools/alert_watch_host.py",
         "tests/admin_alerts/**",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -576,7 +578,8 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
-        "tests/test_send_alert.py"
+        "tests/test_send_alert.py",
+        "tests/test_alert_watch_host.py"
       ],
       "upstream": [
         {

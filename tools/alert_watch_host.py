@@ -15,11 +15,16 @@ name the site, so it never reaches the journal, the inbox or a mail.
 Standard library only, Python 3.9 or newer.
 """
 import datetime
+import os
 import re
 import subprocess
 import sys
 
 SETTLE = 600   # ponytail: seconds a backend must be up before it is judged; a setting if a host needs another
+GONE = 900     # a backend missing this long (not a compose recreate) is an error, not `starting`
+# Time budget under the unit's `timeout 90`: ps 5 + inspect 5 + exec 75 (bench itself ends at 70, in the container).
+INNER = 70
+STATE = os.environ.get('STATE_DIRECTORY', '/var/lib/alert-watch')   # systemd's StateDirectory=alert-watch
 METHOD = 'erpnext_drive_integrations.mobile_push.alert_watch.check'
 WORDS = {'ok', 'stuck', 'off', 'paused'}
 PROJECT = re.compile(r'[a-z0-9][a-z0-9_-]*')   # compose project names
@@ -27,7 +32,7 @@ SITE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]*')
 STARTED = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)')
 
 
-def docker(*args, timeout=10):
+def docker(*args, timeout=5):
     return subprocess.run(['docker', *args], capture_output=True, text=True, timeout=timeout)
 
 
@@ -36,15 +41,37 @@ def uptime():
         return float(f.read().split()[0])
 
 
-def main(argv, run=docker, host_uptime=uptime, now=None):
+def gone_since(now, state=None, found=False):
+    """When the backend was first seen missing (kept in the state directory across runs and reboots); cleared once it
+    is back. A file that cannot be written counts as missing just now."""
+    path = os.path.join(state or STATE, 'backend-missing-since')
+    if found:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return None
     try:
-        return _main(argv, run, host_uptime, now)
+        with open(path, encoding='ascii') as f:
+            return datetime.datetime.fromisoformat(f.read().strip())
+    except (OSError, ValueError):
+        try:
+            with open(path, 'w', encoding='ascii') as f:
+                f.write(now.isoformat())
+        except OSError:
+            pass
+        return now
+
+
+def main(argv, run=docker, host_uptime=uptime, now=None, state=None):
+    try:
+        return _main(argv, run, host_uptime, now, state)
     except subprocess.TimeoutExpired:
         print('ERROR docker did not answer in time')
         return 1
 
 
-def _main(argv, run, host_uptime, now):
+def _main(argv, run, host_uptime, now, state):
     if len(argv) != 2 or not PROJECT.fullmatch(argv[0]) or not SITE.fullmatch(argv[1]):
         print('ERROR usage: alert_watch_host.py PROJECT SITE')
         return 2
@@ -56,12 +83,14 @@ def _main(argv, run, host_uptime, now):
     if len(names) > 1:
         print('ERROR more than one ERP backend container in the stack')
         return 1
-    if not names:
-        if host_uptime() < 2 * SETTLE:
+    if not names:   # booting, or a compose recreate between the old container and the new one
+        since = gone_since(now, state)
+        if host_uptime() < 2 * SETTLE or (now - since).total_seconds() < GONE:
             print('starting')
             return 0
         print('ERROR no running ERP backend container in the stack')
         return 1
+    gone_since(now, state, found=True)
     state = run('inspect', '-f', '{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}',
                 names[0]).stdout.strip()
     started, _, health = state.partition('|')
@@ -73,7 +102,7 @@ def _main(argv, run, host_uptime, now):
     if health not in ('', 'healthy') or (now - since).total_seconds() < SETTLE:
         print('starting')
         return 0
-    result = run('exec', names[0], 'bench', '--site', site, 'execute', METHOD, timeout=75)
+    result = run('exec', names[0], 'timeout', str(INNER), 'bench', '--site', site, 'execute', METHOD, timeout=INNER + 5)
     lines = result.stdout.strip().splitlines()
     word = re.sub('[^a-z]', '', lines[-1]) if lines else ''
     if result.returncode == 0 and word in WORDS:

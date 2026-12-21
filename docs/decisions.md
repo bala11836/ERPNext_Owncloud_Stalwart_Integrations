@@ -37,9 +37,15 @@ discussion that led to a decision is not repeated here.
   (after a reboot, restart or deploy); the timer starts 10 minutes after boot (no catch-up at boot); the inner command
   runs under `timeout 90`; the sender is required (no `--if-configured`); the unit is hardened (`NoNewPrivileges`,
   `ProtectSystem=strict`). `Partially Sent` counts as sent (one refused admin address must not re-mail everyone every
-  5 minutes). The sweep's job row missing while the feature is on is stuck too. Each run stamps the site; the P299
-  watchdog raises "The phone alert check has stopped" (critical) when a watch that ran has not for 15 minutes, and
-  stays a warning while the watch runs, so one problem mails once even when the watch resolves first. No names, hosts or counts in the texts. On the test site only
+  5 minutes). The sweep's job row missing while the feature is on is stuck too. Each run checks in (a stamp in the
+  cache, plus a one-time DB marker that the watch runs here: a global default clears the whole site cache whenever it
+  changes); the P299 watchdog raises "The phone alert check has stopped" (critical) when an installed watch has not
+  checked in for 30 minutes, counted from the newer of its stamp and the watchdog's own return after a gap (a reboot,
+  a deploy, a cache flush), so a reboot or deploy never raises it. P299's backlog alert is quiet (a warning) only while
+  the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
+  works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is
+  `starting`; bench runs under `timeout 70` inside the container. `alert_watch.retire` forgets the watch on a site
+  that no longer runs it (a restored copy). No names, hosts or counts in the texts. On the test site only
   the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
 - **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
   `mobile_push/sender.py` (`watchdog`, `_watch_open`, `_watch_state`), `tools/alert_watch_host.py`,

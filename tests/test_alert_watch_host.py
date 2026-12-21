@@ -4,6 +4,7 @@ import datetime
 import io
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -32,9 +33,13 @@ class Docker:
         return types.SimpleNamespace(stdout=self.out, returncode=self.code)
 
 
-def run(docker, uptime=10 ** 5, argv=(PROJECT, SITE)):
+STATE_DIR = tempfile.TemporaryDirectory()   # removed when the run ends
+STATE = STATE_DIR.name
+
+
+def run(docker, uptime=10 ** 5, argv=(PROJECT, SITE), now=NOW):
     with contextlib.redirect_stdout(io.StringIO()) as out:
-        code = host.main(list(argv), run=docker, host_uptime=lambda: uptime, now=NOW)
+        code = host.main(list(argv), run=docker, host_uptime=lambda: uptime, now=now, state=STATE)
     return code, out.getvalue().strip()
 
 
@@ -45,7 +50,9 @@ class HostTests(unittest.TestCase):
         docker = Docker(out='Traceback\n  site erp.example.com on host-7\nRuntimeError: mail', code=1)
         code, printed = run(docker)
         self.assertEqual((code, printed), (1, 'ERROR the phone alert watch could not run (exit 1)'))
-        self.assertEqual(docker.calls[-1], ('exec', 'backend-r1-abc', 'bench', '--site', SITE, 'execute', host.METHOD))
+        self.assertEqual(docker.calls[-1], ('exec', 'backend-r1-abc', 'timeout', '70', 'bench', '--site', SITE, 'execute',
+                                            host.METHOD))   # bench itself ends in the container too
+        self.assertLess(5 + 5 + host.INNER + 5, 90)            # ps + inspect + exec inside the unit's timeout 90
         self.assertEqual(run(Docker(out=TimeoutError)), (1, 'ERROR docker did not answer in time'))
 
     def test_only_the_stacks_own_backend_service_and_exactly_one(self):
@@ -66,8 +73,14 @@ class HostTests(unittest.TestCase):
 
     def test_after_a_reboot_or_redeploy_it_waits_ten_minutes_for_the_backend(self):
         self.assertEqual(run(Docker(names=()), uptime=900), (0, 'starting'))        # booting: no container yet
-        code, printed = run(Docker(names=()), uptime=3600)
-        self.assertEqual((code, printed), (1, 'ERROR no running ERP backend container in the stack'))
+        run(Docker())                                                              # back: forgotten
+        # a compose recreate: gone at 10:00, back within minutes; gone for 15 minutes is an error
+        for minutes, answer in ((0, (0, 'starting')), (10, (0, 'starting')),
+                                (16, (1, 'ERROR no running ERP backend container in the stack'))):
+            self.assertEqual(run(Docker(names=()), uptime=3600, now=NOW + datetime.timedelta(minutes=minutes)),
+                             answer, minutes)
+        self.assertEqual(run(Docker(), now=NOW + datetime.timedelta(minutes=17)), (0, 'ok'))
+        self.assertEqual(run(Docker(names=()), uptime=3600, now=NOW + datetime.timedelta(minutes=18)), (0, 'starting'))
         for minutes, answer in ((2, 'starting'), (9, 'starting'), (11, 'ok')):      # a deploy recreated it
             started = (NOW - datetime.timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%S.123Z')
             docker = Docker(started=started)
@@ -86,7 +99,8 @@ class HostTests(unittest.TestCase):
 
     def test_the_unit_is_hardened(self):
         text = (ROOT / 'deployment/alert-watch.service.example').read_text()
-        for line in ('NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=read-only', 'PrivateTmp=yes'):
+        for line in ('NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=read-only', 'PrivateTmp=yes',
+                     'StateDirectory=alert-watch', 'Wants=network-online.target'):
             self.assertIn(line, text.splitlines())
         command = [line for line in text.splitlines() if line.startswith('ExecStart=')][0]
         self.assertNotIn('--if-configured', command)        # a watch that cannot report must not run quietly

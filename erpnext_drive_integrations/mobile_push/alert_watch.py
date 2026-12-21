@@ -25,7 +25,8 @@ STUCK = ("Phone alerts have not gone out for more than 2 minutes. The server's b
          "Please check the server.")
 CLEARED = 'Phone alerts are going out again.'
 LOGGED = 'mobile_push_alert_watch_logged'
-LAST_RUN = 'mobile_push_alert_watch_last_run'   # each run's stamp: the P299 watchdog says when the watch stopped
+LAST_RUN = sender.WATCH_LAST_RUN     # each run's stamp (cache): the P299 watchdog says when the watch stopped
+INSTALLED = sender.WATCH_INSTALLED   # written once (DB): the watch runs on this site
 SENT = ('Sent', 'Partially Sent')   # one refused address among several admins is still a mail that went out
 
 
@@ -91,11 +92,36 @@ def paused():
     return is_scheduler_inactive(verbose=False)
 
 
+def stamp():
+    """The run's check-in for the P299 watchdog: in the cache, so no site cache is cleared every 5 minutes; the
+    one-time DB marker is written only when it is missing (a global default clears the site cache when it changes)."""
+    sender._stamp(LAST_RUN, frappe.utils.now_datetime())
+    if not frappe.db.get_global(INSTALLED):
+        frappe.db.set_global(INSTALLED, '1')
+        frappe.db.commit()
+
+
+def retire():
+    """`bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.retire`: the watch no longer runs
+    on this site (its timer removed, or a site restored from another server): forget it, so "The phone alert check has
+    stopped" is not raised, and resolve that alert if it is open."""
+    frappe.db.set_global(INSTALLED, None)
+    frappe.cache.delete_value(LAST_RUN)
+    try:
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        alerts.upsert(sender.ALERT_SOURCE, alerts.validate({
+            'key': 'alert-watch-stopped', 'severity': 'critical', 'title': 'The phone alert check has stopped',
+            'state': 'resolved'}))
+    except Exception:  # noqa: BLE001 - without the inbox there is nothing to resolve
+        pass
+    frappe.db.commit()
+    return 'retired'
+
+
 def check():
     """The host timer's entry point: 'stuck', 'ok', 'off' or 'paused'. Never a name, a host or a count. Raises when
     the alert mail did not go out (the next run tries again)."""
-    frappe.db.set_global(LAST_RUN, str(frappe.utils.now_datetime()))
-    frappe.db.commit()
+    stamp()
     if paused():
         return 'paused'
     problem = stuck()

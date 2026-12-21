@@ -89,6 +89,12 @@ mailed at once) and clears it with "Phone alerts are going out again."
    scheduler container (a real stop, not `bench scheduler pause`, which is not judged), wait for the next run: one
    alert and one mail; the run after: nothing new; start it again: one "[Resolved]" mail.
 
+**Retire it** (the watch no longer runs for this site, or the site was restored from another server, for example a
+test refresh from production): `systemctl disable --now alert-watch.timer` on the server that ran it, then
+`bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.retire` on the site. It forgets the
+watch, so "The phone alert check has stopped" is not raised, and resolves that alert if it is open. Installing the
+timer again brings it back by itself.
+
 **What to do when it fires:**
 
 - **"Phone alerts are stuck":** on the server, `docker ps` for the ERP stack: are `scheduler`, `queue-short` and the
@@ -97,11 +103,11 @@ mailed at once) and clears it with "Phone alerts are going out again."
   the `default` queue or (while pushes use `short`) a face sync on `short`, can raise it once without anything being
   stopped; it clears by itself. "Going out again" comes when the next run finds everything moving.
 - **"Phone alert watch could not run"** (`alert-watch-run`): the journal of `alert-watch.service` has one line:
-  no backend container in the stack, more than one, docker not answering, or the check failing (for example the
+  no backend container in the stack for 15 minutes, more than one, docker not answering, or the check failing (for example the
   alert mail not sent: then the ERP Error Log has "Phone alerts are stuck" with "the alert mail did not go out", and
   the next run mails again). Fix and run it by hand.
-- **"The phone alert check has stopped"** (from the ERP's own 5-minute watchdog): the watch ran before and has not
-  for 15 minutes: the timer is stopped or broken, or the backend has stayed unhealthy. `systemctl status
+- **"The phone alert check has stopped"** (from the ERP's own 5-minute watchdog): the watch ran here before and has
+  not checked in for 30 minutes: the timer is stopped or broken, or the backend has stayed unhealthy. `systemctl status
   alert-watch.timer alert-watch.service`.
 
 ## When it goes wrong

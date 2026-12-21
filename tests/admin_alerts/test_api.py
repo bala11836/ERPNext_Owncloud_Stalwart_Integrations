@@ -375,11 +375,13 @@ class AlertWatchTests(unittest.TestCase):
         frappe.db.commit = lambda: STATE.update(commits=STATE['commits'] + 1)
         STATE['globals'] = {}
         frappe.db.set_global = lambda key, value: STATE['globals'].update({key: value})
+        frappe.db.get_global = lambda key: STATE['globals'].get(key)
         utils.get_datetime = lambda value: value
         frappe.enqueue = lambda *a, **k: self.fail('the watch must not need a worker')
         frappe.log_error = lambda title, message: STATE['logged'].append((title, message))
         frappe.cache = types.SimpleNamespace(get_value=STATE['cache'].get,
-                                             set_value=lambda k, v, expires_in_sec=None: STATE['cache'].update({k: v}))
+                                             set_value=lambda k, v, expires_in_sec=None: STATE['cache'].update({k: v}),
+                                             delete_value=lambda k: STATE['cache'].pop(k, None))
         self.real_late, self.watch._queue_late = self.watch._queue_late, lambda limit: STATE['queue_late']
         STATE['paused'] = False
         scheduler = types.ModuleType('frappe.utils.scheduler')
@@ -608,13 +610,29 @@ class AlertWatchTests(unittest.TestCase):
         self.assertEqual(self.watch.check(), 'off')
         self.assertEqual(len(STATE['mails']), 1)
 
-    def test_every_run_stamps_the_site_paused_too(self):
+    def test_every_run_checks_in_paused_too_without_clearing_the_site_cache(self):
+        """Owner's review of #470: the stamp is in the cache; a global default (which clears the whole site cache when
+        it changes) is written once, as the marker that the watch runs here."""
+        writes = []
+        frappe.db.set_global = lambda key, value: (writes.append(key), STATE['globals'].update({key: value}))
         STATE['paused'] = True
         self.assertEqual(self.watch.check(), 'paused')
-        self.assertEqual(STATE['globals'], {self.watch.LAST_RUN: str(STATE['now'])})
+        self.assertEqual(STATE['cache'][self.watch.LAST_RUN], str(STATE['now']))
         STATE['paused'] = False
         self.assertEqual(self.run_at(5), 'stuck')
-        self.assertEqual(STATE['globals'], {self.watch.LAST_RUN: str(STATE['now'])})
+        self.assertEqual(STATE['cache'][self.watch.LAST_RUN], str(STATE['now']))
+        self.run_at(5)
+        self.assertEqual(writes, [self.watch.INSTALLED])        # once, not every 5 minutes
+
+    def test_retire_forgets_the_watch_and_resolves_its_stopped_alert(self):
+        self.watch.check()
+        api.upsert('mobile_push', api.validate({'key': 'alert-watch-stopped', 'severity': 'critical',
+                                                'title': 'The phone alert check has stopped', 'detail': 'x'}))
+        self.assertEqual(self.watch.retire(), 'retired')
+        self.assertEqual(STATE['globals'][self.watch.INSTALLED], None)
+        self.assertNotIn(self.watch.LAST_RUN, STATE['cache'])
+        stopped = [r for r in STATE['rows'].values() if r['alert_key'] == 'mobile_push:alert-watch-stopped'][0]
+        self.assertEqual(stopped['status'], 'Resolved')
 
     def test_partially_sent_is_sent_no_mail_storm(self):
         """Owner's review of #470: one refused address among several admins gives Partially Sent; that mail went

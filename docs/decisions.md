@@ -30,6 +30,94 @@ discussion that led to a decision is not repeated here.
   `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
   `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
 
+### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
+
+- **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the
+  alternative?"):** the viewer for the thin clients' support screen (P194, "Support with the person's consent") is the
+  UltraVNC Viewer for Windows, 64-bit, installed as "UltraVNC Viewer Only" (no UltraVNC server on the administrator's
+  computer). TigerVNC's viewer is the alternative on record; noVNC was considered and set aside.
+- **Who may look: the signed-in administrator, not a computer** (owner, 21 December 2026: "keep admin for now. later
+  when we difine support roles, we an delegate"; then "dont go by devices. its always the logged user and his
+  previleges"). The administrator signs in to the private network (the Tailscale client) with their own account
+  through the sign-in service, on whatever computer they use. What they reach comes from being an administrator
+  (`group:admins` in the private network's rules, which already reach every node), not from the computer: the
+  computer is not tagged `tag:admin`, which stays for machines that act for the administrators. The person at the thin
+  client sees the administrator's sign-in name in the consent prompt. Administrators view for now; a support role
+  (users with a narrower privilege) comes later, as its own decision.
+  This changes what was agreed on 7 December 2026 (P194): the outer gate "`tag:admin` only" -> the administrator's
+  own sign-in (`group:admins`).
+- **View-only is the baseline** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate or
+  execute any commands in the remote session. thats the baseline"). The administrator starts the viewer with
+  `/viewonly`. That switch belongs to the viewer and can be turned off from its menu, so it is not the lock: the thin
+  client itself refuses keys and clicks (wayvnc with its input disabled, carried by P347, the thin-client part of live
+  Screen help) from the next thin-client update, which is where the baseline is enforced. Until that update is on a thin client, the viewer's switch is the only thing that
+  keeps input off an accepted session.
+- **With P347 (live Screen help):** P347 opens the same support screen from the ERP (noVNC on the computer page, through
+  an ERP bridge that passes the asking administrator's name to the gate over one private-network rule, `tag:erp` to
+  the thin clients' VNC port). UltraVNC is the desktop path that P347's plan keeps for administrators on the private
+  network. Both go through the same gate and the same consent; neither is a second way round it.
+- **No VNC password, "None" security** (as decided for P194 on 7 December 2026): the thin client's gate asks the
+  person to accept and has no VNC password. UltraVNC's viewer accepts the "None" security type and first asks whether
+  to trust a server without a password; the administrator answers yes. The session runs inside the private network,
+  which encrypts it.
+- **Comparison (checked 21 December 2026):**
+
+  | Candidate | Licence (file read) | Latest release | Activity, last 12 months | Advisories, last 12 months | Platform | View-only switch |
+  |---|---|---|---|---|---|---|
+  | UltraVNC Viewer | GPL-3.0: [LICENSE](https://github.com/ultravnc/UltraVNC/blob/main/LICENSE), the GPL v3 text; source files `GPL-3.0-or-later` | 1.8.3.2, the newest the [official site](https://uvnc.com/downloads/ultravnc.html) lists as a release (tag 4 November 2026); 1.8.3.5 and 1.8.4.6 are beta ("dev") builds (December 2026); 1.8.3.3 and 1.8.3.4 are [source tags](https://github.com/ultravnc/UltraVNC/tags) only (18 and 24 November 2026), with no published build | 249 commits by 14 authors, 212 of them by one lead maintainer; not archived; last commit 8 December 2026 | [NVD](https://nvd.nist.gov/vuln/search) for the viewer: CVE-2026-7831 and CVE-2026-7838 (through 1.8.2.2, fixed), CVE-2026-128321 (Tight JPEG, high; [OSV](https://osv.dev/vulnerability/CVE-2026-128321) lists 1.8.2.4 to 1.8.2.6, fixed in 1.8.3.0 by commit d9a22c8); the rest are for the server, the repeater or 1.2.x. [GitHub advisories](https://github.com/ultravnc/UltraVNC/security/advisories): one, from 2022. None open at 1.8.3.2 for the viewer; the security fixes in 1.8.3.3 and 1.8.3.4 change the server (`winvnc`) | Windows (7 or newer) | yes: `/viewonly`, and "View only" in its menu |
+  | TigerVNC viewer (alternative) | GPL-2.0: [LICENCE.TXT](https://github.com/TigerVNC/tigervnc/blob/master/LICENCE.TXT), the GPL v2 text | [1.16.2](https://github.com/TigerVNC/tigervnc/releases/tag/v1.16.2), 26 March 2026 (no release in the last three months) | 454 commits by 37 authors, three main developers; last push 14 December 2026 | CVE-2026-34352 (x0vncserver, the server; fixed in 1.16.2); none for the viewer | Windows, macOS, Linux | yes: `ViewOnly` |
+  | noVNC (considered) | MPL-2.0 for its core: [LICENSE.txt](https://github.com/novnc/noVNC/blob/master/LICENSE.txt) | [1.7.0](https://github.com/novnc/noVNC/releases), 28 April 2026 | not counted | [GitHub advisories](https://github.com/novnc/noVNC/security/advisories): none listed | a web page in the browser | yes (`view_only`) |
+
+- **Why UltraVNC:** a Windows viewer with current releases, installers signed with an Authenticode certificate
+  (Certum open-source code signing) and SHA-256 sums on the release page, a view-only switch, and the "None" security
+  type our gate uses. TigerVNC stays the alternative (several maintainers, Windows, macOS and Linux; its last release
+  is older than three months). noVNC was set aside: it needs a web page and a WebSocket bridge to be served and kept,
+  where the viewer needs nothing on our servers.
+- **Choosing a tool, the points that do not fit:** single sign-on (point 4) does not apply to a viewer, which signs in
+  to nothing; the sign-in is the private network's, through the sign-in service. "More than one active maintainer"
+  (point 5) is weak for UltraVNC (one lead maintainer does most of the work); TigerVNC is the way out if it stops. No
+  image to pin (point 8): the installer is pinned by version and its SHA-256, and kept in our own copies. It runs only
+  on an administrator's computer; nothing on our servers or thin clients changes.
+- **Checked for the download (21 December 2026):** `UltraVNC_1832_x64_Setup.exe` from the official site's download
+  (served from the project's own mirror, uvnc.eu): its SHA-256 equals the one on the
+  [1.8.3.2 page](https://uvnc.com/downloads/ultravnc/175-ultravnc-1-8-3-2.html)
+  (`ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7`), and Windows reports its Authenticode signature
+  valid (an "Open Source Developer" certificate from Certum Code Signing 2021 CA, valid until 9 May 2027, timestamped).
+  Not installed or run in this check.
+- **Not checked:** the viewer against a thin client (needs a signed-in administrator's computer and a thin client);
+  whether the zlib and libjpeg-turbo updates in 1.8.3.3 fix anything the 1.8.3.2 viewer uses (the open zlib advisories
+  are in parts a VNC viewer does not use, by reading their descriptions only).
+- **Where:** SOP `docs/sop/thin-client-image.md` ("Support with the person's consent"), guide `docs/guides/thin-clients.md`
+  (section 4), `docs/open-source.json`. AI-assisted by Claude Code.
+
+### Stalwart 1.3.2: security upgrade, prepared and tested on the test site (P361, 21 December 2026)
+
+- **Decision (owner, 21 December 2026: "go" for "Mail server security upgrade (Stalwart 1.3.2): prepare and test it on
+  the test site now"):** the mail server moves from Stalwart 1.3.1 to `v1.3.2`, pinned by digest
+  (`sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a`, the same Debian variant as before), and is
+  tested on the test site. Production is the owner's separate decision.
+- **Why:** five advisories published on 21 December 2026 affect 1.3.1 and are fixed only in 1.3.2:
+  GHSA-qx64-f4gw-9jmj (high: dynamically registered OAuth clients could get full account access through the device
+  grant), GHSA-6p4q-wf5r-75hf (app passwords and API keys made for another account could exceed the creator's
+  permissions), GHSA-jw6g-wvrf-4x5r (JMAP creation references sorted in quadratic time before the object limit),
+  GHSA-mp2x-c889-x2v7 (Sieve `notify` mailto bypassed the outgoing message limit) and GHSA-j3p6-prch-jghw (Sieve
+  `:replace` output not size-limited) (medium). None is open at 1.3.2 (GitHub advisories and OSV, 21 December).
+  - **Our exposure to the high one is low:** people sign in through our sign-in service, not Stalwart's OAuth server,
+    and the registration and device endpoints Stalwart advertises are not routed on the public mail address (404);
+    they answer only on the private entry point (MAIL-3).
+- **No code change:** the role-permission step changed no permission in any role, and the mail set-up ran with
+  nothing to change. Our app passwords (the sender accounts, MAIL-2, and the ERP's account-listing login, MAIL-8) ask
+  for exactly the permissions their accounts hold, so 1.3.2's new check leaves them working.
+- **Checked:** release notes v1.3.2 (what could matter to us: the milter "discard" change for JMAP submissions, which
+  does not apply because our filter refuses or defers; the larger default request size; spam-filter scoring for
+  authenticated hops); licences read from the files (`AGPL-3.0-only.txt` identical to 1.3.1; only
+  `LicenseRef-SEL.txt`, the enterprise licence we do not use, changed: it now names the Exchange parts as AGPL-only);
+  provenance (`gh attestation verify`: `ci.yml` at `refs/tags/v1.3.2`, commit `afc56f6e`); image entrypoint, command
+  and `curl` unchanged (MAIL-4a).
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
+  `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
+  `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)
@@ -2277,6 +2365,10 @@ wrote from the first boot entry. The rest stands.*
 - **What it replaced:** the private scheme `in.unformat.erp:/chat` (P73). It is not kept for test builds: the app
   had not shipped chat sign-in, and a scheme any app can claim, with no consent page (CHAT-10), would let another
   app on the phone finish a chat sign-in.
+- **Joined with the chat first release (P146, #235; 6 December 2026):** that branch had put the return on the chat
+  address (`/phone/chat`, served by its `links` server, with its own assetlinks.json and keys, and the private scheme
+  allowed on test). This decision wins: those parts were dropped there; its `links` server stays for the server
+  name's discovery files only.
 - **Why:** P147 put the link on the chat address; the ERP's host was chosen because it already has the App Link
   file and the browser page pattern, so no second copy of the fingerprints and no new public path on the chat hosts.
 - **Where:** `docs/guides/chat.md` (guide), SOP `docs/sop/native-app-link.md`; `integrations/chat/configure.py`,
@@ -2519,11 +2611,26 @@ wrote from the first boot entry. The rest stands.*
   `custom_hr/face_settings.py`, the record Field Face Settings, `custom_hr/API.md`, `custom_hr/README.md`.
   AI-assisted by Claude Code.
 
+### For founding, an admin is not the HR Head (P82)
+
+- **Decision (owner, 7 December 2026: "go" to the recommendation):** in the founding steps, the HR Head is a person
+  who holds the HR Head role (HR Manager) and is not an admin. An admin's phone key no longer closes the `hr_head`
+  step, and an admin cannot take that step (`not_hr_head`): an admin comes in as `second_admin`. Everywhere else
+  (who checks, confirms or decides) admins keep counting as HR Heads, as before.
+- **Why:** every admin holds the HR Manager role, so the first admin's key closed the HR Head's step at once. The
+  HR Head could then only be confirmed through a project manager, and the HR Head often has none. It replaces the
+  6 December condition "no HR Head has a key" (below), which counted admins.
+- **Where:** `docs/sop/first-admin-phone-key.md`, `docs/guides/sign-in.md`;
+  `erpnext_drive_integrations/phone_app/signup.py` (`_founding_hr_head`, `founding_open`, `bootstrap_founding`);
+  `tests/test_phone_signup.py` (`FoundingRoles.test_an_admin_with_the_hr_role_is_not_the_founding_hr_head`).
+  AI-assisted by Claude Code.
+
 ### Founding roles get their phone keys by the same one-time server step (P82)
 
 - **Decision (owner, 6 December 2026: "go" to the recommendation):** the one-time server approval of the first admin
   (5 December) is extended to the first HR Head, a second admin and the first project manager of each site. Each is
-  allowed only while its own condition holds (no HR Head has a key; exactly one admin has a key; that site has no
+  allowed only while its own condition holds (no HR Head has a key, **replaced 7 December 2026:** no HR Head who
+  is not an admin, see above; exactly one admin has a key; that site has no
   project manager with a key), closes by itself, and is recorded with its role. Order: first admin, then HR Head, then
   second admin and project managers, then everyone else through their project managers.
   The server enforces the first step: no other founding role before the first admin has a phone key (the HR
@@ -4200,7 +4307,7 @@ written with P48 and P166.
   no challenge, by POST, and keeps the last of two copies of a parameter (checked read-only on test). The proxy now
   refuses, for the mail client, anything but one S256 method and a valid challenge, and refuses form POSTs to the
   authorize address for every client (none of ours posts there). Built by `tools/signin_pkce.py`, the same rule on
-  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-13).
+  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-17).
 - **Refusals do not raise:** Frappe rolls back a request's writes when a method raises, so the refused-signature
   alert and the log would vanish; the method answers 403 instead.
 - **Shared mailboxes** (owner, 26 November 2026): mail to a group mailbox alerts every person who reaches it; a
@@ -8960,6 +9067,76 @@ check themselves in keep their existing workflows.
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
 
+### Chat for the phone app's first release: chat names, alerts without content, the PKCE rule, the server name's discovery files (P146)
+
+- **Decision (owner, 1 December 2026, "go as recommended"; the developer's C1 to C12 on #212):** chat is in the app's
+  first release. What the server side builds for it:
+  - **Replaced (owner, 6 December 2026, C2; see "The app's chat sign-in returns through a verified https link on the
+    ERP's host"):** the return is `https://<ERP host>/chat-signed-in`, https only, on test too. The `/phone/chat`
+    path, its page and assetlinks.json on the chat address, `APP_LINK_KEYS`, `APP_LINK_RELEASE_KEYS`, the `TIER`
+    checks and `chat_production_check` were removed when that change was merged into this branch. What it said:
+    ~~**The app's chat sign-in returns through a verified https link** (P147, C2): one fixed path of the chat address,
+    `/phone/chat`, which Android hands only to our app, signed with a key the chat address names in
+    `/.well-known/assetlinks.json` (`APP_LINK_KEYS` for test and debug keys, `APP_LINK_RELEASE_KEYS` for the release
+    key once exchanged, P137). Any app can claim a private address and catch a sign-in, and our clients' consent
+    page continues by itself (CHAT-10); nobody else can open a verified link. The private address stays allowed
+    beside it only while test builds use it: once the release key is named it is refused, and a production profile
+    refuses it outright, together with any test key (`tools/prepare_runtime.py`). Any other https address is refused,
+    the chat address must be a bare `https://<host>/`, and the link cannot be turned on without keys.~~
+  - **The chat sign-in service requires PKCE S256 at the proxy** (reviews of 2b243b4 and 3233775, checked on the
+    test site on 1 December 2026): MAS 1.30 accepted the app client's sign-in request with no `code_challenge`, with
+    `plain`, with a challenge but no method, and with a challenge of any length, so a caught code could have been
+    used without the app's secret; its policy cannot see PKCE. The proxy lets the sign-in address through only as a
+    GET whose every method is S256 and every challenge 43 to 128 URL-safe characters, under any spelling of the
+    path (CHAT-17); tried with every variant through Traefik 3.7.20 and 3.8.0, with the semicolon option off and on. Every route file the renderer writes
+    with the chat sign-in host must carry this rule. Production's chat route file is main's
+    `deployment/production/chat.traefik.yaml` (P73, 8 December 2026), kept equal to the builder's routes by a test, so
+    it carries the rule too. (Until 21 December 2026 this branch wrote production's file itself,
+    `tools/prepare_ingress.py --chat-only`; dropped when main's route file was merged in, as the one way.)
+  - **A taken chat name is never linked to another person:** MAS is told `on_conflict: fail` for the chat name, so
+    a name already used, also by a deactivated account, makes that sign-in fail. The business system's check before
+    writing a name asks the chat server as the bot (a deactivated account still answers there, tried on test); it
+    is not given an administrator's key to the chat server or its sign-in service, which would give it power over
+    every account, because the setting above already rules out the harm.
+  - **Synapse calls nothing outside its own network while other servers are off** (`ip_range_blacklist` everything,
+    with the stack's own network allowed, where our alert filter is). ~~The configure service is told the tier and
+    repeats the production checks itself.~~ (removed with C2: no scheme or key is left to check.)
+  - **A small web server in the chat stack** (`links`, nginx, already in our stack) serves the server name's two
+    discovery files the `configure` service writes (until C2 also the link proof and the return page, now the ERP
+    host's; the configure service deletes them from the volume). It is not on the stack's own network, so it cannot reach the databases;
+    it is on the shared workspace network, where Synapse and MAS also answer, but it has no proxy and calls nothing.
+    It runs read-only, without privileges.
+  - **The server name is the company's own domain** (C1), the chat service its own subdomain: the discovery file
+    `/.well-known/matrix/client` on the domain's address leads chat apps to the chat service.
+  - **Chat names for every person before the release** (C5): `firstname.initial`, a number on a clash, made by a
+    script inside the sign-in service from each person's name, never by hand. A name is never changed or reused (a
+    chat address cannot be renamed, and a deactivated person's account stays): every account of the sign-in
+    service counts, whatever its kind, and people who leave are deactivated, never deleted. People whose name gives
+    no first name and initial are counted and named by the admin. A second step copies the names onto the business
+    system's User records; it never writes a name the chat server already has an account for, a name listed for two
+    addresses, or one for a mail address two accounts share, and it leaves a comment on every record it changes.
+    Both look only unless told to write, and print counts only. SOP: `docs/sop/chat-names.md`.
+  - **Alerts carry no names and no text** (C7: the owner accepted that room and event IDs pass through Google):
+    Synapse leaves a message's body out (`push.include_content: false`), but it still sends the sender, their
+    display name and the room's name to a pusher that did not ask for `event_id_only`, and the app chooses that. So
+    a small filter of ours (`alerts_filter.py`, in the Sygnal image we already pin) stands in front of the gateway
+    and passes on only IDs, counts and the phone's own push details; Sygnal moved to a network Synapse is not on,
+    so the filter cannot be bypassed. A filter rather than a scheduled check of the pushers, because it closes the
+    gap on every alert instead of finding it afterwards. The unread number counts rooms (stated).
+  - **The old per-person Notices rooms** (C8) are closed on the test site in the launch round, by a step that takes
+    everyone out, removes the room's address and leaves; production never had them.
+  - **The room list** (C6) is already built: site and team rooms from the business system, spaces and department
+    rooms from the admin's `chat_spaces` list. The production layout goes privately.
+- **Why:** one passkey and one app for everything, with a sign-in no other app can catch; no person typing chat
+  names; nothing personal through Google.
+- **Where:** `integrations/chat/configure.py`, `integrations/chat/links-nginx.conf`, `integrations/chat/chat_names.py`,
+  `deployment/stacks/chat.compose.json`, `erpnext_drive_integrations/chat_rooms/names.py` and `matrix.py`,
+  `tools/prepare_ingress.py`, `tools/runtime_mounts.py`, `integrations/chat/alerts_filter.py`;
+  register CHAT-15 to CHAT-17 (numbered CHAT-11 to CHAT-13 on the branch until 6 December 2026, when main's CHAT-11 to CHAT-13 arrived, and CHAT-14 to CHAT-16 until 21 December 2026, when main's CHAT-14 arrived). Production's chat stack runs since 8 December 2026 (P73, server name the chat
+  address, by the owner's choice); this decision's parts reach it with the release that carries P146. AI-assisted by
+  Claude Code.
+- **Where (SOP, guide):** `docs/sop/chat-names.md` (A16), `docs/guides/chat.md`, `docs/guides/notifications-and-phone-alerts.md`.
+
 ### Native app: sign-in, own and team attendance on the server, and the face SOP for offline attendance (P105, P95)
 
 - **Decision (developer, 30 November 2026):** the app signs in in the phone's browser with Frappe's OAuth (PKCE,
@@ -13331,6 +13508,27 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
+  the ticket's own signed time, a small clock allowance and tests at 23 h 59 min and 24 h 1 min.
+- **Why:** a thin-client ticket was checked for its signature and its shape but never for its age, so a very old ticket
+  could still add session rows (a deleted row is written again from the ticket) and LocalSend records for its person.
+- **What:** `rules.read_ticket` (used by `event` and the LocalSend `report`) refuses a ticket whose signed time `t` is
+  more than `ticket_max_hours` before the server's clock (`tc_old_ticket`, 403) or more than 5 minutes after it
+  (`TICKET_FUTURE_SECONDS`), and a ticket without a signed whole-number time (`tc_bad_ticket`; no grace for an older
+  format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
+  caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
+  1 to 24 (an admin may shorten it, never lengthen it; owner's review on #467), stored at the next migrate like the others.
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+  sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
+- **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
+  renew the ticket during a session (more change on the thin client; not needed for the decision).
+- **Where:** `thinclient_sessions/rules.py`, `api.py`, `localsend_api.py`, `README.md`; the settings doctype; guides
+  `docs/guides/thin-client-personal.md` and `docs/guides/desk-portal.md`; tests in
+  `tests/test_thinclient_sessions.py`. AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
@@ -13356,3 +13554,23 @@ check themselves in keep their existing workflows.
   `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
+  score is added to the phone's answer outside the trial site.
+- **What:** an online face check sent with an `attempt_id` is kept as a Field Face Attempt row (P155). A `match` row
+  now keeps the winning score (the matched worker's own entry in `candidates`, the number the app is shown); before,
+  it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
+  row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
+  (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
+- **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
+- **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
+  it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract
+  change.
+- **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
+  `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.

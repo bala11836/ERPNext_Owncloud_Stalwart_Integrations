@@ -147,7 +147,8 @@
         for (var i = 0; i < cells.length; i++) {
             var cell = sheet.GetRangeByNumber(cells[i].r - 1, cells[i].c - 1);
             if (cells[i].value === '') {
-                cell.Clear();
+                // the value only: formatting, comments, validation and conditional formatting stay
+                cell.ClearContents();
             } else {
                 cell.SetValue(cells[i].value);
             }
@@ -237,8 +238,56 @@
                 return;
             }
             var address = result.blocks.map(core.areaAddress).join(',');
-            return run(selectCommand, { address: address });
+            var rows = core.rowsOf(result.blocks).length;
+            return run(selectCommand, { address: address }).then(function (done) {
+                if (done === 'ok') {
+                    showNote(core.visibleRowsNote(rows));
+                }
+                return done;
+            });
         });
+    }
+
+    /*
+     * A short note in the editor's page for about 3 seconds (P275, owner, 20 December 2026: the selection alone looked
+     * too subtle). Only the page shows it: the file and the cells' formatting are not touched. Only where the plugin
+     * shares the editor's origin (installed on the document server); from the marketplace there is no note.
+     */
+    var NOTE_ID = 'visible-cells-note';
+    var NOTE_MS = 3000;
+    var noteTimer = null;
+
+    function showNote(text) {
+        var editor = editorWindow();
+        if (!editor) {
+            return;
+        }
+        try {
+            var doc = editor.document;
+            var note = doc.getElementById(NOTE_ID);
+            if (!note) {
+                note = doc.createElement('div');
+                note.id = NOTE_ID;
+                note.setAttribute('role', 'status');
+                note.setAttribute('aria-live', 'polite');
+                note.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:10000;' +
+                    'padding:8px 16px;border-radius:4px;background:#1f3a5f;color:#ffffff;font:13px Arial,sans-serif;' +
+                    'box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none;';
+                doc.body.appendChild(note);
+            }
+            note.textContent = text;
+            if (noteTimer) {
+                window.clearTimeout(noteTimer);
+            }
+            noteTimer = window.setTimeout(function () {
+                noteTimer = null;
+                if (note.parentNode) {
+                    note.parentNode.removeChild(note);
+                }
+            }, NOTE_MS);
+        } catch (e) {
+            // the note is a help only: Alt+; has done its work
+        }
     }
 
     /** Paste a table of text into the visible rows, from the first selected cell down. */
@@ -399,6 +448,10 @@
             if (event.altKey && !event.ctrlKey && !event.metaKey && semicolon) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
+                // P275: the release of Alt that follows must not show ONLYOFFICE's key tips (scripts/sheetkeys.js)
+                if (window.VisibleCellsSheetKeys) {
+                    window.VisibleCellsSheetKeys.markAltHandled(editor);
+                }
                 selectVisible();
             } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
                        (event.code === 'KeyD' || event.key === 'd' || event.key === 'D') && hasSeveralAreas(editor)) {
@@ -421,12 +474,104 @@
         };
         editor.addEventListener('keydown', onKey, true);
         editor.addEventListener('paste', onPaste, true);
+        // P272: Tab, arrows, Enter and C in the filter window (scripts/filterkeys.js)
+        var filterKeys = window.VisibleCellsFilterKeys ? window.VisibleCellsFilterKeys.attach(editor) : null;
+        // P275: no key tips after Alt with ONLYOFFICE's own sheet, list and filter keys (scripts/sheetkeys.js)
+        var sheetKeys = window.VisibleCellsSheetKeys ?
+            window.VisibleCellsSheetKeys.attach(editor, function () { return editingCell; }) : null;
+        // P272: frozen panes that leave rows above them out of reach (scripts/frozenview.js)
+        watchFrozenView(editor);
         // the plugin can be switched off while the file stays open: take the shortcut away with it
         window.addEventListener('pagehide', function () {
             editor.removeEventListener('keydown', onKey, true);
             editor.removeEventListener('paste', onPaste, true);
+            if (filterKeys) {
+                filterKeys();
+            }
+            if (sheetKeys) {
+                sheetKeys();
+            }
         });
         return true;
+    }
+
+    // ---- frozen panes that hide the rows above them (P272; scripts/frozenview.js) ----
+
+    /** Read whether rows 1..top-1 and columns 1..left-1 are all hidden (at most 1,000 of each are looked at). */
+    function hiddenEdgesCommand() {
+        var sheet = Api.GetActiveSheet();
+        var scope = Asc.scope;
+        var rows = true;
+        var cols = true;
+        var r;
+        for (r = 1; r < Math.min(scope.top, 1001); r++) {
+            if (!sheet.GetRange(r + ':' + r).GetHidden()) {
+                rows = false;
+                break;
+            }
+        }
+        for (var c = 1; c < Math.min(scope.left, 1001); c++) {
+            var letters = '';
+            var n = c;
+            while (n > 0) {
+                letters = String.fromCharCode(65 + (n - 1) % 26) + letters;
+                n = Math.floor((n - 1) / 26);
+            }
+            if (!sheet.GetRange(letters + ':' + letters).GetHidden()) {
+                cols = false;
+                break;
+            }
+        }
+        return { rowsHidden: rows, colsHidden: cols };
+    }
+
+    /** Freeze the same rows and columns again from the top of the sheet; the selection is put back. */
+    function refreezeCommand() {
+        var sheet = Api.GetActiveSheet();
+        var scope = Asc.scope;
+        var selection = Api.GetSelection();
+        var address = selection ? selection.GetAddress(false, false, 'xlA1', false) : 'A1';
+        var panes = sheet.GetFreezePanes();
+        panes.Unfreeze();
+        sheet.GetRange('A1').Select(); // the view goes back to the top of the sheet
+        if (scope.rows > 0 && scope.cols > 0) {
+            panes.FreezeAt(sheet.GetRangeByNumber(0, 0).GetAddress(false, false) + ':' +
+                           sheet.GetRangeByNumber(scope.rows - 1, scope.cols - 1).GetAddress(false, false));
+        } else if (scope.rows > 0) {
+            panes.FreezeRows(scope.rows);
+        } else {
+            panes.FreezeColumns(scope.cols);
+        }
+        sheet.GetRange(address).Select();
+        return address;
+    }
+
+    function fixFrozenView(editor) {
+        var frozen = window.VisibleCellsFrozenView;
+        var view = frozen && frozen.readView(editor);
+        var no = function () { return false; };
+        if (!view || !frozen.plan(view, no, no)) {
+            return Promise.resolve(null);
+        }
+        return run(hiddenEdgesCommand, { top: view.top.row, left: view.top.col }).then(function (edges) {
+            var todo = frozen.plan(view, function () { return edges.rowsHidden; },
+                                   function () { return edges.colsHidden; });
+            return todo ? run(refreezeCommand, todo).then(function () { return todo; }) : null;
+        });
+    }
+
+    function watchFrozenView(editor) {
+        var check = function () {
+            setTimeout(function () {
+                fixFrozenView(editor);
+            }, 300); // after the editor has drawn the sheet
+        };
+        try {
+            editor.Asc.editor.asc_registerCallback('asc_onActiveSheetChanged', check);
+        } catch (e) {
+            // no sheet-change event in this version: the check runs when the file opens only
+        }
+        check();
     }
 
     // ---- menus ----
@@ -458,6 +603,7 @@
     window.VisibleCellsPlugin = {
         selectVisible: selectVisible,
         pasteVisible: pasteVisible,
-        fillVisible: fillVisible
+        fillVisible: fillVisible,
+        fixFrozenView: function () { var editor = editorWindow(); return editor ? fixFrozenView(editor) : null; }
     };
 }(window));

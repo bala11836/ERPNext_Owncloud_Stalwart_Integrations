@@ -33,6 +33,7 @@ copy_files = {
     '/etc/nginx/conf.d/default.conf': 'integrations/website/nginx-default.conf',
     '/configure.py': 'integrations/chat/configure.py',
     '/app/config.json': 'integrations/chat/element-config.json',
+    '/scanner/start.sh': 'integrations/scanner/start.sh',
 }
 # Mount name -> repository file (the two identity proxies share the target /etc/nginx/nginx.conf).
 identity_proxy_files = {

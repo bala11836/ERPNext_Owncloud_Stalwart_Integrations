@@ -204,13 +204,14 @@ const ev = () => ({addListener: () => {}});
 const chrome = {
   runtime: {connectNative: () => ({onMessage: ev(), onDisconnect: ev(), postMessage: () => {}}), onMessage: ev(),
             getURL: (x) => x, id: 'x', lastError: undefined},
-  tabs: {query: () => {}, sendMessage: () => {}, update: () => {}},
+  tabs: {query: () => {}, sendMessage: () => {}, update: () => {}, onCreated: ev(), onUpdated: ev()},
   webNavigation: {onErrorOccurred: ev()},
+  webRequest: {onCompleted: ev()},
   windows: {onCreated: {addListener: (f) => { created = f; }},
             getAll: (opts, cb) => { calls += 1; cb(calls === 1 && c.first ? c.first : c.all); },
             remove: (id, cb) => { removed.push(id); if (cb) cb(); }},
 };
-const sandbox = {chrome, fetch: () => Promise.reject(new Error('no')), setTimeout: (f) => f(), Map, Date, console};
+const sandbox = {chrome, fetch: () => Promise.reject(new Error('no')), setTimeout: (f) => f(), setInterval: () => 0, Map, Date, console};
 vm.runInNewContext(fs.readFileSync(script, 'utf-8'), sandbox);
 created(c.event);
 setImmediate(() => process.stdout.write(JSON.stringify({removed, listed: calls})));
@@ -266,9 +267,81 @@ class KeyboardWindows(unittest.TestCase):
         minimized = {'id': 8, 'type': 'normal', 'state': 'minimized', 'tabs': [{'id': 80}]}
         self.assertEqual(self.run_case(event=minimized, all=[self.KIOSK, minimized])['removed'], [8])
 
-    def test_no_new_permission(self):
+    def test_only_the_permissions_we_use(self):
+        # P252 added webRequest, to see the sign-in gateway's 400; it may watch that one address only.
         manifest = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual(sorted(manifest['permissions']), ['nativeMessaging', 'tabs', 'webNavigation'])
+        self.assertEqual(sorted(manifest['permissions']), ['nativeMessaging', 'tabs', 'webNavigation', 'webRequest'])
+        self.assertEqual(manifest['host_permissions'], ['https://*/outpost.goauthentik.io/callback*'])
+
+
+# Runs background.js with a fake chrome API whose desk.json names the Desk, feeds it webRequest completions, and
+# reports which tabs were sent where (P252).
+CALLBACK_HARNESS = r"""
+const fs = require('fs'); const vm = require('vm');
+const [script, caseJson] = process.argv.slice(1);
+const c = JSON.parse(caseJson);
+const updates = []; let completed = null; let filter = null; let clock = 0;
+const ev = () => ({addListener: () => {}});
+const chrome = {
+  runtime: {connectNative: () => ({onMessage: ev(), onDisconnect: ev(), postMessage: () => {}}), onMessage: ev(),
+            getURL: (x) => x, id: 'x', lastError: undefined},
+  tabs: {query: () => {}, sendMessage: () => {}, update: (id, props, cb) => { updates.push([id, props.url]); if (cb) cb(); },
+         onCreated: ev(), onUpdated: ev()},
+  webNavigation: {onErrorOccurred: ev()},
+  webRequest: {onCompleted: {addListener: (f, flt) => { completed = f; filter = flt; }}},
+  windows: {onCreated: ev(), getAll: () => {}, remove: () => {}},
+};
+const desk = c.desk === null ? Promise.reject(new Error('none')) : Promise.resolve({json: () => ({desk: c.desk})});
+const FakeDate = {now: () => clock};
+const sandbox = {chrome, fetch: () => desk, setTimeout: (f) => f(), setInterval: () => 0, Map, Date: FakeDate, URL, console};
+vm.runInNewContext(fs.readFileSync(script, 'utf-8'), sandbox);
+(async () => {
+  for (const e of c.events) { clock = e.at || 0; completed(e); await new Promise((r) => setImmediate(r)); }
+  process.stdout.write(JSON.stringify({updates, filter}));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node is not installed')
+class SignInCallback(unittest.TestCase):
+    """P252 (owner, 14 December 2026): a top-level load of the sign-in gateway's return address that ends in 400 (the
+    sign-in waited longer than the gateway's cookie lives) sends the tab to the Desk, at most three times a minute."""
+
+    DESK = 'https://desk.example.com/app?thinclient=1'
+    CALLBACK = 'https://desk.example.com/outpost.goauthentik.io/callback?X-authentik-auth-callback=true&code=c&state=s'
+
+    def run_case(self, events, desk=DESK):
+        out = subprocess.run(['node', '-e', CALLBACK_HARNESS, str(EXTENSION / 'background.js'),
+                              json.dumps({'events': events, 'desk': desk})],
+                             capture_output=True, text=True, check=True, timeout=30).stdout
+        return json.loads(out)
+
+    def event(self, **kw):
+        e = {'tabId': 7, 'frameId': 0, 'type': 'main_frame', 'statusCode': 400, 'url': self.CALLBACK, 'at': 0}
+        e.update(kw)
+        return e
+
+    def test_a_400_on_the_callback_goes_to_the_desk(self):
+        out = self.run_case([self.event()])
+        self.assertEqual(out['updates'], [[7, self.DESK]])
+        self.assertEqual(out['filter'], {'urls': ['https://*/outpost.goauthentik.io/callback*'], 'types': ['main_frame']})
+
+    def test_anything_else_is_left_alone(self):
+        events = [self.event(statusCode=200), self.event(statusCode=302), self.event(statusCode=500),
+                  self.event(frameId=3), self.event(type='sub_frame'), self.event(tabId=-1),
+                  self.event(url='https://desk.example.com/outpost.goauthentik.io/start?rd=/app'),
+                  self.event(url='https://desk.example.com/outpost.goauthentik.io/callbackx'),
+                  self.event(url='http://desk.example.com/outpost.goauthentik.io/callback'),
+                  self.event(url='not a url')]
+        self.assertEqual(self.run_case(events)['updates'], [])
+
+    def test_three_a_minute_per_tab_then_the_page_stays(self):
+        events = [self.event(at=t) for t in (0, 1000, 2000, 3000)] + [self.event(tabId=8, at=3500),
+                                                                       self.event(at=61500)]
+        self.assertEqual(self.run_case(events)['updates'], [[7, self.DESK]] * 3 + [[8, self.DESK], [7, self.DESK]])
+
+    def test_without_a_desk_nothing_happens(self):
+        self.assertEqual(self.run_case([self.event()], desk=None)['updates'], [])
 
 
 if __name__ == '__main__':

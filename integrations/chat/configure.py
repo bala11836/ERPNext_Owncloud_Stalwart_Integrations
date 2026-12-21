@@ -16,9 +16,12 @@ module, `company_rules.py`, written next to the configuration, refuses it), and 
 is a switch for the administrator (`FEDERATION`), off unless the profile turns it on. Owner, 29 November 2026
 (P18, P73): chat is used only in the Desk's chat screen and in our phone app, so MAS knows exactly those two
 clients (`DESK_CLIENT_ID`, `APP_CLIENT_ID`), the old-style login other chat apps use is not served, and no other
-app can register itself (the proxy refuses MAS's registration address; `tools/prepare_ingress.py`). Owner, 1 December
+app can register itself (the proxy refuses MAS's registration address; `tools/prepare_ingress.py`); the app's sign-in
+returns only through its verified https App Link (`APP_REDIRECT`, P147, 6 December 2026). Owner, 1 December
 2026 (P140): calls through our own call server, a switch for the administrator (`CALLS`); with it on, this script
-also writes `/call-config/livekit.yaml` for the call server.
+also writes `/call-config/livekit.yaml` for the call server. Owner, 16 December 2026 (P273): every uploaded file is
+scanned by the shared virus scanner before it is stored, and refused when infected or when it cannot be scanned
+(`VIRUS_SCAN`, on unless a deployment without the scanner stack turns it off).
 """
 import hashlib
 import ipaddress
@@ -35,11 +38,17 @@ REQUIRED = ('CHAT_SERVER_NAME', 'CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'SYNAPSE_DB_
             'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID', 'FEDERATION',
             'CHAT_WEB_URL', 'APP_REDIRECT', 'CALLS', 'CALL_URL', 'CALL_TURN_HOST', 'CALL_KEY', 'CALL_SECRET',
             'CALL_INTERFACES', 'CALL_SIGNAL_ADDRESS')
+# Settings with a default here, so an older stack definition without them still renders.
+OPTIONAL = ('VIRUS_SCAN',)
 FEDERATION_VALUES = ('off', 'on')
 # Calls (P140, owner 1 December 2026): voice and video calls with screen sharing, through Element Call and our own
 # call server (LiveKit) with Element's token service (lk-jwt-service), both services of this stack (compose profile
 # `calls`). A switch for the administrator in the profile: `on` where the profile names the call hosts.
 CALL_VALUES = ('off', 'on')
+# Virus scanning of every upload (P273, owner 16 December 2026): the shared scanner of the `scanner` stack, reached on
+# the scanner network under this name. `on` by default; `off` only for a deployment without the scanner stack.
+VIRUS_SCAN_VALUES = ('on', 'off')
+SCANNER = {'host': 'clamav', 'port': 3310, 'timeout': 120}
 # The call server's fixed ports on the host: signalling (behind the proxy), media over UDP (one port for every
 # call) and over TCP for people on the same network or the tailnet, and the relay (TURN) for people elsewhere,
 # without its encryption: the proxy in front ends that and always tells apps port 443.
@@ -54,20 +63,72 @@ DESK_CLIENT_ID = '01JDESKCHATWEB000000000000'
 APP_CLIENT_ID = '01JAPPCHAT0000000000000000'
 # Where the stack mounts our copy of MAS's page templates (integrations/chat/mas-templates, CHAT-10).
 TEMPLATES = '/cloud-templates/'
-# A phone app's sign-in returns to an address of the app's own (a custom scheme such as com.example.app:/chat).
-APP_REDIRECT = re.compile(r'[a-z][a-z0-9+.-]*:/[A-Za-z0-9/._~-]*')
+# The phone app's chat sign-in returns through a verified https App Link (P147; owner, 6 December 2026, C2 on #225):
+# `https://<ERP host>/chat-signed-in`, on the business system's host, which already serves the app's
+# `/.well-known/assetlinks.json` with its signing key fingerprints (portal/native_app.py, P134), as the mail sign-in's
+# `/mail-signed-in` does (P148). Android hands such a link only to the app whose key that file names. A private scheme
+# (com.example.app:/chat, accepted until 6 December 2026) can be claimed by any app on the phone, so it is refused.
+APP_LINK_PATH = '/chat-signed-in'
+APP_REDIRECT = re.compile(r'https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?' + re.escape(APP_LINK_PATH))
 # No room is encrypted (owner, 29 November 2026), so the company can keep, search and export every message. The
 # server enforces it whatever a chat app asks: an encryption setting in a new room's request is dropped (the room is
 # made without it), and a later attempt to switch a room to encryption is refused. Rooms made before this rule are
 # not changed by it (Matrix cannot switch encryption off in a room).
-COMPANY_RULES = '''\"\"\"Company rules for the chat server (written by configure.py; P73, owner 29 November 2026).\"\"\"
+COMPANY_RULES = '''\"\"\"Company rules for the chat server (written by configure.py; P73, owner 29 November 2026; P273).\"\"\"
+import logging
+import socket
+import struct
+
 ENCRYPTION = 'm.room.encryption'
+logger = logging.getLogger(__name__)
+
+
+def scan_file(path, host, port, timeout):
+    """Stream a file to the shared virus scanner (ClamAV's daemon, INSTREAM): 'clean', 'infected:<name>' or
+    'error:<reason>'. Runs in a worker thread, never in the server's main loop."""
+    try:
+        conn = socket.create_connection((host, port), timeout=timeout)
+    except OSError as error:
+        return 'error:' + error.__class__.__name__
+    reply = b''
+    with conn, open(path, 'rb') as stream:
+        try:
+            conn.sendall(b'zINSTREAM\\0')
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                conn.sendall(struct.pack('!L', len(chunk)) + chunk)
+            conn.sendall(struct.pack('!L', 0))
+        except OSError:
+            pass  # the daemon stops reading when a file is above its limit; its answer says so
+        try:
+            while not reply.endswith(b'\\0'):
+                part = conn.recv(4096)
+                if not part:
+                    break
+                reply += part
+        except OSError as error:
+            if not reply:
+                return 'error:' + error.__class__.__name__
+    text = reply.rstrip(b'\\0').decode('utf-8', 'replace').strip()
+    if text.endswith(' FOUND'):
+        return 'infected:' + text[:-len(' FOUND')].split(':', 1)[-1].strip()
+    if text.endswith(': OK'):
+        return 'clean'
+    return 'error:' + (text[:120] or 'no answer')
 
 
 class CompanyRules:
     def __init__(self, config, api):
+        self.api = api
+        self.scanner = config.get('virus_scan') or None
         api.register_third_party_rules_callbacks(on_create_room=self.on_create_room,
                                                  check_event_allowed=self.check_event_allowed)
+        if self.scanner:
+            # P273: every uploaded file is scanned before it is stored; an infected file, or one that could not be
+            # scanned (the scanner down), is refused and the person's app shows the upload as failed.
+            api.register_spam_checker_callbacks(check_media_file_for_spam=self.check_media_file_for_spam)
 
     @staticmethod
     def parse_config(config):
@@ -81,6 +142,23 @@ class CompanyRules:
 
     async def check_event_allowed(self, event, state_events):
         return event.type != ENCRYPTION, None
+
+    async def check_media_file_for_spam(self, file_wrapper, file_info):
+        from synapse.module_api import NOT_SPAM
+        from synapse.api.errors import Codes
+        # Thumbnails are made by the server itself from a file that was already scanned.
+        if getattr(file_info, 'thumbnail', None):
+            return NOT_SPAM
+        result = await self.api.defer_to_thread(scan_file, file_wrapper.path, self.scanner['host'],
+                                                int(self.scanner['port']), int(self.scanner.get('timeout', 120)))
+        if result == 'clean':
+            return NOT_SPAM
+        if result.startswith('infected:'):
+            logger.warning('Upload refused: virus found (%s), server name %s', result[len('infected:'):],
+                           getattr(file_info, 'server_name', None))
+        else:
+            logger.warning('Upload refused: the virus scanner could not check it (%s)', result[len('error:'):])
+        return Codes.FORBIDDEN
 '''
 # Phone alerts (optional): where an operator has placed Google's service-account key in the key folder, the alert
 # gateway (Sygnal) is configured for one app. The app registers the gateway's address below as its push address.
@@ -124,8 +202,12 @@ def settings(env):
     values['FEDERATION'] = values['FEDERATION'].lower()
     if values['FEDERATION'] not in FEDERATION_VALUES:
         raise ValueError('FEDERATION must be off or on')
-    if not APP_REDIRECT.fullmatch(values['APP_REDIRECT']) or values['APP_REDIRECT'].startswith(('http:', 'https:')):
-        raise ValueError('APP_REDIRECT must be an address of the app\'s own, such as com.example.app:/chat')
+    if not APP_REDIRECT.fullmatch(values['APP_REDIRECT']):
+        raise ValueError("APP_REDIRECT must be the app's https App Link on the business system's host: "
+                         'https://<ERP host>' + APP_LINK_PATH)
+    values['VIRUS_SCAN'] = str(env.get('VIRUS_SCAN') or 'on').strip().lower()
+    if values['VIRUS_SCAN'] not in VIRUS_SCAN_VALUES:
+        raise ValueError('VIRUS_SCAN must be on or off')
     values['CALLS'] = values['CALLS'].lower()
     if values['CALLS'] not in CALL_VALUES:
         raise ValueError('CALLS must be off or on')
@@ -194,7 +276,8 @@ def homeserver(values):
         'allow_public_rooms_over_federation': False,
         # No room is encrypted (COMPANY_RULES, above); chat apps are told so through the client discovery file.
         'encryption_enabled_by_default_for_room_type': 'off',
-        'modules': [{'module': 'company_rules.CompanyRules', 'config': {}}],
+        'modules': [{'module': 'company_rules.CompanyRules',
+                     'config': {'virus_scan': dict(SCANNER)} if values['VIRUS_SCAN'] == 'on' else {}}],
         'extra_well_known_client_content': {'io.element.e2ee': {'default': False, 'force_disable': True}},
         'url_preview_enabled': False,
         'enable_room_list_search': True,

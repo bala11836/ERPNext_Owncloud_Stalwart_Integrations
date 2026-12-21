@@ -390,10 +390,11 @@
         "P253",
         "P272"
       ],
-      "status": "waiting",
+      "status": "answered",
       "watch": true,
       "last_seen": "2026-12-16T20:30:00Z",
       "thread_state": "open",
+      "next": "none from us: on 2026-12-16 the owner chose to leave #788 as it is (\"let it go. i dont see the point. take it or leave it its upto them\"): no contributor agreement, no publisher name, no further replies; watched only to record whether ONLYOFFICE merges or closes it",
       "checks": [
         {
           "date": "2026-12-14",
@@ -406,6 +407,53 @@
         {
           "date": "2026-12-16",
           "result": "made the three code changes (commit 025476a on the PR branch; description and title updated) and replied: https://github.com/ONLYOFFICE/onlyoffice.github.io/pull/788#issuecomment-7747170815 ; CLA and publisher name left for the account owner. Later the same day the owner decided to leave the marketplace offer as it is (no further changes or replies from us); our installed plugin keeps its keyboard part and took the ClearContents() fix (P272)"
+        }
+      ]
+    },
+    {
+      "id": "onlyoffice-autofilter-keyboard",
+      "url": "https://github.com/ONLYOFFICE/DocumentServer/issues/4013",
+      "kind": "feature request",
+      "posted": "2026-12-16",
+      "summary": "Spreadsheet AutoFilter window with the keyboard: Tab reaches the menu, arrows and Enter work there, C clears the column's filter (our plugin does this until upstream has it)",
+      "p_items": [
+        "P272"
+      ],
+      "register": [
+        "OFFICE-9"
+      ],
+      "status": "waiting",
+      "watch": true,
+      "last_seen": "2026-12-16T20:30:00Z",
+      "thread_state": "open",
+      "next": "when ONLYOFFICE ships it, drop scripts/filterkeys.js from the Visible cells plugin",
+      "checks": [
+        {
+          "date": "2026-12-16",
+          "result": "posted; no existing request found (searched autofilter, filter keyboard, accessibility)"
+        }
+      ]
+    },
+    {
+      "id": "onlyoffice-autofilter-keyboard-pr",
+      "url": "https://github.com/ONLYOFFICE/web-apps/pull/3241",
+      "kind": "pull request",
+      "posted": "2026-12-16",
+      "summary": "Draft pull request to web-apps AutoFilterDialog.js implementing the keyboard request (not built from source; the same logic tested as our plugin); the CLA is for the account owner to sign",
+      "p_items": [
+        "P272"
+      ],
+      "register": [
+        "OFFICE-9"
+      ],
+      "status": "waiting",
+      "watch": true,
+      "last_seen": "2026-12-16T20:30:00Z",
+      "thread_state": "open",
+      "checks": [
+        {
+          "date": "2026-12-16",
+          "result": "opened as a draft from the fork; CLA assistant check pending"
         }
       ]
     }

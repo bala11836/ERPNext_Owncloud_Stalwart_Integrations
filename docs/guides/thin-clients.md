@@ -2455,6 +2455,10 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   4 GB each); a desk gives unused memory back (balloon free page reporting).
 - **Network:** each desk's VM is behind the PC (QEMU's user network, outbound only); a firewall rule keeps desks off the
   PC's own services and its private-network interface. A desk prints and reaches its company as a thin client does.
+  One exception, for LocalSend (P326; owner, 21 December 2026: "i dont see v15 on my windows localsend. why?"): one port
+  of the PC per desk (`host.localsend_port` + desk − 1) is forwarded to that desk's LocalSend port, and the PC announces
+  the desk on the office network and opens that port to it only while someone is signed in on the desk (the
+  [LocalSend guide](thin-client-localsend.md), "Desks").
 - **Only what the desks use** (owner, 18 December 2026, the correction of exception PP23): a desk's QEMU has only the
   devices named in `tchost.qemu_command` (`-nodefaults`: no 9p file sharing, SD card, smart card or QXL; no guest
   agent; VAPIC off), and the image carries none of QEMU's optional parts that no desk or build VM loads (the other
@@ -2534,7 +2538,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `host.min_memory_gb` (8, 8-64), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (2, 2-4; connected at the
   start), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
   `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
-  Bluetooth for a phone sign-in); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
+  Bluetooth for a phone sign-in), `host.localsend_port` (53318, 1025-65532: the PC's port for desk 1's LocalSend, desk N
+  this + N − 1; applies at the next start); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
   carries it passes and the value is left out (`tcsettings.RETIRED`). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
   the number of desks and memory apply at the next start, pins within seconds.
 - Image: `qemu-system-x86` and `qemu-system-gui` (QEMU's GTK screen) in `thinclient.py` `CORE_PACKAGES`; users `tchost`

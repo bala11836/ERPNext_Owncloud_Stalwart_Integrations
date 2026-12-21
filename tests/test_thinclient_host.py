@@ -70,7 +70,8 @@ class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
         self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'min_cpu_cores': 4, 'min_monitors': 2,
-                             'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120})
+                             'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120, 'localsend_port': 53318})
+        self.assertEqual(tcsettings.LIMITS['host.localsend_port'], (1025, 65532))
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
         self.assertIn('host', tcsettings.GROUPS)
@@ -92,6 +93,13 @@ class Settings(unittest.TestCase):
         self.assertTrue(errors(seats=[{'desk': 2, 'usb': '1-2', 'output': 'DP-1'}]))
         self.assertTrue(errors(seats=[{'desk': 1, 'usb': '1-2'}, {'desk': 2, 'usb': '1-2'}]), 'pinned twice')
         self.assertTrue(errors(seats=[{'usb': '1-2'}]))
+        # LocalSend for desks (P326 with P281): desk 1's port; the four ports leave LocalSend's own, the build VM's SSH
+        # forward and the local APIs free
+        self.assertEqual(errors(localsend_port=40000), [])
+        self.assertEqual(errors(localsend_port=65532), [])
+        for bad in (1024, 65533, '53318', True, 53314, 53317, 22218, 8770, 8762):
+            self.assertTrue(errors(localsend_port=bad), bad)
+        self.assertEqual(errors(localsend_port=53313), [])
 
     def test_signed_file_takes_the_group_and_writes_host_json(self):
         s = tcsettings.check({'host': {'desks_max': 3}})
@@ -450,7 +458,16 @@ class DeskVM(unittest.TestCase):
         self.assertIn('-audiodev', self.command(audio=True))
         self.assertIn('virtio-vga-gl', self.command(gl=True))
         self.assertEqual(cmd[cmd.index('-name') + 1], 'desk-2,process=thinclient-desk-2')
-        self.assertNotIn('hostfwd', joined, 'nothing of the desk is reachable through the host')
+        self.assertNotIn('hostfwd', joined, 'without a LocalSend port nothing of the desk is reachable through the host')
+        # LocalSend for desks (P326 with P281): only the desk's LocalSend port, from the PC's port for this desk
+        forwarded = self.command(localsend_port=53319)
+        self.assertEqual(forwarded[forwarded.index('-netdev') + 1],
+                         'user,id=net0,ipv6=off,hostfwd=tcp:0.0.0.0:53319-:53317')
+        self.assertEqual(' '.join(forwarded).count('hostfwd'), 1)
+        self.assertEqual(tchost.localsend_ports(tcsettings.DEFAULTS['host'], 2), {'1': 53318, '2': 53319})
+        host_text = (RFS / 'usr/local/sbin/thinclient-host').read_text(encoding='utf-8')
+        self.assertIn("localsend_ports=tchost.localsend_ports(cfg, desks)", host_text)
+        self.assertIn("localsend_port=int((info.get('localsend_ports') or {}).get(str(desk)) or 0)", host_text)
         # PP23's correction (owner, 18 December 2026): only the devices named; no VAPIC, 9p, SD card, smart card,
         # USB redirection, guest agent or other audio
         self.assertEqual(cmd[cmd.index('-global') + 1], 'kvm-apic.vapic=false')

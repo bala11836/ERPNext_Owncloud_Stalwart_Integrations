@@ -201,6 +201,10 @@ DEFAULTS = {
         # desk that requires login"; "after 2 minutes"): the longest one desk holds the PC's controller for a phone
         # sign-in before the host takes it back (tcbt.py). Sooner when the sign-in finishes.
         'bluetooth_hold_seconds': 120,
+        # LocalSend for desks (P326 with P281; owner, 21 December 2026, "i dont see v15 on my windows localsend"): the
+        # PC's port forwarded to desk 1's LocalSend; desk N uses this + N - 1. The PC announces a desk on the office
+        # network with its port only while someone is signed in there. Applies at the next start.
+        'localsend_port': 53318,
     },
     # P308 (owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item"; "lets
     # accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
@@ -257,7 +261,7 @@ LIMITS = {
     'admin.ssh_keys': (0, 10),
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
-    'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4),
+    'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4), 'host.localsend_port': (1025, 65532),
     'localsend.max_mb': (1, 100), 'localsend.allowed_types': (1, 5),
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
@@ -282,6 +286,11 @@ USB_CLASS = re.compile(r'^[0-9a-f]{2}$')
 USB_ID = re.compile(r'^[0-9a-f]{4}:[0-9a-f]{4}$')
 USB_REQUIRED = ('03', '09')                    # keyboards and mice, hubs: a PC without them cannot be used
 USB_NEVER = ('00', '06', '08', 'ff')           # never by a class: still image, storage; ff by its driver; 00 is no class
+# P326 with P281: ports the desks' LocalSend ports (host.localsend_port and the next three) must leave free on the PC:
+# LocalSend's own (tclocalsend.PORT), the build VM's SSH forward (tcbuildvm.SSH_PORT) and the local APIs on 127.0.0.1
+# (8765 downloads to 8770 LocalSend's Desk calls).
+HOST_PORTS_TAKEN = (53317, 22220, 8765, 8766, 8767, 8768, 8769, 8770)
+HOST_DESKS_MAX = 4                             # tchost.DESKS_LIMIT
 HOST_FILE = '/etc/thinclient/host.json'        # P281: what a desk VM hands its host (thinclient-desk), and the host reads
 HOST_USB_PORT = re.compile(r'^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$')   # a USB port path: bus-port[.port...]
 HOST_OUTPUT = re.compile(r'^[A-Za-z][A-Za-z0-9-]{0,31}$')               # a monitor port, as the kernel names it
@@ -651,6 +660,12 @@ def host_errors(h):
     _int(errors, 'host.min_cpu_cores', h.get('min_cpu_cores'))
     _int(errors, 'host.min_monitors', h.get('min_monitors'))
     _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))
+    _int(errors, 'host.localsend_port', h.get('localsend_port'))
+    port = h.get('localsend_port')
+    if isinstance(port, int) and not isinstance(port, bool) and \
+            any(port <= taken < port + HOST_DESKS_MAX for taken in HOST_PORTS_TAKEN):
+        errors.append('host.localsend_port: the desks\' ports (this and the next three) must not include '
+                      + ', '.join(str(p) for p in HOST_PORTS_TAKEN))
     memory = h.get('desk_memory_mb')
     if memory != 0:
         _int(errors, 'host.desk_memory_mb', memory)

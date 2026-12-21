@@ -163,7 +163,7 @@ class HybridRun internal constructor(private val session: Session, private val s
     private var relay: RelaySocket? = null
 
     @Volatile
-    private var ended = false // written on the worker only
+    private var ended = false // written on the worker, and by abandon() on the caller's thread
 
     /** Why the socket was cut from outside (Back, the hard end): the words of a write that the cut ended. */
     @Volatile

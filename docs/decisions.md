@@ -4,6 +4,70 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Drive: recent files in the left pane — P268 (owner, 20 December 2026)
+
+- **Why:** the owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+  anywhere", then "need this, add now" (for today's build). The first version (P275, 16 December 2026) showed the list
+  only in the editor's Open dialog; Drive's own left pane had none. Asked first on 15 December 2026: "it has space on
+  left pane. can you show recent or most used files on left as per the user?"
+- **Decision (the screen table as told to the owner, 20 December 2026):**
+
+  | Situation | What shows | Next |
+  | --- | --- | --- |
+  | Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it (on a thin client in a new Desk file tab after Drive's fixed first tab; on a PC in a new browser tab) |
+  | None yet | "No recent files yet." | — |
+  | Can't load | "Recent files could not be loaded." | reopen Drive |
+
+- **What the list holds:** the same source as P275: Drive's own search (`mtime:"last 7 days"`, widened to 30 days,
+  this year and last year until ten are found), folders left out. Drive keeps no record of who opened a file and its
+  search has no "changed by", so the list is the files the person can reach (own, shared and spaces) that changed
+  last, by whoever; "opened" is not counted (as on 16 December, P275). The time is the hour for today, else the day
+  and month (and the year before this year).
+- **Where it shows:** under Drive's left-pane entries (Personal, Shares, Spaces, Deleted files, Preferences),
+  inside the Desk and on its own, also on the Preferences copy of the pane; not in Drive's file pickers (the Open
+  dialog keeps P275's "Files changed recently"), not at phone width (Drive draws no left pane there), and hidden while
+  the pane is folded. Asked again on a new page or when the person comes back to the window, at most once a minute;
+  a later failure keeps the list already shown.
+- **How a click opens:** Drive's own link `/f/<file id>` through `window.open`, the way Drive's page already opens a
+  file in a new window; P277's block hands that to the Desk (a file tab on a thin client, a new browser tab on a PC),
+  so the list follows whatever the file tabs do.
+- **How Drive is extended:** a block of our own script inside ownCloud Web (`workspace.js`, register DRIVE-1), the
+  way all our Drive changes are made; ownCloud Web's code is not changed. Alternatives set aside: an ownCloud Web
+  extension app (a build of our own against Web's extension API for one list, a second way to carry); a panel of the
+  Desk beside Drive (outside Drive's left pane, and no Desk panel exists for Drive).
+- **Where:** `integrations/drive/workspace.js` (block "P268", before P275's), script name
+  `workspace-20261220-erp.js` (joined with P277's change for the build of 20 December 2026) in `integrations/drive/config/web-with-picker.json`; test `tests/test_drive_recent.py`;
+  guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
+  Claude Code.
+
+### ERP image: Insights built before our app; the release refuses an image other than the recorded one — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, set up 1 and 2 for erp build"):** the fast build method (P306: build
+  once, a cached base, tests sized to the change, no silent skips) applied to the ERP image.
+  1. `deployment/erp/Dockerfile.addon` patches and builds the Insights frontend, then fetches the face models, and
+     only then copies our app. Those layers depend only on the core image, the patch script and the model list, so a
+     change to our app reuses them from the build cache. `NODE_OPTIONS` is unchanged. A test keeps the order.
+  2. `tools/erp_image_record.py record` writes the built image's digest (image ID), commit, site, time, core image and
+     Dockerfile hash right after its checks pass; `verify` in the release step refuses (exit 1) an image rebuilt or
+     retagged since, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record
+     is a refusal, not a skip.
+- **Measured on the test VM** (3 cores, 7 GB; same render of `f26d2d45`, same core `erp-core-test:9fc05e7`):
+  one changed app file rebuilt in **82 s** with the old order (Insights `yarn build` 19 s, face models fetched again
+  29 s, pip 4 s, export 26 s) and **20 s** with the new one. With nothing cached, 492 s (old) and 501 s (new), of which
+  431 s is the face-model download. The two orders give the same files: 37,790 files under the bench's apps, assets
+  and face models, the 273 built Insights files among them, with the same hashes, owners and modes.
+- **Why:** every change to our app rebuilt Insights and downloaded the face models again; and the release step
+  compared the image only with a note written in the same preparation, with no tie to what the test site tested.
+- **What it does not do yet:** the test image and the production image cannot have the same digest. Each is built
+  from its own site's render (host names, branding and public client identifiers are written into the files) on its
+  own core image. So production is tied to the tested commit (or one with the same files) and Dockerfile, and to the
+  one image built in its preparation. The same digest on both sites needs a site-neutral image; that is the owner's
+  decision. The saving also needs the build cache to survive: Coolify's cleanup at 80 percent disk prunes it.
+- **Where:** `deployment/erp/Dockerfile.addon`, `tools/erp_image_record.py`, `tests/test_erp_image_record.py`,
+  `tests/test_rebuild_templates.py`; `deployment/README.md`; guide
+  [operations: build and deploy](guides/operations-build-and-deploy.md); register INSIGHTS-1. AI-assisted by Claude
+  Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
@@ -141,6 +205,39 @@ discussion that led to a decision is not repeated here.
   `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
   [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
   register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
+
+### A site's edge by its corners: tap "This is a corner", type the distance to one nobody can reach (P302, 19 December 2026)
+
+- **Decision (owner and MD, 19 December 2026, #225):** "keep both choices for user to take a call based on the place
+  and maps quality" (owner); "we keep both have davatages know user will use according to there fesability and
+  prefernce" (MD). P302, the corner points, is built first; P298, drawing on our own map, follows. In the edge walk
+  (and a zone walk, the same page and calls) the person may tap the corners: a point only on a "This is a corner"
+  tap. For a corner nobody can reach, at the nearest reachable spot the person types the distance in metres and
+  gives the direction (the phone's compass, true north; or one of eight directions by hand). The server keeps the
+  spot stood on, the distance, the direction and its source, computes the corner itself, and marks it in the boundary or zone.
+  Same `site_boundary_service` calls, shape checks, margin, approval and one signature at close by the key phone's
+  key (N16; a typed corner's signed row carries its distance and direction).
+- **Settings (Phone App Settings, the admin):** `boundary_corner_points` yes (yes or no: no offers only the walk, and
+  the server refuses `corner_points_off`); `boundary_corner_offset_max_m` 50 (5 to 100: longer is `offset_too_far`),
+  50 m because a phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways);
+  `boundary_corner_offset_manual_max_m` 15 (5 to 30): a direction picked by hand (about 22 degrees either way) only up
+  to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too;
+  `boundary_corner_min_stood` 3 (3 to 20): a corner walk needs at least that many corners stood on, typed ones do
+  not count, fewer are refused at finish (`too_few_stood`), so typed corners always hang on corners someone stood on
+  (the owner's agent's proposal, agreed on #430, 20 December 2026); a corner stood on counts only 5 m or more from
+  every one counted before it, so standing on one spot again and again counts once (the owner's agent, #430). A
+  direction picked by hand is one of the eight directions; any other is `offset_invalid`.
+- **Switching corner points off:** switching off stops new corner walks; one already open may finish.
+- **A refused typed corner (the same review):** the server names the corners that cannot be read or are too long
+  (`bad`, their walking-order numbers); the app takes only those off the phone and asks for each again in its place;
+  the rest of the walk is kept.
+- **Why:** corner points are accurate to the phone's GPS (a few metres) in about ten minutes, with no map and no new
+  library; a typed distance covers the corners nobody can stand on.
+- **Not included:** drawing on a map (P298), a corner removed by the person one by one (cancel and record again).
+- **Where:** `custom_hr/site_boundary.py` (`offset`, `corner`, `matches_signed`), `custom_hr/site_boundary_service.py`,
+  `custom_hr/site_zones.py` (`add_zone`), `custom_hr/app_settings.py`; app core `BoundaryWalk` (W27-W32), app
+  `WalkScreen.kt`; guide [site boundaries](guides/site-boundary.md); SOP [site boundary](sop/site-boundary.md); tests
+  `tests/test_site_boundary.py`, `tests/test_site_boundary_walk.py`.
 
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
@@ -316,6 +413,66 @@ theirs; the rest was the agent's proposal, accepted with it.
   "`alert_id`". Manual step for the owner: the `push` queue and its worker (guide, setup 3a). AI-assisted by Claude
   Code.
 
+### A fresh site's first faces: the project manager confirms without a face of their own; HR's list of new registrations (P290, 17 December 2026)
+
+- **Decided (owner, 17 December 2026, about 12:15 IST on #225, decision (a): "go with your recommendation").** P156
+  stays: every first face registration waits for the project manager's confirmation, as a second pair of eyes on
+  every new face. The risk it is for is a stand-in whose face is in no record (someone who is not an employee,
+  registered under a worker's name); no machine check can flag that, only someone who knows the person.
+- **The deadlock it fixes:** checking in needs a confirmed face (P172), and "check in first" refused every approve,
+  so on a new site a project manager without a confirmed face could confirm nobody, their own first face included.
+  `face_registration_decide` on a **first** registration (Confirm and Reject) now leaves out only "check in first"
+  while the person deciding has an active employee record and **no confirmed face of their own**
+  (`face_service.check_in_needed`, `presence.guard(..., check_in=False)`). Everything else stays: only the worker's
+  site's project manager, the key phone, the fingerprint signature, the key not suspended, not away today. Once their
+  own face is confirmed, "check in first" applies again; every other kind of registration and every other approval
+  keeps it, and the exempt pass is not remembered for the rest of the request. A person without an active employee
+  record gets no exemption (HR links the record first).
+- **No exemption where cheating could hide (Opus review of P290, 17 December 2026; the MD's aim: the app prevents
+  manual cheating):** a first registration that looked like another employee's face and was registered anyway with a
+  reason (P125, `look_alike_of` on its consent) keeps "check in first"; so does a decider whose own face was deleted
+  as a wrong face (`wrong_face`) or a registration of whose own face, of any kind and on any of their Employee
+  records (a rehire), was rejected; every rejection is marked on its consent. Only the person who may decide the
+  registration is ever exempt, so the answer tells nobody else what waits. HR's list shows each row's site by name
+  (`site_label`) and the closest score to four places.
+- **HR's list (owner, 17 December 2026, 12:18 IST: "please include it"):** every first registration, newest first,
+  for HR Manager and HR User only (`face_registrations_list`, paged): who, when, registered by whom, the new face's
+  closest score against any other person's confirmed face (the number only, never whose), and the state: waiting,
+  confirmed (by whom, when), rejected, or stopped (it waited and its consent ended). The HR Head sees every site's,
+  an HR Exec their projects' sites. No templates, no photographs. Kept on the registration's Biometric Consent record;
+  first registrations made before this change are not listed.
+- **The project manager is alerted (owner's agent on #225, 17 December 2026):** a waiting first registration rings
+  as an approval (`decide`, `approval`, about `face`, high priority, data only, no name) on the phone of each project
+  manager who may confirm it, never the worker or the person who registered it; it is closed on every phone when it
+  is decided, the hourly reminder counts it, and the hourly check keeps it only while it still waits. On the phone
+  it opens Faces to check.
+- **A site's only project manager (owner, 17 December 2026, on #225, 10:35 UTC):** nobody confirms their own face,
+  so when the worker whose first face waits is the site's only project manager, the HR Head (HR Manager) may confirm
+  or reject it, with the full gate (the day's check-in, the key phone, the signature; never the check-in exemption),
+  and is alerted for it. That one case only: any other worker or kind, or a second project manager on the site, and
+  the HR Head may not (`face_service.hr_head_decides`). A narrow exception to P159's "only the project manager
+  confirms faces"; the guide [field attendance](guides/field-attendance.md) records it. A project manager whose user
+  is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
+  for it; if they registered that face themself, the screen says "Another HR person must register this face again so
+  that you can confirm it."
+- **A deleted face takes its alerts with it (found on the test site, 20 December 2026):** Frappe refused to delete
+  a registration that a Notification Record still pointed to (LinkExistsError), so a person leaving, a face deleted by
+  HR or a rejected first face failed while its alert existed. `face_service.delete_templates` now closes the alert
+  (taken off the phones) and removes the Notification Records about that registration in the same transaction, then
+  deletes it; no link check is skipped. The registration's history stays on its Biometric Consent (HR's list).
+- **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
+  (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
+  on that site (the first by name when they serve several).
+- **The alerts follow who may decide (Opus review):** they are run again when the face is registered again, when the
+  worker moves (Field Worker Assignment) or a project manager joins or leaves the site (Field Site), and hourly; a
+  person who no longer may decide loses the alert.
+- **Where:** `custom_hr/presence.py` (`guard`), `custom_hr/face_service.py` (`check_in_needed`, `closest_other`,
+  `registrations_list`, `alert_confirmers`), `notifications/rules.py` and `service.py` (`face`, `state_now`),
+  `custom_hr/api.py`, Biometric Consent's new fields, `custom_hr/API.md`,
+  `tests/test_custom_hr_face_review.py`, `tests/test_presence_gates.py`, `tests/test_face_enrol_once.py`; the app's
+  "New face registrations" in People in HR; SOP [field face enrolment and consent](sop/field-face-enrolment-and-consent.md);
+  guide [device and presence](guides/device-and-presence.md).
+
 ### The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284, 16 December 2026)
 
 - **Decision:** the owner's go, 16 December 2026, on the proposal agreed with the developer on #225 (question Q1 /
@@ -383,6 +540,241 @@ theirs; the rest was the agent's proposal, accepted with it.
   register MAIL-1, -3, -4a, -5, -6, -7, -9, PROXY-1 to -8, AUTHENTIK-15; `docs/upstream-findings.json`; guides
   `docs/guides/mail.md` and `docs/guides/operations-release-and-promotion.md`. AI-assisted by Claude Code.
 
+### Site entry and exit times as evidence for a missed check-in (P288, 17 December 2026)
+
+- **Decided (owner, 17 December 2026: "fence crossing is better. go!"; the owner's agent's proposal, clarification and
+  decision on #225, our post of 07:17 and their "agreed").** The owner's words: "this is not tracking ... only record
+  in and out of the fence .. only to support his missed attendance claims".
+- **What is recorded:** only the times the person's key phone entered and left the fence circle of the person's own
+  check-in sites, through the phone's own geofencing. Per event: the person, the site, entered or left, the time and
+  the accuracy. No route, no positions, no points outside the fence, no continuous tracking.
+- **Who and when:** only people who check themselves in, only on the key phone (the send-only token), only inside a
+  shift of that site with a margin (`fence_shift_margin_minutes`, 30 by default, 0 to 180). The phone and the server
+  each apply every rule. Location "Allow all the time" is asked on This phone after a page that says what is noted and
+  why; not given: nothing is noted, and the app says so.
+- **Sending:** sealed in the second safe on the phone, sent by the background sending with the send-only token, one
+  client ID per event (a resend gets the first answer). Not signed with the person's key: nobody is at the phone and
+  every key signature needs a fingerprint; authenticated like the heartbeat (the key phone's sign-in or its send-only
+  token). Kept on the phone only while the token is held.
+- **Server:** the read-only doctype Field Fence Event (System Manager read only); `fence_event` (POST); kept
+  `fence_keep_days` (45 by default, at most 90), then deleted by a daily job. HR or the person's approver on record
+  read a day's times (`fence_day`) only while an attendance request for that day is open; never the person, never as
+  a list.
+- **Missed check-in:** "I was at the site but missed my check-in" (`fence_claim`) makes a draft Attendance Request (On
+  Duty, the reason as its explanation) as the person, through Frappe HR's own path; the approver on record decides
+  on the Desk. Nothing is accepted by itself. When P283 (#391, HR requests) is merged, the claim can move to its path.
+- **Off by default:** the owner-only switch `fence_times` stays no until the owner sets version 6 of the face and
+  attendance agreement. The one plain line for version 6, for the owner and the lawyer: these entry and exit times are
+  recorded only to support a missed-attendance claim, and kept 45 days (the full paragraph is in the agreement's
+  "Proposed for version 6").
+- **Opus review of 17 December 2026 (decided by the coordinator):** the person must also have accepted agreement
+  version 6 or later on the server, for the start answer's plan and for every event (`agreement_needed`), besides the
+  owner's switch; a made-up (mock) location is dropped on the phone and refused on the server (`mock_location`); the
+  kept answers of `fence_event` and `fence_claim` (App Request) carry no time and go with the daily job; `fence_day`
+  opens only for a draft the person made through `fence_claim`. The person seeing their own day's times in the
+  claim's answer stays (their own data); `fence_day` stays refused for them.
+- **Separable:** its own unit (`core/FenceTimes.kt`, the app's `fence` folder, `custom_hr/fence_rules.py` and
+  `fence_times.py`), so it can move to a separate app later (owner, 17 December 2026).
+- **Where:** guide [site entry and exit times](guides/fence-times.md) and [its texts](guides/fence-times-texts.md);
+  SOP [missed check-in claim](sop/missed-check-in-claim.md); agreement [version 6, proposed](sop/face-attendance-agreement.md);
+  `custom_hr/API.md` "Site entry and exit times"; contract `272004e00d84` (on the owner's main b3d1db70, after his `d594da4ad1f9`).
+
+### The approver's role: an approver on record without an HR role decides their own people's requests (P291; #391, 17 December 2026)
+
+- **Decision (owner, 17 December 2026, option 1 on #391):** a role **Request Approver**, given and taken away by the
+  server itself, lets the approver on record of P283 who has no HR role (for example a project manager who is someone's
+  leave approver) submit, reject and cancel a Compensatory Leave Request or an Attendance Request, for their own
+  people only. Rights: read, write, submit, cancel on those two doctypes (write only because Frappe asks for it at
+  Submit, Cancel and Discard); no create, delete or amend. Scope: User Permission rows on Employee for those two
+  doctypes (their people on record and their own records), marked as the role's; others' rows untouched; a list
+  condition and a permission check allow a holder without HR or System Manager only those employees (none without
+  rows: fail closed; Opus review of dd354e12); on their people's requests only read, write, submit and cancel, also
+  with the role Employee (final Opus review of 2a70e5ed). Holders:
+  enabled users who are somebody's approver on record (`hr_requests.approvers`), without HR Manager, never
+  Administrator or Guest (first written "without HR Manager or HR User"; corrected after the owner's review of
+  5d234fad: Frappe HR v16.60.1 gives HR User no Cancel on Compensatory Leave Request, so an HR User approver holds the
+  role too, with no rows, which would narrow their HR view). Synced at migrate, daily, and in the background after any Employee, Department or User change;
+  each grant and removal one Activity Log line with the user ID. The decision itself still rests on `may_decide` at
+  every Submit, Cancel and Discard. Cancelling an approved Attendance Request also cancels its attendance for a role
+  holder (`cancel_own_attendance`, as Frappe HR's own cancel would). `hr_request_outcome` answers role holders too.
+- **Why:** Frappe HR v16.60.1 gives Submit and Cancel on these doctypes only to HR, so #391's rule (the approver on
+  record decides, HR only when nobody is) left such requests undecidable. A role given by hand would drift from who is
+  on record; one kept in step with the record needs no HR work and gives no one more than their own people.
+- **Merge order:** with #391 or before it (the owner's agent's review of 8def14db, point 2).
+- **Where:** `custom_hr/approver_role.py`, `custom_hr/hooks.py`, `custom_hr/setup.py`; guide `docs/guides/hr-requests.md`
+  section 4a; SOP `docs/sop/hr-requests-for-someone.md`; tests `tests/test_custom_hr_approver_role.py` and the P291
+  tests in `tests/test_custom_hr_hr_requests.py`.
+
+### HR's requests for other people: compensatory leave, attendance requests and shifts on the phone (P283; Q6 on #383, 15 December 2026)
+
+- **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #391 accepted by name,
+  with the #383 commits it carries).** (1) **Who approves an HR-made Compensatory Leave Request or Attendance
+  Request: decided (owner, 16 December 2026, option (a): "go with your recommendation"; P283)**:
+  the person's **approver on record** decides it on the phone: the leave approver for a Compensatory Leave Request,
+  the shift request approver for an Attendance Request (Frappe HR's `shift_request_approver`; HRMS has no attendance
+  approver), each the Employee's field, else their department's Department Approver rows (HRMS's `get_approvers`),
+  never the person and none when they set it themselves (`work_from_home.approvers_on_record`, as #383's leave).
+  Anyone else is refused `not_their_approver`, HR Managers too. **Never the maker** (`raised_by_you`); a maker who is
+  the person's only approver on record may not make it (`you_are_their_approver`, as #383's leave). **Only when the
+  person has no approver on record**, another HR person (HR Manager or HR User) decides, as first built. Shift
+  Assignments stay HR's. **On every path** (the MD's rule that the app and the web work the same; Opus review of
+  c5cacc90, 17 December 2026; **widened by the owner, 17 December 2026, to requests made on the Desk too**, point 1 of
+  his agent's review of c15f519b): every Compensatory Leave Request and Attendance Request, made on the phone or the
+  Desk, is submitted on the Desk or REST only by the one who
+  decides it, discarded only by the one who asked for it (a withdraw) or the one who decides it (a reject), and
+  cancelled only by the one who decides it; section 6's rules are unchanged. **Changed on the owner's agent's review
+  of c15f519b (17 December 2026):** an HR Manager no longer withdraws or discards a waiting request by role. The earlier
+  "or an HR Manager" came from our research of 15 December (below, "the raiser or the admin") and was part of what the
+  owner accepted on 16 December; the owner's agent asked for it to go, so that cancel and discard follow the same
+  approver rule. Also from that review: a read-only "Made on the phone by" field marks a request made on the phone
+  (backfilled at migrate from the Activity Log line); Employee and User keep their version history too, and nobody
+  decides while one of the three histories is off (`history_off`); the person's own hand is skipped and nothing else
+  (their department's other approvers still count for an HR person's own request); a department set at the Employee's
+  creation counts its maker; two user accounts with the same mail or mobile were one person (dropped on the recheck of 8def14db, below). **Opus review of 28da603c:** any hand of
+  the person on the department path (a row added, changed or removed, a department disabled or moved, a listed or
+  field approver disabled) drops the department's approvers for their own request (HR decides); the person never
+  discards their own request unless they made it (`own_record`); an approver on record without an HR role may cancel
+  in the app (Frappe's Cancel permission still decides); `history_off` is checked at the moment and for these two kinds
+  only (a Leave Application is not refused: noted as a known limit). **Owner's agent's recheck of 8def14db:** whether
+  the department rows count follows where the approvers came from, never a comparison of values (a self-added row
+  approver who is also in the person's own field never decides); two user accounts are joined only through HR's
+  Employee records, never by their own mail or mobile; who approves is read once per call. **Merge order:** #391
+  merges with or after the approver-role pull request. **Changes leave (P174, #383), on the owner's rule:** a leave
+  approver the person set themselves is skipped and their department's rows count (before: HR); an HR person's own
+  leave goes to their department's leave approver rows (before: HR); HR decides only when nobody is on record or the
+  person had a hand in the rows. **Settled by the owner, 17 December 2026 (via his agent, #391):** an HR user with
+  no Employee record linked to their user neither asks for nor decides a Compensatory Leave Request or an Attendance
+  Request, on the phone or the Desk (`no_employee`, "Your user has no employee record. Ask HR."; only the user Administrator exempt, not the System
+  Manager role, agreed 17 December 2026, 09:44; **owner, 17 December 2026, option (b), with the owner's agent's review of 0b557e1a:** the server
+  stamps every link (Employee validate: the linked value and who set it, two read-only kept fields); a link counts only
+  when the stamp equals today's value and the stamper is the Administrator or an enabled account the owner named in
+  `hr_link_trusted_users` (named accounts, never roles; empty by default) and is not the person; else `link_untrusted`.
+  Records made before the stamp keep their history (newest change, else maker) until linked again. The HR Head links
+  again from the phone (`hr_employee_relink`, any status, the account shown and sent back). The linker join of
+  f378f0b5's recheck was removed: it blocked normal HR setup. Accepted risk, the owner's: a trusted HR Head linking a
+  second account of their own. Release condition: `hr_requests.release_report` lists untrusted and unstamped links,
+  admin, HR and trusted accounts with no record, refused approvers on record and the count of ordinary staff
+  affected; the HR Head re-links them before release. Guards after the Opus review of 6a95faf2: only existing,
+  enabled accounts join the list; nobody may rename or delete a listed account until the owner takes it off the list
+  (first built as "renamed only by the Administrator", changed below); the cut-off is the owner-only setting
+  `hr_link_stamp_since`, set once at install; whether System Managers are fully trusted is not decided by the owner
+  (asked on #391). **Changed after the owner's agent's review of b615fc88 (19 December 2026):** a listed account
+  is neither renamed nor deleted by anyone, the Administrator too, until the owner takes it off the list (a name left
+  for a gone account would trust a new account under it); the cut-off refuses an impossible date and stays the
+  owner's after install; whether System Managers are fully trusted is not decided (no answer from the owner yet); the
+  phone's re-link needs a named account and an HR role; a Shift Assignment's decider needs a counting link too; an
+  approved team change that moves a person's department counts its asker and decider as having shaped who approves
+  (`work_from_home.department_set_by`); the first day after release is written in the guide and the SOP);
+  Left or inactive Employee records keep joining for every "same person, so refuse" check (joining only refuses);
+  a withdraw is granted only to the very account that asked (`asked_it`), never through a joined record.
+  **Changed by #391 (17 December 2026): one's own record under another account** (`work_from_home.same_human`,
+  used by #383's own-record and owner's-record checks and P174's work from home) is matched only through what HR
+  keeps or the sign-in proves: the Employee's linked user; the user's login (its verified mail) written as a mail on
+  the Employee record; or another Employee record linked to the user with the same mail or mobile. Never the User's
+  own editable `email` or `mobile_no`: a user who copies someone's mobile into their own account is not that person
+  (no `own_record` refusal, no block). An HR person with no Employee record is matched only by their login. "On record" follows HRMS's `get_approvers` (v16.60.1: departments
+  above count, disabled departments and users do not; one difference kept from P174: the Employee's own approver,
+  when set, is the only one). An approver who wrote themselves into the Employee's field does not count and is
+  refused, and so is one who changed who approves (the approver field set, moved or cleared, or the department, who
+  disabled the approver, who added, removed or changed the department rows that supply them, traced in Department's
+  version history which this app switches on: `self_appointed_approver`; Opus rechecks of ec0b6161 and 11e3552b;
+  Department write alone counts for nothing, ERPNext v16 gives it to HR; who disabled or moved the person's
+  department or one above it counts too, Opus recheck of 128c6612; and who disabled an approver listed on those
+  rows, including through ERPNext's own disabling of a user whose Employee leaves Active, which is saved as the one
+  who changed the status, Opus recheck of af305ccb). **Known limit:** approver rows made before this
+  deploy are not reliably traceable (Frappe may record a child row's creator as its department's); the owner reviews
+  the existing approver rows once at deploy. A request nobody but its maker could ever
+  decide is refused at the make (`no_one_else_decides`). No request of
+  the two kinds is deleted, wherever made (the owner, 17 December 2026; withdraw it instead); a Desk discard leaves the phone's Comment and Activity Log
+  line. **This also changes who approves a Leave Application** (`work_from_home.approvers_on_record` is shared with
+  #383's leave and P174): departments above count and disabled users and departments are dropped, following HRMS's
+  `get_approvers`. A caller neither HR nor the approver gets `not_allowed` whether or not an approver exists. **Open (owner):**
+  Frappe HR gives submit on these doctypes only to HR Manager and HR User, so an approver on record without an HR
+  role cannot decide (phone or Desk) until the owner decides how they get it. Option (b), another HR person always,
+  was the first build. (2) **The computer-side
+  rules (section 6 of the guide, "the MD's rules" below): kept** for every Compensatory Leave Request and Attendance
+  Request, on the Desk, bulk submit, a workflow or an import: the maker never submits, the rules of making one (a
+  future day, Work From Home on a day without an approved work-from-home request, a field worker, days payroll is
+  done) hold at every submit, and only the maker changes a waiting request. An employee's own Attendance Request on the
+  Desk is then submitted by another person. Shifts keep the narrower rule below. (3) The texts in
+  [hr-requests-texts](guides/hr-requests-texts.md): agreed as written. Rebuilt on #383 (16 December
+  2026): this entry now sits on #383's `hr_writes` helpers (one copy of the reason, own and owner's-record checks,
+  payroll, field-worker, save and Activity Log rules) and is merged after #383.
+- **Decision (Q6 on #383; the owner's agent agreed it as its own pull request after #383):** HR makes a Compensatory
+  Leave Request, an Attendance Request (on duty, or work from home) or a Shift Assignment for another employee on the
+  key phone, as a draft; the person's approver on record (HR when none; see (1) above) approves it (Frappe's Submit) or rejects it (kept, see below); HR
+  withdraws a draft or cancels a submitted one. New calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`.
+- **The rules of HR's work for others (the MD's answers on #383) hold on every call:** a signed decision on the key
+  phone with a reason, one request ID, the `modified` check, and the phone's own resend for 24 hours; never one's own
+  record under any account (both ways) and never an owner's; the maker never approves or rejects their own request
+  (`raised_by_you`; on the Desk too, see below); no duplicate (the same employee, kind and days, not cancelled:
+  `duplicate`, at the make and again at the approve; shifts follow HR Settings `allow_multiple_shift_assignments`,
+  Frappe HR's own switch); no Attendance Request or Shift Assignment on days a submitted salary slip covers
+  (`payroll_done`; a draft slip does not block; a day off for holiday work, see below); no Attendance Request for a field worker (`field_managed`); Work From Home only on days of an approved
+  work-from-home request (`wfh_not_approved`, as Q4). ERPNext's permissions and Frappe HR's own rules decide every save.
+- **Compensatory leave has no second-approver limit:** the holidays worked cap it (Frappe HR checks them at the save).
+- **After the research of 15 December 2026 (common practice and our rules):**
+  - **A rejected request is kept**, as every HR system with a reject step keeps it: Frappe's own Discard (v16) keeps
+    the draft (`docstatus` 2; Compensatory Leave Request and Attendance Request have no Rejected status), the reason is
+    a Comment on the document, plus the Activity Log line (a Comment is read as far as its document is: the employee
+    can read why on a Compensatory Leave Request and an Attendance Request, which the roles Employee and Employee Self
+    Service read; on a Shift Assignment only with the role Employee, else HR can read why; no permission widened); the phone shows "Rejected" with the reason
+    (`hr_request_outcome`). A withdrawn draft is kept the same way. Nothing is deleted.
+  - **Withdrawing** a waiting request: only the HR person who asked for it (under any account), as the market's "the
+    raiser"; anyone else rejects it instead if they decide it (`not_allowed`). (Until 17 December also an HR Manager,
+    "the raiser or the admin"; dropped on the owner's agent's review of c15f519b, see (1) above.)
+  - **A day off for holiday work is allowed after payroll:** it adds leave valid from after the worked days, so it
+    changes no paid day; Frappe HR allows it and already needs submitted attendance on those days; no HR system blocks
+    a comp-off credit. Attendance Requests stay refused after payroll (the MD's Q9: they make attendance, which changes
+    pay); Shift Assignments as before.
+  - **Maker-checker on the Desk too** (the MD's rule that the app and the web work the same; Q11): the one who made a
+    Compensatory Leave Request or an Attendance Request never submits it, on any path (the Desk's form, the list's bulk
+    Submit, an import), whether it was made on the phone or the Desk. **Shift Assignments keep the narrower rule**: only
+    a shift made on the phone is refused to its maker; the Desk's own shifts and the Shift Assignment Tool follow
+    Frappe, because shifts change no pay directly and bulk shift tools have no approval step anywhere. **The owner's
+    choice:** tighten shifts to the same rule (the Shift Assignment Tool would then need a second HR person to submit).
+- **After the Opus review of Q6 (15 December 2026), each decided on the safe side:**
+  - **The maker is everyone who shaped the request:** its owner, anyone who changed what it asks for (the Version log)
+    and who saved it last, under any account; they never approve, reject or submit it. On a waiting draft of a
+    Compensatory Leave Request or Attendance Request only its owner changes what it asks for (as #383's allocations),
+    and the person a request is for never submits it, on every path.
+  - **Every submit checks the rules of making one** (field workers, work from home on approved days, no future day,
+    payroll done for attendance requests; no future worked day for a day off), on the Desk, the bulk Submit, a workflow,
+    an import and the phone's decide alike (the MD's rule that the app and the web work the same; Q4).
+  - **The outcome comes from the server's own record** (the Activity Log line we write), never from a Comment, which
+    anyone may add or edit; the Comment stays for people on the Desk.
+  - **A locked document is a busy answer** (`in_progress`): the phone keeps the request and sends it again by itself.
+  - **Read permission first:** `hr_request_make` checks Frappe's read permission on the Employee before anything that
+    could tell whether a person exists, is active or has payroll done.
+  - **After the Opus recheck:** a draft's `owner` is never rewritten (Frappe 16 lets a client send it and no Version row
+    records it), and the maker named in our own Activity Log line counts whatever `owner` says; every Version row by
+    someone else counts, whatever field (a field that shapes pay may be missing from our list), and
+    `include_holidays`, a shift's `overtime_type` and `shift_location` are part of what a request asks for; a change
+    made in the submit itself makes the submitter its maker; phone-made shifts follow the same draft rules. Second
+    recheck: an Attendance Request's `shift` counts as changed whenever it was already set (Frappe HR fills only an
+    empty one), and (third recheck) when someone other than the owner sends one over an empty saved one, told apart
+    from Frappe HR's own fill by a `before_validate` hook that runs first; `company` and a shift's `shift_schedule_assignment` are owner-only too; the person a phone-made shift is
+    for never submits it on the Desk either; one who only changed a request is told "You changed this request".
+  - **What this means on the Desk, plainly (the MD's rules, kept as they are; decided, owner, 16 December 2026):** HR submitting an Attendance Request on
+    the Desk is now refused for a future day, for Work From Home on a day without an approved work-from-home request,
+    for a field worker and on days payroll is done; a Compensatory Leave Request for a future worked day. These are the
+    rules of making one on the phone (the MD: the app and the web work the same; Q4), so a Desk habit that relied on
+    them being missing stops. **Decided (owner, 16 December 2026): kept for every Compensatory Leave Request and Attendance Request, on every
+    path.**
+  - **For the owner (no code change):** two accounts of one person without Employee records cannot be matched as one
+    human; the key-phone rule (one phone, one fingerprint per person) is what limits that. A draft discarded or deleted
+    on the Desk follows Frappe's own Write and Delete permissions; our calls never delete.
+- **Why:** the MD's rule of 13 December 2026, everything in the app; HR does these for people without a phone or away.
+- **Read permission first on every call (16 December 2026):** `found` (decide, cancel, outcome) checks Frappe's read
+  permission before it says anything about existence, as #383's `may_read_doc`: a request the caller may not read and a
+  missing one both answer `not_allowed` ("You may not act for this person."), so nothing tells whether a request exists.
+- **Where:** `erpnext_drive_integrations/custom_hr/hr_requests.py`, `custom_hr/api.py`, `custom_hr/hooks.py`
+  (`maker_never_submits`), `custom_hr/API.md` "HR's requests for other people", `docs/upstream-customizations.md`
+  HRMS-10, the app's `HrRequests.kt` and `HrRequestsScreen.kt`; the workflow in [the phone app guide](guides/phone-app.md);
+  tests `tests/test_custom_hr_hr_requests.py`; guide [HR's requests for other people](guides/hr-requests.md), its
+  [texts](guides/hr-requests-texts.md); SOP [HR's requests for other people](sop/hr-requests-for-someone.md).
+
 ### HR's writes for other people: the owner's answers to Q1-Q14 on #383 (P282, 15 December 2026)
 
 - **Status: decided (owner, 16 December 2026, 20:20 IST: "go, as per your recommendation"; #383 accepted by
@@ -398,7 +790,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   permission (Q2). HR may change an employee's mobile (`cell_number`) and personal mail (Q3); a changed mobile is no
   longer verified at once (the number check compares the number on record), so the person verifies the new number.
   One mobile number belongs to one person (Q13): a mobile another active Employee has, by its last ten digits, is
-  refused `mobile_taken`, so `same_human`'s mobile match stays. HR marks Present, Absent, Half Day, and Work From Home
+  refused `mobile_taken`, so `same_human`'s mobile match stays (between Employee records; since #391, 17 December
+  2026, never against the User's own `mobile_no`). HR marks Present, Absent, Half Day, and Work From Home
   only on a day of an approved work-from-home request (Q4, `wfh_not_approved`); marking and correcting days from the
   phone is behind a new owner-only switch `hr_attendance_on_phone`, **no** by default (`hr_attendance_off`; the app
   hides "Mark a day"). Leave Allocation comes to the phone (Q5, `hr_leave_allocate`), signed, Frappe HR's own rules
@@ -422,7 +815,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   draft until another HR Manager approves or rejects it with their own signed decision (`hr_leave_allocation_decide`);
   its maker never approves it, on the Desk either (Leave Allocation `before_submit`, `raised_by_you`). After the Opus
   review: the setting is owner-only; the second approver is an HR Manager who is neither the maker under any account
-  (`same_human`, or a sign-in sharing the maker's mail or mobile) nor the employee; every allocation made on the phone
+  (`same_human`; until #391, 17 December 2026, also a sign-in sharing the maker's mail or mobile on the User itself,
+  dropped: a copied mobile would make two people one) nor the employee; every allocation made on the phone
   while the setting is on carries the mark `custom_waits_second_approver` (kept through cancel and amend). After the
   second and third Opus rechecks: the limit counts the employee's total, not one allocation: every positive Leave
   Ledger Entry, whatever its transaction type (an allocation, a Leave Adjustment, anything Frappe HR adds), of every
@@ -532,7 +926,8 @@ theirs; the rest was the agent's proposal, accepted with it.
   `attendance_exception_record_day` behind its owner-only switch. These calls refuse a field worker first
   (`field_managed`).
 - **Review of 14 December 2026:** one's own record is matched under any account (`work_from_home.same_human`: the
-  linked user, mail or mobile); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
+  linked user, mail or mobile; since #391 only as written on Employee records or the login, never the User's own
+  fields); a day a submitted Salary Slip covers is refused `payroll_done` (money, fail closed
   until the owner decides); a day Frappe HR saves with another status than asked is refused `status_changed`; a late
   resend of a change is judged against the `modified` sent, a create is answered once by its request ID.
 - **Left out on purpose:** the mobile number and personal mail (a phone sign-up and the number check match by them),
@@ -1757,6 +2152,47 @@ wrote from the first boot entry. The rest stands.*
   `tests/test_thinclient_tailnet.py`. AI-assisted by Claude Code.
 
 ## 2026-12-06
+
+### The app's chat sign-in returns through a verified https link on the ERP's host (P147, C2 on #225)
+
+- **Decision (owner, 6 December 2026: "go"):** the phone app's chat client in the Matrix Authentication Service
+  accepts exactly one return address, `https://<ERP host>/chat-signed-in` (`CI_CHAT_CONFIGURE_APP_REDIRECT`).
+  `integrations/chat/configure.py` refuses any other value, a private scheme included. The ERP's host already serves
+  `/.well-known/assetlinks.json` from its `cloud_native_app` (`package`, `fingerprints`; private deployment profile,
+  P134) and the mail return `/mail-signed-in` (P148), so chat reuses that file and its fingerprints; the release
+  key's fingerprint is added there (SOP `native-app-link.md`), never in this repository. Opened in a browser, the
+  address shows a static "Open the app" page that drops the sign-in answer, passes the sign-in gate and is not
+  written to the ERP's access log.
+  A code seen in a browser (when App Link verification fails) is useless without the app's PKCE verifier: the app
+  always sends an S256 challenge, and MAS refuses a code exchange that carries a challenge but no verifier
+  (`crates/handlers/src/oauth2/token.rs`, `authorization_code_grant`, "We have a challenge but no verifier",
+  tag v1.31.1, read 20 December 2026). The same holds for mail through the proxy's S256 rule (AUTHENTIK-15).
+- **What it replaced:** the private scheme `in.unformat.erp:/chat` (P73). It is not kept for test builds: the app
+  had not shipped chat sign-in, and a scheme any app can claim, with no consent page (CHAT-10), would let another
+  app on the phone finish a chat sign-in.
+- **Why:** P147 put the link on the chat address; the ERP's host was chosen because it already has the App Link
+  file and the browser page pattern, so no second copy of the fingerprints and no new public path on the chat hosts.
+- **Where:** `docs/guides/chat.md` (guide), SOP `docs/sop/native-app-link.md`; `integrations/chat/configure.py`,
+  `deployment/stacks/inputs.json`, `erpnext_drive_integrations/www/chat_signed_in.*`, `portal/hooks.py`,
+  `public/session.js`, `deployment/erp/frappe.conf.template`, `deployment/config/proxy/identity-apps.yaml`,
+  `tools/prepare_ingress.py`; register CHAT-9. AI-assisted by Claude Code.
+
+### The app's mail tokens: refresh tokens kept while in use, explicit lifetimes, public client (P148, ML-2 on #225)
+
+- **Decision (owner, 6 December 2026: "go"):** `office-mail` (and the test site's `test-office-mail`) stays one
+  public client for the webmail and the app, with the return `https://<ERP host>/mail-signed-in`, the scope
+  `offline_access` and the grants `authorization_code` and `refresh_token` only (never `password`). Lifetimes: access
+  token 5 minutes, refresh token 30 days, renewed for another 30 days (the old one revoked) when a refresh comes in
+  its last 7 days. The token and revocation endpoints take the client ID alone (no secret on the phone; PKCE S256
+  required at the proxy, AUTHENTIK-15). On test they are settings of the test clients' profile with ranges
+  (`access_token_minutes` 1-60, `refresh_token_days` 1-90, `refresh_renew_days` 0-29 and below the refresh days).
+- **What it replaced:** the refresh token threshold of one hour, under which authentik 2026.8.7 practically never
+  renewed a refresh token: everyone signed in again every 30 days.
+- **Why:** a short access token limits a lost one; a person who opens mail weekly is not asked for a passkey every
+  month; one away for 30 days signs in again. The mail server needs no change: same issuer, same audience.
+- **Where:** `docs/guides/mail.md` (guide), SOP `docs/sop/mail-in-the-phone-app.md` (step A on production by hand);
+  `integrations/authentik/configuration.json`, `integrations/authentik/configure_test_clients.py`,
+  `integrations/mail/README.md`; register AUTHENTIK-15. AI-assisted by Claude Code.
 
 ### The send-only token, narrowed: offline check-out, own task steps only, a signature per late save (BG-S1, BG-S4, BG-S6 on #225)
 
@@ -11157,7 +11593,8 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  3. **Replaced 20 December 2026** (entry "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown", below):
+     ~~Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped).~~ Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
      lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
      first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
      first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
@@ -12269,3 +12706,204 @@ check themselves in keep their existing workflows.
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
 
+### Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+; — P275 (owner, 20 December 2026)
+
+- **Why:** Alt+Home / Alt+End did not switch sheets in Chrome (Chrome takes Alt+Home for its home page). The owner:
+  "lets fix one combination that works same on both os.browser and image for changing sheets in the editor". And the
+  selection made by Alt+; looked too subtle: "pl give some other pale color shade so user can be sure of the
+  selection is working".
+- **What was checked:** Chromium's accelerator list (`chrome/browser/ui/accelerator_table.cc`, main, 20 December
+  2026) gives PageUp / PageDown only to Ctrl (switch tab) and Ctrl+Shift (move tab) on Windows and Linux.
+  ONLYOFFICE 10.0.0 build 169 (`sdkjs` tag v10.0.0.169, `cell/model/Shortcuts.js`) uses PageUp / PageDown plain (move),
+  with Shift (extend the selection one screen up / down), with Alt and with Ctrl (previous / next sheet).
+  Alt+Shift+PageUp / PageDown were free; the owner: "no to three key combination / try shift+pg.up/down".
+  Shift+PageUp / Shift+PageDown are taken (they extend the selection one screen), so they were not used.
+- **Decision** (owner: "all good. go with your recommend"):
+  1. Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the "Visible cells" plugin no longer
+     takes Alt+Home / Alt+End and no longer posts the `file-tab` message. The file tabs move to Ctrl+PageUp /
+     Ctrl+PageDown (P277, on the Desk and the editor's start page, separate change). The plugin still keeps
+     ONLYOFFICE's key tips away after Alt with these keys.
+  2. After Alt+;, a short note "N visible rows selected" ("1 visible row selected") for about 3 seconds, in the editor
+     page only. Not a colour: the editor draws a selection of several areas in a fixed grey at 15%, with no setting
+     or public call for its colour (its drawing code is compiled, so its names change with every build), and a fill
+     written into the cells would change the file.
+- **Replaces:** item 3 of "Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on
+  every PC" (16 December 2026): Alt+Home / Alt+End for sheets and Alt+PageUp / Alt+PageDown for the file tabs.
+- **Alternatives set aside:** Alt+Shift+PageUp / PageDown (free, but three keys); Shift+PageUp / PageDown (would lose
+  extending the selection one screen); a pale fill on the selection (a patch of the editor's compiled code at every
+  upgrade, and for every selection of several areas, not only Alt+;'s).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js`, `scripts/code.js` (`showNote`),
+  `scripts/core.js` (`visibleRowsNote`), plugin 1.3.0; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; guides `docs/guides/visible-cells.md`, `docs/guides/office-editor.md`;
+  register OFFICE-9. AI-assisted by Claude Code.
+
+### The Desk on a thin client: Drive as the fixed first tab, 8 files, no ▦, Ctrl+PageUp/PageDown, Alt+Tab, desk and version in the menu — P277 (owner, 20 December 2026)
+
+- **Decision (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY ... FULL SPEED"; thin clients only, a PC keeps each
+  file in a new browser tab as decided on 18 December 2026):**
+  1. **Drive is a fixed first tab** in the Desk's tab row: always there while Drive is in front, cannot be closed. A file
+     opened from Drive opens in a new tab after it; another file opens another tab. Drive's own page never becomes a
+     file's page any more.
+  2. **`files_open_max` defaults to 8** (was 4; range 2 to 12 unchanged); Drive's tab does not count. The refusal text
+     is unchanged except its number, which comes from the setting. A value an admin already saved stays.
+  3. **The ▦ button and its tiles are removed.**
+  4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). The editor's start page takes them in
+     every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
+     Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
+     ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
+  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+     screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
+     a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
+     it is open (shown as the "Web" button does); Alt+Tab in it comes back through `/web/status` `switched` and opens
+     the strip with Web the most recent (matching the thin client's image of 20 December 2026). On a PC the computer
+     keeps Alt+Tab.
+  6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
+     more desks, the version only when known). The values come from the thin client's consent extension as
+     `window.thinclientInfo = {tc_desk, tc_version}` with the event `thinclient-info`, the route of P219's Web-app token
+     (`tc_desk` "1" to "9" only with two or more desks, else ""; `tc_version` like "v1.13" or "v1.14 test").
+- **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
+  tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
+  "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again (the add-on's
+  part on its own branch). P281's desk
+  label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
+  menu says "Desk N" is for the image side and the owner.
+- **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
+- **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown and Alt+Tab to the
+  page (an ordinary Chrome window keeps Ctrl+PageUp / Ctrl+PageDown for its tabs); nothing was tried in a browser or on
+  the test site yet.
+- **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
+  menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
+  `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
+  Settings; `integrations/drive/workspace.js` (its served name is joined with P268's rename, #442), `integrations/onlyoffice/editor-wopi.ejs`,
+  Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
+  `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
+
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+
+- **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
+  recipient with name ... get this in the current build"; thin clients only):**
+  1. **Drive's right-click menu** (and a file's ⋮ menu) has **Send to…** on a file; it opens the Desk's box "Type a
+     name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
+     service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
+  2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+     file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
+     send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
+  4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on
+     any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
+     images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
+     refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
+     (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
+     the PC's disk.
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+  8. **The Accept / Decline question carries the same mark** (owner, 20 December 2026: "go, both as recommended"): a
+     verified sender (the incoming offer's `verified: true` with a `full_name`, added to the thin client's status on
+     branch `p308/incoming-verified`) shows the full name and a green tick, hover "verified": "Ravi Kumar ✓ wants to
+     send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
+     yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
+- **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
+  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
+  point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
+  item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
+  still processing, 404 once the antivirus step deleted it, 200 when clean (register DRIVE-7f).
+- **Changes earlier agreements:** none of the Desk's. An earlier draft of the thin client's guide had a setting
+  `localsend.send_folders` (default Downloads, never released); it was taken out after the owner's correction.
+- **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
+  `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
+  being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
+- **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
+  `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
+  `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
+  DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
+  "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
+  clients is recorded in the ERP: the time; from and to (ours: the full name with ✓ and the thin client; anyone else:
+  "LS_<name>" with ? and the network address); the file's name, size and SHA-256 fingerprint; the result (sent,
+  accepted, declined, cancelled, failed, virus found); and, when one of ours received it, the saved copy in the
+  receiver's Drive → Downloads. No copy of the file. Transfers between two devices that are not ours are not seen.
+  Admins only (System Manager, the role every admin-only record here uses: Thin Client Session, System Alert), read
+  only; kept 1 year by default, an admin setting `localsend_retention_days` (30 to 3650 days), deleted by a daily job.
+- **How the thin client proves who and where — chosen: the Work session's ticket (P236), not the Desk's sign-in.**
+  The thin client's LocalSend service reports each event itself to `thinclient_sessions.localsend_api.report`, with the
+  ticket the ERP signed for the person's Work session on that thin client (the session log already uses it). Why:
+  - the ticket is signed by the ERP and names both the person and the thin client; a report cannot choose either, and
+    one naming anyone else is refused (`ls_other_user`, `ls_other_device`). With the Desk posting under the person's
+    sign-in, the person would be proven but the thin client's name would only be what the page claims;
+  - the owner's agreed design says the thin client reports as it happens and keeps the record while the ERP is
+    unreachable: the service already runs as long as the PC runs, so a report made just before a sign-out, a closed
+    Desk or a restart still goes; through the Desk, those would wait for the same person to sign in on the same PC
+    again, perhaps never;
+  - nothing new to authenticate, and no new call on the thin client's local API.
+  Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
+  than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
+  Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
+- **Test-site findings (20 December 2026), fixed:** the list did not open ("Page localsend-transfer not found"): a
+  doctype marked `read_only` gets no list page in Frappe. The flag is dropped; records stay immutable through the
+  permissions (System Manager read, report, export; no create, write or delete) and a controller guard
+  (`ls_read_only`) that lets through only the report's insert and the daily job's deletes. The settings form showed 0
+  for `localsend_retention_days`, `retention_days` and `idle_minutes`: their defaults were in the doctype, but a single
+  with any stored value is loaded from the database and a number never stored shows as 0; every migrate now stores
+  the default of each setting not stored yet (never changing a saved value).
+- **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
+  an id already used by another person or thin client is refused (`ls_id_taken`).
+- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+  received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
+- **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
+  `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
+  `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
+  `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
+  (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+- **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
+
+### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
+
+- **Decided (owner, 20 December 2026):** "ask them to time each build stage and lets optimize build process. as we're
+  in development stage, we might be building the same app 100 times. here efficiency matters. tell them what i mean and
+  you two work together and optimize build resources". The GitHub part of P312, in `.github/workflows/check.yml`:
+  - a concurrency group per pull request (or branch) that cancels a superseded run; a description edit has its own
+    group, so it never cancels a build;
+  - `native-app` does not run on a description edit (only the `check` job reads the description, for P161);
+  - `native-app` builds only when a file under `mobile-native/` or the workflow itself changed (a pull request against
+    its base, another branch against main); a push to main always builds; when the comparison fails it builds;
+  - Gradle's downloads (`~/.gradle/caches`) kept between runs with `actions/cache`, keyed on the build files and
+    `verification-metadata.xml`, so every library is still checked against its checksum.
+- **Why:** one head of #416 got three full runs within 33 seconds (open, push, edit), each with a cold 20-minute app
+  build; README-only and server-only pushes built the app too.
+- **Kept:** every check of the `check` job on every event; the app's `checkAll` unchanged when it runs; the developer's
+  build once and no silent skips on their machines.
+- **Not changed:** `push` still runs on every branch, because branches without a pull request (test and work
+  branches) rely on those runs; the change check makes their app build run only when an app file changed.
+- **Replaces:** every event building the app from cold.
+- **Where:** guides `docs/guides/operations-build-and-deploy.md` (Checks row) and
+  `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
+  `.github/workflows/check.yml`. AI-assisted by Claude Code.

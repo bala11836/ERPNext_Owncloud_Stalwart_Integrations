@@ -1303,6 +1303,77 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-11 The approver's role on the two request doctypes (P291; #391, 17 December 2026)
+
+- **What and why:** an approver on record without an HR role decides and cancels their own people's Compensatory Leave
+  Requests and Attendance Requests (P283); HRMS gives Submit and Cancel there only to HR. Our role `Request Approver`
+  gets read, write, submit and cancel on both (Custom DocPerm), scoped by User Permission rows on Employee
+  (`applicable_for` each doctype, our read-only Check `custom_hr_approver_sync` on User Permission), kept in step with
+  who is on record. No change to ERPNext or HRMS.
+- **Relies on:** Frappe v16 `add_permission` / `update_permission_property` (Custom DocPerm copies the standard rows
+  first); `Document._save` checking write and then submit or cancel, `Document.discard` checking write; User
+  Permissions on a link field with `applicable_for` narrowing only that doctype and adding up with an "apply to all"
+  row (`has_user_permission`, `get_allowed_docs_for_doctype`); the `Has Role` child of User; `frappe.enqueue` with
+  `job_id` and `deduplicate`; HRMS v16.60.1 `AttendanceRequest.on_cancel` cancelling `Attendance` rows with
+  `attendance_request` = the request and `docstatus` 1 (our `cancel_own_attendance` cancels them first for a role
+  holder); `CompensatoryLeaveRequest.on_cancel` and both `on_submit`s writing with no permission check of the caller
+  (`db_set`, `insert(ignore_permissions=True)`).
+- **How:** `custom_hr/approver_role.py` (`install` at migrate, `sync` daily too, `changed` on Employee `on_update` and
+  Department and User `on_update` / `on_trash` with `run` in the background, `cancel_own_attendance` on the Attendance
+  Request's `before_cancel` after `decider_only_cancels`); `permission_query_conditions` and `has_permission` for the
+  two doctypes limit a holder without HR or System Manager to their marked rows and own records (Frappe narrows by
+  `applicable_for` rows only where some exist, and unions them with apply-to-all rows); on their people's requests
+  `has_permission` allows only read, select, write, submit and cancel (`ON_PEOPLE`), whatever HRMS gives the role
+  Employee there.
+- **Upgrade:** **re-check** on test: a project manager who is someone's leave approver, without an HR role, sees only
+  their people's and their own requests in the list, approves, rejects and cancels their people's ones (an Attendance
+  Request's attendance cancelled too), and is refused their own; set someone else as approver and they lose the role
+  and the rows. Compare HRMS's standard DocPerm rows of the two doctypes with their Custom DocPerm rows (made at the
+  first `add_permission`, which Frappe then uses alone) and carry over any HRMS change. **Loud** if HRMS adds a permission check to its submit or cancel side effects (a role holder's
+  approve or cancel is then refused). Our list condition and permission check limit the role whatever Frappe's User
+  Permissions do; **silent** if Frappe stops calling `permission_query_conditions` or `has_permission` for them.
+- **Tests:** `tests/test_custom_hr_approver_role.py`, the P291 tests in `tests/test_custom_hr_hr_requests.py`.
+
+### HRMS-10 HR's requests for other people from the phone (P283; Q6 on #383, 15 December 2026)
+
+- **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another
+  employee from the key phone, as a draft another HR person submits or rejects (kept with Frappe's Discard, the reason
+  a Comment); HR withdraws or cancels one (calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`). The maker of a Compensatory Leave Request or an Attendance Request never submits it on any
+  path; of a Shift Assignment, only when made on the phone. No change to ERPNext or HRMS: our calls run as the signed-in HR person, and one `doc_events`
+  hook of our app.
+- **Relies on:** the three doctypes being submittable, with no status workflow of their own (a draft is a request, a
+  submit its approval, a deleted draft its rejection, Frappe's Cancel takes it back); their fields: Compensatory Leave
+  Request `employee`, `leave_type`, `work_from_date`, `work_end_date`, `half_day`, `half_day_date`, `reason`;
+  Attendance Request `employee`, `company`, `from_date`, `to_date`, `half_day`, `half_day_date`, `include_holidays`,
+  `reason` (`On Duty` or `Work From Home`), `explanation`; Shift Assignment `employee`, `company`, `shift_type`,
+  `start_date`, `end_date`, `status` (`Active`); `owner` (who made it); HRMS's own checks at the save and the submit
+  (holidays worked and their attendance for compensatory leave, overlapping requests, the shift's limits), refused as
+  `ValidationError` or `PermissionError`; the Salary Slip's `employee`, `docstatus`, `start_date`, `end_date`; Frappe's
+  Activity Log (`reference_doctype`, `reference_name`, `subject`); HR Settings `allow_multiple_shift_assignments`
+  (HRMS's `validate_same_date_multiple_shifts`; on: our duplicate rule leaves overlapping shifts to HRMS).
+- **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
+  `before_submit` in `custom_hr/hooks.py` (every submit path calls `Document.submit`, so `before_submit` runs for the
+  Desk's form, Frappe's bulk `submit_cancel_or_update_docs` and its job, `frappe.client.submit` and imports; Shift
+  Assignments only with our Activity Log line `hr-phone: request made`); `submit_rules` on the Compensatory Leave
+  Request's and Attendance Request's `before_submit`, `owner_only_edits` on their `validate` (Frappe's
+  `get_doc_before_save`); the Version log (`ref_doctype`, `docname`, `owner`, `data` `changed`) and `modified_by` for
+  who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer;
+  `owner_only_edits` on the Shift Assignment's `validate` too; `get_doc_before_save` and `as_dict` at `before_submit`
+  (a change carried by the submit itself); HRMS's Attendance Request `validate_shifts` filling `shift` only when empty (a set
+  one changed counts), and Frappe running `before_validate` before the controller's `validate` (`shift_sent` marks a
+  shift sent over an empty one in `doc.flags`); the Attendance Request's `include_holidays`, the Shift Assignment's `overtime_type` and
+  `shift_location`. **Silent** if Frappe stops loading the document before save at a submit (every submit would then be
+  judged unchanged). Relies on Frappe v16's `Document.discard`
+  (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.
+- **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
+  Desk (`raised_by_you`), another HR person can; a Compensatory Leave Request or Attendance Request made on the Desk
+  cannot be submitted by its maker, also with the list's bulk Submit; a Desk-made shift and the Shift Assignment Tool
+  work as before; a rejected request stays (discarded) with its Comment; a Shift Request's approval
+  still makes and submits its Shift Assignment. **Loud** if Frappe drops `discard`, or HRMS adds a status workflow to these doctypes, renames those
+  fields or `allow_multiple_shift_assignments`, or approves one without a submit.
+- **Tests:** `tests/test_custom_hr_hr_requests.py`.
+
 ### HRMS-9 One mobile and one mail per person, and the maker of a leave never approves it (#383, 15 December 2026)
 
 - **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
@@ -1561,7 +1632,11 @@ clean upload 200, the EICAR test file 400).
   in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
   itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
   1.30.0, has none), so the proxy does it.
-- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+- **The phone app's return address (P147; owner, 6 December 2026, C2 on #225):** the app's client lists one
+  redirect URI, the verified https App Link `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
+  refuses anything else, a private scheme included). MAS compares it exactly. The ERP serves the App Link file and
+  the browser page for it (P134, P148), so MAS itself serves nothing new.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, `APP_REDIRECT`, the listener's resources without `compat`,
   `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
   `tools/prepare_ingress.py` (`chat-auth-registration`).
 - **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
@@ -1569,7 +1644,8 @@ clean upload 200, the EICAR test file 400).
   a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
   register and be refused) or changes the address it returns to after sign-in (today its own address with
   `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
-  they are removed.
+  they are removed. **Loud for the app** if MAS stops accepting an https redirect URI for a public client, or starts
+  matching it loosely (re-check that only the exact address is accepted).
 - **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
   the Desk's chat screen signs in.
 
@@ -1790,7 +1866,8 @@ Made against: v3.50.3 (`d733108`).
   `components/AppSidebar.vue` keep the sidebar visible in workbooks
   (`integrations/insights/README.md`, `docs/source-review.md`).
 - **How:** `integrations/insights/patch_session.py`, run and compiled in
-  `deployment/erp/Dockerfile.addon`. No compiled bundle is copied.
+  `deployment/erp/Dockerfile.addon`, in the layer before our app is copied (P306, 20 December 2026: it is rebuilt
+  only when the core image or the patch script changes). No compiled bundle is copied.
 - **Upgrade:** **re-apply** on every Insights upgrade; it was rewritten once already for
   3.15.1 to 3.50.3 (commit `edf508c`). Every line it changes must appear exactly
   once upstream, or the build stops (since P91; before, a changed `vue` import line
@@ -2043,8 +2120,19 @@ every authentik upgrade.**
   served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
+- **Tokens for the app (ML-2 on #225; owner, 6 December 2026):** `office-mail` is a public client (no secret on
+  the phone), offers the `offline_access` scope (authentik's managed mapping) and the `refresh_token` grant, and sets
+  its lifetimes explicitly: access token `minutes=5`, refresh token `days=30`, refresh token threshold `days=7`
+  (was `hours=1`). authentik 2026.8.7 issues a new refresh token, and revokes the old one, only when the refresh
+  comes within the threshold of the old one's end (`views/token.py`, `create_refresh_response`), so with one hour a
+  person in practice signed in again every 30 days; with 7 days a weekly user stays signed in. A public client may
+  use the token endpoint and the revocation endpoint (`/application/o/revoke/`) with its client ID alone
+  (`views/token_revoke.py` authenticates only confidential clients; read at 2026.8.7). The test copy gets the same
+  from `configure_test_clients.py`: client type public, `offline_access` added, the password grant dropped from
+  every test client, and the three lifetimes from the profile (`mail_token_lifetimes`, with ranges). The mail server
+  is unchanged: the app's tokens carry the same issuer and audience.
 - **How:** the fresh-install graph above; on the live production instance the provider is changed by hand in the
-  admin with the release batch (promotion plan of #226).
+  admin with the release batch (promotion plan of #226; SOP `mail-in-the-phone-app.md`, step A).
 - **PKCE, closed at the proxy:** authentik 2026.8.7 has no setting that requires PKCE for a public client, and on
   the test sign-in service (read-only, 1 December 2026) it accepted a mail sign-in request with no PKCE, with
   `plain`, with a challenge but no method (it then means `plain`), with S256 but no challenge, as a form POST, and
@@ -2069,10 +2157,13 @@ every authentik upgrade.**
   matches what it forwards (off: `;` becomes `&` in both; on: neither splits, and the two cases with `;` are
   refused), so the rule holds either way.
 - **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly;
-  look for a setting that requires PKCE and switch it on when one appears. On every Traefik upgrade, repeat the
-  proof above with the new image (cases in the record of 2 December). Repeated on Traefik 3.8.2 (P292, 17 December
-  2026, through the test proxy): the good S256 GET and HEAD pass to authentik; no PKCE, `plain`, `s256`, S256 without
-  a challenge, a short challenge, two methods, `;` in the query and POST are refused (403).
+  look for a setting that requires PKCE and switch it on when one appears. **Re-check** the refresh token threshold
+  rule (when a refresh gives a new refresh token) and that the revocation endpoint still takes a public client's ID
+  alone: **loud for people** if either changes (the app is signed out early, or cannot sign out cleanly). On every
+  Traefik upgrade, repeat the proof above with the new image (cases in the record of 2 December). Repeated on Traefik
+  3.8.2 (P292, 17 December 2026, through the test proxy): the good S256 GET and HEAD pass to authentik; no PKCE,
+  `plain`, `s256`, S256 without a challenge, a short challenge, two methods, `;` in the query and POST are refused
+  (403).
 - **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
 
 ### AUTHENTIK-16 The business system makes phone sign-up invitations and reads passkeys through the API (P82)
@@ -2220,7 +2311,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261218-p277b.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261220-erp.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2309,6 +2400,35 @@ re-checked on the test site from main before that release, and again for the fin
   New menu open, the recent list and a click on it. **Silent** if a class, the test id, the embed parameters or the
   KQL `mtime` values change (the dialog keeps Drive's own size, Esc does nothing, or the list is not shown).
   Test: `tests/test_drive_open_dialog.py` (static).
+
+- **Recent files in Drive's left pane (P268, owner, 20 December 2026; made against oCIS 9.0.0-rc.3, Web of that
+  release):** a block of `workspace.js` before P275's, everywhere except Drive's file pickers (`embed=true`). A
+  section of ours, `.uf-drive-recent`, after each `#web-nav-sidebar .oc-sidebar-nav` (also in the Preferences copy
+  `#uf-account-nav`, where the copied markup of the list is replaced by a live one), hidden under
+  `.oc-app-navigation-collapsed`: heading "Recent", the ten files changed last from the same search as P275 (`REPORT
+  /remote.php/dav/spaces/`, `oc:search-files`, KQL `mtime:"last 7 days"` widened to `"last year"`, folders left
+  out), with the token Web keeps under `oc_oAuth.user:*`, asking as a script; "No recent files yet." or "Recent files
+  could not be loaded." otherwise. A click calls `window.open('/f/<file id>')`, which P277's wrapper hands to the
+  Desk. The script's file name is `workspace-20261220-erp.js`. **Upgrade: re-check** on the test site the list under
+  the pane's entries (a space, Shares, Preferences), a click inside the Desk on a PC and on a thin client, and the
+  folded pane. **Silent** if `#web-nav-sidebar`, `.oc-sidebar-nav`, the token key or the KQL `mtime` values change
+  (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
+  stand-in page).
+
+- **"Send to…" in Drive's right-click menu for LocalSend (P308, owner, 20 December 2026; made against oCIS 9.0.0-rc.3,
+  Web of that release; not yet tried on the test site):** ownCloud Web's extension point for file actions
+  (`registerExtension` / the `action` extensions of an app) needs an app package built and registered in `apps` of
+  the Web configuration; the item is only for thin clients and is switched on by the Desk at run time, so it is drawn
+  by `workspace.js` instead (block "P308"), the way P268's and P275's parts are. It relies on: the file rows and tiles
+  carrying the file id in `data-item-id`; the menu that a right-click or a row's ⋮ opens being `#oc-files-context-menu`
+  with a `ul` of `li` items holding `button`s (our item copies the first item's classes and is appended to the first
+  `ul`), hidden through its tippy instance (`[data-tippy-root]._tippy`) or Escape; and the file id's form
+  `<space id>!<item>` (the space is the part before `!`). The file's path comes from `PROPFIND
+  /remote.php/dav/meta/<id>` (`oc:meta-path-for-user`), its kind, size and folder-ness from `PROPFIND` with `Depth: 0`
+  under `/dav/spaces/<space>/<path>`, its bytes from `GET`. **Upgrade: re-check** on the test site, on a thin client
+  (or a browser marked `?thinclient=1` with a stand-in service): the item on a PDF in Personal, in a project space and
+  in a shared file; not on a folder or an `.exe`; the menu closing on a press. **Silent** if the row attribute, the
+  menu id or the meta path property change: "Send to…" just does not appear. Test: `tests/test_desk_localsend.py`.
 
 ### DRIVE-2 Mail attachment picker
 
@@ -2458,6 +2578,24 @@ re-checked on the test site from main before that release, and again for the fin
   must not pick up the space "Chat files" or the folder `Chat (rooms)` (as for the photo spaces).
 - **Tests:** `tests/test_chat_files.py` (Drive stood in for).
 - **Workaround to retire:** no.
+
+### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P308)
+
+- **What and why:** a file a person accepts on a thin client (LocalSend, P308) is saved by our Drive page script
+  (`saveDownload`, asked as `ls-save`) exactly as DRIVE-7a, into the same folder `Downloads`, and the answer waits for oCIS's
+  virus scan (DRIVE-10; owner, 20 December 2026, "go, both into this build"): the Desk says "Saved" only once the scan
+  passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
+  step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
+  s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
+  overwritten. P311 (owner, 20 December 2026, the LocalSend transfer record): the answer also carries the upload's
+  `OC-FileId` response header, when oCIS sends one, and the Desk turns it into the link `<Drive>/f/<id>` (ownCloud
+  Web's private link) for the record.
+- **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR
+  test file ends "infected" and is gone; with the scanner stopped the answer is "pending". **Silent** if oCIS answers a
+  processing file with 200 (the Desk would say "Saved" before the scan) or an infected one with something other than
+  404 (it would say "Could not save"). P311: the upload's answer still has `OC-FileId` and `<Drive>/f/<id>` opens the
+  file for its owner; **silent** if not (the record then keeps the path only, without a link).
+- **Tests:** `tests/test_desk_localsend.py` (`VirusScan`).
 
 ### DRIVE-8 Settings that override oCIS defaults
 
@@ -2671,24 +2809,24 @@ on the pinned image 26 November 2026).
     with `state: "frozen"` and its first unfrozen cell); the fix uses the documented `ApiFreezePanes` (`Unfreeze`,
     `FreezeRows`, `FreezeColumns`, `FreezeAt`) and `Select`. Listens for `asc_onActiveSheetChanged`. **Silent** if it
     goes: the sheet opens as before (row 1 out of reach);
-  - **not documented, P275 (16 December 2026), sheet keys:** the plugin listens for Alt+Home, Alt+End, Alt+PageUp and
-    Alt+PageDown in the editor's window before ONLYOFFICE does. Sheets are switched with `asc_getWorksheetsCount`,
-    `asc_getActiveWorksheetIndex`, `asc_isWorksheetHidden` and `asc_showWorksheet`; one of the editor's own windows
-    open is seen by `.asc-window.modal`. ONLYOFFICE's own Alt+Home / Alt+End (as Home / End) and Alt+PageUp /
-    Alt+PageDown (switch sheets) are replaced by ours; Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to
-    ONLYOFFICE untouched. ONLYOFFICE shows its key tips when Alt is released with no other key seen in between; after
-    a key of ours, after Alt+; and after Alt+↑ / Alt+↓ the plugin swallows that release of Alt (keyup). Checked on
-    10.0.0 build 169: Alt+PageDown switched to the next sheet before; Ctrl+PageUp / Ctrl+PageDown do not reach the page
-    in Chrome (the browser's own tab keys); Chrome's Alt+Home (home page) is stopped in the editor's page. **Silent**
-    if it goes: the keys keep ONLYOFFICE's own behaviour (and Alt+Home may open Chrome's home page);
+  - **not documented, P275 (16 December 2026, changed 20 December 2026), Alt and the sheet keys:** no key is taken
+    from ONLYOFFICE any more: Alt+PageUp / Alt+PageDown (its previous / next sheet, `cell/model/Shortcuts.js`) and
+    Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to it. ONLYOFFICE shows its key tips when Alt is
+    released with no other key seen in between; after these keys and after Alt+; the plugin swallows that release of
+    Alt (keyup); one of the editor's own windows open is seen by `.asc-window.modal`. ~~Alt+Home / Alt+End between
+    sheets and the `file-tab` message on Alt+PageUp / Alt+PageDown~~ (removed 20 December 2026). **Silent** if it goes:
+    the key tips show again after these keys;
+  - **not documented, P275 (20 December 2026), the note after Alt+;:** a `div` (`#visible-cells-note`, `role=status`)
+    is added to the editor page's `body` for 3 seconds; nothing is written into the document. **Silent** if it goes:
+    no note;
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
     its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
     browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
     the browser's site data are cleared; an in-place update of this folder does not reach it.
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
   Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2; P275:
-  Alt+Home / Alt+End between sheets, Alt+↓ on a drop-down cell and on a filter heading, Alt+PageUp / Alt+PageDown and
-  their message).
+  Alt+PageUp / Alt+PageDown between sheets with no key tips, Alt+↓ on a drop-down cell and on a filter heading, the
+  note after Alt+;).
   Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
   are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.

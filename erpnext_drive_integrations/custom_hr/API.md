@@ -263,6 +263,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `user`, `full_name` | The signed-in person |
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
+| `fence_times` | P288: true when this person's key phone notes site entries and exits: the owner's `fence_times` is yes, the person checks themselves in and accepted agreement version 6 or later; false otherwise |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
 | `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
@@ -367,6 +368,9 @@ each key by its type and never falls back to its own default for a value it mere
 | `face_approve_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `exception_record_day_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `hr_attendance_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `fence_times` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P288, owner only: yes: the key phones of people who check themselves in record their own site's fence entry and exit times in their shift, see "Site entry and exit times"; no: nothing is recorded) | `"no"` |
+| `fence_shift_margin_minutes` | whole number | 0 to 180 (P288: minutes before and after a shift in which entry and exit times are recorded) | `30` |
+| `fence_keep_days` | whole number | 1 to 90 (P288: days the times are kept; a missed check-in can be claimed only within them) | `45` |
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
@@ -378,6 +382,10 @@ each key by its type and never falls back to its own default for a value it mere
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `boundary_corner_points` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P302: no: the walk page offers only the walk; `site_boundary_service.start` with `way=corners` is refused `corner_points_off`) | `"yes"` |
+| `boundary_corner_offset_max_m` | whole number | 5 to 100 (P302: the longest typed distance to a corner nobody can reach; longer: `offset_too_far`) | `50` |
+| `boundary_corner_offset_manual_max_m` | whole number | 5 to 30 (P302: the longest typed distance with a direction picked by hand; longer needs the compass: `offset_too_far`) | `15` |
+| `boundary_corner_min_stood` | whole number | 3 to 20 (P302, #430: the fewest corners stood on, not typed, in a corner walk; fewer: `close` is refused `too_few_stood`) | `3` |
 | `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
@@ -1331,6 +1339,180 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
 | `correction_not_for_kind` | a supervisor review has no attendance to link |
 
+## HR's requests for other people (P283; Q6 on #383)
+
+For HR (HR Manager, HR User: `hr` of `bootstrap`), on the key phone: a **Compensatory Leave Request** (a day off for
+holiday work), an **Attendance Request** (on duty, or work from home) or a **Shift Assignment** for another employee.
+HR makes it as a draft; **the person's approver on record** approves it (Frappe's Submit) or rejects it (see "Who
+decides" below; HR when they have none, and for a Shift Assignment); HR withdraws a draft or
+cancels a submitted one (Frappe's Cancel). **Nothing is deleted** (after the research of 15 December 2026: every HR
+system keeps a rejected request): a rejected or withdrawn draft is kept with Frappe's own Discard (v16, `docstatus` 2,
+its Write permission decides; these doctypes have no Rejected status), and every closing leaves its reason on the
+document as a Comment ("Rejected by HR. Reason: ...", "Withdrawn by HR. ...", "Cancelled by HR. ..."), beside the
+Activity Log line. A Comment is read as far as its document is: **the employee can read why** on a Compensatory Leave
+Request and an Attendance Request (Frappe HR's roles Employee and Employee Self Service read their own); on a Shift
+Assignment only with the role Employee (Employee Self Service has no read on it), **else HR can read why**. No
+permission is widened. Every call runs as the signed-in HR person, so Frappe HR's own permissions and
+rules decide again, as on the Desk (a compensatory leave needs holidays the person worked with submitted attendance;
+overlaps; the shift's limits; Submit, Cancel and Write permissions). Code: `custom_hr/hr_requests.py`.
+
+The rules of HR's work for others hold on every call:
+
+- **a signed decision** (P217: the key phone, `X-Signed-Decision`, the refusals of "Refusals of every verify, approve
+  and pay"), a `reason` (5 to 1,000 characters, written with the act in the Activity Log) and a `request_id` (kept
+  once; the app sends a request whose answer was lost again by itself, for `decision_resend_hours`, 24);
+- **never one's own record** under any account (`own_record`, 403: the linked user, or a record matched by mail or
+  mobile, both ways), **never an owner's** (`owner_record`, 403, the site config `custom_hr_owners`);
+- **who decides** (#391, P283, option (a), decided by the owner, 16 December 2026): at the phone's decide, and on the
+  Desk's Submit, Cancel and Discard of every request of these two kinds, made here or on the Desk (the owner, 17
+  December 2026; `hr_requests.maker_never_submits`, `hr_requests.decider_only_cancels` and
+  `hr_requests.decider_only_discards`; the MD's rule that the app and the web work the same), a
+  **Compensatory Leave Request** is decided only by the person's leave approver on record, an **Attendance Request**
+  only by their shift request approver on record (Frappe HR's `shift_request_approver`: Attendance Request has no
+  approver of its own in HRMS); another HR person is refused `not_their_approver` (403), HR Managers too; a caller
+  neither HR nor the approver gets `not_allowed` (403) whether or not an approver exists. "On record" follows HRMS's
+  own `get_approvers` (v16.60.1): the Employee's field when that user is enabled, else the Department Approver rows of
+  the same name (`leave_approvers`, `shift_request_approver`) of their department and every department above it,
+  disabled departments and users left out; never the person, and none when the person set it themselves
+  (`work_from_home.approvers_on_record`). One who changed who approves the person does not count and is refused
+  `self_appointed_approver` (403): who made the newest change of the Employee's approver field, whatever its value
+  (set, moved or cleared; when the Employee was made with it set, its maker), or of its `department`; when the
+  field's user is disabled, who disabled them; and, while the department's rows supply the approvers, who added,
+  removed or changed those rows (Department's version history, switched on by this app at migrate with a Property
+  Setter; a row made before it was on: its creator, not reliably traceable, so the owner reviews existing rows once
+  at deploy); while those rows count, who last disabled or moved (`parent_department`) the department or one above
+  it, and who last disabled a user listed on those rows (ERPNext v16 disables a user itself when the Employee leaves
+  Active, saved as the one who changed the status) (`work_from_home.who_shaped`). Department write alone counts for
+  nothing: ERPNext v16 lets HR User and HR Manager write Departments. Only when nobody counts, HR decides. A request
+  nobody but its maker could ever decide (no approver on record and no other HR person who did not shape who
+  approves; for example a company with one HR person) is refused at the make, `no_one_else_decides` (403), and a
+  waiting one says so in `hr_request_outcome`'s `why_not`. A **Shift
+  Assignment** is always HR's. The approver on record needs no HR role here, but Frappe's own permissions still
+  decide: Frappe HR gives only HR Manager and HR User submit on these two doctypes (the role Employee has none), so
+  an approver without an HR role is refused by Frappe until the owner decides how they get it (pending). A maker
+  who is the person's only approver on record may not make it (`you_are_their_approver`, 403). Discarding a request
+  made here: the one who asked for it (a withdraw), else only the one who decides it (a reject); cancelling it (the
+  Desk's Cancel too, `hr_requests.decider_only_cancels`, before cancel): only the one who decides it, never one who
+  shaped it or the person; no HR Manager by role (owner's agent's review of c15f519b, 3). While the version history of
+  Employee, User or Department is off (this app switches it on at migrate), nobody decides these two kinds
+  (`history_off`, 403). An HR user with no Employee record linked to their user neither makes nor decides these two
+  kinds (`no_employee`, 403, "Your user has no employee record. Ask HR."; also at a Desk insert,
+  `hr_requests.maker_has_employee`, before insert; only the user Administrator exempt, not the System Manager role; an
+  Employee whose `user_id` that very user set does not count). A withdraw is the very account that asked only (`asked_it`). "Made on the phone by" (`custom_made_on_phone_by`, read-only Link to User on all three
+  kinds): set by the make only, never changed (`hr_requests.mark_kept`, validate, `not_allowed`), backfilled at
+  migrate from the Activity Log line; `made_by` reads it first. Two user accounts are one person only through HR's
+  Employee records (`same_person`; never by the users' own mail or mobile fields). A
+  Desk discard writes the same Comment and Activity Log line as the phone (`hr_requests.logged_discard`), so
+  `hr_request_outcome` reads it. No request of these two kinds is deleted, wherever made (`hr_requests.never_deleted`, on trash,
+  `not_allowed`; Frappe HR v16.60.1 gives delete to HR Manager, HR User and Employee). An amended request
+  (`amended_from`) counts as made where the one it amends was;
+- **the maker never decides** (`raised_by_you`, 403): the person who made a request, under any account, neither approves
+  nor rejects it. On every path (`hr_requests.maker_never_submits`, before submit: the Desk's form, the list's bulk
+  Submit `submit_cancel_or_update_docs` and its background job, `frappe.client.submit`, a workflow, an import that
+  submits): a **Compensatory Leave Request** or an **Attendance Request** is never submitted by the one who made it,
+  whether made on the phone or the Desk (the MD's rule that the app and the web work the same; Q11). A **Shift
+  Assignment** only when made on the phone (its Activity Log line `hr-phone: request made <name>`); the Desk's own and
+  the Shift Assignment Tool's follow Frappe (shifts change no pay directly and bulk shift tools have no approval step
+  anywhere; the owner may tighten it). Installs, migrations, patches and the Administrator are not people deciding;
+- **withdrawing** a waiting request: only the one who asked for it (under any account); anyone else, an HR Manager
+  too, is refused `not_allowed` ("... If you decide it, reject it instead.");
+- **who shaped it never decides it** (Opus review and recheck of Q6): besides its owner and the maker our own Activity
+  Log line names (`hr-phone: request made <name>`, kept if someone rewrites `owner`), anyone who wrote any row of its
+  Version log (whatever field) or saved it last (`modified_by`, when not its owner), under any account, is refused
+  `raised_by_you` at the phone's decide and at every submit; so is a submit that itself changes any field (a change and
+  a submit in one call), in its own words: "You made this request, ..." for the maker, "You changed this request, so
+  another person decides it." for one who only changed it. The person a request is for never submits it
+  (`own_record`, any account; a Shift Assignment made on the phone too, on the Desk as on the phone). On a waiting draft (`hr_requests.owner_only_edits`, validate: `not_allowed`, "Only the
+  person who made this request changes what it asks for."): nobody rewrites `owner`, and only its owner changes what it
+  asks for: employee, `company`, dates, half day, kind of leave, on duty or work from home, explanation,
+  `include_holidays`, the `shift`; a shift's type, dates, status, `overtime_type`, `shift_location`,
+  `shift_schedule_assignment`. The `shift` of an Attendance Request counts as changed when it was already set, and
+  when someone other than the owner sends one over an empty saved one (`hr_requests.shift_sent`, before validate,
+  before Frappe HR's `validate_shifts` fills an empty one: a save is refused `not_allowed`, a submit `raised_by_you`);
+  Frappe HR's own fill of an empty one passes. Shift Assignments only when made on the phone. Installs, migrations,
+  patches and the Administrator excepted;
+- **the rules of making one hold at every submit** (`hr_requests.submit_rules`, before submit: the Desk, the bulk
+  Submit, a workflow, an import, the phone's decide): an Attendance Request is never a field worker's
+  (`field_managed`), Work From Home only on approved work-from-home days (`wfh_not_approved`), no future day
+  (`day_invalid`), never on days payroll is done (`payroll_done`); a Compensatory Leave Request has no future worked day
+  (`day_invalid`);
+- **a document another save holds** is the busy answer `in_progress` (409): the app keeps the request and sends it again
+  by itself;
+- **no duplicate** (`duplicate`): another request of the same kind for the same employee, not cancelled, that shares a
+  day is refused at the make and again at the approve (an open-ended shift runs on). Shift Assignments follow Frappe
+  HR's own HR Settings `allow_multiple_shift_assignments`: while it is on, overlapping shifts are not refused here and
+  Frappe HR's own rules decide (overlapping timings stay refused there);
+- **payroll done, fail closed** (`payroll_done`): no Attendance Request or Shift Assignment on days a submitted Salary
+  Slip covers (a draft one does not block), at the make, the approve and the cancel of a submitted one (a draft
+  withdrawn or rejected changes no paid day). A **day off for holiday work is not refused**: it adds leave valid from
+  after the worked days, changes no paid day, and Frappe HR already needs submitted attendance on those days;
+- **never over newer data**: deciding and cancelling send the `modified` they showed (`changed`, `TimestampMismatchError`).
+  A late resend (past `decision_signature_seconds`) is judged against it; a make overwrites nothing and is answered once
+  by its request ID.
+- **Field workers** (a team on a site, or `custom_field_attendance_required`) get no Attendance Request (`field_managed`,
+  403): their days come from the site's marking. **Work From Home** only when every day is a day of an approved
+  work-from-home request (`wfh_not_approved`; Q4 of #383).
+
+Compensatory leave has no second-approver limit: the holidays worked cap it.
+
+The lists are Frappe's own, read as HR (`frappe.client.get_list`): a person's requests of each kind by `employee`; the
+ones waiting by `docstatus` 0.
+
+### `hr_request_make` (POST)
+
+Takes `employee`, `doctype` (`Compensatory Leave Request`, `Attendance Request` or `Shift Assignment`; else
+`kind_unknown`), `payload` (JSON), `reason`, `request_id`. The payload by kind:
+
+| Kind | Payload | Set on the document |
+|:--|:--|:--|
+| Compensatory Leave Request | `leave_type`, `work_from_date`, `work_end_date` (not after today), `half_day`, `half_day_date` within | the same, `reason` = HR's reason |
+| Attendance Request | `kind` (`On Duty` or `Work From Home`), `from_date`, `to_date` (not after today), `half_day`, `half_day_date` within | `reason` = `kind`, `explanation` = HR's reason, `include_holidays` 0 |
+| Shift Assignment | `shift_type`, `start_date`, optional `end_date` | the same, `status` Active |
+
+Frappe's read permission on the Employee is checked first: a person HR may not read, a missing one or no employee at all
+is one refusal, `not_allowed` ("You may not act for this person."), before anything could tell whether someone exists,
+is active or has payroll done. Every other field sent is left out. Answers `name`, `doctype`, `docstatus` (0),
+`modified`. Refusals: `kind_unknown`,
+`not_allowed`, `own_record`, `owner_record`, `not_found` (no such active employee), `you_are_their_approver`, `no_one_else_decides`, `leave_type_needed`,
+`shift_type_needed`, `dates_needed`, `dates_invalid`, `day_invalid`, `field_managed`, `wfh_not_approved`, `duplicate`,
+`payroll_done`, `reason_needed`, `reason_too_long`, `refused` (Frappe HR's own sentence), `hr_invalid` (a value that
+cannot be read).
+
+### `hr_request_decide` (POST)
+
+Takes `doctype`, `name`, `decision` (`approve` or `reject`), `modified` (as the list gave it), `reason`, `request_id`.
+Only the person's approver on record (HR when they have none, and for a Shift Assignment: "Who decides" above).
+Approve submits the draft as the caller; reject keeps it (Frappe's Discard) with the reason as a Comment. Answers
+`name`, `doctype`, `decision`, `docstatus` (1 after an approve, 2 after a reject), `modified`. Refusals: `kind_unknown`, `not_allowed`, `not_their_approver`, `raised_by_you`, `own_record`,
+`owner_record`, `not_pending` (not a draft any more), `decision_unknown`, `changed`, `duplicate`,
+`payroll_done`, `field_managed`, `wfh_not_approved`, `day_invalid`, `reason_needed`, `reason_too_long`, `refused`,
+`in_progress`.
+
+### `hr_request_cancel` (POST)
+
+Takes `doctype`, `name`, `modified`, `reason`, `request_id`. A draft is withdrawn (kept, Frappe's Discard; only the one
+who asked for it), a submitted request cancelled by the one who decides it (the approver on record, HR when none; never
+one who shaped it) (Frappe's Cancel: Frappe HR takes back the days or
+the attendance it gave); either way the reason is a Comment on the document. Answers `name`, `doctype`, `docstatus`
+(2), `outcome` (`withdrawn` or `cancelled`), `already` (true when it was closed already). Refusals: `kind_unknown`,
+`not_allowed` (withdrawing someone else's request), `own_record`, `owner_record`, `not_their_approver`,
+`self_appointed_approver`, `raised_by_you`, `history_off`, `no_employee`, `changed`, `payroll_done`, `reason_needed`, `reason_too_long`, `refused`, `in_progress`.
+
+### `hr_request_outcome` (GET)
+
+Takes `doctype`, `name`; read by HR, or by a holder of the role Request Approver (an approver on record without an HR
+role, P291: their own people's requests only); Frappe's read permission on the request decides. Answers `name`, `doctype`,
+`docstatus`, `modified`, `state` (`waiting`, `approved`, or for a closed one `rejected`, `withdrawn`, `cancelled` from
+the server's own newest closing Activity Log line `hr-phone: request <outcome> <name>`, else `closed`) and `reason`
+(that line's reason, or none). Comments are for people to read on the Desk; a Comment anyone adds or edits changes
+nothing here.
+Refusals: `kind_unknown`, `not_allowed`.
+
+**The approver's role (P291).** An approver on record without an HR role holds the role Request Approver, given and
+taken away by the server itself (`custom_hr/approver_role.py`): read, write, submit and cancel on these two kinds, for
+their own people only (User Permission rows on Employee for these two doctypes). `hr_request_decide` and
+`hr_request_cancel` answer them exactly as `may_decide` says; anyone else is refused as before.
+
 ## HR's work for other people (HR on the key phone, P282; R29, 14 December 2026)
 
 For HR (HR Manager, HR User: `hr` of `bootstrap`). Every call runs as the signed-in HR person: Frappe HR's own
@@ -1412,7 +1594,7 @@ The submit of any allocation whose total is above the setting (by the call or on
 Policy Assignment's included; installs, migrations, patches, the scheduler and Administrator exempt) needs the second
 approver: an HR Manager
 (`not_allowed`) who is not its maker under any account (`raised_by_you`: the owner; an employee of either whom
-`same_human` matches with the other; a sign-in sharing the owner's mail or mobile) and not the employee (`own_record`,
+`same_human` matches with the other; never by the users' own mail or mobile fields, since #391) and not the employee (`own_record`,
 `owner_record`); "its maker" is everyone who had a hand in the draft (its owner, the stored owner and `modified_by`,
 every Version row's user, our "leave given" Activity Log line's user; one who only changed it is told "You changed
 this draft, so another HR manager approves it.", also `raised_by_you`), and a draft's `owner` is never changed, even
@@ -1464,13 +1646,29 @@ correction in one
 transaction: the day is cancelled and its amended copy with the new status submitted. Answers `name` (the amended
 copy), `amended_from`, `status`, `docstatus`.
 
+### `hr_employee_relink` (POST)
+
+#391 (owner, 17 December 2026, option (b)). Takes `employee`, `modified`, `user_id` (the account the page showed;
+`changed` when the record now holds another), `reason`, `request_id`; a signed decision on
+the key phone, any status. Only a trusted linker (the Administrator or an enabled account the owner named in
+`hr_link_trusted_users`) stamps the staff record's link to its user again: the two read-only stamp fields
+(`custom_user_link_stamp`, `custom_user_link_by`, which the server writes at every save that changes the User ID,
+`hr_writes.stamp_link`) take the same `user_id` and their name, with a Comment and the Activity Log line; then the link
+counts for HR's requests (`link_untrusted` before). Answers `employee`, `user_id`. Refusals: `not_allowed` (not a
+trusted linker), `own_record`, `owner_record`, `not_found`, `no_user_linked`, `changed`, `reason_needed`,
+`reason_too_long`, `refused`, the signature's.
+
 ### `hr_employee_contact` (GET) and `hr_employee_contact_save` (POST)
 
 `hr_employee_contact` takes `employee`; answers `employee`, `employee_name`, `modified`, `own`, `owner_record` (Q10:
-true for an owner's record, no write offered) and the seven fields HR may change from the phone:
+true for an owner's record, no write offered), and since #391 the link: `user_id`, `link_counts`, `linked_by` (its
+newest setter), `link_source` (`stamp`; `history` or `maker` for a record made before the stamp; `changed`: a stale stamp or a newer
+change; `unstamped`: made after the stamp without one), `user_enabled`, `user_other_records` and
+`may_relink` (the caller may link it again: a trusted linker, a linked user, not their own or an owner's record); and the seven
+fields HR may change from the phone:
 `person_to_be_contacted`, `emergency_phone_number`, `relation` (140 characters each), `current_address`,
 `permanent_address` (1,000 each), `cell_number` (the mobile, 20) and `personal_email` (140). Nothing else: never bank,
-pay, salary, role, user or status.
+pay, salary, role, user or status (the link is shown, never changed here).
 
 `hr_employee_contact_save` takes `employee`, `modified`, `values` (JSON of only those fields; empty clears one),
 `reason`, `request_id`. Writes only what changed. Answers `employee`, `modified`, `changed` (the field names) and
@@ -1662,7 +1860,8 @@ is listed once, as a worker. Older apps ignore `staff` and show them as workers.
 Takes `site` (optional). Who: the project manager (approver) of the workers' sites: each sees the registrations of
 the workers of their sites, of every kind (owner, 1 December 2026: an HR manager no longer sees or decides them; a
 worker without a site is listed for nobody). Answers
-`registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
+`registrations[]`: `employee`, `employee_name`, `site` and, since P290, `site_label` (the site's name, null when it
+is gone), `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
 `reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,
@@ -1681,11 +1880,34 @@ since it was opened is not decided (`changed`, 417), and `request_id`, so a repe
 Who: only the project manager (approver) of the worker's site, as a member of its list (P159: never the admin), for every kind (`first`, `second`, `look_alike`,
 `reregistration`, `after_deletion`; owner, 1 December 2026: confirming is an approval, the project manager's job),
 never the person who registered the face nor the one who asked for the re-registration nor the worker
-(`not_allowed`). A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
+(`not_allowed`). One exception (P290, owner 17 December 2026): the **first** registration of a site's **only** project
+manager is decided by the HR Head (HR Manager), with the whole presence gate and no check-in exemption; it is listed
+for them in `face_registrations_pending`. Any other worker or kind, or a second project manager on the site: no. A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
 manager can confirm the face. Assign the worker to a site first."): nobody else decides in their place. `Confirm` puts the new templates in use, removes the old face's self-update templates and
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
 `employee`, `decision`, `record_removed`. The person who registered it is told.
+**Check in first (P172) and P290 (owner, 17 December 2026):** like every approval it needs the day's check-in
+(`no_check_in`), except for a **first** registration while the person deciding has an active employee record and no
+confirmed face of their own (a new site's project manager could otherwise confirm nobody). No exemption for a first
+registration registered as a look-alike of another employee (P125), nor for a decider whose own face was deleted as
+a wrong face or a registration of whose own face (of any kind, on any of their Employee records) was rejected; only
+the person who may decide the registration is ever exempt. The key phone, the signed
+decision and the other presence rules (`phone_only`, `away_today`, `key_suspended`, `signature_*`) always apply.
+Since P290 a decided first registration records its state, the decider and the time for `face_registrations_list`.
+
+### `face_registrations_list` (GET)
+
+P290 (owner, 17 December 2026). Takes `start` (default 0) and `limit` (1 to 50, default 20); out of range:
+`paging_invalid`. Who: HR only (HR Manager, HR User; anyone else `not_allowed`, 403): the HR Head (HR Manager) every
+site's, an HR Exec the sites of their projects. Answers `registrations[]`, every **first** face registration made
+since P290, newest first: `employee`, `employee_name`, `site` (the worker's site when registered, its ID) and
+`site_label` (that site's name, null when the site is gone), `registered_at`,
+`registered_by` with `registered_by_name` and `registered_by_role_word`, `closest_other_score` (the new face's highest
+score against any other person's confirmed face, four places; null when there was none; never whose face),
+`state` (`waiting`, `confirmed`, `rejected`, or `stopped`: it waited and its consent ended, registered again or the
+person left), and `decided_by` with `decided_by_name`, `decided_by_role_word`, and `decided_at` (null while it
+waits); and `more` (true when rows follow this page). No templates, no photographs.
 
 ### `face_agreement` (GET)
 
@@ -2765,17 +2987,36 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 |---|---|---|---|
 | `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app; while the person has an open, unexpired invitation for the site: `token_already_open` (409) with that one's `name` and `expires_at`, never its token (P215: a resend after a lost answer makes no second invitation) |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`; the boundary's lock does not apply) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
-| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order; `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
-| `close` (POST) | who started it | `session`, `signed`, `signature`; `zone` optional (a new name for a zone walk whose name was taken, P215); `reason` optional (a zone walk's approval at once needs it, the key-phone rule; see "Site zones") | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first). A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is; an accepted zone walk uses its invitation up, as a boundary walk does |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`; the boundary's lock does not apply); `way` optional (P302): `walk` (the default) or `corners`, refused `corner_points_off` while the admin's `boundary_corner_points` is `no` (checked after the person's own open session is found, so a corner walk started before the switch went off can still be resumed or cancelled), and `way_invalid` for anything else | `{ok, session, way, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), `way` (`walk` or `corners`, P302), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
+| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order (P302, a `corners` recording only: a corner nobody can reach adds `offset_m`, `offset_bearing` and `offset_by`, where the latitude and longitude are the spot the person stood on; see below); `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
+| `close` (POST) | who started it | `session`, `signed`, `signature`; `zone` optional (a new name for a zone walk whose name was taken, P215); `reason` optional (a zone walk's approval at once needs it, the key-phone rule; see "Site zones") | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first). A `corners` recording (P302, #430) with fewer corners stood on (not typed; one counts only 5 m or more from every one counted before it, #430) than the admin's `boundary_corner_min_stood` (default 3) is refused `too_few_stood` with `least` (that number) and the message "Stand on at least N corners. Type a corner only when you cannot reach it."; the session stays open to tap more corners, and nothing is verified first. A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is; an accepted zone walk uses its invitation up, as a boundary walk does |
 | `cancel` (POST) | who started it; since 10 December 2026 also the admin and the HR Head, for anyone's open session (NP-2) | `session` | `{ok}`; a closed one `session_closed`; the session keeps `cancelled_by` |
 | `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
 
 - The app may record points by tap at corners or automatically as the person walks; send them in the order walked,
   in batches. The closing side is implied; sending the first point again at the end is fine.
+- **Corner points (P302; owner and MD, 19 December 2026).** `start` with `way=corners`: the app sends a point only
+  where the person tapped "This is a corner". For a corner nobody can reach, the person stands at the nearest
+  reachable spot and the point carries that spot (latitude, longitude, accuracy as for any point, so
+  `point_accuracy_m` applies to it) with `offset_m` (metres, above 0 and at most the admin's
+  `boundary_corner_offset_max_m`, default 50), `offset_bearing` (degrees from true north, 0 to below 360) and
+  `offset_by` (`compass`, or `hand` for one of eight directions picked by the person, 0, 45, ... 315 only (another bearing is `offset_invalid`, #430), taken only up to
+  `boundary_corner_offset_manual_max_m`, default 15). All three or none. A batch with such corners that cannot be read
+  (one missing, not a number, out of range, or in a `walk` recording) is refused `offset_invalid`, and one with
+  corners too long `offset_too_far`; a typed corner sent into a `walk` session is refused `way_mismatch` (nothing kept); either answer carries `count` (the points kept) and `bad`, the walking-order
+  numbers of only those corners (after `count`; the ones that cannot be read are named first). Nothing of the batch is
+  kept: the app takes those corners off the phone, records each again in its place, and sends from `count` + 1. A
+  corner already kept is never checked again against a limit lowered later. The session
+  keeps the point as sent (the audit); at `close` the server computes the corner itself (the forward great-circle
+  formula on the mean earth), runs the same shape checks, margin and approval on the corners, and keeps the computed
+  corner in the boundary (or the zone) with the same `offset_m`, `offset_bearing` and `offset_by`, which mark it as typed. With
+  `seq`, a point sent again with another distance or direction is `seq_mismatch`.
 - **One signature per recording, at close (N16)**, by the key phone's key (one fingerprint, not one per point):
   - `signed` = base64url of UTF-8 JSON `{user, site, session, points: [[seq, latitude, longitude, accuracy_m,
-    device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`;
+    device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`; a
+    typed corner's row (P302) is `[seq, latitude, longitude, accuracy_m, device_captured_at, offset_m, offset_bearing,
+    offset_by]` (the spot stood on, then the distance and direction as the server kept them: metres to 2 decimals,
+    degrees to 1, then `compass` or `hand`);
   - `signature` = ECDSA P-256 / SHA-256, base64url, DER or r‖s, over `unformat-boundary-v1` + "
 " + the **decoded**
     bytes of `signed` (the UTF-8 JSON, not the ASCII of its base64url text);
@@ -2843,6 +3084,61 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   `zone_limit_reached`, `zone_label_invalid`, each with `walk_open: true`; the same codes as `start` and
   `propose_circle`) and the walker closes it again with a new `zone`; a walk too far from the
   site is refused (`zone_too_far`).
+
+## Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
+
+The owner's words: "this is not tracking. ignore where he goes and what he does. only record in and out of the fence..
+only to support his missed attendance claims". The key phone of a person who checks themselves in records, with the
+phone's own geofencing, only when it enters or leaves the circle of one of the person's own `check_in_sites`
+(`latitude`, `longitude`, `radius_m`), only inside one of the site's shifts widened by `fence_shift_margin_minutes`,
+and only while the owner's setting `fence_times` is `yes` and the person accepted version 6 or later of the face and
+attendance agreement (their Active Biometric Consent). `bootstrap` answers `fence_times` (true or false) for exactly
+that: the app registers nothing while it is false. No position is sent or kept. Kept `fence_keep_days`
+(default 45, at most 90), then deleted by a daily job (`fence_times.purge`). Guide: `docs/guides/fence-times.md`.
+
+### `fence_event` (POST)
+
+| Argument | Required | Meaning |
+|---|---|---|
+| `site` | yes | one of the person's own `check_in_sites` (`not_your_site` otherwise) |
+| `kind` | yes | `entered` or `left` |
+| `at` | yes | when the phone saw it, ISO 8601 on the phone's clock (as a late save's `made_at`) |
+| `clock_offset_s` | no (0) | server minus phone, as a late save |
+| `accuracy_m` | no | the accuracy the phone reported, metres; an unusable value is kept empty, never refused |
+| `request_id` | yes | the client ID: a resend gets the first answer (`request_log.once`), a resend with other content `request_id_mismatch` |
+| `mock` | no (0) | 1 when the phone said the location was made up (a mock location app); refused `mock_location`. The phone drops such a crossing itself too |
+
+Only from the key phone: its own sign-in or the send-only token it holds (`fence_event` is in the token's calls; it is
+not signed by the phone key, because nobody is at the phone when it crosses a fence and every key signature needs a
+fingerprint, as for `phone_heartbeat`). Answers only `name`: the answer is kept with the request ID (App Request) and
+carries no time. Refusals: `fence_times_off` (403), `phone_only` (403), `mock_location`, `not_allowed` (403: no Active
+Employee, or a field worker, who is marked by the supervisor), `agreement_needed` (403: agreement version 6 not
+accepted), `not_your_site` (403), `outside_shift`, `fence_invalid`, `time_invalid`,
+`time_future`, `too_old_to_save` (older than `late_save_max_days`), `clock_invalid`. Nothing is kept on a refusal;
+the phone drops a refused event and keeps one that got no answer.
+
+### `fence_claim` (POST): "I was at the site but missed my check-in"
+
+`day` (YYYY-MM-DD, not in the future, within `fence_keep_days`), `reason` (5 to 1,000 letters), `request_id`. The
+person's own Frappe HR **Attendance Request** (`reason` On Duty, that one day, the reason as its `explanation`), saved
+as a draft as the signed-in person under Frappe HR's own permissions. It is decided where Attendance Requests are
+decided: today HR on the Desk (Frappe's Submit), on the phone by the approver on record once P283 is merged; nothing
+is accepted by itself. No copy of the times is written on the request. Answers `name`, `day` and `events` (the
+person's own fence times of that day, as `fence_day` lists them, read again for every answer: only `name` and `day`
+are kept with the request ID). The daily job also deletes the kept request IDs of `fence_event` and `fence_claim`
+older than `fence_keep_days`. Refusals: `fence_times_off`, `not_allowed`, `agreement_needed`,
+`day_invalid`, `day_too_old`, `reason_needed`, `reason_too_long`, `checked_in_that_day` (an own check-in that day that
+was not rejected), `duplicate` (an Attendance Request for that day that is not cancelled), and Frappe HR's own.
+
+### `fence_day` (GET): the times of a day under review
+
+`employee`, `day`. Only for a day the person claimed through `fence_claim` and whose Attendance Request still waits (a
+draft for exactly that one day, as the claim's kept answer names it; a draft anyone else made, or one whose dates were
+changed afterwards, does not count; `not_under_review` otherwise), and only to HR (HR Manager, HR User) and the person's shift request approver on record
+(the Employee's `shift_request_approver`, else their department's), never to the person themselves (`not_allowed`).
+Answers `employee`, `day`, `claim` (the Attendance Request) and `events`, oldest first: `site`, `site_label`, `kind`,
+`at`, `accuracy_m` (null: not reported) and `received_at` (an event that arrived long after its time is weaker
+evidence). Refusals: `not_found`, `day_invalid`, `day_too_old`, `not_allowed`, `not_under_review`.
 
 ## Not on this page
 
@@ -2924,6 +3220,9 @@ names another document or field than the table says.
 | `notifications.approvals.decide` | the named document | `modified` | `version` as the approvals list gives it |
 | `notifications.approvals.amend` | the named (cancelled) document | `modified` | `version` as `approval_document` gives it |
 | `custom_hr.presence._pay_app_call` | Payment Entry | `modified` | `modified` of the Payment Entry (`docname`) |
+| `custom_hr.hr_requests.make` | Employee | never stale | nothing: a make overwrites nothing; a repeat gets the first answer (request ID) |
+| `custom_hr.hr_requests.decide` | the named request | `modified` | `modified` (as the list gives it) |
+| `custom_hr.hr_requests.cancel` | the named request | `modified` | `modified` (as the list gives it) |
 | `custom_hr.hr_writes.leave_apply` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.attendance_mark` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |
 | `custom_hr.hr_writes.leave_allocate` | Employee | never stale | nothing: a create overwrites nothing; a repeat gets the first answer (request ID) |

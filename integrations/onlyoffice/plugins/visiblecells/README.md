@@ -31,10 +31,12 @@ small window: paste the copied cells into it, then **Paste**) and **Fill down in
 - **Frozen panes with rows out of reach:** a sheet saved with its view scrolled below row 1 and panes frozen opens
   with the rows above the frozen area out of reach. The plugin freezes the same rows and columns again from the top
   of the sheet when the file opens or the sheet is chosen.
-- **Sheets with Alt+Home / Alt+End:** Alt+Home goes to the previous sheet, Alt+End to the next (hidden sheets
-  skipped); Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down lists, pick from list, filter). **Alt+PageUp / Alt+PageDown** no longer switch sheets:
-  the editor tells the page around it (`window.top`) `{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`
-  and does nothing else, so that page can move between open files. Ctrl+PageUp / Ctrl+PageDown are unchanged.
+- **A note after Alt+;:** "N visible rows selected" shows for about 3 seconds at the bottom of the editor, so it is
+  clear the selection worked. Only the page shows it; the file and the cells' formatting are not touched. (Not shown
+  when the plugin is installed from the marketplace.)
+- **Sheets:** Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's
+  own (drop-down lists, pick from list, filter). After these keys, letting go of Alt does not show ONLYOFFICE's key
+  tips. Ctrl+PageUp / Ctrl+PageDown are not touched by the plugin.
 
 ## What it needs
 

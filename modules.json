@@ -188,6 +188,7 @@
         "erpnext_drive_integrations/www/signed_out.*",
         "erpnext_drive_integrations/www/signed_in.*",
         "erpnext_drive_integrations/www/mail_signed_in.*",
+        "erpnext_drive_integrations/www/chat_signed_in.*",
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/no_mailbox.*",
         "tests/test_desk_no_mailbox.py",
@@ -202,6 +203,8 @@
         "tests/test_desk_pane_menus.py",
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
+        "tests/test_desk_localsend.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
@@ -223,6 +226,8 @@
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
+        "tests/test_desk_localsend.py",
         "tests/test_narrow_layout.py",
         "tests/test_loading_cover.py",
         "tests/test_slash_search.py",
@@ -255,6 +260,7 @@
         "erpnext_drive_integrations/www/field_team.*",
         "erpnext_drive_integrations/www/face_trial.*",
         "tests/test_custom_hr.py",
+        "tests/test_custom_hr_fence_times.py",
         "tests/test_custom_hr_face.py",
         "tests/test_custom_hr_face_queue.py",
         "tests/test_face_queue_photo.py",
@@ -282,6 +288,8 @@
         "tests/test_custom_hr_face_addon.py",
         "tests/test_custom_hr_face_rules.py",
         "tests/test_custom_hr_exception.py",
+        "tests/test_custom_hr_hr_requests.py",
+        "tests/test_custom_hr_approver_role.py",
         "tests/test_custom_hr_hr_writes.py",
         "tests/test_custom_hr_roles_and_moves.py",
         "tests/test_custom_hr_pm_everywhere.py",
@@ -335,6 +343,8 @@
         "tests/test_custom_hr_face_addon.py",
         "tests/test_custom_hr_face_rules.py",
         "tests/test_custom_hr_exception.py",
+        "tests/test_custom_hr_hr_requests.py",
+        "tests/test_custom_hr_approver_role.py",
         "tests/test_custom_hr_hr_writes.py",
         "tests/test_custom_hr_roles_and_moves.py",
         "tests/test_custom_hr_pm_everywhere.py",
@@ -585,7 +595,8 @@
         "tools/prepare_native_drive_clients.py",
         "tests/test_mail_picker.py",
         "tests/test_downloads_to_drive.py",
-        "tests/test_drive_open_dialog.py"
+        "tests/test_drive_open_dialog.py",
+        "tests/test_drive_recent.py"
       ],
       "depends_on": [
         "authentik-identity"
@@ -594,7 +605,8 @@
         "tests/test_rebuild_templates.py",
         "tests/test_mail_picker.py",
         "tests/test_downloads_to_drive.py",
-        "tests/test_drive_open_dialog.py"
+        "tests/test_drive_open_dialog.py",
+        "tests/test_drive_recent.py"
       ],
       "upstream": [
         {
@@ -1017,6 +1029,8 @@
       "paths": [
         "deployment/**",
         "tools/build_erp_core.py",
+        "tools/erp_image_record.py",
+        "tests/test_erp_image_record.py",
         "tools/prepare_erp_image.py",
         "tests/test_prepare_erp_image.py",
         "tools/prepare_runtime.py",

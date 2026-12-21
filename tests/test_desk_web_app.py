@@ -21,7 +21,7 @@ PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(enc
 CODE = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
 DRIVE = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
 SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
-BLOCK = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app'):SCRIPT.index('/* P190: downloads on a thin client.')]
+BLOCK = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app'):SCRIPT.index('/* P308 (owner, 20 December 2026')]  # P308's LocalSend block follows it
 MARK = SCRIPT[SCRIPT.index('const thinClient='):]
 MARK = MARK[:MARK.index('\n')]
 SETTINGS_DIR = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_web_settings'

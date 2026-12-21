@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'fd05fb30087d'  # renewed 19 December 2026: the owner's main 650d0171 (his main has 'b00727192a23') merged into P297 (#426); both sides kept, P297's app_home is additive.
+FINGERPRINT = '1311a1388d16'  # renewed 21 December 2026: P302 (#430) gives a corner walk its own crossing sentence, on the owner's main e91e0b61; additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

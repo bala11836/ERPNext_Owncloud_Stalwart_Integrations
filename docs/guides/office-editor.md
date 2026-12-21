@@ -105,6 +105,29 @@ saves and recovers stuck files.
   until ten are found). Opening uses Drive's own link `/f/<file id>` in a new tab, as a pick in the dialog does.
 - **Sheet keys** (owner, 16 December 2026, P275): see [visible cells](visible-cells.md).
 
+- **Locale: India by default, set once for the ERP and the editor** (owner, 22 December 2026: "build 'locale' as
+  configurable item with default set to india / force date format in dd-mmm-yy format as far as possible / give
+  thousand separator in indian style (lakhs and crores, not in millions) xx,xx,xx,xxx / add few more locale
+  parameters specific to india / let all this captured and configured in onlyoffice / as default"). ~~US formats in
+  the editor~~ (oCIS sends no region, so the editor followed the language, en-US).
+  - **Where it is set:** Desk Web Settings, field "Locale" (System Manager): India (default) or United Kingdom.
+    Refused otherwise (`locale_not_offered`). Every change is in the document's history.
+  - **The editor:** new and "General" cells follow the locale's region (India: en-IN, lakh and crore grouping,
+    Indian dates, the rupee). A cell or column already formatted in a file (for example m/d/yyyy) keeps its format;
+    pick the cells and choose the format again to change them. When Drive is opened outside the Desk before the Desk
+    has told it the locale, the editor uses en-IN.
+  - **The ERP:** System Settings' date format dd-mm-yyyy (Frappe offers no dd-MMM-yy), number format
+    `#,##,###.##` (amounts in words then read in lakhs and crores), first day of the week Monday; country India,
+    currency INR and time zone Asia/Kolkata only when empty. A format an admin chose in System Settings is kept: only
+    an empty value, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous locale's value is replaced.
+    Applied once at install, once at the update that brings it, and when the setting changes. Time is 24-hour in
+    Frappe (both of its choices are).
+  - **Our own pages and mails:** dates read dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05": onboarding mails
+    and pages, the shared-file page, the team Inbox, the private network pages, the thin-client session log and the
+    test-refresh panel. Reports drawn by Frappe's Desk follow System Settings (dd-mm-yyyy).
+  - **Financial year April to March:** ERPNext keeps it in its Fiscal Year records, made with the company; the locale
+    does not make company data.
+
 ## 5. In the code
 
 | Part | Where |
@@ -116,9 +139,10 @@ saves and recovers stuck files.
 | Repair of unreadable sheet views | `sheetview_sanitize.py` |
 | Upgrade helper | `tools/refresh_editor_original.py` |
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
-| Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py` |
+| Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py`, `test_site_locale.py` |
+| Locale (ERP and editor region) | `erpnext_drive_integrations/portal/site_locale.py`, Desk Web Settings, patch `portal/patches/locale_defaults.py` |
 | Date-filter correction | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
-| Upstream register | OFFICE-1 to OFFICE-8 |
+| Upstream register | OFFICE-1 to OFFICE-10 |
 
 **Settings:**
 
@@ -128,6 +152,7 @@ saves and recovers stuck files.
 | Private views per sheet | at most 20 (`MAX_VIEWS`) | start page |
 | Retry of a refused view | every 4 s, at most 10 per sheet and visit | start page |
 | Light/dark answer wait | 0.8 s, then light | start page |
+| Region of new and "General" cells | the site's locale (Desk Web Settings `locale`, default India: en-IN); en-IN when Drive does not answer | start page, `workspace.js`, Desk page |
 | Open dialog: files changed recently | 10, newest first; search windows 7 days, 30 days, this year, last year; up to 500 results each | `workspace.js` (fixed) |
 | Open dialog size | 87% of the width and height | `workspace.js` (fixed) |
 | Editor stop time | 5 minutes | stack |

@@ -1083,6 +1083,24 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_mail_erp_links.py` (Frappe's `make` and `attach_print` stood in for).
 - **Workaround to retire:** no.
 
+### FRAPPE-40 The site's locale writes System Settings' formats while they are untouched (owner, 22 December 2026)
+
+- **What and why:** one setting, `locale` (Desk Web Settings, default India), sets the ERP's date format, number format
+  and first day of the week, and fills country, currency and time zone when they are empty
+  ([office editor guide](guides/office-editor.md), section "Locale"). The pinned Frappe offers no dd-MMM-yy date
+  format; India gets dd-mm-yyyy, the nearest one it offers.
+- **How:** `portal/site_locale.py` saves the System Settings document (its own save also writes the site defaults
+  Frappe reads), once at install (`after_install`), once through the patch `portal.patches.locale_defaults`, and when
+  an admin changes the setting. A value counts as untouched when it is empty, Frappe's own fallback
+  (`yyyy-mm-dd`, `#,###.##`, `Sunday`, from `frappe/locale.py`) or the previous locale's value.
+- **Relies on (re-check at every upgrade):** System Settings' options for `date_format`, `number_format` and
+  `first_day_of_the_week` (the test lists them as offered by v16.63.1), Frappe's fallbacks in `frappe/locale.py`, and
+  `money_in_words` writing lakhs and crores when the number format is `#,##,###.##`. A Language record's own formats
+  (Frappe v16 reads them before System Settings) are not set by us; if an admin sets them, they win.
+- **Upgrade:** **re-check** the options and fallbacks; a new dd-MMM-yy option would let the Desk use it.
+- **Tests:** `tests/test_site_locale.py`.
+- **Workaround to retire:** no.
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -2907,6 +2925,25 @@ on the pinned image 26 November 2026).
   config and icons); the editor behaviour is checked on the test site.
 - **Upstream:** the feature requests on ONLYOFFICE's forum (visible cells only; paste into filtered rows); the plugin
   is offered to ONLYOFFICE's plugin marketplace.
+
+### OFFICE-10 The editor's region comes from the site's locale, India by default (owner, 22 December 2026)
+
+- **What and why:** ONLYOFFICE takes the format of new and "General" cells (dates, digit grouping, currency) from
+  `editorConfig.region`. Our start page passed only the WOPI `rs` value, which oCIS never sends (its collaboration
+  service sends the person's language as `ui`, for example `en-US`), so the editor fell back to the language's region,
+  the United States: dates m/d/yyyy and groups of three digits. The owner wants Indian formats by default.
+- **How:** in `editor-wopi.ejs`, `region` is the site's locale region when Drive passes it, else `rs`, else `en-IN`
+  (`CLOUD_REGION_DEFAULT`). The region travels Desk page (`ph-locale-data`, with the look message) -> Drive
+  (`workspace.js` keeps it in the browser as `cloud-desk-region` and adds it to its answer to "mode?") -> the start
+  page. `lang` is unchanged (the person's language from oCIS). The editor's server settings
+  (`local-production-linux.json`) cannot set it: the start page's extra settings (`docs_api_config`) come only from the
+  WOPI host's form, which oCIS does not fill.
+- **Relies on (re-check at every upgrade):** `editorConfig.region` (documented) and that en-IN groups digits in lakhs
+  and crores and shows the rupee in the editor (**not checked** on 10.0.0 build 169 before the test site). A file's
+  own cell formats stay as saved: a column saved as m/d/yyyy keeps it.
+- **Upgrade:** **re-apply** with the start page (OFFICE-1).
+- **Tests:** `tests/test_site_locale.py` (wiring); the editor's behaviour is checked on the test site.
+- **Workaround to retire:** no.
 
 ## Stalwart mail
 

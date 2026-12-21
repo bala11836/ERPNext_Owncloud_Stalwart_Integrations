@@ -944,9 +944,15 @@ div {
            follows Drive's mode, and Drive follows the Desk's. Before the editor starts it asks Drive (its parent
            page) once; without an answer within 0.8 s it starts light, as before. A change while the file is open
            is applied in place when the editor allows it, otherwise at the next opening. */
+        /* cloud-integrations (locale, owner 22 December 2026: "let all this captured and configured in onlyoffice / as
+           default"): the region new and "General" cells follow (dates, digit grouping, currency). The site's locale
+           setting (ERP, Desk Web Settings, default India) reaches it through Drive's answer to "mode?"; oCIS never
+           sends rs, so without an answer the region is India's, not the language's (en-US). */
+        var CLOUD_REGION_DEFAULT = "en-IN", cloudRegion = "";
         var cloudDark = false, cloudModeKnown = false, cloudModeWaiters = [], cloudModeApply = null;
         window.addEventListener && window.addEventListener('message', function (e) {
             if (e.source !== window.parent || !e.data || e.data.source !== 'cloud-drive' || e.data.type !== 'mode') return;
+            if (typeof e.data.region === 'string' && /^[a-z]{2}-[A-Z]{2}$/.test(e.data.region)) cloudRegion = e.data.region;
             var dark = e.data.dark === true, changed = cloudModeKnown && dark !== cloudDark;
             cloudDark = dark; cloudModeKnown = true;
             var waiting = cloudModeWaiters; cloudModeWaiters = [];
@@ -1043,7 +1049,7 @@ div {
 				"editorConfig": {
 					"mode": userAuth.mode,
 					"lang": queryParams.lang || queryParams.ui || "en-US",
-					"region": queryParams.rs,
+					"region": cloudRegion || queryParams.rs || CLOUD_REGION_DEFAULT, /* cloud-integrations (locale) */
 					"callbackUrl": JSON.stringify(userAuth),
 					"user": {
 						"id": fileInfo.UserId,

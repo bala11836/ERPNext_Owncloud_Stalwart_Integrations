@@ -13548,3 +13548,33 @@ check themselves in keep their existing workflows.
   change.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### The site's locale: India by default, for the ERP and the office editor (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible / give thousand separator in indian style (lakhs and crores, not in
+  millions) xx,xx,xx,xxx / add few more locale parameters specific to india / let all this captured and configured in
+  onlyoffice / as default"; then "yes, you build erp and onlyoffice".
+- **What:** one setting, `locale` on Desk Web Settings (System Manager), default India, choices India and United
+  Kingdom (refusal `locale_not_offered`). It sets:
+  - **ERP (System Settings):** date format dd-mm-yyyy (the pinned Frappe v16 offers no dd-MMM-yy; dd-mm-yyyy is the
+    nearest), number format `#,##,###.##` (and with it amounts in words in lakhs and crores), first day of the week
+    Monday; country India, currency INR and time zone Asia/Kolkata only when empty (a new time zone on a live site
+    would shift how stored times read). Time stays 24-hour (Frappe offers only 24-hour formats).
+  - **Only untouched values are written:** empty, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous
+    locale's value. An admin's own choice is kept. Applied once at install, once through a patch at the update that
+    brings it, and when the setting changes; never at every migrate, so a choice is not written again.
+  - **Our own pages and mails:** dates dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05", for every locale.
+  - **ONLYOFFICE:** `editorConfig.region` from the locale (India en-IN), carried Desk -> Drive -> the editor's start
+    page with the existing look and "mode?" messages; en-IN when Drive does not answer. Before, the region was empty
+    because oCIS never sends one, and the editor used the language's region (en-US: m/d/yyyy, groups of three).
+- **Not done, and why:** the financial year (April to March) lives in ERPNext's Fiscal Year records, made with the
+  company; the locale does not create company data. dd-MMM-yy in Frappe's own Desk and in ONLYOFFICE's default date
+  would need changes to their code; not done. A file's own cell formats stay as saved. The phone app's own
+  `date_format` (Phone App Settings) is the colleague's to change.
+- **Alternatives:** a deployment-profile value for the editor's region only (an admin could not change it without a
+  deploy); patching ONLYOFFICE's code to force dd-MMM-yy (more upkeep at every upgrade).
+- **Where:** `portal/site_locale.py`, `portal/patches/locale_defaults.py`, Desk Web Settings, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/onlyoffice/editor-wopi.ejs`, `onboarding/respond.py` and our page
+  scripts; register FRAPPE-40 and OFFICE-10; guide `docs/guides/office-editor.md`; tests `tests/test_site_locale.py`.
+  AI-assisted by Claude Code.

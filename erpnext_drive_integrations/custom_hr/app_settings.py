@@ -55,6 +55,15 @@ DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
+# P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
+# of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
+# at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
+DECISION_WINDOWS = (('attendance', 24, 24, 'attendance'), ('team_marks', 24, 24, 'team marks'),
+                    ('leave', 24, 24, 'leave'), ('tasks', 24, 24, 'tasks'),
+                    ('machinery_hours', 24, 24, 'machinery hours'), ('petty_cash', 4, 24, 'petty cash'),
+                    ('purchases', 4, 24, 'purchases'), ('expenses', 4, 24, 'expenses'),
+                    ('store_issues', 4, 24, 'store issues'),
+                    ('payments', 0, 4, 'payments (bank transfers and payouts)'))
 
 
 class SettingError(ValueError):
@@ -243,6 +252,13 @@ SETTINGS = (
     Setting('decision_resend_hours', 24, 'number', 'Hours the app may resend a signed decision',
             'after a lost answer or no signal, the same request with the same signature, if it was not carried out',
             1, 72, owner_only=True),  # b95: sent to the phone, so the app's resend window is never hard-coded
+    # P311 (owner and MD, 20 December 2026; owner only): how late a signed decision may still arrive, per kind of
+    # decision (presence_rules.decision_kind); 0: only with signal (within `decision_signature_seconds`, never resent
+    # late). A call of no kind keeps `decision_resend_hours` above; a document of no kind takes the fewest hours.
+    *(Setting('decision_resend_hours_' + kind, hours, 'number', f'Hours a signed decision on {words} may arrive late',
+              'after a lost answer or no signal the app resends it with the same signature; 0: only with signal, '
+              'within the seconds a signature stays valid', 0, most, owner_only=True)
+      for kind, hours, most, words in DECISION_WINDOWS),
     # Third review (3): a pay whose outside payout may have gone out before a rollback is resent only when the owner
     # says so (the app does not pay yet; the payment apps are not cleared, PAYMENT-2), and only while the vendor still
     # keys a payout by the Payment Entry's name (PAYMENT-3).
@@ -253,6 +269,11 @@ SETTINGS = (
     Setting('decision_web_view_unsigned', 'no', 'yes_no', 'Approvals from a web page on the phone without a '
             'signature (O3)', "a web page cannot sign; no (the owner, 11 December 2026): only the app's own screens "
             "verify, approve and pay; signed approvals are on in production only once every decision screen is native", owner_only=True, phone=False),
+    # P311 (owner and MD, 20 December 2026; owner only): the send-only token works only while the person opened the app with the
+    # fingerprint (a normal signed-in session of the key phone) within this many days; at the next opening it works again.
+    Setting('send_key_idle_days', 3, 'number', 'Days the phone may send while locked without the app being opened',
+            'the send-only token stops after this many days without opening the app with the fingerprint, and works '
+            'again at the next opening', 1, 30, owner_only=True),
     Setting('late_signature_kinds', list(LATE_SIGNATURE_KINDS), 'choices', 'Saves kept on the phone that may go out '
             'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
             'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '
@@ -442,15 +463,36 @@ def resolve_leniently(stored=None):
     return values, bad
 
 
-def held_back(values, newest):
+def never_looser(values):
+    """P311 (patch `decision_windows_never_looser`): the kinds whose hours must come down to the site's
+    `decision_resend_hours` (the one window of every signed decision before P311), as {key: hours}. `values` are the
+    settings as the site enforces them (`values()`: out of range = the default, held = the version's value), so a bad
+    stored value never reaches a kind, and a fresh site (24 hours) changes nothing. Only ever lowers."""
+    live = values['decision_resend_hours']
+    keys = ['decision_resend_hours_' + kind for kind, _, _, _ in DECISION_WINDOWS]
+    return {key: live for key in keys if values[key] > live}
+
+
+def held_back(values, newest, bad=None):
     """Owner-only values that differ from the newest settings version (a write that went around the page): those
-    keys, with the version's values put back in `values`."""
+    keys, with the version's values put back in `values`. A version's value outside today's limits (saved under older
+    ones, such as P311's 0-72 before the owner's 0-24 of 21 December 2026) is never put back: the key keeps what
+    `values` has and is added to `bad`."""
     if not newest:
         return []
     changed = []
     for key in OWNER_ONLY:
-        if key in newest and values.get(key) != newest[key]:
-            values[key] = newest[key]
+        if key not in newest:
+            continue
+        try:
+            value = check(BY_KEY[key], newest[key])
+        except SettingError:
+            if bad is not None and key not in bad:
+                bad.append(key)
+            continue
+        value = BY_KEY[key].fallback() if value is None else value
+        if values.get(key) != value:
+            values[key] = value
             changed.append(key)
     return changed
 
@@ -646,7 +688,7 @@ def values(trust_stored=False, report=None):
     does, hourly); `report`, a dict, receives the keys under `bad` and `held`."""
     stored, _ = _stored()
     found, bad = resolve_leniently(stored)
-    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'))
+    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'), bad)
     if report is not None:
         report.update(bad=bad, held=held)
     return found
@@ -750,9 +792,11 @@ def value(key):
     return values()[key]
 
 
-def current(trust_stored=False):
+def current(trust=()):
+    """Both pages' settings as they apply; `trust` names the pages ('app', 'face') whose stored values are taken as
+    they are (right after that page's own checked save); every other page keeps its held values held."""
     from erpnext_drive_integrations.custom_hr import face_settings
-    return {'app': values(trust_stored), 'face': face_settings.values(trust_stored)}
+    return {'app': values('app' in trust), 'face': face_settings.values('face' in trust)}
 
 
 def settings_version():
@@ -765,14 +809,17 @@ def settings_version():
     return int(found[0].version) if found else 0
 
 
-def record_version(source):
-    """After either settings page is saved (its checks passed): write the whole list as it now applies, when it
-    differs from the newest version. Two saves at once: the newest row is locked, and a number taken meanwhile is
-    retried. Answers the version in force."""
+def record_version(source, trust=()):
+    """Write the whole list as it now applies, when it differs from the newest version. A settings page's own checked
+    save trusts only its own page (`trust=('app',)` or `('face',)`); the other page, and every other caller (install
+    or migrate, a patch), records with held values held back, so a value written around a page never becomes
+    official (P311 reviews, 20 December 2026: before, an install or migrate, or a save of either page, recorded the
+    raw stored values of both). Two saves at once: the newest row is locked, and a number
+    taken meanwhile is retried. Answers the version in force."""
     import frappe
     from frappe.utils import now_datetime
     forget_newest()
-    now = current(trust_stored=True)
+    now = current(trust)
     text = snapshot_text(now['app'], now['face'])
     for attempt in range(3):
         newest = frappe.db.sql(f'SELECT version, settings FROM `tab{VERSION_DOCTYPE}` ORDER BY version DESC LIMIT 1 '
@@ -824,14 +871,18 @@ def auto_check_out_hours(at=None):
 
 
 def for_phone(user):
-    """bootstrap's `settings` and `settings_version` for this person."""
+    """bootstrap's `settings`, `settings_version` and `decision_windows` (P311: how late each kind of signed decision
+    may arrive, and the kind of every call) for this person."""
     import frappe
     _, rules = _stored()
     from erpnext_drive_integrations.custom_hr import face_settings
-    settings = phone_values(values(), face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
+    found = values()
+    settings = phone_values(found, face_settings.values(), frappe.get_roles(user), rules, _existing_roles())
     if settings.get('private_network') == 'yes':
         # P241: yes only where phones can join (the phones' values set and valid), so a phone never asks in vain.
         from erpnext_drive_integrations.private_network import phone
         if not phone.ready():
             settings['private_network'] = 'no'
-    return {'settings': settings, 'settings_version': settings_version()}
+    from erpnext_drive_integrations.custom_hr import presence_rules
+    return {'settings': settings, 'settings_version': settings_version(),
+            'decision_windows': presence_rules.decision_windows(found)}

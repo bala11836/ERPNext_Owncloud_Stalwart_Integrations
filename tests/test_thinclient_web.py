@@ -149,6 +149,28 @@ class Settings(unittest.TestCase):
         self.assertNotIn('--kiosk', flags)
         self.assertFalse(any(' ' in f for f in flags))
 
+    def test_no_flag_or_policy_turns_off_passkeys_by_phone(self):
+        # Owner, 20 December 2026: "make sure the user gets passkey prompt on the Bluetooth if the website supports".
+        # Chromium 156 on Linux has no switch for the phone (hybrid) passkey prompt: it is on whenever a Bluetooth
+        # adapter is found (device/fido/public/features.cc has no hybrid feature; fido_request_handler_base.cc drops
+        # hybrid only when no adapter is present). So no window may turn it off by a flag or a policy, and the tunnel
+        # the phone and the PC meet through (wss on 443) must stay among the Web app's ports.
+        s = settings()
+        launches = {'desk': tcsettings.chromium_flags(s), 'desk without consent': tcsettings.chromium_flags(s, False),
+                    'web': tcsettings.web_flags(s)}
+        for name, flags in launches.items():
+            off = [f for f in flags if f.startswith(('--disable-features=', '--disable-blink-features='))]
+            for word in ('webauthn', 'webauthentication', 'cable', 'hybrid', 'fido', 'bluetooth', 'passkey'):
+                self.assertFalse(any(word in f.lower() for f in off), f'{name}: {off} turns off {word}')
+            self.assertFalse(any(f.startswith('--disable-bluetooth') for f in flags), name)
+        for name, policy in (('desk', tcsettings.chromium_policy(s)), ('web', tcsettings.web_policy(s))):
+            # P310 review (20 December 2026): the Web Bluetooth guard is the one Bluetooth policy allowed; it covers the
+            # Web Bluetooth API only (phone passkeys ask the adapter directly, device/fido).
+            for key in set(policy) - {'DefaultWebBluetoothGuardSetting'}:
+                for word in ('WebAuthn', 'WebAuthentication', 'Bluetooth', 'Passkey', 'SecurityKey'):
+                    self.assertNotIn(word, key, f'{name} policy {key}')
+        self.assertIn(443, s['web']['ports'])
+
     def test_the_settings_become_the_web_files(self):
         files = tcsettings.files(settings(memory_max_mb=900))
         web = {rel for rel, (_t, group) in files.items() if group == 'web'}
@@ -487,6 +509,18 @@ class RootService(CtlCase):
         with self.assertRaises(tcweb.CtlError):
             self.kiosk('download', {'id': 'h1'})
 
+    def test_alt_tab_in_the_web_window_goes_to_the_desk(self):
+        # 20 December 2026: tcwindow hands on Alt+Tab from a Web window; the Web window is hidden, "switched" goes up
+        self.assertEqual(self.ctl.status()['switched'], 0)
+        self.assertFalse(self.window.on_switch())           # no Web browser: nothing to leave
+        self.kiosk('show')
+        self.assertEqual(self.window.front, 'web')
+        self.assertTrue(self.window.on_switch())
+        self.assertEqual((self.window.front, self.ctl.status()['switched'], self.ctl.status()['open']), ('desk', 1, True))
+        self.kiosk('show')
+        self.window.on_switch()
+        self.assertEqual(self.ctl.status()['switched'], 2)
+
     def test_a_replaced_file_is_refused(self):
         self.kiosk('show')
         self.download('a.pdf', b'one')
@@ -797,7 +831,7 @@ class Helper(CtlCase):
 
     def test_the_whole_contract(self):
         status = json.loads(self.ask('GET', '/web/status')[1])
-        self.assertEqual(set(status), {'available', 'open', 'shown', 'sites', 'unsaved', 'ending'})
+        self.assertEqual(set(status), {'available', 'open', 'shown', 'sites', 'unsaved', 'ending', 'switched'})
         self.assertEqual(set(status['sites'][0]), {'id', 'name', 'url', 'icon'})
         self.assertEqual(json.loads(self.ask('POST', '/web/show', body=b'{"site": "tax", "top": 66}',
                                              headers={'Content-Type': 'application/json'})[1]), {'open': True})
@@ -918,6 +952,16 @@ class Definitions(unittest.TestCase):
         self.assertIn('--app="$start"', launcher)
         self.assertIn('/etc/thinclient-web/flags', launcher)
 
+    def test_the_web_browser_finds_the_bluetooth_adapter_for_passkeys_by_phone(self):
+        # Owner, 20 December 2026: a site's passkey prompt offers "use a phone or tablet" only when Chromium finds a
+        # Bluetooth adapter, through BlueZ on the system bus (Debian's BlueZ answers every user on the bus).
+        unit = self.unit('thinclient-web.service')
+        hidden = ' '.join(line for line in unit.splitlines() if line.startswith('InaccessiblePaths='))
+        self.assertNotIn('/run/dbus', hidden)
+        self.assertIn('-/run/user', hidden)                    # the rest stays hidden
+        families = [line for line in unit.splitlines() if line.startswith('RestrictAddressFamilies=')]
+        self.assertIn('AF_UNIX', families[0])
+
     def test_the_root_service_shares_its_mounts(self):
         unit = self.unit('thinclient-web-ctl.service')
         for namespace in ('ProtectSystem', 'PrivateTmp', 'ProtectHome', 'PrivateMounts'):
@@ -941,7 +985,15 @@ class Definitions(unittest.TestCase):
         key = base64.b64decode(manifest['key'])
         eid = ''.join(chr(97 + int(c, 16)) for c in hashlib.sha256(key).hexdigest()[:32])
         self.assertEqual(eid, tcsettings.WEB_EXTENSION_ID)
-        self.assertNotIn('nativeMessaging', manifest['permissions'])
+        # P310: native messaging for one helper only (the shared Bluetooth for a site's passkey): the policy allows no
+        # other, and the helper's folder holds nothing else.
+        self.assertIn('nativeMessaging', manifest['permissions'])
+        policy = tcsettings.web_policy(settings())
+        self.assertEqual(policy['NativeMessagingAllowlist'], ['in.unformat.thinclient_webbt'])
+        self.assertEqual(policy['NativeMessagingBlocklist'], ['*'])
+        background = (ext / 'background.js').read_text()
+        self.assertEqual(background.count('sendNativeMessage('), 1)
+        self.assertNotIn('connectNative', background)
         self.assertFalse((ext / 'sites.json').exists())        # written from the signed settings only
 
     def test_the_rendered_image_has_the_web_files(self):
@@ -1062,9 +1114,14 @@ const summary = (st) => ({tabs: st.tabs.map((t) => [t.site, t.win]), active: st.
     const w = world({st}, [STRIPTAB, {id: 2, windowId: 2, url: 'https://www.tax.example.org/x'},
                            {id: 3, windowId: 3, url: 'https://sales.example.net/'}], {1: 'app', 2: 'app', 3: 'app'});
     await settle();
-    const key = async (k) => { w.chrome.commands.onCommand.fire(k); await settle(); return w.store.st.active; };
-    out.keys = [await key('next-tab'), await key('next-tab'), await key('next-tab'), await key('previous-tab'),
-                await key('previous-tab')];
+    // Ctrl+PageDown / Ctrl+PageUp (keys.js asks for "step"; 20 December 2026)
+    const key = async (by) => { w.chrome.runtime.onMessage.fire({cmd: 'step', by}, {id: 'x'}, () => {}); await settle();
+                                return w.store.st.active; };
+    out.keys = [await key(1), await key(1), await key(1), await key(-1), await key(-1)];
+    w.chrome.runtime.onMessage.fire({cmd: 'to-desk'}, {id: 'x'}, () => {});   // Alt+Tab (20 December 2026)
+    w.chrome.runtime.onMessage.fire({cmd: 'to-desk'}, {id: 'x'}, () => {});
+    await settle();
+    out.sw = w.store.st.sw;
     // a site's link to a new window from its app window comes in an ordinary window (tabs, address bar): moved
     w.open({id: 4, windowId: 4, openerTabId: 3, url: 'https://sales.example.net/pay'}, 'normal');
     await settle();
@@ -1151,6 +1208,7 @@ class WebExtensionWindows(unittest.TestCase):
         out = self.run_scenario('p276')
         # Alt+PageDown / Alt+PageUp: tiles, tax, gst, round (from tax: gst, tiles, tax; back: tiles, gst)
         self.assertEqual(out['keys'], ['gst', '', 'tax', '', 'gst'])
+        self.assertEqual(out['sw'], 2)
         # the site's second window is never an ordinary window with tabs and an address bar
         self.assertEqual(out['second']['site'], 'gst')
         self.assertEqual(out['secondType'], 'popup')
@@ -1165,6 +1223,52 @@ class WebExtensionWindows(unittest.TestCase):
         self.assertEqual(self.run_scenario('strip-closed')['windows'], [])
 
 
+KEYS_HARNESS = r"""
+const fs = require('fs'), vm = require('vm');
+const sent = [], listeners = [];
+const window = {addEventListener: (type, f, capture) => { if (type === 'keydown' && capture) listeners.push(f); }};
+const chrome = {runtime: {lastError: undefined, sendMessage: (m, cb) => { sent.push(m); cb && cb(); }}};
+vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {window, chrome});
+const press = (o) => { const e = Object.assign({isTrusted: true, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+  stopped: 0, preventDefault() { this.stopped++; }, stopImmediatePropagation() { this.stopped++; }}, o);
+  listeners.forEach((f) => f(e)); return e.stopped; };
+const out = {stopped: [press({ctrlKey: true, key: 'PageDown'}), press({ctrlKey: true, key: 'PageUp'}),
+                       press({altKey: true, key: 'PageDown'}), press({ctrlKey: true, shiftKey: true, key: 'PageDown'}),
+                       press({isTrusted: false, ctrlKey: true, key: 'PageDown'}), press({key: 'PageDown'}),
+                       press({altKey: true, key: 'Tab'}), press({altKey: true, shiftKey: true, key: 'Tab'}),
+                       press({altKey: true, key: 'Tab', repeat: true}), press({key: 'Tab'}),
+                       press({isTrusted: false, altKey: true, key: 'Tab'})]};
+out.sent = sent;
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class WebKeys(unittest.TestCase):
+    """Owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app" (replaces P276's
+    Alt+PageUp / Alt+PageDown)."""
+    EXT = RFS / 'usr/share/thinclient/web-extension'
+
+    def test_ctrl_page_up_and_down_step_the_strip(self):
+        with tempfile.TemporaryDirectory() as d:
+            harness = Path(d) / 'keys.js'
+            harness.write_text(KEYS_HARNESS)
+            done = subprocess.run(['node', str(harness), str(self.EXT / 'keys.js')], capture_output=True, text=True,
+                                  timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        self.assertEqual(out['stopped'], [2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0])
+        self.assertEqual(out['sent'], [{'cmd': 'step', 'by': 1}, {'cmd': 'step', 'by': -1}, {'cmd': 'to-desk'},
+                                       {'cmd': 'to-desk'}])   # a held Alt+Tab (repeat) asks once
+
+    def test_every_web_window_has_the_keys(self):
+        manifest = json.loads((self.EXT / 'manifest.json').read_text())
+        self.assertNotIn('commands', manifest)          # Chromium never gives an extension Ctrl+PageUp as a command
+        script = manifest['content_scripts'][0]
+        self.assertEqual((script['js'], script['all_frames'], script['matches']), (['keys.js'], True, ['<all_urls>']))
+        self.assertIn('<script src="keys.js"></script>', (self.EXT / 'tabs.html').read_text())
+
+
 class StripPage(unittest.TestCase):
     """P257: the strip's page puts the settings in as text only, and its title is what tcwindow reads."""
     EXT = RFS / 'usr/share/thinclient/web-extension'
@@ -1173,11 +1277,11 @@ class StripPage(unittest.TestCase):
         page = (self.EXT / 'tabs.js').read_text()
         self.assertNotIn('innerHTML', page)
         self.assertNotIn('insertAdjacentHTML', page)
-        self.assertIn("tcweb-tabs ${st.active || '-'} ${h} ${open}", page)
+        self.assertIn("tcweb-tabs ${st.active || '-'} ${h} ${open} ${desk} ${sw}", page)
         html = (self.EXT / 'tabs.html').read_text()
-        self.assertIn('<title>tcweb-tabs - 0 -</title>', html)
+        self.assertIn('<title>tcweb-tabs - 0 - - -</title>', html)
         self.assertNotIn('<script>', html)                 # no inline script (the extension's page policy)
-        self.assertRegex('tcweb-tabs - 0 -', tcwindow.STRIP_TITLE)
+        self.assertRegex('tcweb-tabs - 0 - - -', tcwindow.STRIP_TITLE)
         self.assertEqual(tcwindow.STRIP_APP, tcsettings.WEB_EXTENSION_ID)
         self.assertEqual(tcsettings.WEB_STRIP, f'chrome-extension://{tcsettings.WEB_EXTENSION_ID}/tabs.html')
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()

@@ -1866,7 +1866,8 @@ Made against: v3.50.3 (`d733108`).
   `components/AppSidebar.vue` keep the sidebar visible in workbooks
   (`integrations/insights/README.md`, `docs/source-review.md`).
 - **How:** `integrations/insights/patch_session.py`, run and compiled in
-  `deployment/erp/Dockerfile.addon`. No compiled bundle is copied.
+  `deployment/erp/Dockerfile.addon`, in the layer before our app is copied (P306, 20 December 2026: it is rebuilt
+  only when the core image or the patch script changes). No compiled bundle is copied.
 - **Upgrade:** **re-apply** on every Insights upgrade; it was rewritten once already for
   3.15.1 to 3.50.3 (commit `edf508c`). Every line it changes must appear exactly
   once upstream, or the build stops (since P91; before, a changed `vue` import line
@@ -2310,7 +2311,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261218-p277b.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261220-erp.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2399,6 +2400,35 @@ re-checked on the test site from main before that release, and again for the fin
   New menu open, the recent list and a click on it. **Silent** if a class, the test id, the embed parameters or the
   KQL `mtime` values change (the dialog keeps Drive's own size, Esc does nothing, or the list is not shown).
   Test: `tests/test_drive_open_dialog.py` (static).
+
+- **Recent files in Drive's left pane (P268, owner, 20 December 2026; made against oCIS 9.0.0-rc.3, Web of that
+  release):** a block of `workspace.js` before P275's, everywhere except Drive's file pickers (`embed=true`). A
+  section of ours, `.uf-drive-recent`, after each `#web-nav-sidebar .oc-sidebar-nav` (also in the Preferences copy
+  `#uf-account-nav`, where the copied markup of the list is replaced by a live one), hidden under
+  `.oc-app-navigation-collapsed`: heading "Recent", the ten files changed last from the same search as P275 (`REPORT
+  /remote.php/dav/spaces/`, `oc:search-files`, KQL `mtime:"last 7 days"` widened to `"last year"`, folders left
+  out), with the token Web keeps under `oc_oAuth.user:*`, asking as a script; "No recent files yet." or "Recent files
+  could not be loaded." otherwise. A click calls `window.open('/f/<file id>')`, which P277's wrapper hands to the
+  Desk. The script's file name is `workspace-20261220-erp.js`. **Upgrade: re-check** on the test site the list under
+  the pane's entries (a space, Shares, Preferences), a click inside the Desk on a PC and on a thin client, and the
+  folded pane. **Silent** if `#web-nav-sidebar`, `.oc-sidebar-nav`, the token key or the KQL `mtime` values change
+  (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
+  stand-in page).
+
+- **"Send to…" in Drive's right-click menu for LocalSend (P326, owner, 20 December 2026; made against oCIS 9.0.0-rc.3,
+  Web of that release; not yet tried on the test site):** ownCloud Web's extension point for file actions
+  (`registerExtension` / the `action` extensions of an app) needs an app package built and registered in `apps` of
+  the Web configuration; the item is only for thin clients and is switched on by the Desk at run time, so it is drawn
+  by `workspace.js` instead (block "P308"), the way P268's and P275's parts are. It relies on: the file rows and tiles
+  carrying the file id in `data-item-id`; the menu that a right-click or a row's ⋮ opens being `#oc-files-context-menu`
+  with a `ul` of `li` items holding `button`s (our item copies the first item's classes and is appended to the first
+  `ul`), hidden through its tippy instance (`[data-tippy-root]._tippy`) or Escape; and the file id's form
+  `<space id>!<item>` (the space is the part before `!`). The file's path comes from `PROPFIND
+  /remote.php/dav/meta/<id>` (`oc:meta-path-for-user`), its kind, size and folder-ness from `PROPFIND` with `Depth: 0`
+  under `/dav/spaces/<space>/<path>`, its bytes from `GET`. **Upgrade: re-check** on the test site, on a thin client
+  (or a browser marked `?thinclient=1` with a stand-in service): the item on a PDF in Personal, in a project space and
+  in a shared file; not on a folder or an `.exe`; the menu closing on a press. **Silent** if the row attribute, the
+  menu id or the meta path property change: "Send to…" just does not appear. Test: `tests/test_desk_localsend.py`.
 
 ### DRIVE-2 Mail attachment picker
 
@@ -2548,6 +2578,24 @@ re-checked on the test site from main before that release, and again for the fin
   must not pick up the space "Chat files" or the folder `Chat (rooms)` (as for the photo spaces).
 - **Tests:** `tests/test_chat_files.py` (Drive stood in for).
 - **Workaround to retire:** no.
+
+### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P326)
+
+- **What and why:** a file a person accepts on a thin client (LocalSend, P326) is saved by our Drive page script
+  (`saveDownload`, asked as `ls-save`) exactly as DRIVE-7a, into the same folder `Downloads`, and the answer waits for oCIS's
+  virus scan (DRIVE-10; owner, 20 December 2026, "go, both into this build"): the Desk says "Saved" only once the scan
+  passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
+  step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
+  s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
+  overwritten. P329 (owner, 20 December 2026, the LocalSend transfer record): the answer also carries the upload's
+  `OC-FileId` response header, when oCIS sends one, and the Desk turns it into the link `<Drive>/f/<id>` (ownCloud
+  Web's private link) for the record.
+- **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR
+  test file ends "infected" and is gone; with the scanner stopped the answer is "pending". **Silent** if oCIS answers a
+  processing file with 200 (the Desk would say "Saved" before the scan) or an infected one with something other than
+  404 (it would say "Could not save"). P329: the upload's answer still has `OC-FileId` and `<Drive>/f/<id>` opens the
+  file for its owner; **silent** if not (the record then keeps the path only, without a link).
+- **Tests:** `tests/test_desk_localsend.py` (`VirusScan`).
 
 ### DRIVE-8 Settings that override oCIS defaults
 
@@ -2761,24 +2809,24 @@ on the pinned image 26 November 2026).
     with `state: "frozen"` and its first unfrozen cell); the fix uses the documented `ApiFreezePanes` (`Unfreeze`,
     `FreezeRows`, `FreezeColumns`, `FreezeAt`) and `Select`. Listens for `asc_onActiveSheetChanged`. **Silent** if it
     goes: the sheet opens as before (row 1 out of reach);
-  - **not documented, P275 (16 December 2026), sheet keys:** the plugin listens for Alt+Home, Alt+End, Alt+PageUp and
-    Alt+PageDown in the editor's window before ONLYOFFICE does. Sheets are switched with `asc_getWorksheetsCount`,
-    `asc_getActiveWorksheetIndex`, `asc_isWorksheetHidden` and `asc_showWorksheet`; one of the editor's own windows
-    open is seen by `.asc-window.modal`. ONLYOFFICE's own Alt+Home / Alt+End (as Home / End) and Alt+PageUp /
-    Alt+PageDown (switch sheets) are replaced by ours; Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to
-    ONLYOFFICE untouched. ONLYOFFICE shows its key tips when Alt is released with no other key seen in between; after
-    a key of ours, after Alt+; and after Alt+↑ / Alt+↓ the plugin swallows that release of Alt (keyup). Checked on
-    10.0.0 build 169: Alt+PageDown switched to the next sheet before; Ctrl+PageUp / Ctrl+PageDown do not reach the page
-    in Chrome (the browser's own tab keys); Chrome's Alt+Home (home page) is stopped in the editor's page. **Silent**
-    if it goes: the keys keep ONLYOFFICE's own behaviour (and Alt+Home may open Chrome's home page);
+  - **not documented, P275 (16 December 2026, changed 20 December 2026), Alt and the sheet keys:** no key is taken
+    from ONLYOFFICE any more: Alt+PageUp / Alt+PageDown (its previous / next sheet, `cell/model/Shortcuts.js`) and
+    Alt+↑ / Alt+↓ (drop-down list, pick from list, filter) go on to it. ONLYOFFICE shows its key tips when Alt is
+    released with no other key seen in between; after these keys and after Alt+; the plugin swallows that release of
+    Alt (keyup); one of the editor's own windows open is seen by `.asc-window.modal`. ~~Alt+Home / Alt+End between
+    sheets and the `file-tab` message on Alt+PageUp / Alt+PageDown~~ (removed 20 December 2026). **Silent** if it goes:
+    the key tips show again after these keys;
+  - **not documented, P275 (20 December 2026), the note after Alt+;:** a `div` (`#visible-cells-note`, `role=status`)
+    is added to the editor page's `body` for 3 seconds; nothing is written into the document. **Silent** if it goes:
+    no note;
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
     its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
     browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
     the browser's site data are cleared; an in-place update of this folder does not reach it.
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
   Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2; P275:
-  Alt+Home / Alt+End between sheets, Alt+↓ on a drop-down cell and on a filter heading, Alt+PageUp / Alt+PageDown and
-  their message).
+  Alt+PageUp / Alt+PageDown between sheets with no key tips, Alt+↓ on a drop-down cell and on a filter heading, the
+  note after Alt+;).
   Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
   are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.

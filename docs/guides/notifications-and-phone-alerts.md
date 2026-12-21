@@ -146,7 +146,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 `returned`, `reminder`, `remove`), `needs` (`decide`, `work`, `inform`), `sound` (`ring`, `normal`, `silent`),
 `about` (`attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`, `task`, `face` for a first face
 registration waiting for the people who may confirm it, P290: its alerts are run again on a move of the worker, a
-project manager joining or leaving the site, and hourly, so they follow who may decide), the mark, and for a reminder
+project manager joining or leaving the site, and hourly, so they follow who may decide; when the face is deleted
+(a person leaving, HR deleting it, a rejected first face) its alerts are closed and its Notification Records removed
+in the same transaction, because Frappe refuses to delete a registration a record still points to), the mark, and for a reminder
 `count` and `oldest_hours`; on a mail `read`, `what` (`mail`; ML-A1, 10 December 2026); and in every message
 `alert_id` (P299), the same in every try of one alert. **The mark** is the first 32 hex characters of an HMAC-SHA-256 over the person, the
 document type and the ID, keyed with the site's own encryption key.

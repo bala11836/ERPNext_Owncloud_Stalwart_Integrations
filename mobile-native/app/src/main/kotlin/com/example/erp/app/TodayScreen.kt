@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.window.DialogProperties
@@ -300,7 +299,7 @@ private fun SiteAndDate(who: String?, date: String) {
 private fun ComputerNotice(note: String, onClose: () -> Unit) {
     // The app's own window says whether this is a tablet (600 dp or more), before the notice opens its own.
     val tablet = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val wide = LocalDensity.current.fontScale >= 1.5f
         // The design's scrim: 64% black behind the card (LookTest holds the card against it).
         val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window

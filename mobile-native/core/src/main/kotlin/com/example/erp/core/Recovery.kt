@@ -71,6 +71,9 @@ class Recovery(private val spread: Spread = Spread.NONE) {
     /** R9, R12: the fast tries are used up, or something failed for a minute: a quiet "Try again" beside the automatic ones. */
     val slow: Boolean get() = step >= WAITS_MS.size || long
 
+    /** b133: the network's state as last told ([known], [network]); null: not told yet. */
+    val isOnline: Boolean? get() = online
+
     /** R8: the network's state as the phone knows it at the start; never a pass by itself. */
     fun known(validated: Boolean) {
         online = validated

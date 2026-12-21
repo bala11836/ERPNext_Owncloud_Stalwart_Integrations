@@ -90,7 +90,11 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **The scheduler or a worker stopped** (P351): the host timer `alert-watch` (every 5 minutes, outside the
   scheduler) raises one serious admin alert, "Phone alerts are stuck", mailed at once, when the push sweep has not
   started for 3 minutes or a send waits more than 2 minutes past its time; "Phone alerts are going out again." when
-  it clears. Check `bench doctor`, then start the scheduler and workers.
+  it clears. Check `bench doctor`, then start the scheduler and workers. Not judged while the scheduler is paused on
+  purpose (maintenance mode, `pause_scheduler`, the scheduler switched off) or the backend has been up for less than
+  10 minutes. **A deploy or migrate that keeps the scheduler or workers down for more than 3 minutes may raise it
+  once** (and "going out again" after), and so may a long job holding the `default` queue (the sweep waits behind
+  it) or a long job on `short` while pushes still use `short` (a face sync), without anything being stopped.
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
   `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".

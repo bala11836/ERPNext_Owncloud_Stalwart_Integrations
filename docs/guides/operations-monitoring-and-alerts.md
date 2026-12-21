@@ -37,6 +37,8 @@ reads, with mail for what is serious.
 7b. **The phone alert watch** (P351) on the test server and production: `deployment/alert-watch.*`, installed as in
    `docs/production-moves.md` ("The phone alert watch"). It runs `bench execute` in the ERP container, so it needs no
    scheduler or worker and mails its serious alert at once; the sender reports a run that fails (`alert-watch-run`).
+   A scheduler paused on purpose is not judged; a deploy that keeps the scheduler or workers down for more than 3
+   minutes, or a long job holding `default` or `short`, may raise it once without anything being stopped.
 8. **Check at the end:** `send_alert.py send --key test --severity info ...` shows up in `/admin-alerts`; a reboot
    of a test host produces a clean boot check.
 

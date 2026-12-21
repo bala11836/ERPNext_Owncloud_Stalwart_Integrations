@@ -29,6 +29,7 @@ limiter.rate_limit = lambda **_: (lambda f: f)
 utils = types.ModuleType('frappe.utils')
 NOW = [datetime.datetime(2026, 11, 29, 12, 0)]
 utils.now_datetime = lambda: NOW[0]
+utils.get_datetime = lambda value: value
 fake.rate_limiter, fake.utils = limiter, utils
 sys.modules.update({'frappe': fake, 'frappe.rate_limiter': limiter, 'frappe.utils': utils})
 SEND = 'Mobile Push Send'
@@ -59,7 +60,7 @@ class Site:
 
     def __init__(self):
         self.rows, self.sends, self.deleted, self.logged, self.cache, self.lines, self.jobs = {}, {}, [], [], {}, [], []
-        self.locked = []
+        self.locked, self.globals = [], {}
 
     def table(self, doctype):
         return self.sends if doctype == SEND else self.rows
@@ -134,7 +135,7 @@ site = Site()
 fake.get_all, fake.delete_doc, fake.get_doc, fake.log_error = site.get_all, site.delete_doc, site.get_doc, site.log_error
 fake.new_doc = site.new_doc
 fake.db = types.SimpleNamespace(set_value=site.set_value, get_value=site.get_value, exists=site.exists,
-                                count=site.count, delete=site.delete)
+                                count=site.count, delete=site.delete, get_global=lambda key: site.globals.get(key))
 fake.cache = types.SimpleNamespace(get_value=lambda k: site.cache.get(k),
                                    set_value=lambda k, v, expires_in_sec=None: site.cache.__setitem__(k, v))
 fake.enqueue = site.enqueue
@@ -487,10 +488,38 @@ class Retrying(unittest.TestCase):
             self.assertEqual(alert.call_args_list[0].args[3], 'critical')
             site.rows['SA-1'] = dict(alert_key='mobile_push:alert-watch', status='Open')
             sender.watchdog()
-            self.assertEqual(alert.call_args_list[2].args[3], 'warning')
+            self.assertEqual(alert.call_args_list[3].args[3], 'warning')   # three alerts a run: backlog first
             site.rows['SA-1']['status'] = 'Resolved'
             sender.watchdog()
-            self.assertEqual(alert.call_args_list[4].args[3], 'critical')
+            self.assertEqual(alert.call_args_list[6].args[3], 'critical')
+
+    def test_the_watchdog_stays_quiet_while_the_host_watch_runs_and_says_when_it_stopped(self):
+        """P351 (owner's review of #470): a running watch owns the critical mail, also after it resolved while this
+        still sees the tail; a watch that ran and stopped for 15 minutes is a critical alert of its own."""
+        patch = mock.patch.object(sender, '_service', return_value=mock.Mock(
+            unsent=lambda minutes: 0, still_waits=lambda name: True))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.deliver(Answer(503))
+        later(minutes=15)
+        with mock.patch.object(sender, '_alert') as alert:
+            sender.watchdog()                               # never installed: as before, critical; no watch alert
+            calls = {c.args[0]: c.args for c in alert.call_args_list}
+            self.assertEqual((calls['push-backlog'][3], calls['alert-watch-stopped'][2]), ('critical', ''))
+            site.globals[sender.WATCH_LAST_RUN] = NOW[0] - datetime.timedelta(minutes=4)
+            alert.reset_mock()
+            sender.watchdog()                               # the watch ran 4 minutes ago (and resolved): quiet
+            calls = {c.args[0]: c.args for c in alert.call_args_list}
+            self.assertEqual((calls['push-backlog'][3], calls['alert-watch-stopped'][2]), ('warning', ''))
+            site.globals[sender.WATCH_LAST_RUN] = NOW[0] - datetime.timedelta(minutes=16)
+            alert.reset_mock()
+            sender.watchdog()                               # it stopped: its own critical alert, no names in it
+            calls = {c.args[0]: c.args for c in alert.call_args_list}
+            self.assertEqual(calls['alert-watch-stopped'][1:4], (
+                'The phone alert check has stopped', 'The phone alert check on the server has not run for more than '
+                '15 minutes. Please check its timer on the server.', 'critical'))
+        from erpnext_drive_integrations.mobile_push import alert_watch
+        self.assertEqual(sender.WATCH_LAST_RUN, alert_watch.LAST_RUN)
 
     def rq(self, prefix='b7f2c9'):
         """A fake `frappe.utils.background_jobs`: queue names made by its own `generate_qname`, never assumed."""

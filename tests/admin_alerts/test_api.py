@@ -353,7 +353,7 @@ class AlertWatchTests(unittest.TestCase):
         self.addCleanup(lambda: (vars(frappe.db).clear(), vars(frappe.db).update(saved[0]),
                                  setattr(self.watch, '_queue_late', saved[1])))
         self.addCleanup(lambda: [delattr(frappe, n) for n in ('enqueue', 'log_error', 'cache') if hasattr(frappe, n)])
-        self.addCleanup(lambda: frappe.conf.pop('workers', None))
+        self.addCleanup(lambda: [frappe.conf.pop(k, None) for k in ('workers', 'cloud_features')])
 
         def value(doctype, *a, **k):
             if doctype == 'Scheduled Job Type':
@@ -373,12 +373,20 @@ class AlertWatchTests(unittest.TestCase):
         frappe.db.count = lambda doctype, filters: sum(
             1 for row in STATE['sends'] if row['state'] == filters['state'] and row['next_try'] < filters['next_try'][1])
         frappe.db.commit = lambda: STATE.update(commits=STATE['commits'] + 1)
+        STATE['globals'] = {}
+        frappe.db.set_global = lambda key, value: STATE['globals'].update({key: value})
         utils.get_datetime = lambda value: value
         frappe.enqueue = lambda *a, **k: self.fail('the watch must not need a worker')
         frappe.log_error = lambda title, message: STATE['logged'].append((title, message))
         frappe.cache = types.SimpleNamespace(get_value=STATE['cache'].get,
                                              set_value=lambda k, v, expires_in_sec=None: STATE['cache'].update({k: v}))
         self.real_late, self.watch._queue_late = self.watch._queue_late, lambda limit: STATE['queue_late']
+        STATE['paused'] = False
+        scheduler = types.ModuleType('frappe.utils.scheduler')
+        scheduler.is_scheduler_inactive = lambda verbose=True: STATE['paused'] if not verbose else self.fail('verbose')
+        patch = mock.patch.dict(sys.modules, {'frappe.utils.scheduler': scheduler})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_at(self, minutes_later):
         later(minutes_later)
@@ -454,6 +462,18 @@ class AlertWatchTests(unittest.TestCase):
         self.watch.check()
         self.assertEqual(len(STATE['mails']), 4)
 
+    def test_a_scheduler_paused_on_purpose_is_not_judged(self):
+        """Owner's review of #470: maintenance, pause_scheduler or the scheduler switched off is no alert."""
+        STATE['paused'] = True
+        STATE['beat'].stopped = 1
+        self.assertEqual(self.run_at(30), 'paused')
+        self.assertEqual((STATE['rows'], STATE['mails']), ({}, []))
+        STATE['paused'] = False                            # an alert open before a pause stays as it was
+        self.assertEqual(self.watch.check(), 'stuck')
+        STATE['paused'] = True
+        self.assertEqual(self.run_at(5), 'paused')
+        self.assertEqual((next(iter(STATE['rows'].values()))['status'], len(STATE['mails'])), ('Open', 1))
+
     def test_a_switched_off_sweep_is_a_stopped_scheduler(self):
         STATE['beat'].stopped = 1
         self.assertEqual(self.watch.check(), 'stuck')
@@ -526,7 +546,7 @@ class AlertWatchTests(unittest.TestCase):
 
         def commit():
             commits[0] += 1
-            if commits[0] == 1:
+            if commits[0] == 2:   # the first commit is the run's stamp; the second sends the mail
                 raise OSError('the mail server refused')   # the after-commit send, as an older Frappe lets it out
         frappe.db.commit = commit
         STATE['mail_status'] = 'Not Sent'
@@ -546,7 +566,7 @@ class AlertWatchTests(unittest.TestCase):
 
         def commit():
             commits[0] += 1
-            if commits[0] == 1:
+            if commits[0] == 2:   # the first commit is the run's stamp; the second sends the mail
                 raise OSError('another after-commit callback failed')   # the mail itself went out: the row is Sent
         frappe.db.commit = commit
         self.assertEqual(self.watch.check(), 'stuck')
@@ -579,10 +599,38 @@ class AlertWatchTests(unittest.TestCase):
         self.assertEqual(len(STATE['logged']), 2)
         self.assertEqual((STATE['rows'], STATE['mails']), ({}, []))
 
-    def test_without_the_push_feature_there_is_nothing_to_watch(self):
+    def test_a_missing_sweep_job_is_stuck_and_a_switched_off_feature_is_off(self):
+        """Owner's review of #470: the sweep's job row gone (feature on) is the same failure; switched off is not."""
         STATE['beat'] = None
+        self.assertEqual(self.watch.check(), 'stuck')
+        self.assertEqual(len(STATE['mails']), 1)
+        frappe.conf['cloud_features'] = {'mobile_push': False}
         self.assertEqual(self.watch.check(), 'off')
-        self.assertEqual(STATE['rows'], {})
+        self.assertEqual(len(STATE['mails']), 1)
+
+    def test_every_run_stamps_the_site_paused_too(self):
+        STATE['paused'] = True
+        self.assertEqual(self.watch.check(), 'paused')
+        self.assertEqual(STATE['globals'], {self.watch.LAST_RUN: str(STATE['now'])})
+        STATE['paused'] = False
+        self.assertEqual(self.run_at(5), 'stuck')
+        self.assertEqual(STATE['globals'], {self.watch.LAST_RUN: str(STATE['now'])})
+
+    def test_partially_sent_is_sent_no_mail_storm(self):
+        """Owner's review of #470: one refused address among several admins gives Partially Sent; that mail went
+        out, so it is neither marked Error nor sent again every 5 minutes."""
+        STATE['beat'].stopped = 1
+        STATE['mail_status'] = 'Partially Sent'
+        self.assertEqual(self.watch.check(), 'stuck')
+        for _ in range(3):
+            self.assertEqual(self.run_at(5), 'stuck')
+        self.assertEqual((len(STATE['mails']), STATE['queue_rows'], STATE['logged']), (1, {}, []))
+        STATE['beat'].stopped = 0                          # the resolved mail too
+        self.beat_now()
+        self.assertEqual(self.watch.check(), 'ok')
+        self.beat_now()
+        self.assertEqual(self.run_at(1), 'ok')
+        self.assertEqual((len(STATE['mails']), STATE['queue_rows']), (2, {}))
 
     def test_other_callers_keep_their_answer_hourly_limit_and_resolved_mail(self):
         send()

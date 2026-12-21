@@ -322,17 +322,37 @@ def watchdog():
         problems['given_up'] = (f'{given_up} alert(s) for a decision or work (an approval, a check, a returned entry '
                                 'or work given) did not reach the phone in 60 minutes and were given up in the last '
                                 'hour (Error Log "Mobile push given up"); those people were mailed instead.')
-    # P351: while the host watch's "Phone alerts are stuck" is open (critical, mailed), this one stays a warning, so
-    # one problem never mails the admin twice
-    serious = {'stuck', 'unsent'} & set(problems) and not _watch_open()
+    # P351: while the host watch runs (its stamp is fresh) or its "Phone alerts are stuck" is open, the watch owns the
+    # critical mail for stopped background work, so this one stays a warning: one problem never mails twice, also
+    # when the watch has already resolved and this one still sees the tail of it. A watch that ran and then stopped
+    # for more than WATCH_STALE_MINUTES gets its own critical alert (a missed check-in is an alert).
+    watch = _watch_state(now)
+    serious = {'stuck', 'unsent'} & set(problems) and watch != 'running' and not _watch_open()
     _alert('push-backlog', 'Phone alerts are not going out', '\n'.join(problems.values()),
            'critical' if serious else 'warning', ','.join(problems))
+    _alert('alert-watch-stopped', 'The phone alert check has stopped',
+           'The phone alert check on the server has not run for more than 15 minutes. Please check its timer on the '
+           'server.' if watch == 'stopped' else '', 'critical', watch)
     named = QUEUE in (frappe.conf.get('workers') or {})
     _alert('push-queue', 'Phone alerts use the short queue', '' if queue() == QUEUE else (
         'The push queue is named under "workers" but no worker listens on it: start `bench worker --queue push`.'
         if named else 'The push queue is not set up: add "push" under "workers" in common_site_config.json and start '
         'a worker for it (guide: notifications and phone alerts).'), 'info', 'named' if named else 'not named')
     return list(problems.values())
+
+
+WATCH_STALE_MINUTES = 15
+WATCH_LAST_RUN = 'mobile_push_alert_watch_last_run'   # alert_watch.LAST_RUN
+
+
+def _watch_state(now):
+    """'running' when the host watch (P351) stamped the site in the last WATCH_STALE_MINUTES, 'stopped' when it ran
+    before and then stopped, '' when it was never installed here."""
+    last = frappe.db.get_global(WATCH_LAST_RUN)
+    if not last:
+        return ''
+    fresh = frappe.utils.get_datetime(last) >= now - datetime.timedelta(minutes=WATCH_STALE_MINUTES)
+    return 'running' if fresh else 'stopped'
 
 
 def _watch_open():

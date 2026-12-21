@@ -30,12 +30,23 @@ discussion that led to a decision is not repeated here.
   it prints only `stuck`, `ok`, `off` or one fixed ERROR line, never bench's output (it can name the site). While
   the alert is open, the P299 watchdog's "Phone alerts are not going out" stays a warning, so one problem mails once.
   Redis that cannot be read is logged and not counted (a real outage stops the sweep, which the heartbeat catches).
-  Without the inbox: one Error Log entry per problem. No names, hosts or counts in the texts. On the test site only
+  Without the inbox: one Error Log entry per problem. Owner's review of #470 (21 December 2026): a scheduler paused on
+  purpose (maintenance mode, `pause_scheduler`, `disable_scheduler`, System Settings; Frappe's `is_scheduler_inactive`)
+  is not judged; the host side (`tools/alert_watch_host.py`) asks the ERP stack's own `backend` service (compose
+  project and service labels, never a one-off; more than one is an error) and waits until it has been up 10 minutes
+  (after a reboot, restart or deploy); the timer starts 10 minutes after boot (no catch-up at boot); the inner command
+  runs under `timeout 90`; the sender is required (no `--if-configured`); the unit is hardened (`NoNewPrivileges`,
+  `ProtectSystem=strict`). `Partially Sent` counts as sent (one refused admin address must not re-mail everyone every
+  5 minutes). The sweep's job row missing while the feature is on is stuck too. Each run stamps the site; the P299
+  watchdog raises "The phone alert check has stopped" (critical) when a watch that ran has not for 15 minutes, and
+  stays a warning while the watch runs, so one problem mails once even when the watch resolves first. No names, hosts or counts in the texts. On the test site only
   the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
 - **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
-  `mobile_push/sender.py` (`watchdog`, `_watch_open`), `deployment/alert-watch.service.example` and `.timer.example`,
-  tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_send_alert.py`,
-  `tests/test_mobile_push_behaviour.py`; install steps in `docs/production-moves.md`; guides
+  `mobile_push/sender.py` (`watchdog`, `_watch_open`, `_watch_state`), `tools/alert_watch_host.py`,
+  `deployment/alert-watch.service.example` and `.timer.example`,
+  tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_alert_watch_host.py`, `tests/test_send_alert.py`,
+  `tests/test_mobile_push_behaviour.py`; install steps and "what to do when it fires" in SOP
+  `docs/sop/admin-alerts-and-daily-checks.md`, pointer in `docs/production-moves.md`; guides
   `docs/guides/notifications-and-phone-alerts.md` and `docs/guides/operations-monitoring-and-alerts.md`.
 
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)

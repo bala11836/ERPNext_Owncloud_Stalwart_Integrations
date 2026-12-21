@@ -25,6 +25,8 @@ STUCK = ("Phone alerts have not gone out for more than 2 minutes. The server's b
          "Please check the server.")
 CLEARED = 'Phone alerts are going out again.'
 LOGGED = 'mobile_push_alert_watch_logged'
+LAST_RUN = 'mobile_push_alert_watch_last_run'   # each run's stamp: the P299 watchdog says when the watch stopped
+SENT = ('Sent', 'Partially Sent')   # one refused address among several admins is still a mail that went out
 
 
 PUSH_JOBS = {sender.JOB + 'deliver', sender.JOB + 'resend'}
@@ -64,14 +66,16 @@ def _queue_late(limit):
 def stuck(now=None):
     """True while the scheduler or its worker is stopped (the push sweep, due every minute, has not started for
     BEAT_MINUTES or is switched off; Frappe sets `last_execution` when a worker starts the job), a `Mobile Push Send`
-    waits more than WAIT_MINUTES past its next try, or the oldest push job has waited that long on its queue; None
-    when the push feature is not installed (no sweep job to judge by). On the test site only the push jobs run, and
+    waits more than WAIT_MINUTES past its next try, a push job has waited that long on its queue, or the sweep's job
+    is gone; None when the push feature is switched off (`cloud_features.mobile_push: false`). On the test site only the push jobs run, and
     they are all this needs."""
+    if (frappe.conf.get('cloud_features') or {}).get('mobile_push') is False:
+        return None
     now = now or frappe.utils.now_datetime()
     beat = frappe.db.get_value('Scheduled Job Type', {'method': sender.JOB + 'sweep'},
                                ['stopped', 'last_execution', 'creation'], as_dict=True)
-    if not beat:
-        return None
+    if not beat:   # the sweep's job is gone while the push feature is on: nothing retries, the same failure
+        return True
     last = frappe.utils.get_datetime(beat.last_execution or beat.creation)   # Frappe's own fallback before a first run
     wait = datetime.timedelta(minutes=WAIT_MINUTES)
     late = frappe.db.count(sender.SEND, {'state': rules.RETRY, 'next_try': ['<', now - wait]})
@@ -79,9 +83,21 @@ def stuck(now=None):
                 or _queue_late(datetime.datetime.now(datetime.timezone.utc) - wait))
 
 
+def paused():
+    """Whether the scheduler is off on purpose: maintenance mode, `pause_scheduler`, `disable_scheduler` or the System
+    Settings switch, read with Frappe's own check (owner's review of #470). Nothing is judged then; an alert already
+    open stays as it is."""
+    from frappe.utils.scheduler import is_scheduler_inactive
+    return is_scheduler_inactive(verbose=False)
+
+
 def check():
-    """The host timer's entry point: 'stuck', 'ok' or 'off'. Never a name, a host or a count. Raises when the alert
-    mail did not go out (the next run tries again)."""
+    """The host timer's entry point: 'stuck', 'ok', 'off' or 'paused'. Never a name, a host or a count. Raises when
+    the alert mail did not go out (the next run tries again)."""
+    frappe.db.set_global(LAST_RUN, str(frappe.utils.now_datetime()))
+    frappe.db.commit()
+    if paused():
+        return 'paused'
     problem = stuck()
     if problem is None:
         return 'off'
@@ -99,12 +115,12 @@ def check():
     mail = result.get('mail')
     try:
         frappe.db.commit()   # the mail goes out here (sendmail(now=True) sends after the commit)
-        sent = not mail or frappe.db.get_value('Email Queue', mail, 'status') == 'Sent'
+        sent = not mail or frappe.db.get_value('Email Queue', mail, 'status') in SENT
     except Exception:  # noqa: BLE001 - a send that raises (refused, no outgoing account) is a mail not sent
         if not mail:
             raise
         # unless the mail went out anyway (another after-commit callback raised, or only saving `Sent` failed)
-        sent = frappe.db.get_value('Email Queue', mail, 'status') == 'Sent'
+        sent = frappe.db.get_value('Email Queue', mail, 'status') in SENT
     if not sent:
         # muted, held or refused: put back what the admin was last told, so the next run mails again; fail this run
         frappe.db.set_value(alerts.DOCTYPE, result['name'], {'mailed_state': None if problem else 'open',

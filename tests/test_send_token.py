@@ -647,6 +647,93 @@ class WhatEndsIt(SendToken):
             with self.subTest(bad=bad), self.assertRaises(app_settings.SettingError):
                 app_settings.check(setting, bad)
 
+    def test_it_rests_after_days_without_opening_the_app_and_works_again_at_the_next_opening_P_next(self):
+        # P311 (owner and MD, 20 December 2026): `send_key_idle_days` (default 3, owner only, 1 to 30). An opening is a request
+        # of the key phone's normal app sign-in; the time is the one the sign-in already keeps (no new personal data).
+        from erpnext_drive_integrations.custom_hr import presence_rules as rules
+
+        def last_opened(days_ago):
+            with sso.registry() as db:
+                db.execute('UPDATE mobile_tokens SET last_seen=?', (int(time.time() - days_ago * mobile.DAY),))
+
+        def binding():
+            with sso.registry() as db:
+                return db.execute('SELECT * FROM mobile_tokens WHERE hash=?', (mobile.digest('t-phone'),)).fetchone()
+        last_opened(2.9)
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        last_opened(3.1)
+        self.refused_send('send_token_invalid', self.raw)
+        self.assertEqual(self.row()['status'], 'Live', 'resting, not ended')
+        self.assertNotIn('end_job', gates.JOBS)
+        # Requests under the token itself never count as an opening.
+        self.assertLess(binding()['last_seen'], time.time() - 3 * mobile.DAY)
+        # The person opens the app with the fingerprint: a request of the phone's normal app sign-in.
+        self.app_request()
+        with mock.patch.object(presence, 'request_device', return_value=rules.PHONE), \
+                mock.patch.object(presence, 'suspended', return_value=False), \
+                mock.patch.object(presence, 'note_phone'):
+            fake.local.request = types.SimpleNamespace(path='/api/method/' + P + 'custom_hr.api.bootstrap', method='GET')
+            presence.check_request()
+        self.assertGreater(binding()['last_seen'], time.time() - 60)
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        # A background renewal of the sign-in keeps the time of the last opening.
+        last_opened(3.1)
+        self.assertLess(mobile.binding_last_seen(binding(), int(time.time())), time.time() - 3 * mobile.DAY)
+        # The admin's setting decides.
+        with mock.patch.object(app_settings, 'value', side_effect=lambda key: {'send_key_idle_days': 5}[key]):
+            self.assertEqual(self.send(self.raw), 'pm@x')
+
+    def test_two_tokens_of_one_sign_in_count_the_newest_opening_P311(self):
+        # Owner's review of b5cff820: a stale Active token of the same sign-in never makes the person look idle.
+        self.signed_in_app(token='t-old')  # the same browser sign-in
+        fake.db.tokens = {'t-old': fake.db.tokens.pop('t-old'), **fake.db.tokens}  # found first
+        with sso.registry() as db:
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 5 * mobile.DAY), mobile.digest('t-old')))
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 1 * mobile.DAY), mobile.digest('t-phone')))
+        self.assertEqual(self.send(self.raw), 'pm@x')
+        with sso.registry() as db:  # and both stale: it rests
+            db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=?',
+                       (int(time.time() - 4 * mobile.DAY), mobile.digest('t-phone')))
+        self.refused_send('send_token_invalid', self.raw)
+
+    def test_only_the_key_phones_own_app_sign_in_counts_as_an_opening_P311(self):
+        # Never a request under the send-only token, a browser (cookie) session on the phone, or a tablet.
+        from erpnext_drive_integrations.custom_hr import presence_rules as rules
+        old = int(time.time() - 4 * mobile.DAY)
+
+        def seen():
+            with sso.registry() as db:
+                return db.execute('SELECT last_seen FROM mobile_tokens WHERE hash=?', (mobile.digest('t-phone'),)).fetchone()[0]
+
+        def request(device, binding=True, send_only=False):
+            with sso.registry() as db:
+                db.execute('UPDATE mobile_tokens SET last_seen=?', (old,))
+            self.app_request()
+            if not binding:
+                fake.local.cloud_native_binding = None  # a browser session: a cookie, no app token
+            fake.local.request = types.SimpleNamespace(path='/api/method/' + P + 'custom_hr.api.bootstrap', method='GET')
+            with mock.patch.object(presence, 'request_device', return_value=device), \
+                    mock.patch.object(presence, 'suspended', return_value=False), \
+                    mock.patch.object(presence, 'note_phone'), mock.patch.object(presence, 'second_device'), \
+                    mock.patch.object(send_token, 'in_use', return_value=send_only):
+                presence.check_request()
+            return seen()
+
+        self.assertGreater(request(rules.PHONE), old, 'the key phone app opened: counts')
+        self.assertEqual(request(rules.PHONE, send_only=True), old, 'the send-only token: never')
+        self.assertEqual(request(rules.PHONE, binding=False), old, 'a browser session on the phone: never')
+        self.assertEqual(request('tablet'), old, 'a tablet: never')
+
+    def test_send_key_idle_days_is_a_checked_owner_setting(self):
+        setting = app_settings.BY_KEY['send_key_idle_days']
+        self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only, setting.phone),
+                         (3, 1, 30, True, True))
+        for bad in (0, 31):
+            with self.subTest(bad=bad), self.assertRaises(app_settings.SettingError):
+                app_settings.check(setting, bad)
+
     def test_another_persons_end_does_not_touch_it(self):
         self.assertEqual(send_token.end('hr@x', 'kill_switch'), 0)
         self.assertEqual(self.send(self.raw), 'pm@x')

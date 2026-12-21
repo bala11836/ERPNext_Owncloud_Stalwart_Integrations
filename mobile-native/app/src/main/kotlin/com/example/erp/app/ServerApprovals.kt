@@ -382,6 +382,8 @@ private fun Shown(
             trouble?.let { Notice(StatusKind.WARN, it) }
             Text("Its lines, taxes and attachments are in the whole document.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             document()
+            // P311 (SignedDecision SD16): how this kind behaves without signal, from the server's hours, before the fingerprint.
+            Status(StatusKind.INFO, SignedDecision.beforeDeciding(SettingsInUse.windows.hours(OtherApprovals.DECIDE, mapOf("doctype" to item.doctype))))
             SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, onSeen)
             if (seen) for (action in item.actions) {
                 OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))

@@ -26,6 +26,7 @@ setting), no screen is stored or served and the stored ones are deleted at the n
 
 Not in the app contract except the upload (`phone_app/api.py`): only the agents call the rest.
 """
+import hmac
 import ipaddress
 import json
 import os
@@ -49,7 +50,7 @@ READS = ('private', 'test-phone-report-reads.log')  # outside every report folde
 READS_KEEP_DAYS = 365
 READER_KEY = 'phone_report_reader'  # site config: the one reader account
 NETWORKS_KEY = 'phone_report_reader_networks'  # site config: the private address ranges the reader calls answer to
-TOKEN = re.compile(r'(?i)token\s+([^:\s]+):\S+')
+TOKEN = re.compile(r'(?i)token\s+([^:\s]+):(\S+)')
 METHOD_PATH = re.compile(r'/api/(?:v[12]/)?method/([^/]+)')
 UPLOAD = 'erpnext_drive_integrations.phone_app.api.upload_test_report'
 UNFINISHED = '.tmp-'
@@ -99,15 +100,45 @@ def _public_sign_in_headers():
     return any(str(key).lower().startswith('x-authentik-') for key in headers.keys())
 
 
-def _token_sign_in(user):
-    """Signed in by the account's own API key in this request: no cookie session, no impersonation."""
-    match = TOKEN.fullmatch(str(_header('Authorization') or '').strip())
-    if not match or match.group(1) != frappe.db.get_value('User', user, 'api_key'):
-        return False
-    cookies = getattr(getattr(frappe, 'request', None), 'cookies', None) or {}
+def _sid_sent():
+    """A session ID sent anywhere Frappe reads one: a cookie, the form, the query string or a JSON body."""
+    request = getattr(frappe, 'request', None)
+    cookies = getattr(request, 'cookies', None) or {}
     if cookies.get('sid') not in (None, '', 'Guest'):
+        return True
+    places = [getattr(frappe, 'form_dict', None), getattr(request, 'args', None), getattr(request, 'form', None)]
+    try:
+        places.append(request.get_json(silent=True) if request is not None and hasattr(request, 'get_json') else None)
+    except Exception:  # noqa: BLE001 - an unreadable body carries no sid we could see
+        pass
+    return any(hasattr(place, 'keys') and 'sid' in place for place in places)
+
+
+def _token_sign_in(user):
+    """Signed in by the account's own API key and secret in this request, checked here (Frappe skips the secret when a
+    session already exists): no session ID sent anywhere, no impersonation."""
+    from frappe.utils.password import get_decrypted_password
+    match = TOKEN.fullmatch(str(_header('Authorization') or '').strip())
+    if not match:
+        return False
+    key, secret = match.group(1), match.group(2)
+    stored_key = frappe.db.get_value('User', user, 'api_key') or ''
+    stored_secret = get_decrypted_password('User', user, 'api_secret', raise_exception=False) or ''
+    if not stored_key or not stored_secret or not hmac.compare_digest(key.encode(), stored_key.encode()) \
+            or not hmac.compare_digest(secret.encode(), stored_secret.encode()):
+        return False
+    if _sid_sent():
         return False
     return not (getattr(frappe.session, 'data', None) or {}).get('impersonated_by')
+
+
+def refuse_reader_session(login_manager=None):
+    """on_login and on_session_creation (registered always): the configured reader account never gets an interactive
+    session; it signs in only by its API key, or is used with bench."""
+    reader = frappe.conf.get(READER_KEY)
+    user = getattr(login_manager, 'user', None) or frappe.session.user
+    if isinstance(reader, str) and reader and user == reader:
+        crash.refuse('This account signs in only with its API key.', 'not_allowed', frappe.AuthenticationError)
 
 
 def require_reader():
@@ -139,15 +170,28 @@ def guard_reader_account(doc, method=None):
     concerned = had or has or doc.name == frappe.conf.get(READER_KEY)
     keyed = concerned and ((doc.get('api_key') or None) != old_key
                            or bool(doc.get('api_secret')) and doc.get('api_secret') != old_secret)
-    if had == has and not keyed:
+    password = concerned and bool(doc.get('new_password'))
+    if had == has and not keyed and not password:
         return
+    _owner_only_change(doc.name, 'given' if has and not had else 'taken away' if had and not has
+                       else 'its API key changed' if keyed else 'its password set')
+
+
+def _owner_only_change(account, what):
     from erpnext_drive_integrations.custom_hr import access, app_settings
     if not access.is_owner():
-        crash.refuse('Only the owner can give or take the report reader role or change its keys.', 'owner_only',
-                     frappe.PermissionError)
-    what = 'given' if has and not had else 'taken away' if had and not has else 'its API key changed'
+        crash.refuse('Only the owner can give or take the report reader role or change its keys or password.',
+                     'owner_only', frappe.PermissionError)
     app_settings.tell_owners('Report reader account changed',
-                             f'The report reader account {doc.name}: role {what}, by {frappe.session.user}.')
+                             f'The report reader account {account}: role {what}, by {frappe.session.user}.')
+
+
+def guard_reader_role_row(doc, method=None):
+    """Has Role before_insert and on_trash (registered always): a reader role row written or deleted on its own
+    (not through the User document) is the owner's too, and the owners are told."""
+    if doc.get('role') == READER_ROLE:
+        _owner_only_change(doc.get('parent'), 'row added' if method == 'before_insert' else 'row deleted')
+
 
 
 def check_upload_size():
@@ -542,13 +586,10 @@ def bench_report_log(name=None):
     return _log(_bench_reader(), 'bench', name)
 
 
-def bench_report_screen(name=None, out=None):
-    """Writes the JPEG to `out` (a new file, mode 0600) and answers its path."""
-    reader = _bench_reader()
-    if not isinstance(out, str) or not out or os.path.exists(out):
-        crash.refuse('Give a new file to write the picture to (out).', 'not_found')
-    _write(out, _screen(reader, 'bench', name))
-    return {'ok': True, 'file': out}
+def bench_report_screen(name=None):
+    """The JPEG as base64, printed by bench to its output; no file is ever written."""
+    import base64
+    return {'name': name, 'jpeg_base64': base64.b64encode(_screen(_bench_reader(), 'bench', name)).decode()}
 
 
 def bench_send_now(user=None):

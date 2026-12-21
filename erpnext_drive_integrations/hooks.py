@@ -68,6 +68,13 @@ scheduler_events["daily"].append("erpnext_drive_integrations.phone_app.test_repo
 # P331: only an owner gives or takes the report reader role or changes its keys, whatever features are switched off.
 doc_events.setdefault("User", {}).setdefault("validate", []).append(
     "erpnext_drive_integrations.phone_app.test_reports.guard_reader_account")
+for _event in ("before_insert", "on_trash"):
+    doc_events.setdefault("Has Role", {}).setdefault(_event, []).append(
+        "erpnext_drive_integrations.phone_app.test_reports.guard_reader_role_row")
+# P331: the report reader account never gets an interactive session (API key or bench only): refused at sign-in,
+# before the session is made, and again when one is made.
+on_login.append("erpnext_drive_integrations.phone_app.test_reports.refuse_reader_session")
+on_session_creation.append("erpnext_drive_integrations.phone_app.test_reports.refuse_reader_session")
 # P82: sign-up requests that waited too long expire every 5 minutes and their face photo is deleted, even while the
 # phone_app feature is switched off; enrolments of approved phones are found by the same job.
 scheduler_events.setdefault("cron", {}).setdefault("*/5 * * * *", []).append(

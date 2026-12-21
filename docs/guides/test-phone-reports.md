@@ -48,8 +48,10 @@ report is sent after a crash or when the reader account asks a phone for one. Re
 
 1. Migrate: the role `Phone Report Reader` (no desk) is made on every migrate.
 2. The owner makes one account for the agents: a **Website User** (no desk) holding `Phone Report Reader` and no other
-   role, and generates its API key. Only an owner (`custom_hr_owners`) can give or take that role or change that
-   account's keys; each change is told to the owners.
+   role, and generates its API key. Only an owner (`custom_hr_owners`) can give or take that role, change that
+   account's keys or set its password; each change is told to the owners. The account never gets an interactive
+   session (refused at sign-in); a reader call checks the key and the secret itself and refuses any session ID sent
+   with it.
 3. On the server, in the site config (not from the desk): `phone_report_reader` = that account's user name, and
    `phone_report_reader_networks` = the address ranges the reader's calls may come from. Leave it out until a
    private-network way in exists: then every web reader call is refused and only bench reads.
@@ -75,10 +77,10 @@ inside one, are not web calls, and log every read with the sign-in `bench` and t
     bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_reports
     bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_reports --kwargs "{'user': '<account>'}"
     bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_report_log --kwargs "{'name': 'tr-<32 hex>'}"
-    bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_report_screen --kwargs "{'name': 'tr-<32 hex>', 'out': '/tmp/<new file>.jpg'}"
+    bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_report_screen --kwargs "{'name': 'tr-<32 hex>'}"
     bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.bench_send_now --kwargs "{'user': '<account>'}"
 
-`bench_report_screen` writes a new file (mode 0600, never over an existing one); delete it when done.
+`bench_report_screen` prints the JPEG as base64 (`jpeg_base64`) to the command's output; it never writes a file.
 
 `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log` lists every reader call
 (who, which report, which part, how signed in, from where, when), newest first, for the last year.
@@ -93,5 +95,6 @@ kept on the phone and sent again at its next start. 401/403: kept.
 ## 7. Open points
 
 - A private-network entry point or host for the agents is a gateway change for the owner's word; not in this PR.
+- The web server's request size limit (about 3 MB on the upload path) is the owner's to set.
 - Which existing check would notice a stopped scheduler; until then uploads and reader calls delete old reports
   themselves.

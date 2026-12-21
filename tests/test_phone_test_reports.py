@@ -110,6 +110,8 @@ password = types.ModuleType('frappe.utils.password')
 password.encrypt = lambda text: 'enc:' + base64.b64encode(text.encode()[::-1]).decode()
 password.decrypt = lambda text: base64.b64decode(text[4:]).decode()[::-1]
 password.get_encryption_key = lambda: 'site-key'
+SECRETS = {'reader@example.com': 'readersecret', 'other@example.com': 'othersecret'}
+password.get_decrypted_password = lambda doctype, name, field, raise_exception=True: SECRETS.get(name)
 utils.password = password
 limiter = types.ModuleType('frappe.rate_limiter')
 limiter.rate_limit = lambda **_: (lambda f: f)
@@ -155,6 +157,7 @@ class Base(unittest.TestCase):
         fake.request = types.SimpleNamespace(content_length=1000, headers={}, cookies={}, path='/api/method/x')
         fake.local.request_ip = '100.100.0.7'
         fake.session.data = {}
+        fake.form_dict = {}
         HEADERS.clear()
         self.values = dict(DEFAULTS, test_reports_per_hour=60, test_reports_per_day=100)
         patch = mock.patch.object(app_settings, 'values', lambda *a, **k: dict(self.values))
@@ -170,9 +173,9 @@ class Base(unittest.TestCase):
             call(*args, **kwargs)
         self.assertEqual(fake.local.response.get('code'), code)
 
-    def as_reader(self, user=READER, key='readerkey'):
+    def as_reader(self, user=READER, key='readerkey', secret='readersecret'):
         fake.session.user = user
-        HEADERS['Authorization'] = f'token {key}:secret'
+        HEADERS['Authorization'] = f'token {key}:{secret}'
 
 
 class WhoSends(Base):
@@ -369,17 +372,30 @@ class ReaderAccount(Base):
     # blocking 1: which account, not what it looks like
     def test_only_the_configured_account_by_its_own_api_key(self):
         self.send()
-        self.as_reader('other@example.com', 'otherkey')
+        self.as_reader('other@example.com', 'otherkey', 'othersecret')
         self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
         self.as_reader()
         self.assertEqual(len(test_reports.reports()['reports']), 1)
-        for change in ({'Authorization': None}, {'Authorization': 'token otherkey:secret'},
+        for change in ({'Authorization': None}, {'Authorization': 'token otherkey:othersecret'},
+                       {'Authorization': 'token readerkey:wrong'}, {'Authorization': 'token readerkey:'},
                        {'Authorization': 'Bearer abc'}):
             with mock.patch.dict(HEADERS, change):
                 self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
         fake.request.cookies = {'sid': 'a-cookie-session'}
         self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
         fake.request.cookies = {}
+        # a session ID in the form or the query string, with the right key and a wrong secret, or even the right one
+        fake.form_dict = {'sid': 'a-session'}
+        for secret in ('wrong', 'readersecret'):
+            HEADERS['Authorization'] = f'token readerkey:{secret}'
+            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.form_dict = {}
+        fake.request.args = {'sid': 'a-session'}
+        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.request.args = {}
+        with mock.patch.dict(SECRETS, {READER: ''}):
+            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.assertEqual(len(test_reports.reports()['reports']), 1, 'the right key and secret pass')
         fake.session.data = {'impersonated_by': 'Administrator'}
         self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
         fake.session.data = {}
@@ -413,10 +429,9 @@ class Bench(Base):
         self.addCleanup(lambda: setattr(fake.local, 'request', None))
         self.assertEqual([r['name'] for r in test_reports.bench_reports()['reports']], [name])
         self.assertEqual(test_reports.bench_report_log(name)['log'], 'line one\n')
-        out = os.path.join(SITE, 'screen.jpg')
-        self.assertEqual(test_reports.bench_report_screen(name, out)['file'], out)
-        self.assertEqual(Path(out).read_bytes(), JPG)
-        self.refused('not_found', test_reports.bench_report_screen, name, out)  # never overwrites a file
+        before = set(os.listdir(SITE))
+        self.assertEqual(base64.b64decode(test_reports.bench_report_screen(name)['jpeg_base64']), JPG)
+        self.assertEqual(set(os.listdir(SITE)), before, 'no file is written')
         with mock.patch.object(sender, 'configured', lambda: True), mock.patch.object(sender, 'send') as send:
             test_reports.bench_send_now('tester@example.com')
             send.assert_called_once_with(['tester@example.com'], 'test_report', include_actor=True)
@@ -465,19 +480,47 @@ class RoleGuard(Base):
                           before=UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****'))
         taken = UserDoc(READER, [], 'readerkey', '*****',
                         before=UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****'))
+        passworded = UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****',
+                             before=UserDoc(READER, ['Phone Report Reader'], 'readerkey', '*****'))
+        passworded.values['new_password'] = 'a new password'
+        docs = (given, new, rekeyed, taken, passworded)
         with mock.patch.object(access, 'is_owner', lambda *a: False), \
                 mock.patch.object(app_settings, 'tell_owners') as told:
             test_reports.guard_reader_account(plain)
-            for doc in (given, new, rekeyed, taken):
+            for doc in docs:
                 self.refused('owner_only', test_reports.guard_reader_account, doc, exc=fake.PermissionError)
             told.assert_not_called()
         with mock.patch.object(access, 'is_owner', lambda *a: True), \
                 mock.patch.object(app_settings, 'tell_owners') as told:
-            for doc in (given, new, rekeyed, taken):
+            for doc in docs:
                 test_reports.guard_reader_account(doc)
-            self.assertEqual(told.call_count, 4)
+            self.assertEqual(told.call_count, 5)
         hooks = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')
         self.assertIn('phone_app.test_reports.guard_reader_account', hooks)
+        self.assertIn('phone_app.test_reports.guard_reader_role_row', hooks)
+        self.assertEqual(hooks.count('phone_app.test_reports.refuse_reader_session'), 2, 'at sign-in and at session')
+
+    def test_a_reader_role_row_on_its_own_is_the_owners_too(self):
+        from erpnext_drive_integrations.custom_hr import access
+        row = types.SimpleNamespace(get={'role': 'Phone Report Reader', 'parent': READER}.get)
+        other = types.SimpleNamespace(get={'role': 'HR User', 'parent': READER}.get)
+        with mock.patch.object(access, 'is_owner', lambda *a: False), \
+                mock.patch.object(app_settings, 'tell_owners') as told:
+            test_reports.guard_reader_role_row(other, 'on_trash')
+            for event in ('before_insert', 'on_trash'):
+                self.refused('owner_only', test_reports.guard_reader_role_row, row, event, exc=fake.PermissionError)
+            told.assert_not_called()
+        with mock.patch.object(access, 'is_owner', lambda *a: True), \
+                mock.patch.object(app_settings, 'tell_owners') as told:
+            test_reports.guard_reader_role_row(row, 'on_trash')
+            told.assert_called_once()
+
+    def test_the_reader_account_never_gets_a_session(self):
+        self.refused('not_allowed', test_reports.refuse_reader_session, types.SimpleNamespace(user=READER),
+                     exc=fake.AuthenticationError)
+        test_reports.refuse_reader_session(types.SimpleNamespace(user='tester@example.com'))
+        fake.conf.pop('phone_report_reader')
+        test_reports.refuse_reader_session(types.SimpleNamespace(user=READER))
 
 
 class UploadLength(Base):

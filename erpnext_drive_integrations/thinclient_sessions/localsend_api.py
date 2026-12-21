@@ -51,10 +51,10 @@ def report(**_ignored):
     drive_link, user (optional), device (optional)}. Answers {ok} or {ok, duplicate}."""
     data = _body()
     try:
-        claim = rules.read_ticket(sessions._key(), data.get('ticket'))
+        now = int(clock())
+        claim = rules.read_ticket(sessions._key(), data.get('ticket'), now, sessions.settings()['ticket_max_hours'])
     except rules.Refused as exc:
         return _refuse(exc.code, exc.message, 403)
-    now = int(clock())
     try:
         values = localsend.check(data, claim)
         existing = frappe.get_all(DOCTYPE, filters={'name': values['id']}, fields=['name', 'user', 'device'], limit=1)

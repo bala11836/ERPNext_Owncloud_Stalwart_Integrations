@@ -293,6 +293,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `lock.unlock_seconds` | `120` | 30 to 600: an unlock (the sign-in service's passkey page in the lock window) not finished within this goes back to the lock screen with "Unlock did not work. The screen is still locked." |
 | `lock.phone_unlock` | `false` | Decision 2 (owner, 22 December 2026: "build but dont apply until mobile app is ready"): unlock from the company phone app. Keep it off: the phone app and its server part do not exist yet, and its texts are not agreed (`tclock.TEXT_PENDING_OWNER`). |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
+| `media.hosts` | `[]` | 0 to 10 host names, each exactly (no `*.`), each one of ours (the Desk's host or under `allowed_hosts`), in the signed file: besides the Desk's own host, the hosts whose pages use the camera and the microphone without Chromium's question (for example the chat's, for calls in the Desk). `[]`: the Desk's host only. A change rewrites the kiosk's policy (the kiosk starts again). Left out of the signed file while empty. See the guide, section 23. |
 | `clock.server_wait_seconds` | `30` | 5 to 600 (in the signed file): at every start, how long the thin client waits for the usual internet time before it takes the time from our own server's HTTPS answer (the settings file's, the Desk's or the updates' address; the certificate is checked as for any request). Read once per start: nothing restarts. Left out of the signed file at its default, so older images still take the file. See "Network and time". |
 | `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
 | `host.enabled` | `true` | P281 (in the signed file): on a PC installed on its own disk with virtualization, at least `host.min_memory_gb` (desk 2 from `host.second_desk_memory_gb`) and graphics that drive two or more monitors, each desk is its own thin client in a VM (see "Several desks on one PC"). `false`: one desk directly on the PC, as before P281. The PC is a thin client of its own on a host too (its own enrolment, approval and settings): the value comes from its own settings and applies at the next start. |
@@ -990,15 +991,20 @@ desparately, they just can restart pc". The guide is `docs/guides/thin-clients.m
   without cookies: the flow the Desk's sign-in uses, `next=/api/v3/core/users/me/`); when it reaches "who am I",
   `thinclient-lock` takes the lock browser's cookies (`Storage.getCookies`, browser level) and asks the sign-in service
   itself who it is. Same person: the sign-in service's e-mail equals the session's user (the business system's user,
-  made from that e-mail at sign-in), without regard to case. Then the lock window closes, its profile is deleted, and
+  made from that e-mail at sign-in), without regard to case, from the same sign-in account (its `pk`, noted at the
+  session's first unlock), and never while an administrator acts as someone else (`original`). Then the lock window
+  closes, its profile is deleted, and
   sway goes back to the default mode and the Desk's (or Personal's) workspace. Another person: "Only <first name> can
   unlock this screen. To use this PC now, restart it."; cancelled, failed or over `lock.unlock_seconds`: "Unlock did
-  not work. The screen is still locked." The lock browser's cookies are cleared after every answer. The lock browser
-  never loads the Desk (a second business-system session of the person would end the first, `portal/sso.py`); any
-  other page in it is closed.
+  not work. The screen is still locked." The lock browser's cookies are cleared after every answer and every time the
+  lock page shows again. It starts without extensions (`--load-extension` dropped, `--disable-extensions`). The lock
+  browser never loads the Desk (a second business-system session of the person would end the first, `portal/sso.py`);
+  any other page in it is closed. In the lock's sway mode Ctrl+W, Ctrl+Shift+W, Ctrl+F4, Ctrl+Q, Ctrl+Shift+Q and
+  Alt+F4 are bound to `nop`, so the lock window cannot be closed from the keyboard.
 - **Never unlocked by a failure:** the lock browser ending, its window missing for 3 s (or not there 30 s after the
   start), or `thinclient-lock` starting and finding `/run/thinclient/locked` all end the session; meanwhile the empty
-  workspace stays with no binding.
+  workspace stays with no binding. So does `thinclient-profile-ctl` saying the session is no longer open; when it does
+  not answer, the screen stays locked.
 - **Desks:** each desk VM has its own kiosk, sway and `thinclient-lock`: each desk locks on its own.
 - **Phone-app unlock (Decision 2):** `lock.phone_unlock` (off). With it on, the lock page shows a pending line with two
   digits and nothing answers it yet; no server part exists.

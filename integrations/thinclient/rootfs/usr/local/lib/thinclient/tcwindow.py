@@ -36,6 +36,9 @@ The compositor in use is named in /etc/thinclient/build.json ("compositor"), wri
   event any window tiled beside the Desk is placed again: a Web window as the Web app is, a kiosk window under the
   Desk bar. Every new and closed window, and every such correction, is logged ("window: ...", for the support report)
   with who opened it and the host only: never a title, a path or a page's contents.
+- The session lock (22 December 2026): while /run/thinclient/locked exists (thinclient-lock, root), every command sent
+  here leaves out focus, full screen and workspace switches (tclock.while_locked), and the lock browser's windows (its
+  pid, in that file) are never placed, closed or refused: thinclient-lock places them itself.
 - cage, the kiosk's compositor until P219 (retired 11 December 2026), shows one window only and cannot switch: an image
   that names it reports the Web app as unavailable, and the Desk shows no "Web" button.
 

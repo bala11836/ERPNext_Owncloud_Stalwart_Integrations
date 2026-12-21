@@ -178,6 +178,7 @@ thin client next to Windows or Linux). The boot state that follows keeps each sl
 | `rootfs/usr/local/sbin/thinclient-check-pc` | "Check PC compatibility to install Thin Client alongside your OS" (P293): from the stick's menu only; the disk controller and mode, the disks as the stick's install sees them, BitLocker, the start mode, Secure Boot, TPM, virtualization and the desks P281 would give, Wi-Fi, a wired link, Bluetooth, the graphics outputs; only the agreed texts (below); the full result to `check-pc.txt` on TC_DATA (sent by the support report); on "All fine", "Install next to Windows" goes on to the install screens in the same start. |
 | `rootfs/usr/local/sbin/thinclient-make-stick` | "Make a new stick" (P226): from a stick or an office desktop, a fresh stick of the running good version onto a second, removable disk, laid out as `build_stick.sh` makes one, with the slot's signed list and nothing of the thin client's identity; shows only the agreed texts (P264, below) and only the sticks it can write; never the stick the PC started from (known again by its serial if re-plugged), the PC's own disks or the floppy; YES typed; read back; any failure ends on "Failed"; each run noted in `make-stick.log` on TC_DATA (sent by the support report). |
 | `blocklist.py`, `blocklist-lock.json` | P236: the personal profile's block list (adult, gambling, malware) from one pinned release of StevenBlack/hosts, only its sources whose licence allows commercial use; each file checked against its SHA-256 at the build (`build`); `pin --tag` moves the lock to a newer release in a pull request. |
+| `rootfs/usr/local/sbin/thinclient-lock`, `rootfs/usr/local/lib/thinclient/tclock.py`, `rootfs/usr/share/thinclient/pages/lock.html`, `thinclient-lock.service` | The session lock: Win+L and the lock after `lock.idle_minutes` without input, unlocked only by the signed-in person's passkey; the session's end after `web.idle_minutes` (see "The session lock"). |
 | `rootfs/usr/local/sbin/thinclient-power`, `rootfs/usr/local/lib/thinclient/tcpower.py`, `tcpower-bar` | P251: the monitor off after `power.screen_off_minutes` without input, and the PC off after `power.poweroff_minutes` at the sign-in page only, with a notice in the last minute (see "The monitor and the power-off when idle"). |
 | `rootfs/usr/local/sbin/thinclient-buildvm`, `rootfs/usr/local/lib/thinclient/tcbuildvm.py`, `thinclient-buildvm{-check.service,-proxy.socket,-proxy@.service,.service,-idle.timer}` | P279: the build VM, on demand and for the admin only: the check at start, the build port on the private-network interface only, one proxy per connection (source logged), QEMU with the capped share at the lowest priority, the idle stop (see "The build VM"). |
 | `rootfs/usr/local/lib/thinclient/tcupdate.py`, `rootfs/usr/share/thinclient/consent-extension/update-notice.js` | P258: "An update is ready. Restart to finish it." once an update is in the spare slot, with Restart now (after the Desk's own sign-out) and Later (see "The restart notice after an update"). |
@@ -265,7 +266,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `boot_menu.default` | `thinclient` | `thinclient` or `other` (P218, in the signed file): which line of an office desktop's menu starts when nobody chooses. `other` is the first other system the menu found (Windows when the PC has it). While an update's trial is pending the thin client stays the default, so the new version is tried. A stick has no visible menu and ignores both. |
 | `boot_menu.stick_seconds` | `3` | 0 to 10 (P313, owner 20 December 2026, in the signed file, left out at its default): how long a stick shows "Starting the thin client… Press Space for the start menu" while it starts; Space opens the start menu. 0: no such screen. It reaches the start on the stick's line (`tc_keywait=`; GRUB: the stick's `grubenv` `stick_wait`) from the next good start on. An image from before P313 refuses a file that carries it. |
 | `web.sites` | `[]` = the Web app is off | P219 (owner, 10 December 2026): 0 to 20 outside sites the "Web" app opens, each `{id, name, url, hosts, icon}`: `id` a lower-case letter, then letters, digits or `-` (up to 32); `name` the tile's text (up to 40 letters, digits, spaces and `.,()&/-`); `url` a plain `https://` address with a host name; `hosts` 1 to 20 host names the site may open, each **with its subdomains** (default: the address's host; no addresses, no private names such as `.local`, never the Desk's own domain, its allowed hosts or the sign-in hosts); `icon` `""` (the Desk, the tiles and the tab strip show the first letter) or an inline `data:image/png`, `svg+xml`, `jpeg` or `webp` base64 address of at most 16 KB. At most 100 host names together. In the file only: **older images refuse a file with a `web` group**, so roll out an image with P219 before adding sites (the signing tool leaves the group out while it holds only defaults). The first list (owner, 10 December 2026): the income tax, GST and e-way bill portals with their subdomains. Other addresses the three sites need (their login, captcha and payment pages) are added with the owner's approval, by an over-the-air settings update. |
-| `web.idle_minutes` | `15` | 5 to 240: no key or mouse input in the Web window for this long ends the Web session: the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
+| `web.idle_minutes` | `60` | 5 to 240 (15 until the session lock; owner, 21 December 2026: "15min is too short"): no key or mouse input in the Web window for this long ends the Web session, and no input anywhere for this long (plus `web.save_seconds`) ends the whole session (`thinclient-lock`): the Web browser stops, the Desk comes to the front and has `web.save_seconds` to save the downloads, then everything is wiped (in the file). |
 | `web.save_seconds` | `60` | 10 to 300: how long the Desk has to save unsaved downloads after the idle time, before they are deleted with the session (in the file). |
 | `web.handover_mb` | `256` | 32 to 1024: the size of the handover folder in memory (files from Drive and the downloads together). One file from Drive is at most 100 MB (fixed, the contract with the Desk) (in the file). |
 | `web.memory_max_mb` | `1200` | 400 to 3000: the Web browser's memory ceiling (its unit's `MemoryMax`, and the size of the session's memory folder), so it can never push the Desk out of memory. To be measured on a 4 GB PC on the test VM's virtual PC and on a real thin client (in the file). |
@@ -280,6 +281,9 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `touchpad.scroll` | `natural` | `natural`: two fingers move the page the way they move, as on Windows; `traditional`: the other way (libinput's own default, which felt reversed on a laptop). Touchpads only. In the signed file, applied at once like `touchpad.tap`. |
 | `power.screen_off_minutes` | `10` | 0 to 120; 0 = never (P251, in the signed file): minutes with no key, mouse or touchpad input before the monitor goes off (DPMS), on the sign-in page and in a session alike. Any input brings it back at once and the session carries on. Applied within seconds of a new signed file, without restarting the kiosk. |
 | `power.poweroff_minutes` | `60` | 0 to 1440; 0 = never (P251, in the signed file): minutes with no input before the PC powers off (`systemctl poweroff`), **only at the sign-in page** with nobody signed in and no update or install being written; in the last minute the monitor comes on with "This PC turns off in 60 s — move the mouse to keep it on". Applied without restarting the kiosk. Both power settings stay out of the signed file at their defaults, so images built before P251 (and before P222) still take the file. |
+| `lock.idle_minutes` | `15` | 1 to 120 (the session lock, in the signed file): minutes with no key, mouse or touchpad input before the screen locks, while someone is signed in. Win+L locks at once. Read every round: nothing restarts. |
+| `lock.unlock_seconds` | `120` | 30 to 600: an unlock (the sign-in service's passkey page in the lock window) not finished within this goes back to the lock screen with "Unlock did not work. The screen is still locked." |
+| `lock.phone_unlock` | `false` | Decision 2 (owner, 22 December 2026: "build but dont apply until mobile app is ready"): unlock from the company phone app. Keep it off: the phone app and its server part do not exist yet, and its texts are not agreed (`tclock.TEXT_PENDING_OWNER`). |
 | `update.remind_hours` | `4` | 1 to 24 (P258, in the signed file): after **Later** on the notice "An update is ready. Restart to finish it.", the hours before it shows again. Read at every "Later": nothing restarts. Left out of the signed file at its default, so images built before P258 (and before P222) still take the file. |
 | `admin.ssh_keys` | `[]` | 0 to 10 lines (P287, in the signed file): the admins' SSH public keys (type, key, optional comment; no options, never a private key, each once). With at least one, the thin client runs SSH on its private-network address only, root by key only (see "The admins' SSH and tc-diag"); empty: nothing listens. A change restarts `thinclient-ssh` at once. Left out of the signed file while empty, so images built before P287 still take the file. |
 | `host.enabled` | `true` | P281 (in the signed file): on a PC installed on its own disk with virtualization, at least `host.min_memory_gb` (desk 2 from `host.second_desk_memory_gb`) and graphics that drive two or more monitors, each desk is its own thin client in a VM (see "Several desks on one PC"). `false`: one desk directly on the PC, as before P281. The PC is a thin client of its own on a host too (its own enrolment, approval and settings): the value comes from its own settings and applies at the next start. |
@@ -952,6 +956,42 @@ touchpad input; 0 turns either off. The guide is `docs/guides/thin-clients.md` (
   `thinclient-power` reads it every two seconds.
 - **Waking up again:** a powered-off thin client starts again with its power button (or the PC's own wake settings
   in its firmware); nothing on the thin client switches it on.
+
+## The session lock (owner, 21 December 2026; screens agreed 22 December 2026)
+
+The owner: "we didn't build a session lock. we need it and unlocking by the passkey again"; "setup win+L for locking /
+also, make 15min as autolock interval / this is not changing our already setup screen off time and switch off timers";
+"15min is too short. when we're planning a locked session, make it something bigger, say 1hr? if someone want it
+desparately, they just can restart pc". The guide is `docs/guides/thin-clients.md` ("The session lock").
+
+- **When:** Win+L (sway's only key binding, `thinclient-lock now`), or `lock.idle_minutes` (15) without input, only
+  while a Work or Personal session with a known user is open (`thinclient-profile-ctl status`). Nobody signed in: Win+L
+  does nothing, nothing locks. `web.idle_minutes` (60) without input, plus `web.save_seconds`, ends the session (log
+  reason `idle`) and the kiosk starts again on the sign-in page. Screen off and power off are unchanged.
+- **What it shows:** sway switches at once to the empty workspace `thinclient-lock` and the binding mode
+  `thinclient-lock` (no binding acts), then `thinclient-lock` (root) starts the lock window: Chromium as the kiosk user
+  with a new empty profile in `/run/thinclient-lock/session`, the kiosk's flags and policy, `--remote-debugging-pipe`,
+  on `pages/lock.html` with the organization's logo, "Locked. <first name> is signed in." and **Unlock**; made full
+  screen over every monitor (`fullscreen enable global`) with the keyboard, put back in front at once if anything else
+  gets it. While `/run/thinclient/locked` exists, `tcwindow` leaves the lock window alone and drops focus, full-screen
+  and workspace commands from every other service. The first name comes from the full name on the Desk's user button
+  (the consent extension, Desk origin only, `tc-name` through `thinclient-consent-host`), else from the e-mail address.
+- **Unlock:** the lock window opens the sign-in service's passkey page (found by following the Desk's own redirects
+  without cookies: the flow the Desk's sign-in uses, `next=/api/v3/core/users/me/`); when it reaches "who am I",
+  `thinclient-lock` takes the lock browser's cookies (`Storage.getCookies`, browser level) and asks the sign-in service
+  itself who it is. Same person: the sign-in service's e-mail equals the session's user (the business system's user,
+  made from that e-mail at sign-in), without regard to case. Then the lock window closes, its profile is deleted, and
+  sway goes back to the default mode and the Desk's (or Personal's) workspace. Another person: "Only <first name> can
+  unlock this screen. To use this PC now, restart it."; cancelled, failed or over `lock.unlock_seconds`: "Unlock did
+  not work. The screen is still locked." The lock browser's cookies are cleared after every answer. The lock browser
+  never loads the Desk (a second business-system session of the person would end the first, `portal/sso.py`); any
+  other page in it is closed.
+- **Never unlocked by a failure:** the lock browser ending, its window missing for 3 s (or not there 30 s after the
+  start), or `thinclient-lock` starting and finding `/run/thinclient/locked` all end the session; meanwhile the empty
+  workspace stays with no binding.
+- **Desks:** each desk VM has its own kiosk, sway and `thinclient-lock`: each desk locks on its own.
+- **Phone-app unlock (Decision 2):** `lock.phone_unlock` (off). With it on, the lock page shows a pending line with two
+  digits and nothing answers it yet; no server part exists.
 
 ## The restart notice after an update (P258, owner, 15 December 2026)
 

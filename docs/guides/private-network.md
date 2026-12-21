@@ -230,6 +230,9 @@ the admin key: without the service configured phones never join, whatever else i
   its own daily ceiling (`PHONE_KEYS_PER_DAY_MAX`).
 - The kill switch does not remove phone nodes: it is pressed on the key phone, the only phone that holds a node, and
   ends the other sessions; an old phone's node goes at the new key (`rekeyed`).
+- The app writes one line to its own log (tag `PrivateLink`) at each change of This phone's row: `status Off`,
+  `status Joining`, `status On` or `status Not joined`, and `pin refused` when the tunnel's certificate matches no pin
+  (B6.3; owner, 21 December 2026). Fixed words only, never an address, key or name.
 
 **In the code.** `private_network/phone.py` (`join`, `people`, `keys_of`, `ready`, `remove_nodes_later`,
 `remove_nodes_job`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,

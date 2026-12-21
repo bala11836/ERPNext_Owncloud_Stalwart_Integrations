@@ -165,6 +165,7 @@ object PrivateLink {
 
     /** Every change of the row (its state, its line, Join) is told, so the open screen never shows an old line. */
     private fun set(now: PrivateNetwork.Status) {
+        if (now != status) android.util.Log.i("PrivateLink", PrivateNetwork.logLine(now)) // B6.3
         status = now
         changed()
     }
@@ -215,7 +216,7 @@ object PrivateLink {
             emptyList()
         }
         // Fail closed: the name as always, and one key of the verified chain among the pins; refused, the call is "unsafe".
-        (name.verify(host, session) && PrivateNetwork.pinned(set, chain)).also { if (!it) android.util.Log.w("PrivateLink", "pin refused") }
+        (name.verify(host, session) && PrivateNetwork.pinned(set, chain)).also { if (!it) android.util.Log.w("PrivateLink", PrivateNetwork.PIN_REFUSED) }
     }
 
     /** The phone's default trust rules (the app's network security configuration), with the host-aware check. */

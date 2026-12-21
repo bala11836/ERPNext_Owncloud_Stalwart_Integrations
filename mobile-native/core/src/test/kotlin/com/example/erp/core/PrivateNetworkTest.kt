@@ -236,4 +236,13 @@ class PrivateNetworkTest {
         assertEquals(200, (PrivateNetwork.joinOrAsk(PrivateNetwork.JOIN_WHAT, call) as Reply.Answer).status)
         assertEquals(1, sent)
     }
+
+    @Test
+    fun `B6_3 the log lines are fixed words only`() {
+        assertEquals(
+            listOf("status Off", "status Joining", "status On", "status Not joined"),
+            PrivateNetwork.Status.entries.map { PrivateNetwork.logLine(it) },
+        )
+        assertEquals("pin refused", PrivateNetwork.PIN_REFUSED)
+    }
 }

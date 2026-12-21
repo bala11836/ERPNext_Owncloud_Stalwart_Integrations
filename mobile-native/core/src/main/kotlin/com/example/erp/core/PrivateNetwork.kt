@@ -100,6 +100,12 @@ object PrivateNetwork {
     /** PN22: the four states of This phone's row. */
     enum class Status(val words: String) { OFF("Off"), JOINING("Joining"), ON("On"), NOT_JOINED("Not joined") }
 
+    /** B6.3: the app's own log line at each change of the row; fixed words only, never an address, key or name. */
+    fun logLine(status: Status): String = "status ${status.words}"
+
+    /** B6.3, live test L6: the log line when the tunnel's TLS matches no pin. */
+    const val PIN_REFUSED = "pin refused"
+
     /** PN22: the row's line. [why]: the last reason it is not joined (one of the fixed sentences), or null. */
     fun line(status: Status, why: String?, fallback: Boolean): String = when (status) {
         Status.OFF -> OFF_LINE

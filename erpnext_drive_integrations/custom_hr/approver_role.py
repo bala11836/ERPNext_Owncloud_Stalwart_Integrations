@@ -84,10 +84,27 @@ def wanted():
     hr_requests._fresh()  # #391's per-request trace cache: read afresh for this sync
     people = {}
     # ponytail: every employee's approvers on every sync (version-log reads); fine for a company, per-employee diff if slow.
-    for employee in frappe.get_all('Employee', pluck='name'):
-        for doctype in DOCTYPES:
-            for user in hr_requests.approvers(doctype, employee):
+    employees, skipped = frappe.get_all('Employee', pluck='name'), 0
+    for employee in employees:
+        try:
+            found = {doctype: hr_requests.approvers(doctype, employee) for doctype in DOCTYPES}
+        except Exception as error:  # one unreadable employee never stops a migrate or the sync of everyone else
+            # Keys and ids only: the error's text or traceback may carry names. Skipped this run, so its approvers
+            # get no rows for this employee until the next sync (fail closed: rights lost, never gained).
+            frappe.log_error(title=f'{ROLE} sync: an employee skipped',
+                             message=f'employee={employee} error={type(error).__name__}')
+            skipped += 1
+            continue
+        for doctype, users in found.items():
+            for user in users:
                 people.setdefault(user, {d: set() for d in DOCTYPES})[doctype].add(employee)
+    if employees and (skipped == len(employees) or (len(employees) >= 4 and skipped > len(employees) / 2)):
+        # Not one bad record but a broken read (for example a field renamed by an HRMS upgrade): stop before `sync`
+        # takes anything away, so the migrate fails loudly and nobody loses the role (Opus review of 24026f68).
+        frappe.log_error(title=f'{ROLE} sync stopped: approvers unreadable',
+                         message=f'skipped={skipped} employees={len(employees)}')
+        raise RuntimeError(f'{ROLE} sync stopped: the approvers of {skipped} of {len(employees)} employees could not '
+                           'be read; nothing was changed. See the Error Log.')
     users = sorted(people)
     hr = set(frappe.get_all('Has Role', filters={'parenttype': 'User', 'parent': ['in', users or ['']],
                                                   'role': ['in', list(HR_ROLES)]}, pluck='parent'))

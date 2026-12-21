@@ -193,6 +193,8 @@ class Base(unittest.TestCase):
                    'pmhr@x': {'Field Attendance Approver', 'HR Manager'}, 'sup@x': {'Field Supervisor'},
                    'clerk@x': {'Employee'}, 'hrx@x': {'HR User'}}
         self.patched, self.exceptions, self.bells = [], {}, []
+        self.real_paid = m.exc._paid
+        self.patch(m.exc, '_paid', lambda employee, day: False)  # payroll not done unless a test says so
         self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
         self.newest = {}  # P332: an entry's row as the locking read sees it, when newer than the plain one
@@ -206,6 +208,8 @@ class Base(unittest.TestCase):
                 return Row(name=row['name'], status=row.get('status')) if row else None
             if doctype == EXCEPTION and isinstance(filters, dict):
                 return next((n for n, d in self.exceptions.items() if matches(d, filters)), None)
+            if doctype == EXCEPTION and isinstance(filters, str) and isinstance(fields, str):
+                return (self.exceptions.get(filters) or {}).get(fields)
             if doctype == 'Attendance':
                 return self.attendance.get(filters)
             if doctype == 'Field Site':
@@ -640,6 +644,205 @@ class OneExceptionPerEntry(Base):
         self.assertNotIn('exception', answer)
 
 
+class OneTapClose(Base):
+    """P316 (owner, 20 December 2026): a cause given with Reject answers the exception; only Supervisor closes it."""
+
+    def test_each_cause_closes_or_stays_open_without_the_action_taken(self):
+        r = self.m.rules
+        for cause in r.CAUSES:
+            if cause in r.NO_FOLLOW_UP:
+                self.assertEqual(r.review_change('Open', 'Closed', cause, ''), ('Closed', cause, ''))
+            else:
+                with self.assertRaises(self.m.domain.RuleError) as error:
+                    r.review_change('Open', 'Closed', cause, '')
+                self.assertEqual(error.exception.code, 'action_needed')
+        self.assertEqual((r.NO_FOLLOW_UP, r.FOLLOW_UP), (('Supervisor',), ('Process', 'Technical', 'Other')))
+
+    def test_supervisor_at_reject_closes_at_once_and_tells_nobody(self):
+        self.entry()
+        answer = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        exc = self.exceptions[answer['exception']]
+        self.assertEqual((exc.state, exc.cause, exc.reviewed_by, exc.action_taken or '', exc.closed_at_reject),
+                         ('Closed', 'Supervisor', 'pm@x', '', 1), 'marked as closed at the rejection')
+        self.assertEqual((self.inbox, self.raised), ([], []), 'nobody waits for a closed one')
+
+    def test_a_follow_up_cause_at_reject_stays_under_review_until_the_action_is_written(self):
+        for n, cause in enumerate(('Process', 'Technical', 'Other')):
+            self.entry(f'FAE-{n}')
+            self.frappe.session.user = 'pm@x'
+            name = self.m.service.review_entry(f'FAE-{n}', 'Reject', '', cause=cause)['exception']
+            self.assertEqual((self.exceptions[name].state, self.exceptions[name].cause), ('Under review', cause))
+            self.assertFalse(self.exceptions[name].closed_at_reject)
+            self.assertEqual(self.code(lambda: self.m.exc.review(name, state='Closed')), 'action_needed')
+            self.assertEqual(self.m.exc.review(name, action_taken='Fixed', state='Closed')['state'], 'Closed')
+        self.assertTrue(self.inbox, 'the reviewers are told of the open ones')
+
+    def test_without_a_cause_nothing_changes(self):
+        exc = self.exceptions[self.rejected()['exception']]
+        self.assertEqual((exc.state, exc.get('cause'), exc.get('reviewed_by')), ('Open', None, None))
+
+    def test_a_cause_with_approve_or_unknown_is_refused_and_decides_nothing(self):
+        self.entry()
+        s = self.m.service
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', cause='Supervisor')), 'cause_not_for_approve')
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Reject', cause='Weather')), 'cause_unknown')
+        self.assertEqual(self.code(lambda: s.review_many(['FAE-1'], 'Approve', cause='Process')), 'cause_not_for_approve')
+        self.assertEqual((self.saved_entries, self.exceptions, self.entries['FAE-1'].state), ([], {}, 'Submitted'))
+
+    def test_a_batch_rejection_answers_each_exception(self):
+        self.entry('FAE-1')
+        self.entry('FAE-2')
+        results = self.m.service.review_many(['FAE-1', 'FAE-2'], 'Reject', '', cause='Supervisor')
+        self.assertEqual([r['ok'] for r in results], [True, True])
+        self.assertEqual({d.state for d in self.exceptions.values()}, {'Closed'})
+
+    def test_a_tapped_choice_is_stored_apart_with_who_and_when(self):
+        name = self.rejected()['exception']
+        x = self.m.exc
+        self.assertEqual(self.code(lambda: x.review(name, 'Technical', None, 'Closed', action_choice='Site rule changed')),
+                         'action_choice_unknown')
+        self.assertEqual(self.code(lambda: x.review(name, 'Other', None, 'Closed', action_choice='Phone replaced')),
+                         'action_choice_unknown')
+        answer = x.review(name, 'Technical', None, 'Closed', action_choice='Phone replaced')
+        exc = self.exceptions[name]
+        self.assertEqual((answer['state'], exc.action_taken), ('Closed', 'Phone replaced'), 'the words close it')
+        self.assertEqual((exc.action_choice, exc.action_choice_by, exc.action_choice_at), ('Phone replaced', 'pm@x', NOW))
+
+    def test_a_typed_note_stays_the_action_taken_beside_a_choice(self):
+        name = self.rejected()['exception']
+        self.m.exc.review(name, 'Process', 'Told the gate guard too', 'Closed', action_choice='Supervisor told')
+        exc = self.exceptions[name]
+        self.assertEqual((exc.action_taken, exc.action_choice), ('Told the gate guard too', 'Supervisor told'))
+
+    def test_a_typed_note_alone_marks_no_choice(self):
+        name = self.rejected()['exception']
+        self.m.exc.review(name, 'Technical', 'Phone replaced', 'Closed')
+        self.assertIsNone(self.exceptions[name].get('action_choice'))
+
+    def test_an_invisible_note_is_no_note(self):
+        r = self.m.rules
+        # The same rule as the app's Exceptions.blank: private-use characters or combining marks alone are no note.
+        for note in ('\u200b', '\u200b\u200c\u200d\ufeff', ' \u2060 ', '\u00ad', '\ue000\uf8ff', '\u0301\u0302'):
+            with self.assertRaises(self.m.domain.RuleError) as error:
+                r.review_change('Open', 'Closed', 'Technical', note)
+            self.assertEqual(error.exception.code, 'action_needed', repr(note))
+        self.assertEqual(r.review_change('Open', 'Closed', 'Technical', '\u200bOk')[2], '\u200bOk')
+        name = self.rejected()['exception']
+        self.assertEqual(self.code(lambda: self.m.exc.review(name, 'Other', '\u200b\u200b', 'Closed')), 'action_needed')
+
+    def test_a_later_cause_clears_the_choice_of_the_earlier_one(self):
+        name = self.rejected()['exception']
+        x = self.m.exc
+        x.review(name, 'Technical', None, 'Under review', action_choice='Phone replaced')
+        self.assertEqual(self.exceptions[name].action_choice, 'Phone replaced')
+        x.review(name, 'Process', 'Told the site', 'Under review', revision=self.exceptions[name].revision)
+        exc = self.exceptions[name]
+        self.assertEqual((exc.cause, exc.action_choice, exc.action_choice_by, exc.action_choice_at), ('Process', None, None, None))
+
+    def test_the_desk_form_never_sets_a_choice(self):
+        r = self.m.rules
+        with self.assertRaises(self.m.domain.RuleError):
+            r.fixed_unchanged({}, {'action_choice': 'Phone replaced'})
+
+    def test_a_desk_save_that_leaves_a_choice_as_it_was_is_accepted(self):
+        before = {'action_choice': 'Phone replaced', 'action_choice_by': 'pm@x', 'action_choice_at': NOW}
+        self.m.rules.fixed_unchanged(before, dict(before))  # no RuleError
+
+    def test_a_second_reject_with_another_cause_keeps_the_first_answer(self):
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        name = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')['exception']
+        self.refused(lambda: self.m.service.review_entry('FAE-1', 'Reject', '', cause='Technical'))
+        self.assertEqual(self.m.exc.open_for(self.entries['FAE-1'], 'pm@x', 'Technical'), name)
+        exc = self.exceptions[name]
+        self.assertEqual((len(self.exceptions), exc.state, exc.cause), (1, 'Closed', 'Supervisor'))
+
+    def test_the_answer_names_the_problems_state_also_on_a_repeat(self):
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        first = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        self.assertEqual(first['exception_state'], 'Closed')
+        again = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Technical')
+        self.assertEqual((again['exception'], again['exception_state']), (first['exception'], 'Closed'),
+                         'what the server has, not what the repeat asked for')
+        self.entry('FAE-2')
+        self.assertEqual(self.m.service.review_entry('FAE-2', 'Reject', '', cause='Other')['exception_state'], 'Under review')
+
+    def log_code(self, log, call):
+        log.response.clear()
+        self.frappe.local.response.clear()
+        try:
+            call()
+        except Exception as error:  # the real log refuses through the fake Frappe
+            return getattr(error, 'code', None) or log.response.get('code') or self.frappe.local.response.get('code')
+        raise AssertionError('not refused')
+
+    def test_one_request_id_carries_one_answer(self):
+        import request_log_site as site
+        from erpnext_drive_integrations.custom_hr import api
+        log = site.RealLog(self.frappe).start()
+        self.addCleanup(log.stop)
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        rid = 'p316-reject-000000000001'
+        first = api.review('FAE-1', 'Reject', '', None, rid, cause='Supervisor')
+        again = api.review('FAE-1', 'Reject', '', None, rid, cause='Supervisor')
+        self.assertEqual((again.get('repeated'), again['exception']), (True, first['exception']), 'the stored answer')
+        self.assertEqual(self.log_code(log, lambda: api.review('FAE-1', 'Reject', '', None, rid, cause='Technical')),
+                         'request_id_mismatch')
+        self.assertEqual((self.exceptions[first['exception']].state, self.exceptions[first['exception']].cause),
+                         ('Closed', 'Supervisor'))
+        self.entry('FAE-2')
+        name = self.m.service.review_entry('FAE-2', 'Reject', '')['exception']
+        rid = 'p316-choice-000000000001'
+        answer = api.attendance_exception_review(name, 'Technical', None, 'Closed', 1, rid, action_choice='Phone replaced')
+        again = api.attendance_exception_review(name, 'Technical', None, 'Closed', 1, rid, action_choice='Phone replaced')
+        self.assertEqual((again.get('repeated'), again['state']), (True, answer['state']))
+        self.assertEqual(self.log_code(log, lambda: api.attendance_exception_review(
+            name, 'Technical', None, 'Closed', 1, rid, action_choice='App updated')), 'request_id_mismatch')
+        self.assertEqual(self.exceptions[name].action_choice, 'Phone replaced')
+
+    def test_a_day_stays_recordable_while_open_or_closed_at_reject_as_the_supervisors_mistake_before_payroll(self):
+        r = self.m.rules
+        self.assertTrue(all(r.day_recordable(s, None) for s in r.NOT_CLOSED))
+        self.assertTrue(r.day_recordable('Closed', 'Supervisor', closed_at_reject=1))
+        self.assertFalse(r.day_recordable('Closed', 'Supervisor', closed_at_reject=0), 'closed by a review')
+        self.assertFalse(r.day_recordable('Closed', 'Supervisor', closed_at_reject=1, paid=True), 'payroll done')
+        for state in r.NOT_CLOSED:
+            self.assertFalse(r.day_recordable(state, None, paid=True), f'{state}: never a paid day (#460 review)')
+        for cause in (None, 'Process', 'Technical', 'Other'):
+            self.assertFalse(r.day_recordable('Closed', cause, closed_at_reject=1), cause)
+
+    def test_payroll_done_is_hr_writes_own_rule(self):
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: (employee, first))
+        self.assertEqual(self.real_paid('EMP-1', date(2026, 11, 30)), ('EMP-1', date(2026, 11, 30)))
+
+    def test_the_desk_form_never_marks_closed_at_reject(self):
+        with self.assertRaises(self.m.domain.RuleError):
+            self.m.rules.fixed_unchanged({}, {'closed_at_reject': 1})
+
+    def test_hr_may_record_the_day_after_supervisor_at_reject_until_payroll(self):
+        self.paid = False
+        self.patch(self.m.exc, '_paid', lambda employee, day: self.paid)
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        day = date(2026, 11, 30)
+        self.assertTrue(self.m.exc.allows_hr_attendance('EMP-1', day, 'hr@x'))
+        self.paid = True
+        self.assertFalse(self.m.exc.allows_hr_attendance('EMP-1', day, 'hr@x'), 'a submitted salary slip covers it')
+
+    def test_the_detail_names_the_follow_up_causes(self):
+        name = self.rejected()['exception']
+        self.frappe.session.user = 'hr@x'
+        detail = self.m.exc.read(name)
+        self.assertEqual(detail['follow_up_causes'], ['Process', 'Technical', 'Other'])
+        self.assertEqual(detail['action_choices'], {
+            'Technical': ['Phone camera cleaned or fixed', 'GPS / location switched on', 'App updated', 'Phone replaced'],
+            'Process': ['Site rule changed', 'Supervisor told']})
+
+
 class Alerts(Base):
     def test_the_project_managers_are_told_with_no_names_and_a_link(self):
         # P159: a rejection's exception is the project manager's (attendance is theirs alone), the one who rejected
@@ -747,7 +950,7 @@ class Review(Base):
 
     def test_closing_needs_a_cause_and_the_action_taken(self):
         self.assertEqual(self.code(lambda: self.review(state='Closed', action='Retrained')), 'cause_needed')
-        self.assertEqual(self.code(lambda: self.review(state='Closed', cause='Supervisor')), 'action_needed')
+        self.assertEqual(self.code(lambda: self.review(state='Closed', cause='Technical')), 'action_needed')
         self.assertEqual(self.exceptions[self.name].state, 'Open', 'a refused close changes nothing')
         answer = self.review(state='Closed', cause='Supervisor', action='Retrained the supervisor', revision=1)
         self.assertEqual((answer['state'], answer['cause'], answer['reviewed_by'], answer['revision']),
@@ -898,7 +1101,7 @@ class Records(unittest.TestCase):
         self.assertIn("@frappe.whitelist(methods=['GET'])\ndef attendance_exception_detail(name):", api)
         self.assertIn("@frappe.whitelist(methods=['POST'])\ndef attendance_exception_review(name, cause=None, "
                       "action_taken=None, state=None, revision=None, request_id=None,\n"
-                      "                                attendance_record=None, correction_reason=None):", api)
+                      "                                attendance_record=None, correction_reason=None, action_choice=None):", api)
         self.assertIn("request_log.once('attendance_exception_review', request_id,", api)
         docs = (HR / 'API.md').read_text(encoding='utf-8')
         for call in ('attendance_exceptions', 'attendance_exception_detail', 'attendance_exception_review'):
@@ -1039,6 +1242,20 @@ class AttendanceAfterRejection(Base):
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'the admin is no HR')
         self.exceptions[self.name]['state'] = 'Closed'
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'a closed exception allows nothing more')
+        self.paid = False
+        self.patch(x, '_paid', lambda employee, day_: self.paid)
+        self.exceptions[self.name]['cause'] = 'Supervisor'
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), "closed as the supervisor's mistake by a review")
+        self.exceptions[self.name]['closed_at_reject'] = 1
+        self.exceptions[self.name]['cause'] = 'Technical'
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'nor with a follow-up cause')
+        self.exceptions[self.name]['cause'] = 'Supervisor'
+        self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'), "P316: closed at the rejection as the supervisor's mistake")
+        self.paid = True
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'not once payroll for that day is done')
+        self.paid = False
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pm@x'), 'still never a project manager')
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'still not the admin')
         guard = (HR / 'guards.py').read_text(encoding='utf-8').split('def validate_attendance(')[1].split('\ndef ')[0]
         self.assertIn('attendance_exception.allows_hr_attendance(', guard)
         self.assertLess(guard.index('allows_hr_attendance('), guard.index('frappe.throw('))
@@ -1165,6 +1382,44 @@ class RecordDay(Base):
         self.assertEqual(answer['state'], 'Open', 'the project manager still reviews it')
         self.assertEqual(self.logged[0]['reference_name'], self.name)
         self.assertEqual(self.logged[0]['user'], 'hrx@x')
+
+    def test_hr_still_records_the_day_of_a_rejection_closed_as_the_supervisors_mistake(self):
+        # P316 (owner, 21 December 2026): "The supervisor's mistake" at Reject closes it at once; HR can still
+        # record a day the worker really worked, as before P316. Closed with any other cause: refused as before.
+        self.paid = False
+        self.patch(self.m.exc, '_paid', lambda employee, day: self.paid)
+        exc = self.exceptions[self.name]
+        exc['state'], exc['cause'], exc['closed_at_reject'] = 'Closed', 'Other', 1
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        exc['cause'], exc['closed_at_reject'] = 'Supervisor', 0
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed', 'closed by a review, not at Reject')
+        exc['closed_at_reject'] = 1
+        self.paid = True
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done', 'payroll for that day is done')
+        self.assertEqual(self.made, [])
+        self.paid = False
+        self.frappe.session.user = 'pm@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed', 'never a project manager')
+        self.frappe.session.user = 'hrx@x'
+        answer = self.record(revision=1)
+        self.assertEqual((answer['attendance_record'], answer['state']), ('ATT-NEW1', 'Closed'))
+
+    def test_a_paid_day_is_never_offered_or_recorded_even_while_open(self):
+        self.paid = True
+        self.patch(self.m.exc, '_paid', lambda employee, day: self.paid)
+        self.assertFalse(self.m.exc.may_record_day(self.exceptions[self.name], 'hrx@x'), 'not offered')
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
+        self.assertEqual(self.made, [])
+
+    def test_a_paid_day_is_told_only_to_hr_who_may_record(self):
+        # #460 review: permission first; a project manager who sees the exception never learns a salary slip covers it.
+        self.patch(self.m.exc, '_paid', lambda employee, day: True)
+        self.assertTrue(self.m.exc.may_see(self.exceptions[self.name], 'pm@x'), 'sees it')
+        self.frappe.session.user = 'pm@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.frappe.session.user = 'hrx@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
+        self.assertEqual(self.made, [])
 
     def test_hr_links_a_day_already_recorded(self):
         self.frappe.session.user = 'hr@x'
@@ -1460,3 +1715,61 @@ class FirstRegistration(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PayrollAtSubmit(Base):
+    """#460 review: a field worker's day saved as a draft before payroll and submitted after a salary slip covers it is
+    refused at the submit (guards.before_submit_attendance, hooked on Attendance before_submit)."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        document = types.ModuleType('frappe.model.document')
+        document.Document = object
+        utils = sys.modules['frappe.utils']
+        stubs = {'frappe.model': types.ModuleType('frappe.model'), 'frappe.model.document': document}
+        patcher = mock.patch.dict(sys.modules, stubs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ('nowdate', 'add_days'):
+            if not hasattr(utils, name):
+                self.patch(utils, name, lambda *a: None)
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
+        self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.guards', None)
+        from erpnext_drive_integrations.custom_hr import guards, hr_writes
+        self.guards = guards
+        self.paid = False
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: self.paid)
+        base = self.frappe.db.exists
+        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k:
+                   True if doctype == 'Field Worker Assignment' else base(doctype, filters, *a, **k))
+
+    def draft(self, **more):
+        doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=date(2026, 11, 30), status='Present'), **more)
+        doc['flags'] = types.SimpleNamespace(field_service=False)
+        return doc
+
+    def test_a_draft_saved_before_payroll_and_submitted_after_is_refused(self):
+        doc = self.draft()
+        self.guards.before_submit_attendance(doc)  # before payroll: submitted
+        self.paid = True
+        self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
+
+    def test_leave_days_and_approved_field_entries_keep_their_own_paths(self):
+        self.paid = True
+        self.guards.before_submit_attendance(self.draft(status='On Leave', leave_type='Casual Leave'))
+        self.guards.before_submit_attendance(self.draft(custom_field_entry='FAE-1'))
+
+    def test_it_is_hooked_on_submit_and_on_submit_after(self):
+        # before_submit, and on_submit as presence_hooks does: a save with ignore_validate skips before_submit.
+        line = next(l for l in (HR / 'hooks.py').read_text(encoding='utf-8').splitlines() if l.strip().startswith('"Attendance":'))
+        for event in ('before_submit', 'on_submit'):
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.guards.before_submit_attendance"', line)
+
+    def test_a_worker_who_is_no_field_worker_is_never_refused(self):
+        self.paid = True
+        self.patch(self.frappe.db, 'exists', lambda doctype, filters=None, *a, **k: False)
+        base_value = self.frappe.db.get_value
+        self.patch(self.frappe.db, 'get_value', lambda doctype, filters=None, fields=None, *a, **k:
+                   0 if (doctype, fields) == ('Employee', 'custom_field_attendance_required') else base_value(doctype, filters, fields, *a, **k))
+        self.guards.before_submit_attendance(self.draft(employee='EMP-OFFICE'))  # no refusal

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -235,7 +234,7 @@ const val NEW_KEY_QUESTION = "Ask for a new key? The key on this phone is given 
 /** The one question before "Ask for a new key": Cancel, Back or a tap beside it change nothing (as [SignOutDialog]). */
 @Composable
 private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onCancel,
         text = { Text(NEW_KEY_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
         confirmButton = { SmallAction("Give up this key", onGiveUp, danger = true) },

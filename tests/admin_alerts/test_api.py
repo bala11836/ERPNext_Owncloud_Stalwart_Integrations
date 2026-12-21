@@ -356,6 +356,14 @@ class AlertWatchTests(unittest.TestCase):
                 return STATE['mail_status']
             return get_value(doctype, *a, **k)
         frappe.db.get_value = value
+        STATE['queue_rows'] = {}
+
+        def set_row(doctype, name, field, value=None, update_modified=True):
+            if doctype == 'Email Queue':
+                STATE['queue_rows'][name] = value
+            else:
+                set_value(doctype, name, field, value, update_modified)
+        frappe.db.set_value = set_row
         frappe.db.count = lambda doctype, filters: sum(
             1 for row in STATE['sends'] if row['state'] == filters['state'] and row['next_try'] < filters['next_try'][1])
         frappe.db.commit = lambda: STATE.update(commits=STATE['commits'] + 1)
@@ -419,6 +427,7 @@ class AlertWatchTests(unittest.TestCase):
         row = next(iter(STATE['rows'].values()))
         self.assertEqual((row['status'], row['mailed_state']), ('Open', None))
         self.assertEqual([t for t, _ in STATE['logged']], ['Phone alerts are stuck'])
+        self.assertEqual(STATE['queue_rows'], {'EQ-1': 'Error'})   # never sent later by Frappe's own queue
         STATE['mail_status'] = 'Sent'
         self.assertEqual(self.run_at(5), 'stuck')          # tried again, and now sent
         self.assertEqual(len(STATE['mails']), 2)
@@ -518,8 +527,10 @@ class AlertWatchTests(unittest.TestCase):
             self.watch.check()
         row = next(iter(STATE['rows'].values()))
         self.assertEqual(row['mailed_state'], None)
+        self.assertEqual(STATE['queue_rows'], {'EQ-1': 'Error'})   # the failed copy can never be sent again
         self.assertEqual(self.run_at(5), 'stuck')        # tried again
         self.assertEqual((len(STATE['mails']), row['mailed_state']), (2, 'open'))
+        self.assertEqual(STATE['queue_rows'], {'EQ-1': 'Error'})   # the sent one is left alone
 
     def test_texts_carry_no_names_hosts_or_counts(self):
         STATE['beat'].stopped = 1

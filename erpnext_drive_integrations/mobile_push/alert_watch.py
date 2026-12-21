@@ -28,7 +28,7 @@ LOGGED = 'mobile_push_alert_watch_logged'
 
 
 PUSH_JOBS = {sender.JOB + 'deliver', sender.JOB + 'resend'}
-LOOK = 20   # the first jobs of each queue that are looked at
+LOOK = 200   # the first jobs of each queue that are looked at
 
 
 def _queue_late(limit):
@@ -108,6 +108,8 @@ def check():
         # muted, held or refused: put back what the admin was last told, so the next run mails again; fail this run
         frappe.db.set_value(alerts.DOCTYPE, result['name'], {'mailed_state': None if problem else 'open',
                                                              'last_mailed': None}, update_modified=False)
+        # this copy is never sent later by Frappe's own queue: the next run makes the one that goes out
+        frappe.db.set_value('Email Queue', mail, 'status', 'Error', update_modified=False)
         frappe.log_error(TITLE, 'The alert mail did not go out; the next run tries again.')
         frappe.db.commit()
         raise RuntimeError('the phone alert mail did not go out')

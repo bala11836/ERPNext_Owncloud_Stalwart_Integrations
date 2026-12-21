@@ -13,7 +13,7 @@ discussion that led to a decision is not repeated here.
   alerts have not gone out for more than 2 minutes. The server's background work may have stopped. Please check the
   server.", when the scheduler or a worker is stopped (the push sweep, due every minute, has not started for 3
   minutes or is switched off; Frappe sets its `last_execution` when a worker starts it), a push job of the site
-  (`sender.deliver` or `sender.resend`, among the first 20 jobs of `short`, and of `push` when it is named under
+  (`sender.deliver` or `sender.resend`, among the first 200 jobs of `short`, and of `push` when it is named under
   `workers`) has waited more than 2 minutes on its queue, or a `Mobile Push Send` is more
   than 2 minutes past its next try (our reading of "a row older than 2 minutes", for the owner to confirm). When that
   clears it resolves the alert with "Phone alerts are going out again."
@@ -24,7 +24,7 @@ discussion that led to a decision is not repeated here.
   commit), not through the mail queue, which needs the scheduler; nothing is queued, so it works with every worker
   down. For this caller only: a reopening is always mailed (no hourly limit), the resolved mail carries "Phone alerts
   are going out again.", and the check reads the mail's Email Queue row: a send that raised or a row not `Sent`
-  (muted, held, refused) puts back
+  (muted, held, refused) marks that copy `Error` (Frappe's queue never sends it later), puts back
   what the admin was last told, writes an Error Log entry and fails the run, so the next run mails again. The timer
   runs the check through the alert sender (`alert-watch-run`, critical), so a run that cannot happen is reported too;
   it prints only `stuck`, `ok`, `off` or one fixed ERROR line, never bench's output (it can name the site). While

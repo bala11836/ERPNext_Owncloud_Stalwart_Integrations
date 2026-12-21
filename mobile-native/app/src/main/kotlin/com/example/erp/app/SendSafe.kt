@@ -146,9 +146,8 @@ object SendSafe {
         // P288: the site circles go too (only a phone that watched asks the phone's geofencing).
         if (has(context, FENCE_PLAN)) com.example.erp.app.fence.FenceWatch.fences.stop(context)
         chip.forget()
-        val emptied = prefs(context).edit().clear().commit() // P323: false when the file could not be emptied
-        dir(context).deleteRecursively()
-        return emptied
+        val emptied = prefs(context).edit().clear().commit() // P323: false when the file or the copies could not be emptied
+        return dir(context).deleteRecursively() && emptied
     }
 
     private const val DIR = "send-items"

@@ -3573,6 +3573,7 @@ class AccountTest {
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertNull("nobody signed in", account.user)
+        assertFalse("the code was never exchanged", SignIn.TOKEN in server.asked)
         assertTrue(Account.wipeDue(app))
     }
 
@@ -3604,5 +3605,28 @@ class AccountTest {
         val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
         assertNull("no pair handed out", tokens.invoke(account))
         assertNull("no kept start handed out", account.keptStart())
+    }
+
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 2): another person's start answer while the earlier person's wipe fails: nothing
+     * of the new person is written or kept, and their new pair is ended at the server.
+     */
+    @Test
+    fun p323_anotherPersonThroughAFailingWipeIsNeverSignedInAndTheirPairIsEnded() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        serverEndsIt(server, account)
+        val revokedBefore = server.revoked
+        server.user = "b@example.com"
+        Account.wipeStepFault = { if (it == 3) throw Broken() }
+        signIn(account, server)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertNotEquals("never the new person's", "b@example.com", account.user)
+        fun field(name: String) = Account::class.java.getDeclaredField(name).apply { isAccessible = true }.get(account)
+        assertNull("no pair kept", field("fresh"))
+        assertNull("no start kept", field("freshStart"))
+        assertTrue(Account.wipeDue(app))
+        val told = System.currentTimeMillis() + 5_000
+        while (server.revoked == revokedBefore && System.currentTimeMillis() < told) Thread.sleep(10)
+        assertEquals("the new pair was ended on the server", revokedBefore + 1, server.revoked)
     }
 }

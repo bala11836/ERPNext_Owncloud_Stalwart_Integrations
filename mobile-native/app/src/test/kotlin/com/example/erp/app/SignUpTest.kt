@@ -364,6 +364,8 @@ class SignUpTest {
 
     @After
     fun stop() {
+        Account.wipeStepFault = {}
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         server.close()
         sso.close()
         assertEquals("the pretend servers' own checks", emptyList<Throwable>(), server.errors + sso.errors)
@@ -1880,5 +1882,52 @@ class SignUpTest {
         handLink = true
         desk.poll(keys)
         assertTrue(desk.hasKey)
+    }
+
+    /** P323: a sign-out's wipe left unfinished, with a step that still fails. */
+    private fun wipeCannotFinish() {
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 3) throw IllegalStateException("broken step") }
+    }
+
+    /** P323 (Opus re-review of 8d02ee56a, 1): an invitation while a wipe cannot finish is never opened nor spent. */
+    @Test
+    fun p323_anInvitationIsNotSpentWhileAWipeCannotFinish() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        wipeCannotFinish()
+        desk.poll(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertTrue("the invitation was never opened", sso.requests.none { it.path.endsWith("/${Signup.FLOW}/") })
+        assertTrue("no key made", keys.names.isEmpty())
+        assertNull("no key sent", sentKey)
+        assertNull("no key written", SignupStore(app).keyId)
+        assertTrue(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 1): "Make my key" with nobody's data named (the earlier person is not known)
+     * while a wipe cannot finish: no key, nothing sent, nothing written, the sign-out's sentence shown.
+     */
+    @Test
+    fun p323_makeMyKeyMakesNoKeyWhileAWipeCannotFinish() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        keys.cancelMaking = true
+        desk.poll(keys)
+        assertEquals(SignupDesk.NOT_MADE, desk.trouble)
+        keys.cancelMaking = false
+        val before = sso.requests.size
+        val made = keys.names.size
+        wipeCannotFinish()
+        desk.makeAgain(keys)
+        assertEquals(Account.SIGNOUT_UNFINISHED, desk.trouble)
+        assertEquals("no call to the sign-in service", before, sso.requests.size)
+        assertEquals("no key made", made, keys.names.size)
+        assertNull("no key sent", sentKey)
+        assertNull("no key written", SignupStore(app).keyId)
+        assertTrue(Account.wipeDue(app))
     }
 }

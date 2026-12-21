@@ -1222,6 +1222,18 @@ class Account(
         return false
     }
 
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 1): for the sign-up's key making ([SignupDesk]): true when a wipe was due. It is
+     * run again here; either way nothing may go to the sign-in service in this call, so no invitation is spent on a
+     * phone that still holds what a wipe should take (the rerun also takes the sign-up's own memory).
+     */
+    @Synchronized
+    fun wipeHolds(): Boolean {
+        if (!wipeDue(app)) return false
+        wipeCleared()
+        return true
+    }
+
     companion object {
         /**
          * b121: the same user name: ASCII only, compared in lower case with the root locale (never the phone's language).

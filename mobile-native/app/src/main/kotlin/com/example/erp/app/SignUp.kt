@@ -615,6 +615,7 @@ class SignupDesk internal constructor(
     }
 
     private fun start(given: Invitation, keys: KeyAsk) {
+        if (wipeHolds()) return
         invitation = given
         making = false
         attempt++ // a question still open answers into nothing
@@ -657,6 +658,7 @@ class SignupDesk internal constructor(
         val now = step
         val given = invitation
         if (busy != null || flow == null) return
+        if (wipeHolds()) return
         when {
             now is KeyFlow.Step.MakeKey -> {
                 // The person saw whose data goes and tapped: the earlier person's data is wiped (Account S24), the
@@ -826,6 +828,16 @@ class SignupDesk internal constructor(
         }
     }
 
+    /**
+     * P323 (Opus re-review of 8d02ee56a, 1): a sign-out's wipe not finished: nothing goes to the sign-in service, so the
+     * single-use invitation is never spent; the person reads the sign-out's own sentence.
+     */
+    private fun wipeHolds(): Boolean {
+        if (!account.wipeHolds()) return false
+        trouble = Account.SIGNOUT_UNFINISHED
+        return true
+    }
+
     /** The key of an attempt the service never took (made, not confirmed): deleted, and its record with it. */
     private fun dropUnsent(keys: KeyAsk) {
         val id = store.keyId ?: return
@@ -836,6 +848,7 @@ class SignupDesk internal constructor(
     }
 
     private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {
+        if (wipeHolds()) return
         // b122: one key at a time. A tap while its fingerprint question is open makes no second key (a second question
         // would take over the first one's answer).
         if (making && clock() - madeAt < DOUBLE_TAP_MS) return KeyFlow.note("make-key: second tap ignored")

@@ -1697,7 +1697,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val SAVE_MS = 60_000L', limits)
         self.assertIn('method == FacePhone.DOWNLOAD -> null', limits)
         net = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
-        self.assertIn('task.get(ms, TimeUnit.MILLISECONDS)', net)
+        # P333: the limit counts from the call's turn; the wait for the turn has its own allowance.
+        self.assertIn('if (left > 0) task.get(left, TimeUnit.MILLISECONDS)', net)
+        self.assertIn('started.await(queueMs(ms), TimeUnit.MILLISECONDS)', net)
+        self.assertIn('ENDS.execute { connection.disconnect() }', net)
         self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
         # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
         self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 3)

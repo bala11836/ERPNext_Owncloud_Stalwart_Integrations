@@ -324,6 +324,11 @@ def changed(employee, action='Changed'):
 
 def delete_templates(employee):
     if frappe.db.exists(ENROLMENT, employee):
+        # P290's alerts about this registration (open or closed) go with it, in the same transaction: closed and taken
+        # off the phones, then removed, because Frappe refuses to delete a record that a Notification Record still
+        # points to (found on the test site, 20 December 2026). Its history stays on its Biometric Consent.
+        resolve_alert(employee)
+        frappe.db.delete('Notification Record', {'reference_doctype': ENROLMENT, 'reference_name': employee})
         frappe.delete_doc(ENROLMENT, employee, ignore_permissions=True, delete_permanently=True,
                           flags=frappe._dict(field_service=True))
         changed(employee, 'Removed')

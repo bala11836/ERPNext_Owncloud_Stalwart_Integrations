@@ -120,7 +120,14 @@ Tc_unsafe_options ()
 Verify_checksums ()
 {
 	_TC_MEDIUM="${1}"
-	_TC_SLOT=$(Tc_value tc_slot) || return 0          # the install and remove modes start no slot of their own
+	# The slot whose image this start boots: tc_slot= on the thin client's lines. A tool's line (tc_mode=) carries no
+	# tc_slot (the slot helpers, the vault and the private network stay off) but tc_check=, the slot of the image it
+	# boots, read here only: a tool start is checked as a normal start is (20 December 2026, after P313 put the tools on
+	# the PC's own start list). A start with neither (the stick's install bundle) has no slot of its own to check.
+	if ! _TC_SLOT=$(Tc_value tc_slot)
+	then
+		Tc_value tc_mode > /dev/null && _TC_SLOT=$(Tc_value tc_check) || return 0
+	fi
 	_TC_ROUTE=$(Tc_value tc_route || true)
 	if [ "${_TC_ROUTE}" = desktop ]
 	then

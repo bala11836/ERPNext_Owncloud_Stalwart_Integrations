@@ -49,6 +49,8 @@
   "exception_record_day_on_phone",
   "hr_attendance_on_phone",
   "leave_allocation_second_approver_days",
+  "hr_link_trusted_users",
+  "hr_link_stamp_since",
   "send_wake_after_minutes",
   "section_9",
   "latest_app_version",
@@ -85,7 +87,12 @@
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
-  "fence_keep_days"
+  "fence_keep_days",
+  "section_site_edges",
+  "boundary_corner_points",
+  "boundary_corner_offset_max_m",
+  "boundary_corner_offset_manual_max_m",
+  "boundary_corner_min_stood"
  ],
  "fields": [
   {
@@ -397,6 +404,22 @@
    "permlevel": 1
   },
   {
+   "fieldname": "hr_link_trusted_users",
+   "label": "Accounts whose link of an Employee record to a user counts",
+   "fieldtype": "Small Text",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed user accounts. Owner only. Empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts. One account per line."
+  },
+  {
+   "fieldname": "hr_link_stamp_since",
+   "label": "Staff records made before this time keep their old link reading",
+   "fieldtype": "Data",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed a date and time, YYYY-MM-DD HH:MM:SS. Owner only. Set once when the link stamp was installed; records made before it are listed in the release report and linked again."
+  },
+  {
    "fieldname": "send_wake_after_minutes",
    "label": "Minutes a key phone may be silent before it is woken to send",
    "fieldtype": "Int",
@@ -664,6 +687,40 @@
    "fieldtype": "Int",
    "default": "45",
    "description": "Default 45; allowed 1 to 90. Then deleted by the daily job; a missed check-in can be claimed only within these days."
+  },
+  {
+   "fieldname": "section_site_edges",
+   "label": "Site edges (P302)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "boundary_corner_points",
+   "label": "Site edges may be recorded by tapping the corners",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. No: the app offers only the walk along the edge, and the server refuses the corner way (corner_points_off)."
+  },
+  {
+   "fieldname": "boundary_corner_offset_max_m",
+   "label": "Longest typed distance from where one stands to a corner (m)",
+   "fieldtype": "Int",
+   "default": "50",
+   "description": "Default 50; allowed 5 to 100. For a corner nobody can reach; a longer one is refused (offset_too_far); the compass error grows with the distance."
+  },
+  {
+   "fieldname": "boundary_corner_offset_manual_max_m",
+   "label": "Longest typed distance to a corner without the compass (m)",
+   "fieldtype": "Int",
+   "default": "15",
+   "description": "Default 15; allowed 5 to 30. With a direction picked by hand (eight directions, about 22 degrees either way); a longer one needs the compass (offset_too_far)."
+  },
+  {
+   "fieldname": "boundary_corner_min_stood",
+   "label": "Fewest corners stood on in a corner walk",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
   }
  ],
  "permissions": [

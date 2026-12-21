@@ -51,6 +51,7 @@ LATE_SIGNATURE_KINDS = ('correction', 'check_out', 'tasks')  # P217 (S10): send_
 DATE_FORMATS = ('d MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 26 Nov 2026, 26-11-2026, ...
 VERSION_TEXT = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,39}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
+DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
@@ -63,7 +64,7 @@ class SettingError(ValueError):
 
 
 class Setting:
-    """kind: number (low..high), yes_no, choice (one of choices), choices (an ordered subset), roles, domains, rooms,
+    """kind: number (low..high), yes_no, choice (one of choices), choices (an ordered subset), roles, users, domains, rooms,
     text (matching `pattern`). `phone`: sent in bootstrap's settings (False: the server's own)."""
     __slots__ = ('key', 'default', 'kind', 'low', 'high', 'choices', 'pattern', 'owner_only', 'label', 'why', 'phone')
 
@@ -81,8 +82,11 @@ class Setting:
         if self.kind in ('choice', 'choices'):
             return ', '.join(self.choices)
         if self.kind == 'text':
+            if self.pattern is DATETIME:
+                return 'a date and time, YYYY-MM-DD HH:MM:SS'
             return '64 hexadecimal characters' if self.pattern is SHA256 else 'up to 40 letters, digits, . + -'
-        return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses'}[self.kind]
+        return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses',
+                'users': 'user accounts'}[self.kind]
 
     def fallback(self):
         return list(self.default) if isinstance(self.default, list) else self.default
@@ -145,6 +149,18 @@ SETTINGS = (
             'an allocation', '0 is off; above it, a leave allocation made on the phone stays a draft until another HR '
             'Manager approves it with their own signed decision; its maker never approves it', 0, 366, owner_only=True,
             phone=False),
+    # #391 (owner, 17 December 2026, option (b); owner's agent's review of 0b557e1a, 2): an Employee's user link counts
+    # for HR's requests only when the server stamped it for the Administrator or one of these named, enabled accounts
+    # (hr_writes.trusted_linker); named accounts, never roles. Every change is a settings version.
+    Setting('hr_link_trusted_users', [], 'users', 'Accounts whose link of an Employee record to a user counts',
+            'empty by default: only the Administrator; name the HR Head\'s account; a link set by anyone else, or by '
+            'the person themselves, does not count for HR\'s requests (link_untrusted) until such an account sets it '
+            'again; a disabled account never counts', owner_only=True, phone=False),
+    # The cut-off of the stamp (#391): records made before it keep their history reading until linked again. Set once
+    # by the migrate that installs the stamp (hr_writes.install), owner only after that.
+    Setting('hr_link_stamp_since', '', 'text', 'Staff records made before this time keep their old link reading',
+            'set once when the link stamp was installed; records made before it are listed in the release report and '
+            'linked again', pattern=DATETIME, owner_only=True, phone=False),
     Setting('hr_attendance_on_phone', 'no', 'yes_no', 'HR may mark and correct an employee\'s day on the key phone',
             'while no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app '
             'offers neither; HR marks days in its Attendance screen', owner_only=True),
@@ -241,6 +257,21 @@ SETTINGS = (
     Setting('thinclient_waiting_minutes', 30, 'number', 'Minutes a waiting thin client stays on the admin\'s page',
             'from its first message; after it the entry has expired (entry_expired) and the person restarts the thin '
             'client for a new code', 5, 120, phone=False),
+    # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
+    # and direction for a corner nobody can reach (site_boundary_service `start` with `way=corners`).
+    Setting('boundary_corner_points', 'yes', 'yes_no', 'Site edges may be recorded by tapping the corners',
+            'no: the app offers only the walk along the edge, and the server refuses the corner way '
+            '(corner_points_off)'),
+    Setting('boundary_corner_offset_max_m', 50, 'number', 'Longest typed distance from where one stands to a corner '
+            '(m)', 'for a corner nobody can reach; a longer one is refused (offset_too_far); the compass error grows '
+            'with the distance', 5, 100),
+    Setting('boundary_corner_offset_manual_max_m', 15, 'number', 'Longest typed distance to a corner without the '
+            'compass (m)', 'with a direction picked by hand (eight directions, about 22 degrees either way); a longer '
+            'one needs the compass (offset_too_far)', 5, 30),
+    # P302 (owner's agent and us, #430, 20 December 2026): typed corners always hang on corners someone stood on.
+    Setting('boundary_corner_min_stood', 3, 'number', 'Fewest corners stood on in a corner walk',
+            'corners tapped while standing on them; typed corners do not count; fewer are refused at finish '
+            '(too_few_stood)', 3, 20),
     # Needs 8 on #225 (MD, 8 December 2026): the roles the admin may give or take from the key phone
     # (admin_phone.set_role). Never System Manager by default; Frappe's own roles are never changed there. P242 (owner,
     # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.
@@ -327,7 +358,7 @@ def check(setting, raw, existing_roles=None):
         value = str(raw).strip()
         if setting.pattern is SHA256:
             value = value.lower()
-        if not setting.pattern.fullmatch(value):
+        if not setting.pattern.fullmatch(value) or (setting.pattern is DATETIME and not _real_time(value)):
             raise SettingError(f'{label}: not a valid value.', 'setting_out_of_range')
         return value
     values = _lines(raw)
@@ -344,6 +375,8 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: {value} is not a room address (#room:server).', 'setting_out_of_range')
         # Only a role someone chose is checked: the defaults may name a role a site has not made yet (it is then
         # left out of the phone's answer, `phone_values`).
+        if setting.kind == 'users' and (len(value) > 140 or any(ch.isspace() for ch in value)):
+            raise SettingError(f'{label}: {value} is not a user account.', 'setting_out_of_range')
         if (setting.kind == 'roles' and existing_roles is not None and value not in existing_roles
                 and value not in (setting.default or ())):
             raise SettingError(f'{label}: there is no role called {value}.', 'role_unknown')
@@ -418,7 +451,26 @@ def held_back(values, newest):
     return changed
 
 
+def _real_time(value):
+    """A DATETIME text that is a real moment (owner's agent's review of b615fc88: no 2026-13-45 99:99:99)."""
+    from datetime import datetime
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
+
+
+def trusted_users_problem(users, before, enabled):
+    """#391: an account newly put on `hr_link_trusted_users` must exist and be enabled ([enabled]: those of [users]
+    that are); one already on it may stay (a departed HR Head's account never counts anyway)."""
+    label = BY_KEY['hr_link_trusted_users'].label
+    for user in users or ():
+        if user not in (before or ()) and user not in enabled:
+            raise SettingError(f'{label}: {user} is not an enabled user account.', 'user_unknown')
 
 
 def validate(stored, previous=None, owner=False, existing_roles=None, held=()):

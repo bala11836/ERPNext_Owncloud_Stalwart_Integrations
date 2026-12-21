@@ -73,6 +73,7 @@ private companion.
 | B17 | Removing Windows or Linux from a thin-client PC: the last user's written agreement, the files saved, "Remove Windows (keep the thin client)" (P296; "Remove Windows from this PC" before) with ERASE typed twice, the check afterwards (P266) | operator; last user or manager agrees | a PC next to Windows to become a thin client only | built, not released | [remove the other system](thin-client-remove-other-system.md) | no |
 | B18 | Looking inside a thin client: the admin's SSH key in the signed settings, the PC started from a stick and approved, `ssh root@<address> tc-diag` over the private network, reading the PC, its disk controllers and the Windows installer's notes; every session logged (P287) | admin; operator keeps the keys | a PC that will not install or start, sends no report, or behaves oddly | built, not released | [look inside](thin-client-look-inside.md) | no |
 | B19 | Checking a PC before installing the thin client: start from a stick, "Check this PC" (P296; "Check PC compatibility to install Thin Client alongside your OS" before), read the result and its reasons, fix what they say (AHCI, BitLocker, room, network) or install next to Windows in the same session (P293) | IT at the PC; admin reads the full result | before installing on a PC, or when an install failed | built, not released | [check a PC](thin-client-check-pc.md) | no |
+| B20 | Looking up a LocalSend transfer: who sent whom which file, its fingerprint and result, from the read-only record (P329) | admin, owner decides | a request about a file, a complaint, a virus found | draft, applies when built | [LocalSend transfer lookup](localsend-transfer-lookup.md) | yes |
 
 ### C. Attendance and HR
 
@@ -167,6 +168,7 @@ private companion.
 | H13 | A reported or found infected file; files that came in while the scanner was down (P273) | employee, admin, operator | a report, a refused file, the scanner alert resolved | designed | [infected file](infected-file-report.md) | no |
 | H14 | HR acting for someone: leave, leave days, days and contact details on the key phone, with a reason (#383, P282) | HR | a person asks HR | decided | [HR acting for someone](hr-acting-for-someone.md) | no |
 | H15 | Second approver for leave allocations above the owner's limit (#383, P282) | owner, HR Managers | a waiting allocation | decided | [second approver](hr-allocation-second-approver.md) | no |
+| H16 | HR's requests for other people: a day off for holiday work, on-duty or work-from-home days, a shift, decided by the person's approver on record (another HR person when none, and for a shift); the first day after release: the HR Head links staff records again (#391, P283) | HR, HR Head, admin | a person asks HR; the release; a new joiner | decided; the texts added after 16 December wait for the owner | [HR's requests for other people](hr-requests-for-someone.md) | no |
 
 ### I. Records and publication
 

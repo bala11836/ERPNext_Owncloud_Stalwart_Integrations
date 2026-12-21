@@ -398,6 +398,11 @@
         return cells;
     }
 
+    /** The note shown after Alt+; (P275, owner, 20 December 2026): "N visible rows selected". */
+    function visibleRowsNote(count) {
+        return count === 1 ? '1 visible row selected' : count + ' visible rows selected';
+    }
+
     return {
         MAX_ROWS: MAX_ROWS,
         MAX_COLS: MAX_COLS,
@@ -413,6 +418,7 @@
         parseTable: parseTable,
         formatTable: formatTable,
         planPaste: planPaste,
-        planFill: planFill
+        planFill: planFill,
+        visibleRowsNote: visibleRowsNote
     };
 }));

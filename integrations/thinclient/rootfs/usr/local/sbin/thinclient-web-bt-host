@@ -1,0 +1,73 @@
+#!/usr/bin/python3
+"""The Web app extension's helper (native messaging, P310; owner, 20 December 2026: lend the PC's Bluetooth to the desk
+whose website asks for a passkey, the same way as for our own sign-in, and back after the passkey step or 2 minutes).
+
+It does one thing: carries a site's ask about the PC's shared Bluetooth ({"type": "bluetooth", "ask": "want" | "done"})
+to thinclient-desk (/run/thinclient-webbt/desk-bt.sock, the tcweb group only) and gives back its answer (ready, wait,
+busy, unavailable, done). Chromium starts it inside the Web browser's sandbox, as the user tcweb; it reads nothing else
+and the extension's other messages are refused. On a PC with one desk (not a desk VM) there is no such socket and the
+answer is "none": the passkey prompt opens at once, with the PC's own Bluetooth.
+Written with AI assistance (Claude Code).
+"""
+import json
+import os
+import socket
+import struct
+import sys
+
+SOCK = os.environ.get('THINCLIENT_WEB_BT_SOCK', '/run/thinclient-webbt/desk-bt.sock')
+STATES = ('ready', 'wait', 'busy', 'unavailable', 'done')
+
+
+def answer(msg, sock_path=None):
+    """The desk's answer to a site's ask: {"type": "bluetooth", "state"}; "none" when this is not a desk VM (no
+    socket), the desk did not answer, or the message is not an ask about the Bluetooth."""
+    ask = msg.get('ask') if isinstance(msg, dict) and msg.get('type') == 'bluetooth' else None
+    if ask not in ('want', 'done'):
+        return {'type': 'bluetooth', 'state': 'none'}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(2)
+            conn.connect(sock_path or SOCK)
+            conn.sendall(json.dumps({'bluetooth': ask}).encode() + b'\n')
+            data = b''
+            while b'\n' not in data and len(data) < 256:
+                chunk = conn.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+        state = json.loads(data.split(b'\n', 1)[0]).get('bluetooth')
+    except (OSError, ValueError, AttributeError):
+        state = None
+    return {'type': 'bluetooth', 'state': state if state in STATES else 'none'}
+
+
+def read_native(stream):
+    head = stream.read(4)
+    if len(head) < 4:
+        return None
+    size = struct.unpack('=I', head)[0]
+    if size > 4096:
+        return None
+    try:
+        return json.loads(stream.read(size).decode('utf-8'))
+    except ValueError:
+        return {}
+
+
+def write_native(stream, msg):
+    data = json.dumps(msg).encode('utf-8')
+    stream.write(struct.pack('=I', len(data)) + data)
+    stream.flush()
+
+
+def main():
+    while True:
+        msg = read_native(sys.stdin.buffer)
+        if msg is None:
+            return 0
+        write_native(sys.stdout.buffer, answer(msg))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

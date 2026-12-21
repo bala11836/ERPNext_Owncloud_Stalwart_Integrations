@@ -382,7 +382,10 @@ class Gateway(unittest.TestCase):
         # Built from send_token.CALLS: a call added there without the route (or the reverse) fails here.
         tree = ast.parse((ROOT / 'erpnext_drive_integrations/custom_hr/send_token.py').read_text(encoding='utf-8'))
         calls = next(n.value for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'CALLS')
-        paths = ['/api/method/erpnext_drive_integrations.' + key.right.value for key in calls.keys]
+        # P184 keeps the number check off the proxy (tests/test_number_check.py): its receiver calls are left out.
+        paths = ['/api/method/erpnext_drive_integrations.' + key.right.value for key in calls.keys
+                 if 'number_check' not in key.right.value]
+        self.assertEqual(len(paths), len(calls.keys) - 2)
         _, router = self.send_token_route()
         self.assertEqual(re.findall(r'\bPath\(`([^`]+)`\)', router['rule']), paths)
         self.assertNotIn('PathPrefix', router['rule'])

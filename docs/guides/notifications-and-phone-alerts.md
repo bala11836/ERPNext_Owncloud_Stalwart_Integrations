@@ -99,7 +99,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   Alerts screen shows how per maker). To stop every phone's check: take `notifications.api.waiting` out of
   `send_token.CALLS`; each phone stops at its next start. The gateway lets the token through only on route
   `cloud-native-send-token` (`deployment/config/proxy/cloud-native-clients.yaml`): exactly the paths of
-  `send_token.CALLS`, with the token header and without `Authorization`, a cookie or `cmd`; a call added to `CALLS`
+  `send_token.CALLS` except the number check's receiver calls (P184 keeps the number check off the proxy), with the token header and without `Authorization`, a cookie or `cmd`; a call added to `CALLS`
   needs the same path there (a test keeps them equal). Without the route a token request is sent to the sign-in page.
 
 ## 4. The rules

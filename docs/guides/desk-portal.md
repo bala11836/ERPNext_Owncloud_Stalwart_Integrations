@@ -129,7 +129,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 - `tests/test_app_menu_link.py`;
 - `tests/test_brand_assets.py`;
 - `tests/test_desk_web_app.py` (P219);
-- `tests/test_desk_localsend.py` (P308).
+- `tests/test_desk_localsend.py` (P326).
 
 ## 6. SOPs and related guides
 
@@ -433,7 +433,7 @@ system and the other applications of the Desk bar many times a day.
   again on the event, checks their form, and leaves out a part that is empty.
 - Code: `www/place_holder.html` (`tcLine`, `#ph-tc-line`). Tests: `tests/test_desk_app_switch.py` (`ThinClientLine`).
 
-## Sending and taking files with LocalSend (P308; owner, 20 December 2026; thin clients only)
+## Sending and taking files with LocalSend (P326; owner, 20 December 2026; thin clients only)
 
 **Why:** people on a thin client pass files to someone on a phone or a laptop on the same network (owner, 20 December
 2026: "you're building context menu for sending a file. give a small lookup there for the sender to find recipient
@@ -522,7 +522,7 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
 | Desk → Drive | `{source:'cloud-desk', type:'localsend', on, types}` | "Send to…" on or off, and the allowed name endings (`*`: any); sent when Drive says it is ready and when the service's answer changes |
 | Drive → Desk | `{source:'cloud-session', type:'ls-send', file:{id, name, size}}` | "Send to…" pressed on that file |
 | Desk → Drive | `{source:'cloud-desk', type:'ls-file', id, file, max}` → `{type:'ls-file', id, ok, name, size, buffer \| reason}` | the file's bytes (moved, not copied); `too-large` over `max` |
-| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason, fileId}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it; `fileId` (P311): Drive's id for the upload (its `OC-FileId` answer), when Drive gives one |
+| Desk → Drive | `{source:'cloud-desk', type:'ls-save', id, name, buffer}` → `{type:'ls-saved', id, ok, name, scan \| reason, fileId}` | save into Downloads; `scan` `clean` or `pending`; `reason` `infected` when Drive deleted it; `fileId` (P329): Drive's id for the upload (its `OC-FileId` answer), when Drive gives one |
 
 - **Settings:** none on the Desk. The thin client's `localsend.receive`, `send`, `max_mb` (default 10, 1 to 100),
   `allowed_types` (documents and images) and `peers` decide; the Desk takes `max_mb` out of range as 10 and no types as
@@ -532,10 +532,10 @@ local API) is in [Sharing files with LocalSend on thin clients](thin-client-loca
   Drive (`#oc-files-context-menu`, rows `[data-item-id]`), Drive's answers by file id (`/remote.php/dav/meta/<id>`,
   `oc:meta-path-for-user`) also for shared files, and Drive's 425 for a file still being scanned.
 
-**Setup checklist:** a thin-client image with LocalSend (P308) and the Desk and Drive script of the same build. Nothing
+**Setup checklist:** a thin-client image with LocalSend (P326) and the Desk and Drive script of the same build. Nothing
 to set on the Desk.
 
-### The transfer record (P311; owner, 20 December 2026)
+### The transfer record (P329; owner, 20 December 2026)
 
 Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
 requried", "only admin", then "go, add it to this build".
@@ -553,7 +553,7 @@ requried", "only admin", then "go, add it to this build".
   [Looking up a LocalSend transfer](../sop/localsend-transfer-lookup.md).
 - **Setting** (Thin Client Profile Settings, System Manager): `localsend_retention_days`, default 365, 30 to 3650;
   older records are deleted by a daily job.
-- **In the code:** `www/place_holder.html` (`savedNote` in the P308 model; `lsApi.saved(fid, note)`);
+- **In the code:** `www/place_holder.html` (`savedNote` in the P326 model; `lsApi.saved(fid, note)`);
   `integrations/drive/workspace.js` (`saveDownload` adds `fileId`). Tests: `tests/test_desk_localsend.py`
   (`savedNote`, Drive's `fileId`), `tests/test_thinclient_sessions.py` (`LocalSendRecord`).
 - **Not checked yet:** that our oCIS answers an upload with `OC-FileId`, and that `<Drive>/f/<id>` opens the file for

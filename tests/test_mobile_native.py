@@ -906,12 +906,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
                          ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('wiping(app).edit(commit = true) { putBoolean(WIPE_STARTED, true) }', account)
+        self.assertIn('var failed = !wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()', account)
         self.assertIn('wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
         self.assertIn('if (!failed) wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
-        self.assertIn('android.util.Log.w("Account", "wipe step $step failed")', account)
+        self.assertIn('android.util.Log.w("Account", "wipe $what failed")', account)
+        self.assertIn('caught(e, "step $step")', account)
+        # P323 (Opus review of 73c687413): nothing handed out while a wipe is due; a failed wipe is not called done.
+        self.assertIn('private fun tokens(): Tokens? = if (wipeDue(app) || (PhoneLock.hasKey(app) && !Session.isOpen)) null else', account)
+        self.assertIn('const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."', account)
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
@@ -1487,7 +1491,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
         self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
@@ -1674,7 +1678,7 @@ class MobileNativeTests(unittest.TestCase):
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
-        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        wipe()\n        show(Door.Out(SIGNED_OUT))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
+        self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',

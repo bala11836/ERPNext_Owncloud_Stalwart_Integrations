@@ -59,8 +59,12 @@ class Safe(context: Context, file: String = FILE) {
         const val MAIL = "safe-mail"
 
         /** Works while locked too: emptying needs no key. The kept copies and the private-network node (b94) go with it. */
+        /** P323: runs in [wipe] after its first part; replaced in tests only, to play a wipe that stops half-way with an error. */
+        internal var wipeFault: () -> Unit = {}
+
         fun wipe(context: Context) {
             PrivateLink.wipe(context) // b94: the private-network node leaves; its sealed state and folder go
+            wipeFault() // P323: nothing outside tests
             clear(context, FILE)
             ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)

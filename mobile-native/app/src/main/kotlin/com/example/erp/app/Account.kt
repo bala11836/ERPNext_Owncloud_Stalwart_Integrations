@@ -241,7 +241,7 @@ class Account(
      * locked left its pair handed out from memory); a pair waiting in memory then waits only for [settle]. Before the
      * phone's key exists, the first sign-in's pair is the one in memory.
      */
-    private fun tokens(): Tokens? = if (PhoneLock.hasKey(app) && !Session.isOpen) null else waitingPair() ?: Tokens.parse(safe.get(TOKENS))
+    private fun tokens(): Tokens? = if (wipeDue(app) || (PhoneLock.hasKey(app) && !Session.isOpen)) null else waitingPair() ?: Tokens.parse(safe.get(TOKENS))
 
     /** [fresh], unless it was renewed under a key that is gone since. */
     private fun waitingPair(): Tokens? = fresh?.takeIf { freshKey == null || freshKey == PhoneLock.keyId(app) }
@@ -1034,8 +1034,8 @@ class Account(
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
         val tell = tellServer(last, alertAddress, registered)
-        wipe()
-        show(Door.Out(SIGNED_OUT))
+        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.
+        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))
         return tell
     }
 
@@ -1108,14 +1108,22 @@ class Account(
  *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
      * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
+     * P323: false when a step failed or the note could not be written; the note then stays, the wipe runs again at the
+     * next start, and until then no pair is handed out ([tokens]).
      */
     @Synchronized
-    private fun wipe() {
+    private fun wipe(): Boolean {
         // P323 (owner's condition 1): noted on the phone's storage before the first step, in a file of its own (the plain
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
-        wiping(app).edit(commit = true) { putBoolean(WIPE_STARTED, true) }
-        var failed = false
+        // P323 (Opus review of 73c687413, 5): a note that did not reach the storage is a failed wipe, never a silent one.
+        var failed = !wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()
+        var fatal: VirtualMachineError? = null
+        fun caught(e: Throwable, what: String) {
+            failed = true
+            if (e is VirtualMachineError && fatal == null) fatal = e
+            android.util.Log.w("Account", "wipe $what failed")
+        }
         listOf(
             {
                 generation++
@@ -1128,6 +1136,9 @@ class Account(
                 alertsTold = null
             },
             { lock.forget() },
+            // P323 (Opus review of 73c687413, 1a): the app locked as a step of its own, should the lock's forget stop
+            // before its own lock.
+            { Session.lock() },
             // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job.
             // PhoneLock.forget does it too; here as well, so this list stays whole whatever the lock does.
             { SendSafe.wipe(app) },
@@ -1158,12 +1169,20 @@ class Account(
                 wipeStepFault(step)
                 run()
             } catch (e: Throwable) {
-                failed = true
-                android.util.Log.w("Account", "wipe step $step failed")
+                caught(e, "step $step")
             }
             afterWipeStep(step)
         }
+        // P323 (Opus review of 73c687413, 1a and 4): the app is locked whatever the steps did; then an error of the
+        // machine itself (out of memory, ...) ends the process as before, the note kept.
+        try {
+            Session.lock()
+        } catch (e: Throwable) {
+            caught(e, "lock")
+        }
+        fatal?.let { throw it }
         if (!failed) wiping(app).edit(commit = true) { remove(WIPE_STARTED) }
+        return !failed
     }
 
     // P323 (owner's condition 2): a wipe stopped half-way is finished here, before this account is handed to anyone: no
@@ -1256,6 +1275,8 @@ class Account(
         const val TOKENS = "erp-tokens"
         const val START = "erp-start"
         const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
+        /** P323: a sign-out whose wipe had a failed step; it is finished at the next start. */
+        const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."
 
         /** The fields of `bootstrap` that are lists; every other field stays text (or yes/no, below). */
         private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes", "granted")

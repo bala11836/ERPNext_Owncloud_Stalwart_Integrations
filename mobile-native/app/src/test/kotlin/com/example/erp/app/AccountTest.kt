@@ -339,6 +339,7 @@ class AccountTest {
         forgetTaskDraft()
         Account.afterWipeStep = {}
         Account.wipeStepFault = {}
+        Safe.wipeFault = {}
     }
 
     /**
@@ -3427,6 +3428,7 @@ class AccountTest {
         Account.afterWipeStep = { ran = it }
         account.signOut(null)
         assertFalse(Account.wipeDue(app))
+        assertEquals(Account.SIGNED_OUT, (account.door as Door.Out).why)
         assertEquals("every step ran", wipeSteps(server) - 1, ran)
     }
 
@@ -3488,6 +3490,7 @@ class AccountTest {
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }
             account.signOut(null) // does not throw
+            assertEquals("step $bad broken: not called done", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
             assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
             assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
             // The next start, with the step still broken: no crash, every step runs again, the note stays.
@@ -3502,5 +3505,31 @@ class AccountTest {
             Session.lock()
             assertWiped(account(server), "step $bad broken, then working")
         }
+    }
+
+    /**
+     * P323 (Opus review of 73c687413): the lock's forget stops half-way with an error (the safe's wipe throws after the
+     * key went, before the safe's file, the lock's file and the open app are cleared). In the same process nothing of the
+     * earlier person is handed out or taken up again, the door stays out, and the next start finishes the wipe.
+     */
+    @Test
+    fun p323_aWipeStoppedHalfWayInTheLockLeavesNothingToTakeUp() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Safe.wipeFault = { throw Broken() }
+        try {
+            account.signOut(null)
+        } finally {
+            Safe.wipeFault = {}
+        }
+        assertTrue("the note stays", Account.wipeDue(app))
+        assertEquals("the sign-out says it is not finished", Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        val tokens = Account::class.java.getDeclaredMethod("tokens").apply { isAccessible = true }
+        assertNull("no pair handed out", tokens.invoke(account))
+        assertFalse("no sign-in taken up", account.opened())
+        assertTrue("the door stays out", account.door is Door.Out)
+        assertFalse("not even with the fingerprint matched", open(account))
+        assertTrue("the door still out", account.door is Door.Out)
+        Session.lock()
+        assertWiped(account(server), "stopped half-way in the lock")
     }
 }

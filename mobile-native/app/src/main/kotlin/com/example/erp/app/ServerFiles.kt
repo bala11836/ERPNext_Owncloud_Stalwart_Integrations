@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -627,7 +626,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         }
     }
     asking?.let { details ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { asking = null },
             text = { Text(DriveFiles.dataQuestion(details.size), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = { SmallAction("Open now", { asking = null; fetch(details) }) },
@@ -761,7 +760,7 @@ private fun LinksPage(server: ServerFiles, back: () -> Unit) {
         }
     }
     withdrawing?.let { link ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { withdrawing = null },
             text = { Text("Withdraw this link? Nobody can open the file with it after this. It cannot be undone.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = {

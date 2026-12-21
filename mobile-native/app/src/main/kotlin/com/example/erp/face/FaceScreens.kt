@@ -148,6 +148,8 @@ fun FaceCapture(
     // 1 Dec: another person's ID and a green tick showed before "Not accepted").
     outcome: Boolean? = null,
     outcomeText: String? = null,
+    // b136: drawn under the step line in the panel's ink (the check-in's slim time line and the sound-off line).
+    below: (@Composable (Color) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // The camera asked for here, so every capture asks (second review, 1 Dec: check-in and team marking never did).
@@ -219,6 +221,7 @@ fun FaceCapture(
                     if (lit) lightNote(s.light) else "",
                 color = if (dark) Color(0xFFDDDDDD) else Color.DarkGray, fontSize = 16.sp,
             )
+            below?.invoke(ink)
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Text("Cancel", color = ink, fontSize = 18.sp)

@@ -40,8 +40,9 @@ SETTINGS = {
     'localsend_retention_days': (365, 30, 3650, 'LocalSend transfer records older than this are deleted by a daily '
                                  'job.'),
     # Ticket age (MD, 21 December 2026: "24 hours"): a ticket older than this, counted from the time signed inside it
-    # (the session's start), is refused, so an old ticket can no longer add records for its person.
-    'ticket_max_hours': (24, 1, 72, 'A thin-client session ticket older than this is refused; the person gets a new '
+    # (the session's start), is refused, so an old ticket can no longer add records for its person. At most 24: an
+    # admin may shorten it, never weaken it below the MD's rule (owner's review on #467, 21 December 2026).
+    'ticket_max_hours': (24, 1, 24, 'A thin-client session ticket older than this is refused; the person gets a new '
                          'one at the next sign-in.'),
 }
 # key: (default, what it is): the on/off settings.

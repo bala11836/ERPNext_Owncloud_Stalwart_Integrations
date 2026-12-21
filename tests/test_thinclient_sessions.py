@@ -188,7 +188,7 @@ class Settings(unittest.TestCase):
         self.assertEqual({k: v[:3] for k, v in rules.SETTINGS.items()},
                          {'idle_minutes': (10, 2, 60), 'retention_days': (90, 30, 365), 'short_minutes': (5, 1, 30),
                           'short_per_day': (3, 1, 20), 'short_gap_minutes': (30, 0, 240),
-                          'localsend_retention_days': (365, 30, 3650), 'ticket_max_hours': (24, 1, 72)})
+                          'localsend_retention_days': (365, 30, 3650), 'ticket_max_hours': (24, 1, 24)})
         self.assertEqual({k: v[0] for k, v in rules.SWITCHES.items()}, {'short_sessions': True})
         s = rules.clean({})
         self.assertTrue(s['short_sessions'])              # short sessions on by default
@@ -499,6 +499,8 @@ class Ticket(unittest.TestCase):
         self.assertEqual(rules.clean({})['ticket_max_hours'], 24)
         self.assertEqual(rules.clean({'ticket_max_hours': 8})['ticket_max_hours'], 8)
         self.assertEqual(rules.clean({'ticket_max_hours': 0})['ticket_max_hours'], 24)
+        self.assertEqual(rules.clean({'ticket_max_hours': 1})['ticket_max_hours'], 1)
+        self.assertEqual(rules.clean({'ticket_max_hours': 25})['ticket_max_hours'], 24)   # never longer than 24
         self.assertEqual(rules.clean({'ticket_max_hours': 1000})['ticket_max_hours'], 24)
 
 
@@ -762,8 +764,13 @@ class CallsMore(CallsBase):
         self.assertEqual((got['ok'], got['error']), (False, 'tc_old_ticket'))
         self.assertEqual(FRAPPE.local.response['http_status_code'], 403)
         self.assertEqual(FRAPPE.store.rows, {})
-        FRAPPE.single['ticket_max_hours'] = 48              # the admin's longer limit is applied
+        FRAPPE.single['ticket_max_hours'] = 48              # out of range: the 24-hour default is kept
         try:
+            self.assertEqual(self.event(t, 'beat', self.now)['error'], 'tc_old_ticket')
+            FRAPPE.single['ticket_max_hours'] = 1           # the admin's shorter limit is applied
+            self.now = self.T0 + 3601
+            self.assertEqual(self.event(t, 'beat', self.now)['error'], 'tc_old_ticket')
+            self.now = self.T0 + 3599
             self.assertTrue(self.event(t, 'beat', self.now)['ok'])
         finally:
             FRAPPE.single.pop('ticket_max_hours')

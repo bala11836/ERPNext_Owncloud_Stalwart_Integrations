@@ -78,7 +78,7 @@ Frappe's version history records who changed what and when.
 | `retention_days` | 90 | 30 to 365 | Session rows that started earlier are deleted every day. |
 | `log_reader_roles` | empty | existing role names, one per line | Who may read the session log, besides System Manager. |
 | `localsend_retention_days` | 365 | 30 to 3650 | P329: LocalSend transfer records older than this are deleted every day. |
-| `ticket_max_hours` | 24 | 1 to 72 | A session ticket older than this, counted from the time signed inside it (the session's start), is refused (`tc_old_ticket`): that session's events and LocalSend reports are no longer taken; the next sign-in gets a new ticket (MD, 21 December 2026). |
+| `ticket_max_hours` | 24 | 1 to 24 (never longer) | A session ticket older than this, counted from the time signed inside it (the session's start), is refused (`tc_old_ticket`): that session's events and LocalSend reports are no longer taken; the next sign-in gets a new ticket (MD, 21 December 2026). |
 | `role_backfill_done` | off (hidden, read only) | set by the migrate | The role was given to existing users once. |
 
 Every migrate stores the default of each setting not stored yet (`setup.store_defaults`; never changes a saved value):

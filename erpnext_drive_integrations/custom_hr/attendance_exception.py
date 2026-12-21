@@ -332,9 +332,10 @@ def tell_opened(doc):
 
 def hr_to_tell(doc):
     """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and this site's HR
-    Execs, under `allows_hr_attendance`'s rules checked against this exception itself (another exception of the
-    worker on that day, at another site, does not decide; payroll is asked once in `tell_hr_closed`). Never a
-    project manager, the person who rejected it, the person who marked it or the worker."""
+    Execs who may record that worked day. The rules are checked against this exception itself, and the person must
+    also pass `allows_hr_attendance` (which `record_day` and the Desk guard use), so only people who can record it are
+    told; payroll is asked once in `tell_hr_closed`. Never a project manager, the person who rejected it, the person
+    who marked it or the worker."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
     site = doc.get('site')
@@ -345,7 +346,10 @@ def hr_to_tell(doc):
                            pluck='user') if site else []
     about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
     return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
-                  if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p)))
+                  if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p))
+                  # P325: it looks at the worker's first open exception of the day, so another site's open
+                  # one can keep this site's HR Exec from recording it (and from being told); see the PR's proposal.
+                  and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False))
 
 
 def tell_hr_closed(doc):

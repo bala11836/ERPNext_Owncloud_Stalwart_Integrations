@@ -371,13 +371,15 @@ class HrClosedNotice(Base):
         self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
         self.assertEqual(self.told(), (notes, bells), 'a repeated Reject tells nobody again')
 
-    def test_each_site_tells_its_own_hr_exec_also_when_another_site_has_a_problem_that_day(self):
+    def test_only_people_who_can_record_it_are_told_when_another_site_has_a_problem_that_day(self):
         self.entry('FAE-A')
         self.frappe.session.user = 'pm@x'
         self.m.service.review_entry('FAE-A', 'Reject', '')  # SITE-1: an open problem for the worker that day
         self.entry('FAE-B')['site'] = 'SITE-2'
         self.m.service.review_entry('FAE-B', 'Reject', '', cause='Supervisor')
-        self.assertEqual([n[0] for n in self.told()[0]], ['hr@x', 'hrb@x'], "SITE-2's HR Exec, not SITE-1's")
+        # allows_hr_attendance (record_day, the Desk guard) looks at SITE-1's open problem first, so SITE-2's HR Exec
+        # could not record this day: not told (the owner decides whether to widen it; see the PR). Never SITE-1's.
+        self.assertEqual([n[0] for n in self.told()[0]], ['hr@x'])
 
     def test_the_one_who_rejected_gets_no_bell_for_their_own_rejection(self):
         self.frappe.roles['pmhead@x'] = {'HR Manager'}  # an HR Head who may reject here (approval_access) and is no PM
@@ -1348,6 +1350,22 @@ class RecordDay(Base):
         self.assertEqual(answer['state'], 'Open', 'the project manager still reviews it')
         self.assertEqual(self.logged[0]['reference_name'], self.name)
         self.assertEqual(self.logged[0]['user'], 'hrx@x')
+
+    def test_everyone_told_of_a_day_closed_as_the_supervisors_mistake_can_record_it(self):
+        # P325: the notice and the permission never drift apart.
+        exc = self.exceptions[self.name]
+        exc['state'], exc['cause'], exc['closed_at_reject'] = 'Closed', 'Supervisor', 1
+        rows = self.frappe.get_all
+        self.patch(self.frappe, 'get_all', lambda doctype, filters=None, pluck=None, **kw: (
+            ['hrx@x'] if doctype == 'Field Site Member' else rows(doctype, filters=filters, pluck=pluck, **kw)))
+        told = self.m.exc.hr_to_tell(exc)
+        self.assertEqual(told, ['hr@x', 'hrx@x'])
+        for person in told:
+            exc['attendance_record'] = None
+            self.attendance = {k: v for k, v in self.attendance.items() if not k.startswith('ATT-NEW')}
+            self.frappe.session.user = person
+            answer = self.record(revision=exc.get('revision'))
+            self.assertEqual(answer['attendance_record'], f'ATT-NEW{told.index(person) + 1}', person)
 
     def test_hr_still_records_the_day_of_a_rejection_closed_as_the_supervisors_mistake(self):
         # P316 (owner, 21 December 2026): "The supervisor's mistake" at Reject closes it at once; HR can still

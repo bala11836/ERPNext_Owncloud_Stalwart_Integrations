@@ -13488,7 +13488,7 @@ check themselves in keep their existing workflows.
   the owner's agent's text change (the sentence carries the next step), recipients the HR Heads and that site's HR
   Execs, nothing after that day's payroll, and option B (an information list in the app's Inbox).
 - **What:** when a `Supervisor` cause given with Reject closes the exception at once, the people who may still record
-  that worked day (the HR Heads and the site's HR Execs, as `allows_hr_attendance`) get one silent notice: bell,
+  that worked day (the HR Heads and the site's HR Execs whom `allows_hr_attendance` lets record it) get one silent notice: bell,
   Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
   closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
   admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the

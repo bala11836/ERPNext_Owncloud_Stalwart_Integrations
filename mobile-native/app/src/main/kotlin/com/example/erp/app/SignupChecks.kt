@@ -432,7 +432,8 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(topStart = Look.Sheet, topEnd = Look.Sheet), containerColor = Look.Surface, contentColor = Look.Ink,
     ) {
-        CockpitType {
+        // P317: the sheet is a window of its own; the app's text size again.
+        KeepTextSize {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

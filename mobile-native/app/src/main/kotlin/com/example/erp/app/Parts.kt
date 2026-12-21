@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -149,7 +148,7 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
 @Composable
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
     val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
         text = {

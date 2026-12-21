@@ -2,7 +2,6 @@ package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -249,7 +248,7 @@ internal fun DocumentPage(
         }
     }
     askingFile?.let { each ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { askingFile = null },
             text = { Text(DriveFiles.dataQuestion(each.size ?: 0), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = { SmallAction("Open now", { askingFile = null; open(each) }) },

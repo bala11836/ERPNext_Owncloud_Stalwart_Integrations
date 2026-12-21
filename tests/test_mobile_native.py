@@ -971,7 +971,7 @@ class MobileNativeTests(unittest.TestCase):
         # A link is opened only from the question that shows its real host, and nowhere else.
         self.assertEqual(screen.count('onOpenLink(link)'), 1)
         # Asked in a dialog, so the question is on screen wherever the link was (walk F13).
-        asked = screen.split('if (asked == link && host != null) AlertDialog(')[1].split('\n            )')[0]
+        asked = screen.split('if (asked == link && host != null) AppAlertDialog(')[1].split('\n            )')[0]
         self.assertIn('It leads to $host.', asked)
         self.assertIn('onOpenLink(link)', asked)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
@@ -1943,6 +1943,17 @@ class MobileNativeTests(unittest.TestCase):
             if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
                 self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
+    def test_calm_camera_only_for_the_self_check_in(self):
+        # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
+        senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
+        self.assertEqual(senses.count('calm = true'), 3)
+        for way in ('override fun cued(', 'override fun stepped(', 'override fun ownFace('):
+            self.assertIn('calm = true', senses.split(way)[1].split('override fun')[0].split('settings =')[0])
+        for way in ('override fun take(', 'override fun face('):
+            self.assertNotIn('calm', senses.split(way)[1].split('override fun')[0])
+        screen = (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('actions.photo.ownFace(FaceWho(me, null))', screen)
+
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
         take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
@@ -1951,7 +1962,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
-        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        # b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
+        # P318: only on the self check-in (calm); the new phone's step keeps "not seen" as before.
+        self.assertIn('!pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + it }', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
         said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
@@ -1963,6 +1976,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(callback.index(refuse), callback.index(said))
         self.assertLess(callback.index(said), callback.index('else -> onDone(photo)'))
         self.assertEqual(callback.count('onDone('), 1)
+        # b136 (O48): the online check-in's photo goes on only with a step answered before the photo and still usable.
+        self.assertIn('val shotAt = SystemClock.elapsedRealtime()', before)
+        # The rule itself (`handOn`, `StepWatch.hands`) is unit-tested (HandOnTest, core o47_o48).
+        stepped = 'step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT'
+        self.assertIn(stepped, callback)
+        self.assertLess(callback.index(refuse), callback.index(stepped))
+        self.assertEqual(callback.count('onStepped('), 0)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 

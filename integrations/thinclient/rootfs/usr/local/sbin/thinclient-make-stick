@@ -73,6 +73,7 @@ LOG_KEEP = 200   # P296: each look's disks are logged too (one line per disk), s
 TRIES_TO_PLUG = 20
 LOADER_DEVICE = 'LoaderDevicePartUUID-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f'   # systemd-boot: the partition it started from
 OWN_DEVICE = os.environ.get('THINCLIENT_OWN_DEVICE', '/run/thinclient-own-device')   # P274's note of the start device
+USB_TOOL = os.environ.get('THINCLIENT_USB_TOOL', os.path.join(SBIN, 'thinclient-usb'))   # P309: the USB block
 
 
 def _load_stick():
@@ -371,9 +372,20 @@ def check_source(src):
     # list later is refused there as it is here. Only with the list checked ("verified"): a release stick never starts
     # a slot without one.
     release = done.returncode == 0 and (ts.release_stick() or os.path.isfile(os.path.join(folder, ts.RELEASE_MARK)))
-    return {'version': version, 'files': files, 'boot': boot, 'boot_tar': boot_tar, 'install': install,
+    return {'version': version, 'short': short_of(folder, version), 'files': files, 'boot': boot,
+            'boot_tar': boot_tar, 'install': install,
             'install_tar': install_tar if install is not None else '', 'list': has_list, 'verify': verify,
             'verified': done.returncode == 0, 'release': release, 'install_mb': install_mb_for(bundle)}
+
+
+def short_of(folder, version):
+    """The short number (v1.N, "v1.N test") of the version being copied, the running one (P313; owner, 20 December
+    2026: every start of an installed PC shows "Thin client (v1.N)", its first start after "Erase this PC" too); ''
+    when it cannot be told (the line then reads "Thin client", as thinclient-stick writes it)."""
+    try:
+        return ts.tcshort.of_folder(folder, version, ts.tcshort.load(), own=True)
+    except (OSError, ValueError):
+        return ''
 
 
 def release_mark(info):
@@ -558,8 +570,9 @@ def start_code(info, src):
 def efi_files(info, case='stick'):
     """{path on TC_EFI: bytes} as build_stick.sh writes partition 1, for slot A of a fresh stick. case (P296): 'disk' for
     a PC's own disk (thinclient-erase-install, or this program on a fixed disk), so its very first start's boot screen
-    already reads "Started from: this PC (installed thin client)" (the running system wrote it only at its first good
-    start before, found on the virtual PC, 19 December 2026)."""
+    already reads as the PC's own (the running system wrote it only at its first good start before, found on the
+    virtual PC, 19 December 2026); since P313 (owner, 20 December 2026) that is the whole list ("Thin client", "Reset
+    this thin client", "Make a new stick") for the admin's wait."""
     boot, version = info['boot'], info['version']
     out = {
         'EFI/BOOT/BOOTX64.EFI': boot['shimx64.efi'],
@@ -570,15 +583,19 @@ def efi_files(info, case='stick'):
         'EFI/thinclient/boot/current/menu.cfg': boot['menu.cfg'],
         'EFI/thinclient/boot/current/version': boot['version'],
         'EFI/thinclient/boot/current/SHA256SUMS': boot['SHA256SUMS'],
-        tcsdboot.LOADER_CONF: tcsdboot.loader_conf(0).encode(),
+        # P313: a PC's own disk shows its whole list for the admin's wait from its first start; a stick stays hidden
+        tcsdboot.LOADER_CONF: (tcsdboot.loader_conf(ts.menu_settings()['seconds']) if case == 'disk'
+                               else tcsdboot.loader_conf(0, menu=False)).encode(),
     }
     mark = release_mark(info)
     if mark:   # P221: one of a release stick's three marks (TC_EFI, slot A, slot B)
         out['EFI/thinclient/' + ts.RELEASE_MARK] = mark
     line = tcsdboot.base_cmdline(boot['cmdline'].decode('utf-8', 'replace').strip())
     name = tcsdboot.BOOT_NAME   # always "Thin Client" (15 December 2026), whatever the version's boot set says
-    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version},
-                                                          case=case).items():
+    # P313: the PC's own disk reads "Thin client (v1.N)" from its first start (shorts; a stick's lines ignore them)
+    for entry_id, (tries, text) in tcsdboot.stick_entries({'slot': 'A'}, {'A': line}, name, {'A': version}, case=case,
+                                                          shorts={'A': info.get('short', '')},
+                                                          keywait=ts.menu_settings()['stick_seconds']).items():
         file_name = f'{entry_id}+{tries}-0.conf' if tries else f'{entry_id}.conf'
         out[f'{tcsdboot.ENTRIES}/{file_name}'] = text.encode()
     for member, blob in boot.items():
@@ -587,13 +604,17 @@ def efi_files(info, case='stick'):
     return out
 
 
-def fresh_state(version, case='stick'):
+def fresh_state(version, case='stick', short=''):
     """grubenv of a new stick, as build_stick.sh writes it; on a PC's own disk (P296) also tc_case=disk, which GRUB's
-    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before)."""
+    menu reads for its heading (thinclient-stick's CASE_KEY, written there at the first good start before), and (P313)
+    short_a, so an old BIOS PC's GRUB list reads "Thin client (v1.N)" from the first start (thinclient-stick's
+    short_note writes it from then on)."""
     state = {'slot': 'A', 'trial': '', 'tries': '0', 'version_a': version, 'version_b': '', 'boot_trial': '',
              'boot_tries': '0', 'sdboot': 'on'}
     if case == 'disk':
         state[ts.CASE_KEY] = 'disk'
+        if short:
+            state[ts.SHORT_KEYS['A']] = short
     return state
 
 
@@ -652,7 +673,7 @@ def write_stick(disk, info, src, code, case=None):
             write_blob(os.path.join(efi, rel), blob)
         state = os.path.join(efi, 'EFI', 'debian', 'grubenv')
         os.makedirs(os.path.dirname(state), exist_ok=True)
-        ts.write_state(state, fresh_state(info['version'], case))
+        ts.write_state(state, fresh_state(info['version'], case, info.get('short', '')))
         for name in ('vmlinuz', 'initrd.img'):
             copy(info['files'][name], os.path.join(efi, tcsdboot.SLOT_DIR, 'A', name))
     core = info['boot']['i386-pc/core.img']
@@ -678,6 +699,12 @@ def write_stick(disk, info, src, code, case=None):
             copy(info['files'][name], os.path.join(slot, name))
         copy(info['files']['filesystem.squashfs'], os.path.join(slot, 'live', 'filesystem.squashfs'))
         write_blob(os.path.join(slot, 'version'), (info['version'] + '\n').encode())
+        # the build's short number (v1.N) beside version when the source slot has it, as build_stick.sh writes slot A
+        # (20 December 2026); never required: a slot an online update wrote has none, and the screens read the signed
+        # list's "short" first (tcshort.of_folder)
+        short_file = os.path.join(src['dir'], ts.tcshort.FILE)
+        if os.path.isfile(short_file):
+            copy(short_file, os.path.join(slot, ts.tcshort.FILE))
         copy(info['boot_tar'], os.path.join(slot, ts.BOOT_TAR))
         if info['install_tar']:
             copy(info['install_tar'], os.path.join(slot, ts.INSTALL_TAR))
@@ -911,9 +938,32 @@ def make(src, sources, started, at_start, stick_start):
             return 0
 
 
+@contextlib.contextmanager
+def usb_window():
+    """P309 (owner, 20 December 2026: USB sticks are blocked; "Make a new stick" in the start menu, before anyone signs
+    in, can still use a new stick): mass storage is allowed while this runs (thinclient-usb open, which refuses outside
+    the start menu), and blocked again when it ends, however it ends (thinclient-usb close; the session's start closes
+    a window left open too). Sticks already plugged in get their driver now, so they count as there at the start."""
+    if not os.path.exists(USB_TOOL):
+        yield False
+        return
+    opened = run([USB_TOOL, 'open', str(os.getpid())], check=False).returncode == 0
+    if opened:
+        run(['udevadm', 'settle', '--timeout=10'], check=False)
+    try:
+        yield opened
+    finally:
+        run([USB_TOOL, 'close'], check=False)
+
+
 def main():
     global ECHO_STEPS
     ECHO_STEPS = False
+    with usb_window():
+        return _main()
+
+
+def _main():
     try:
         at_start = {d.get('path') for d in block_devices()}
         with source() as src:

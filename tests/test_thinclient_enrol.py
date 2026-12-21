@@ -283,6 +283,37 @@ class Device(unittest.TestCase):
         self.assertIn('JSON.stringify({server})', page)
         self.assertFalse(hasattr(self.svc, 'scan'))
 
+    def test_the_field_shows_the_organizations_address_or_nothing(self):
+        # Round finding on 20261220-ff8daed (owner, 20 December 2026: "go, 1 & 3 as proposed"): no sample address
+        self.assertNotIn('vpn.example.com', self.svc.PAGE)
+        self.assertIn('placeholder=""', self.svc.PAGE)
+        data = os.path.join(self.tmp, 'data')
+        self.assertEqual(self.svc.known_address(), '', 'a new Universal Client knows no address: an empty field')
+        self.assertEqual(self.svc.page_html({'waiting': '', 'address': ''}), self.svc.PAGE)
+        # the image's own private-network settings (the profile)
+        with open(os.path.join(self.root, 'tailnet.json'), 'w') as handle:
+            json.dump({'login_server': 'https://hs.example.org:8443', 'hostname_prefix': 'thinclient'}, handle)
+        self.assertEqual(self.svc.known_address(), 'hs.example.org:8443')
+        # the signed settings this PC kept come first (read only when TC_DATA is mounted)
+        os.makedirs(os.path.join(data, 'settings'))
+        with open(os.path.join(data, 'settings', 'settings.json'), 'w') as handle:
+            json.dump({'serial': 3, 'tailnet': {'login_server': 'https://VPN.Example.net/'}}, handle)
+        self.assertEqual(self.svc.known_address(), 'hs.example.org:8443', 'TC_DATA not mounted: not read')
+        with mock.patch.object(self.svc, 'mounted', lambda folder: folder in (self.vault, data)):
+            self.assertEqual(self.svc.known_address(), 'vpn.example.net')
+            self.assertEqual(self.svc.page_status()['address'], 'vpn.example.net')
+        page = self.svc.page_html({'waiting': '', 'address': 'vpn.example.net'})
+        self.assertIn('<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.net">', page)
+        self.assertEqual(page.count('placeholder='), 1)
+        waiting = self.svc.page_html({'waiting': 'vpn.example.net', 'address': 'vpn.example.net'})
+        self.assertIn('placeholder="vpn.example.net"', waiting)
+        self.assertIn('<form id=f hidden>', waiting)
+        # an address that is not plain is never shown
+        with open(os.path.join(self.root, 'tailnet.json'), 'w') as handle:
+            json.dump({'login_server': 'https://x.example.org/"><script>'}, handle)
+        self.assertEqual(self.svc.known_address(), '')
+        self.assertIn('placeholder="&quot;&gt;"', self.svc.page_html({'address': '">'}))
+
     def test_a_known_address_shows_only_the_asking_line_and_another_address(self):
         # P235 follow-up (owner, 17 December 2026: "yes add it to next update")
         sentence = "Type your company's server address, as your administrator gave it."
@@ -806,6 +837,16 @@ class OneCode(unittest.TestCase):
         for code in tcenrol.REFUSALS:
             self.assertIn(f'`{code}`', guide, code)
 
+    def test_no_sample_address_on_the_page(self):
+        # 20 December 2026 (texts decided for the owner): the first-start page's errors show no sample address
+        for code, text in tcenrol.REFUSALS.items():
+            self.assertNotIn('example', text, code)
+        self.assertEqual(tcenrol.REFUSALS['server'], 'The server address is not a plain address.')
+        self.assertTrue(tcenrol.REFUSALS['not-settings-server'].endswith(
+            "(often the private-network server), or hold the sheet's QR code in front of the camera."))
+        self.assertTrue(tcenrol.REFUSALS['other-login-server'].endswith(
+            "Type the address of your organization's private-network server."))
+
 
 class FirstStart(unittest.TestCase):
     """thinclient-enrol's first start with one code: the vault is a folder, the network, the vault's own step and
@@ -1012,9 +1053,11 @@ class Reset(unittest.TestCase):
         import tcsdboot
         stick = tcsdboot.stick_entries({'slot': 'B'}, {'B': 'boot=live'}, 'Universal Client')
         self.assertNotIn('tc_mode=reset', ''.join(t for _, t in stick.values()), 'no longer a systemd-boot line')
-        for name in ('stick-grub.cfg', 'desktop-grub.cfg'):   # P296: no longer GRUB lines either
-            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
-            self.assertNotIn('tc_mode=reset', cfg, name)
+        # P296: no longer a desktop GRUB line; P313: the stick layout on an old BIOS PC's own disk lists it again, and
+        # so does the desktop's GRUB screen shown for a wait (21 December 2026)
+        self.assertEqual((MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8').count('tc_mode=reset'),
+                         1)
+        self.assertEqual((MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8').count('tc_mode=reset'), 1)
 
     def test_the_install_mode_hands_it_to_its_own_program(self):
         install = (SBIN / 'thinclient-install').read_text(encoding='utf-8')
@@ -1101,7 +1144,7 @@ class Reset(unittest.TestCase):
         source = (SBIN / 'thinclient-reset').read_text(encoding='utf-8')
         for name in ('DONE_TWICE =', 'NOT_DONE ='):
             block = source[source.index(name):]
-            self.assertIn('# PLACEHOLDER, not agreed', block[:block.index('\n\n') if '\n\n' in block else 400][:400],
+            self.assertIn('# agreed, 20 December 2026', block[:block.index('\n\n') if '\n\n' in block else 400][:400],
                           name)
         menu = load_script('thinclient-menu', {'THINCLIENT_LIB': str(MODULE / 'rootfs/usr/local/lib/thinclient')})
         self.assertEqual(mod.UPDATING, menu.UPDATING, 'the agreed text, the same words')

@@ -11,7 +11,9 @@ report (a fresh support report), storage (lspci -nnk of the disk controllers, an
 in RAID mode, Intel VMD, NVMe, IDE; the kernel's lines about disks), disks (lsblk and blkid), boot (efibootmgr -v),
 journal (the thin client's own services and SSH sessions, never iwd's), windows (on the PC's own disks, never a USB
 disk: the Windows installer's files in C:\\ProgramData\\ThinClient and the EFI partition's boot record, mounted
-read-only in a mount space of its own and unmounted at once). It changes nothing. Written with AI assistance (Claude).
+read-only in a mount space of its own and unmounted at once), usb (P309: the USB block, the system stick, what was
+blocked in this start, and every USB device with its interfaces' classes and whether each is allowed). It changes
+nothing. Written with AI assistance (Claude).
 """
 import importlib.machinery
 import importlib.util
@@ -28,7 +30,8 @@ SYS = os.environ.get('THINCLIENT_SYS', '/sys')
 REPORT = os.environ.get('THINCLIENT_SUPPORT_REPORT', '/usr/local/sbin/thinclient-support-report')
 TAILSCALE = '/usr/bin/tailscale'
 SOCKET = '/run/tailscale/tailscaled.sock'
-SECTIONS = ('hardware', 'report', 'storage', 'disks', 'boot', 'journal', 'windows')
+SECTIONS = ('hardware', 'report', 'storage', 'disks', 'boot', 'journal', 'windows', 'usb')
+USB_TOOL = os.environ.get('THINCLIENT_USB_TOOL', '/usr/local/sbin/thinclient-usb')
 LINES = (20, 3000, 400)        # the log lines: least, most, default
 MAX_FILE = 128 * 1024          # the end of each Windows file read
 MAX_ANSWER = 8 * 1024 * 1024
@@ -204,6 +207,23 @@ def section_journal(lines):
                ).rstrip() or '(none)'
 
 
+def section_usb():
+    """P309: the USB block's own report, then each USB interface: port, vendor:product, class, authorized, driver."""
+    out = [run([USB_TOOL, 'report']).rstrip(), '-- every USB interface --']
+    usb = os.path.join(SYS, 'bus/usb/devices')
+    for name in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
+        if ':' not in name:
+            continue
+        here, device = os.path.join(usb, name), os.path.join(usb, name.split(':')[0])
+        driver = os.path.join(here, 'driver')
+        out.append(f"{name} {read_text(os.path.join(device, 'idVendor'))}:{read_text(os.path.join(device, 'idProduct'))}"
+                   f" class {read_text(os.path.join(here, 'bInterfaceClass'))}/"
+                   f"{read_text(os.path.join(here, 'bInterfaceSubClass'))}/{read_text(os.path.join(here, 'bInterfaceProtocol'))}"
+                   f" authorized {read_text(os.path.join(here, 'authorized')) or '?'} driver "
+                   f"{os.path.basename(os.path.realpath(driver)) if os.path.exists(driver) else '(none)'}")
+    return '\n'.join(out)
+
+
 def blockdevs():
     """Every partition, with its disk ('_disk'). lsblk prints a flat list when NAME is not asked for, so the disk is
     found by the partition's parent (PKNAME), not by the tree (17 December 2026: the stick's EFI partition was taken
@@ -342,7 +362,7 @@ def collect(sections, lines=LINES[2]):
              + ', '.join(sections)]
     makers = {'hardware': section_hardware, 'report': section_report, 'storage': section_storage,
               'disks': section_disks, 'boot': section_boot,
-              'journal': lambda: section_journal(lines), 'windows': section_windows}
+              'journal': lambda: section_journal(lines), 'windows': section_windows, 'usb': section_usb}
     titles = {'hardware': 'the PC: model, board, firmware', 'report': 'support report (fresh)',
               'storage': 'disk controllers and storage mode',
               'disks': 'disks and partitions', 'boot': 'firmware boot entries',

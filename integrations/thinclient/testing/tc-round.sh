@@ -12,13 +12,15 @@
 #                                                              tested set and the scan, then the test stick (a copy, a
 #                                                              test-signed list, the test add-on); prints its folder
 #   tc-round.sh [--config FILE] addon apply|remove|status DISK the test add-on on a stick or disk image (raw)
-#   tc-round.sh [--config FILE] quick VERSION_DIR [--base REF --head REF] [--cases a,b]
-#   tc-round.sh [--config FILE] full VERSION_DIR [--skip a,b]
-#   tc-round.sh [--config FILE] run VERSION_DIR CASE...        cases or groups (tc-round.sh list)
+#   tc-round.sh [--config FILE] quick VERSION_DIR [--base REF --head REF] [--cases a,b] [--runners N]
+#   tc-round.sh [--config FILE] full VERSION_DIR [--skip a,b] [--runners N]   (prints its time against the target)
+#   tc-round.sh [--config FILE] run VERSION_DIR [--runners N] CASE...   cases or groups (tc-round.sh list); N runners
+#                                                              (default TC_RUNNERS, 2), groups split by recorded time
 #   tc-round.sh [--config FILE] results VERSION | list | clean
 #   tc-round.sh [--config FILE] install-timer                  the nightly units copied (NOT enabled)
 #   tc-round.sh desk-chroot                                    (called by the desk case) the private desk script in a
 #                                                              chroot of TC_VERSION_DIR's system image
+#   Before deleting a folder on the build machine: ./tc-delete-check FOLDER (what still depends on it; read-only)
 set -euo pipefail
 umask 077
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -139,7 +141,7 @@ build(){   # REF [--fresh-base]
 
 # ------------------------------------------------------------------------------------------------ desk (chroot)
 desk_chroot(){   # env: TC_VERSION_DIR, TC_DESKCASE (from the settings, private), TC_RESULTS_FILE
-  local I=${TC_VERSION_DIR:?} R=$TC_WORK/deskroot logf
+  local I=${TC_VERSION_DIR:?} R=${TC_RUN_WORK:?}/deskroot logf   # the run own folder (P306: runs at once never share it)
   [ -f "${TC_DESKCASE:-}" ] || { echo "TC_DESKCASE missing"; exit 4; }
   diskfree; rm -rf "$R"; mkdir -p "$R/w" "$R/slotsrc/live"
   unsquashfs -q -n -d "$R/root" "$I/filesystem.squashfs" >/dev/null
@@ -183,5 +185,5 @@ case "$cmd" in
     docker ps -a --format '{{.Names}}' | grep "^$TC_CONTAINER_PREFIX-" | xargs -r docker rm -f >/dev/null
     find "$TC_WORK/runs" -mindepth 2 -maxdepth 2 -name disks -type d -exec rm -rf {} + 2>/dev/null || true
     df -h "$TC_WORK" | tail -1 ;;
-  *) sed -n '2,21p' "$0"; exit 2 ;;
+  *) sed -n '2,23p' "$0"; exit 2 ;;
 esac

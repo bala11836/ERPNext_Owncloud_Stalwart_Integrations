@@ -454,15 +454,26 @@ def never_looser(values):
     return {key: live for key in keys if values[key] > live}
 
 
-def held_back(values, newest):
+def held_back(values, newest, bad=None):
     """Owner-only values that differ from the newest settings version (a write that went around the page): those
-    keys, with the version's values put back in `values`."""
+    keys, with the version's values put back in `values`. A version's value outside today's limits (saved under older
+    ones, such as P311's 0-72 before the owner's 0-24 of 21 December 2026) is never put back: the key keeps what
+    `values` has and is added to `bad`."""
     if not newest:
         return []
     changed = []
     for key in OWNER_ONLY:
-        if key in newest and values.get(key) != newest[key]:
-            values[key] = newest[key]
+        if key not in newest:
+            continue
+        try:
+            value = check(BY_KEY[key], newest[key])
+        except SettingError:
+            if bad is not None and key not in bad:
+                bad.append(key)
+            continue
+        value = BY_KEY[key].fallback() if value is None else value
+        if values.get(key) != value:
+            values[key] = value
             changed.append(key)
     return changed
 
@@ -658,7 +669,7 @@ def values(trust_stored=False, report=None):
     does, hourly); `report`, a dict, receives the keys under `bad` and `held`."""
     stored, _ = _stored()
     found, bad = resolve_leniently(stored)
-    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'))
+    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'), bad)
     if report is not None:
         report.update(bad=bad, held=held)
     return found

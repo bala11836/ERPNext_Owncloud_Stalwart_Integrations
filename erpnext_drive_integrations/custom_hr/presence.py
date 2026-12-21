@@ -518,7 +518,8 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     # P311: every later guard of this request checks its own document's kind against this age (`recheck_window`).
     _set_local(SIGNED_AGE_LOCAL, ((now - rules.signed_moment(document, late_save._zone())).total_seconds(),
                                   sent['method']))
-    # The one-use mark lasts the longest any kind may be set to, so raising a kind's hours later never outlives it.
+    # The one-use mark lasts the highest any window may be set to: decision_resend_hours (1-72) for a call of no kind,
+    # so raising a window's hours later never outlives it.
     once_only(signature, user, sent['request_id'], window, rules.MOST_HOURS * 3600, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data

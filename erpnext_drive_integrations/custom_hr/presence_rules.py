@@ -470,7 +470,9 @@ def window_hours(kind, read):
     return int(read(window_setting(kind)))
 
 
-MOST_HOURS = 72  # the highest any kind may be set to (app_settings.DECISION_WINDOWS); the one-use mark lasts this long
+# The one-use mark lasts this long: the highest any window may be set to, decision_resend_hours (1-72) for a call of
+# no kind (every kind of app_settings.DECISION_WINDOWS is at most 24).
+MOST_HOURS = 72
 
 
 def decision_hours(method, action, doctype, read):

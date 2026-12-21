@@ -1,0 +1,110 @@
+"""Face Check Results (P355; owner, 21 December 2026, #225): the Desk report of the online face checks (P354's rows of
+Field Face Attempt), for the admin and the HR Head. Read only.
+
+* **Counts:** one row per day and site: all checks, matched, and each of the five reasons a check failed.
+* **Failed checks:** one row each: time, site, the worker only when the row already names one, the reason, and how
+  close it came in words ("Close", "Far", "Nobody above the floor"). The score itself is never shown, exported,
+  answered or logged.
+
+Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
+else (`not_allowed`). Every view, an export too, is written in Frappe's Access Log (who, this report and its filters,
+when). No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+"""
+import json
+
+import frappe
+from frappe.utils import getdate
+
+LOG = 'Field Face Attempt'
+REPORT = 'Face Check Results'
+COUNTS, FAILED = 'Counts', 'Failed checks'
+MATCH, FAILED_CHECK = 'match', 'failed_check'
+# P354's five reasons, in the agreed order, with the words shown.
+REASONS = (('none', 'No one close enough'), ('uncertain', 'Not sure who it is'), ('not_live', 'Not a live face'),
+           ('photo_of_photo', 'Photo of a photo'), ('other_team', 'Looks like a worker from another team'))
+WORDS = dict(REASONS)
+CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'Nobody above the floor', 'Not known'
+
+COUNT_COLUMNS = [
+    {'fieldname': 'day', 'label': 'Day', 'fieldtype': 'Date', 'width': 110},
+    {'fieldname': 'site', 'label': 'Site', 'fieldtype': 'Link', 'options': 'Field Site', 'width': 180},
+    {'fieldname': 'checks', 'label': 'Face checks', 'fieldtype': 'Int', 'width': 110},
+    {'fieldname': 'matched', 'label': 'Matched', 'fieldtype': 'Int', 'width': 100},
+] + [{'fieldname': key, 'label': words, 'fieldtype': 'Int', 'width': 150} for key, words in REASONS]
+FAILED_COLUMNS = [
+    {'fieldname': 'at', 'label': 'Time', 'fieldtype': 'Datetime', 'width': 170},
+    {'fieldname': 'site', 'label': 'Site', 'fieldtype': 'Link', 'options': 'Field Site', 'width': 180},
+    {'fieldname': 'worker', 'label': 'Worker', 'fieldtype': 'Data', 'width': 220},
+    {'fieldname': 'reason', 'label': 'Reason', 'fieldtype': 'Data', 'width': 260},
+    {'fieldname': 'how_close', 'label': 'How close', 'fieldtype': 'Data', 'width': 170},
+]
+
+
+def allowed(user):
+    """The roles of the owner's setting `face_report_roles`; nobody else, whatever the Desk shows."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return bool(set(app_settings.values()['face_report_roles']) & set(frappe.get_roles(user)))
+
+
+def face_checks(rows):
+    """The online face checks among the rows: a server match, or a failed check with one of P354's reasons. A picked
+    name's failed check (its outcome is a pick's) and a phone's own check are no face check of the server."""
+    return [r for r in rows if r.get('kind') == MATCH or (r.get('kind') == FAILED_CHECK and r.get('outcome') in WORDS)]
+
+
+def counts(rows):
+    """One row per day and site, newest day first."""
+    found = {}
+    for r in face_checks(rows):
+        key = (getdate(r['at']), r.get('site'))
+        row = found.setdefault(key, dict(day=key[0], site=key[1], checks=0, matched=0, **{k: 0 for k, _ in REASONS}))
+        row['checks'] += 1
+        row['matched' if r['kind'] == MATCH else r['outcome']] += 1
+    return [found[k] for k in sorted(found, key=lambda k: (k[0], k[1] or ''), reverse=True)]
+
+
+def how_close(score, line, margin):
+    """Words, never the number. A Float column is stored as 0 when P354 kept none (nobody above the floor, or a photo
+    of a photo), and a real best score is never 0 (the engine keeps candidates above its floor)."""
+    if not score:
+        return NO_SCORE
+    return CLOSE if score >= line - margin else FAR
+
+
+def failed(rows, line, margin, names):
+    """One row per failed check, newest first. The worker only when the row already names one."""
+    out = [dict(at=r['at'], site=r.get('site'), reason=WORDS[r['outcome']], how_close=how_close(r.get('score'), line, margin),
+                worker=names.get(r['employee'], r['employee']) if r.get('employee') else NOT_KNOWN)
+           for r in face_checks(rows) if r['kind'] == FAILED_CHECK]
+    return sorted(out, key=lambda r: str(r['at']), reverse=True)
+
+
+def execute(filters=None):
+    filters = frappe._dict(filters or {})
+    user = frappe.session.user
+    if not allowed(user):
+        frappe.local.response['code'] = 'not_allowed'
+        raise frappe.PermissionError('Only the admin and the HR Head can open the face check report.')
+    start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))
+    if start > end:
+        frappe.throw('"From" must not be after "To".')
+    view = FAILED if filters.get('view') == FAILED else COUNTS
+    # Every view is logged before anything is read (who, this report, its filters, when); no log, no report.
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    make_access_log(doctype=LOG, report_name=REPORT, method=view,
+                    filters=json.dumps({'view': view, 'from_date': str(start), 'to_date': str(end),
+                                        'site': filters.get('site') or None}, sort_keys=True))
+    where = {'source': 'Online', 'kind': ['in', [MATCH, FAILED_CHECK]], 'at': ['between', [str(start), str(end)]]}
+    if filters.get('site'):
+        where['site'] = filters.get('site')
+    # ponytail: every row of the period in memory; a database count per day and site if periods grow large.
+    rows = frappe.get_all(LOG, filters=where, fields=['at', 'site', 'kind', 'outcome', 'score', 'employee'],
+                          order_by='at desc')
+    if view == COUNTS:
+        return COUNT_COLUMNS, counts(rows)
+    from erpnext_drive_integrations.custom_hr import face_service, face_settings
+    line, margin = face_service.rules()['match'], face_settings.value('report_close_margin')
+    named = sorted({r['employee'] for r in rows if r.get('employee')})
+    names = dict(frappe.get_all('Employee', filters={'name': ['in', named]}, fields=['name', 'employee_name'],
+                                as_list=True)) if named else {}
+    return FAILED_COLUMNS, failed(rows, line, margin, names)

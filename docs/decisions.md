@@ -4,6 +4,39 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225: "go"):** a read-only Desk report, **Face Check Results**, of the
+  online face checks P354 keeps (Field Face Attempt rows of kind `match`, and `failed_check` with one of the five
+  reasons). Two views:
+  - **Counts**, one row per day and site: Face checks, Matched, No one close enough (`none`), Not sure who it is
+    (`uncertain`), Not a live face (`not_live`), Photo of a photo (`photo_of_photo`), Looks like a worker from another
+    team (`other_team`; the words the owner's agent suggested);
+  - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
+    known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
+    the match line, "Far" below that, "Nobody above the floor" when the row kept no score.
+- **Never the score:** the number is not in the report, its export, any call or any log. The score field of Field
+  Face Attempt is now readable by no role (permission level 1, as the encrypted face numbers), so the Desk list, the
+  API and an export of the record do not show it either; the server still writes and reads it.
+- **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
+  Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
+  refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
+- **Every view is logged** in Frappe's Access Log, as the viewer: who, this report, the view and its filters, when;
+  an export runs the report, so it is logged too. A view whose log cannot be written shows nothing. The log holds no
+  face data.
+- **"Close" margin:** `report_close_margin`, owner only, 0.05 by default (0.01 to 0.20), in Field Face Settings; the
+  line is the one the server matches with (`face_service.rules()`), read at each view, never copied. The margin is not
+  sent to the phone.
+- **Not built:** no phone screen (it goes with the admin console, not agreed); no photos; no new face data; nothing in
+  the checking phone's answer; no alert, so no names in one.
+- **Rows the report leaves out:** a picked name's failed check (its outcome is the pick's), a phone's own check, and
+  a failed check from before P354 (it has no reason).
+- **Where:** guide `docs/guides/field-attendance.md` ("The face check report"); `custom_hr/report/face_check_results/`,
+  `custom_hr/app_settings.py` (`face_report_roles`), `custom_hr/face_settings.py` (`report_close_margin`,
+  `SERVER_ONLY`), the doctypes Field Face Attempt, Field Face Settings and Phone App Settings, `custom_hr/README.md`;
+  tests `tests/test_face_check_results.py`. No contract change: no mobile-facing call or record changed.
+  AI-assisted by Claude Code.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

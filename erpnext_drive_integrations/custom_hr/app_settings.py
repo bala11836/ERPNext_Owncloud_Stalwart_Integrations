@@ -55,6 +55,7 @@ DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
+FACE_REPORT_ROLES = ('System Manager', 'HR Manager')  # P355: the admin and the HR Head, the only roles it may name
 # P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
 # of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
 # at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
@@ -300,6 +301,11 @@ SETTINGS = (
                                   'Field Attendance Verifier', 'HR User'], 'roles',
             'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
             'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
+    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the admin and the HR
+    # Head, and the owner may narrow it to one of them; no other role can be named.
+    Setting('face_report_roles', list(FACE_REPORT_ROLES), 'choices', 'Roles that may open the face check report',
+            'one per line; the server refuses everyone else; every view is written in the Access Log',
+            choices=FACE_REPORT_ROLES, owner_only=True, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '
@@ -564,8 +570,10 @@ def phone_values(values, face_values, user_roles=(), rules=(), roles_that_exist=
         if setting.kind == 'text' and not value:
             continue
         out[setting.key] = value
+    from erpnext_drive_integrations.custom_hr import face_settings
     for key, value in (face_values or {}).items():
-        out.setdefault(key, value)
+        if key not in face_settings.SERVER_ONLY:
+            out.setdefault(key, value)
     return out
 
 

@@ -51,6 +51,20 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
    re-registered by the HR Exec and confirmed by the project manager; a face goes only when the employee is set to
    Left ([leavers](../sop/leaver-offboarding.md)).
 
+### The face check report (P355)
+
+The admin and the HR Head open **Face Check Results** in the Desk (`/app/query-report/Face Check Results`) to see how
+the online face checks went, by day and site or one failed check at a time:
+
+1. Pick **Show** (Counts or Failed checks), the days and, if wanted, one site.
+2. **Counts** gives, per day and site, all face checks, the matched ones and each reason a check failed: No one close
+   enough, Not sure who it is, Not a live face, Photo of a photo, Looks like a worker from another team.
+3. **Failed checks** gives each failed check: the time, the site, the worker only when a later mark named one
+   (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "Nobody
+   above the floor". The score number is never shown; a close call is judged by the words.
+4. Anyone else is refused by the server. Every view and export is written in the Access Log (who, which view and
+   filters, when). There is no phone screen for it yet.
+
 ## 4. The rules (logic)
 
 **Who does what**
@@ -254,6 +268,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `exception_record_day_on_phone` is yes); faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
   `face_queue_reject`, `face_queue_photo`; phones in [the phone app guide](phone-app.md).
+- **Face check report (P355):** `custom_hr/report/face_check_results/` (Script Report on Field Face Attempt;
+  `execute`, `allowed`, `counts`, `failed`, `how_close`); refusal code `not_allowed`; the view's row in Frappe's
+  Access Log.
 - **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
   Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
   `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` and `wfh_not_approved` (its approval), and at a work-from-home check-in `location_needed`,
@@ -291,6 +308,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Face Settings | `match_margin` (owner) | 0.05 | 0.02 to 0.20 |
 | Field Face Settings | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the line |
 | Field Face Settings | `adaptive_templates` (owner) | 3 | 0 to 10 |
+| Field Face Settings | `report_close_margin` (owner; the face check report's "Close", not sent to the phone) | 0.05 | 0.01 to 0.20 |
+| Phone App Settings | `face_report_roles` (owner; who may open the face check report) | System Manager, HR Manager | System Manager, HR Manager |
 | Field Face Settings | `reregistration_attempts`, `_days`, `_min_hours` | 3, 7, 1 | 2 to 10, 1 to 30, 0 to 48 |
 | Field Face Settings | `attempt_window_minutes` | 10 | 1 to 120 |
 | Field Face Settings | `picks_before_block` | 5 | 1 to 20 |

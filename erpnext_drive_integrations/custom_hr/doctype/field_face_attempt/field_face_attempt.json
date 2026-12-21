@@ -69,7 +69,12 @@
       "label": "Score",
       "fieldtype": "Float",
       "read_only": 1,
-      "precision": "4"
+      "precision": "4",
+      "permlevel": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "report_hide": 1,
+      "description": "P354: kept for the server only. P355: readable by no role (as the face numbers), so the list, the API and an export never show it; the face check report shows only Close, Far or Nobody above the floor."
     },
     {
       "fieldname": "source",

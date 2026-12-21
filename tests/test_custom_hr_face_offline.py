@@ -67,7 +67,8 @@ class Settings(unittest.TestCase):
             self.assertTrue(s.low <= s.default <= s.high, s.key)
         self.assertEqual(set(face_settings.OWNER_ONLY), {'match_line', 'match_margin', 'resembles_floor',
                                                          'adaptive_templates', 'days_without_sync_stop',
-                                                         'days_without_contact_wipe', 'attestation_list_max_days'})
+                                                         'days_without_contact_wipe', 'attestation_list_max_days',
+                                                         'report_close_margin'})
         self.assertGreaterEqual(face_settings.BY_KEY['match_line'].low, 0.38, 'never below the trial’s danger zone')
 
     def test_values_out_of_range_are_refused_not_clamped(self):

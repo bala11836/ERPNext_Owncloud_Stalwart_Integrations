@@ -36,7 +36,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '1b320cb2d06d'  # renewed 21 December 2026: P331 adds upload_test_report (phone reports); additive, no minimum raised.
+FINGERPRINT = 'cf96263c3e3f'  # renewed 21 December 2026: P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb ('72a591ce189d'); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

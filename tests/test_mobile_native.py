@@ -1680,7 +1680,7 @@ class MobileNativeTests(unittest.TestCase):
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
         self.assertIn('val tell = tellServer(last, alertAddress, registered)\n        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.\n        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))\n        return tell', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
-        wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
+        wipe = account.split('private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',
                      'tracer.clear()', 'TestParts.forgetDrafts()', 'SettingsInUse.now = AppSettings.parse(base).settings'):
             self.assertIn(gone, wipe)
@@ -2113,7 +2113,7 @@ class MobileNativeTests(unittest.TestCase):
         # The chat store goes with every wipe: sign-out and another person, the key erased, forgotten or made anew,
         # the server ending the sign-in (not an ending the phone's clock decided).
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
-        wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
+        wipe = account.split('    private fun wipe(): Boolean {')[1].split('\n    }\n')[0]
         self.assertIn('ChatStore.forget(app)', wipe)
         ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
         # DA-1 (P172): the faces go only with `account_disabled`; the chat still goes with every server ending.

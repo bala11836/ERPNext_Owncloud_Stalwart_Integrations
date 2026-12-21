@@ -384,6 +384,9 @@ class Account(
         // Kept in the outbox before the first wait, so a stopped app loses nothing (a second send of the same request ID
         // is done once by the server); a final answer here takes out what this call kept (the outbox's own item stays).
         // P311 (SD15): a kind with 0 hours is sent again online only, never kept.
+        // Coordinator, P319 review: already kept (the outbox's own send): no waits; it stays kept for the next pass, so
+        // the outbox's run (SendBox.sending) never holds the send-only job or the big transfers for those seconds.
+        val inOutbox = outbox.keptDecision(requestId) != null
         var tries = 0
         var usedAsked = false
         var keptHere = false
@@ -403,7 +406,7 @@ class Account(
                 answer = signedOnce(method, args, trackingId, read = false, expect = expect)
                 continue
             }
-            if (!SignedDecision.busy(answer) || tries >= SignedDecision.BUSY_TRIES) break
+            if (!SignedDecision.busy(answer) || inOutbox || tries >= SignedDecision.BUSY_TRIES) break
             if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && outbox.keepDecision(method, args, requestId, header)
             busyPause(SignedDecision.BUSY_WAIT_MS * ++tries)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)

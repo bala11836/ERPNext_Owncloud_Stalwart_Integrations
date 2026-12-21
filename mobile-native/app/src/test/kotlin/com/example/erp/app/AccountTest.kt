@@ -503,9 +503,9 @@ class AccountTest {
         val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
         server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(10) { notReceived })
         server.scripted[method] = ArrayDeque(List(3) { busy } + listOf(200 to """{"message": {"code": "done", "state": "Approved"}}"""))
-        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        // The outbox's own pass never waits: each busy answer keeps it for the next pass.
+        repeat(5) { if (box.waiting.isNotEmpty()) box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {}) }
         assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
-        if (box.waiting.isNotEmpty()) box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
         val calls = server.requests.filter { it.path.endsWith(method) }
         assertTrue("every resend with the same header", calls.all { signedHeader(it) == signed })
         assertTrue("and the same request ID", calls.all { org.json.JSONObject(it.body).getString("request_id") == callId })
@@ -593,6 +593,34 @@ class AccountTest {
         server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}""", 403 to """{"code": "not_allowed"}"""))
         Saver(Tracer(), account.transport).save(third, "Decide approval", method, mapOf("name" to "PE-3", "request_id" to third))
         assertNull("final: gone", box.keptDecision(third))
+        box.forget()
+        Unit
+    }
+
+    /** Coordinator, P319 review: the outbox's pass sends a busy item once, never waits, and keeps it for the next pass. */
+    @Test
+    fun sd17_theOutboxPassNeverWaitsOnBusyAndKeepsBoth() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val busy = 409 to """{"code": "busy"}"""
+        val box = OutboxStore.of(app)
+        val second = "req_0123456789abcde2"
+        for (id in listOf(callId, second)) {
+            armedNow()
+            server.scripted[method] = ArrayDeque(List(com.example.erp.core.SignedDecision.BUSY_TRIES + 1) { busy })
+            assertTrue(Saver(Tracer(), account.transport).save(id, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to id)).kept)
+        }
+        DECISIONS.forget()
+        busyPauses.clear()
+        val before = server.requests.count { it.path.endsWith(method) }
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(10) { 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}""" })
+        server.scripted[method] = ArrayDeque(List(10) { busy })
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertEquals("no waits in the outbox's pass", emptyList<Long>(), busyPauses)
+        assertEquals("each sent once", 2, server.requests.count { it.path.endsWith(method) } - before)
+        assertEquals("both stay kept", setOf(callId, second), box.waiting.map { it.id }.toSet())
+        assertTrue("never told Not accepted: ${box.told}", box.told.none { !it.ok })
         box.forget()
         Unit
     }

@@ -80,6 +80,7 @@ object FaceKit {
         trialStore = trial
         voice = v
         started = true
+        startedFull = true
         worker.execute {
             status.value = try {
                 val e = engineOnly(app) ?: error("the face engine could not be made")
@@ -102,8 +103,8 @@ object FaceKit {
     /** The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. */
     private var made: Engine? = null
 
-    /** True once [start] ran in this process (the voice, the stores and Kokoro were made); the tests read it. */
-    internal val startedFull: Boolean get() = started
+    /** Set when [start] runs (the voice, the stores and Kokoro are made); only the tests read and reset it. */
+    @Volatile internal var startedFull = false
 
     /**
      * P349: the face engine alone (AuraFace, the landmarker, the live check), with no voice, Kokoro or store, for the
@@ -148,6 +149,7 @@ object FaceKit {
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
         // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
         PhoneFaces.wipe(context, files = true)
+        OwnFaceKeep.forgetWork(context) // P349: the role answer; the next person starts with the face check
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")

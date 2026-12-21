@@ -63,7 +63,10 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         val context = LocalContext.current
         // P349: a person without face work whose face files came only for the own-face hint keeps the plain camera; the
         // model then reads the photo for the hint alone, after the photo is given (the check-in is not changed).
-        val hintOnly = remember { com.example.erp.face.OwnFaceKeep.plainCamera(context) }
+        // Read off the main thread (a small file and the app's asset list); nothing is drawn until it is known.
+        val hintOnly = androidx.compose.runtime.produceState<Boolean?>(null, ask) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.erp.face.OwnFaceKeep.plainCamera(context) }
+        }.value ?: return
         val answer = { shot: FaceShot? ->
             if (hintOnly && ask.selfie && shot != null) ask.who?.let { com.example.erp.face.OwnFaceKeep.hintFromPhoto(context, it.employee, shot.photo) }
             answerOnce(asking, ask, shot)

@@ -1134,8 +1134,8 @@ class Account(
         // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job. PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
         SendSafe.wipe(app)
-        // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
-        // does it too; here as well, so this list stays whole whatever the lock does.
+        // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec), the own-face copy
+        // and the own-face role answer (P349). PhoneLock.forget does it too; here as well, so this list stays whole.
         com.example.erp.face.FaceKit.forget(app)
         ChatStore.forget(app) // item 12; PhoneLock.forget does it too
         prefs.edit(commit = true) { clear() }

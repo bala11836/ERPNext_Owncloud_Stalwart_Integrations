@@ -73,6 +73,7 @@ class OwnFaceKeepTest {
         Session.open(ByteArray(32) { 7 })
         OwnFaceKeep.clock = clock
         OwnFaceKeep.filesHere = { true }
+        FaceKit.startedFull = false
         OwnFaceKeep.wipe(app)
         Safe(app).remove(OwnFaceKeep.CONSENT)
     }
@@ -178,6 +179,9 @@ class OwnFaceKeepTest {
         assertTrue(OwnFaceKeep.plainCamera(app))
         OwnFaceKeep.wipe(app)
         assertTrue("a wipe of the copy keeps the role's answer, so the camera stays plain", OwnFaceKeep.plainCamera(app))
+        FaceKit.forget(app)
+        assertFalse("the full wipe clears it: the next person starts with the face check", OwnFaceKeep.plainCamera(app))
+        OwnFaceKeep.faceWork(app, false)
         OwnFaceKeep.faceWork(app, true)
         assertFalse("face work keeps the face check", OwnFaceKeep.plainCamera(app))
         keptCopy()
@@ -209,6 +213,32 @@ class OwnFaceKeepTest {
         assertNull("the card asks again: the way back to a yes", OwnFaceKeep.consent(app))
     }
 
+    @Test fun anEngineThatThrowsGivesNoHintAndNeverCrashes() {
+        val thrown = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, t -> thrown.add(t) }
+        try {
+            keptCopy()
+            OwnFaceKeep.photoFace = ::readPhoto
+            val out = java.io.ByteArrayOutputStream()
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            val photo = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            var asked = 0
+            for (error in listOf<Throwable>(java.io.IOException("files gone"), OutOfMemoryError("big"))) {
+                OwnFaceKeep.engineFor = { asked++; throw error }
+                OwnFaceKeep.hintFromPhoto(app, employee, photo)
+            }
+            // The worker runs in order: a matching photo after them shows the hint, so both were handled before it.
+            OwnFaceKeep.photoFace = { _, _ -> vector(1) }
+            OwnFaceKeep.hintFromPhoto(app, employee, photo)
+            waitFor { OwnFaceKeep.shown.value }
+            assertEquals("both engines were asked for and threw", 2, asked)
+            assertTrue("nothing was thrown out of the worker: $thrown", thrown.isEmpty())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
     @Test fun theHintReadsThePhotoWithTheEngineAloneNeverTheVoiceKokoroOrStores() {
         var asked = 0
         OwnFaceKeep.engineFor = { asked++; null }
@@ -223,7 +253,7 @@ class OwnFaceKeepTest {
         assertFalse(read.contains("FaceKit.start"))
         assertTrue(read.contains("OwnFaceKeep.engineFor(context)"))
         assertTrue(source.contains("internal var engineFor: (Context) -> Engine? = { FaceKit.engineOnly(it) }"))
-        assertTrue(asked <= 1)
+        assertEquals("the engine alone was asked for, once", 1, asked)
     }
 
     @Test fun keptInTheNoBackupFolder() {

@@ -133,7 +133,7 @@ object OwnFaceKeep {
 
     /**
      * Whether the signed-in person has face work, as the last start answer said (Account, at each start). Kept in its
-     * own small file that no wipe of the copy clears, so the camera decides the same before this process's first start
+     * own small file that a wipe of the copy keeps (the full wipe, [forgetWork], clears it), so the camera decides the same before this process's first start
      * answer; never written yet means no start ever said otherwise (old behaviour: the face check where files are).
      */
     fun faceWork(context: Context): Boolean = work(context).getBoolean(FACE_WORK, true)
@@ -141,6 +141,9 @@ object OwnFaceKeep {
     fun faceWork(context: Context, value: Boolean) = work(context).edit(commit = true) { putBoolean(FACE_WORK, value) }
 
     private fun work(c: Context) = c.applicationContext.getSharedPreferences(WORK_PREFS, Context.MODE_PRIVATE)
+
+    /** At the full wipe (FaceKit.forget): the role answer goes too, so the next person starts with the face check. */
+    fun forgetWork(context: Context) = work(context).edit(commit = true) { clear() }
 
     /**
      * "Remove my face from this phone": the copy goes and the answer is forgotten, so the card asks again at the next
@@ -162,8 +165,13 @@ object OwnFaceKeep {
         if (offer == null || !filesHere(app)) return
         worker.execute {
             val token = wipes
-            val face = try { photoFace(app, photo) } catch (e: RuntimeException) { Log.e(TAG, "the photo was not read: ${e.javaClass.simpleName}"); null }
-            if (token == wipes && OwnFace.hint(face, usable(app), employee)) shown.value = true
+            // Throwable, as FaceKit.start: making the engine can throw IOException (files deleted meanwhile), an ONNX
+            // error or OutOfMemoryError, and a hint must never crash the app while the check-in sends. Class name only.
+            try {
+                if (token == wipes && OwnFace.hint(photoFace(app, photo), usable(app), employee)) shown.value = true
+            } catch (t: Throwable) {
+                Log.e(TAG, "the photo was not read: ${t.javaClass.simpleName}")
+            }
         }
     }
 

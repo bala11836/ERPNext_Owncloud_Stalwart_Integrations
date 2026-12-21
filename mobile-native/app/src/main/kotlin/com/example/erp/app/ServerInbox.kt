@@ -541,7 +541,7 @@ fun ServerInboxScreen(
             val lead = if (folded) null else Notices.opens(first)
             val problem = first.name?.takeIf { lead == Lead.EXCEPTIONS }?.let { name -> onException?.let { go -> { readNotices(listOf(first.key)); go(name) } } }
             val zones = onZones?.takeIf { lead == Lead.ZONES }?.let { go -> { readNotices(listOf(first.key)); go() } }
-            RowCard(R.drawable.ic_bell, Notices.title(row), Notices.line(row, noticeDays[first.name], now()), chevron = folded || zones != null, minHeight = 84.dp,
+            RowCard(R.drawable.ic_bell, Notices.title(row), Notices.line(row, first.name?.let { noticeDays[it] }, now()), chevron = folded || zones != null, minHeight = 84.dp,
                 onClick = if (folded) ({ unfolded = unfolded + first.key }) else zones)
             if (problem != null) OutlineButton(Notices.OPEN, problem)
             if (folded && first.key in unfolded) for (one in row) {

@@ -52,7 +52,7 @@ class DecisionReminderTest {
         DecisionReminder.cancel(app)
         Session.lock()
         DecisionReminder.online = { true }
-        DecisionReminder.inFront = false
+        DecisionReminder.started.set(0)
         DecisionReminder.now = System::currentTimeMillis
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -133,6 +133,37 @@ class DecisionReminderTest {
         assertTrue("the job's entry may sound", late.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY)
     }
 
+    /** Opus P319: a job that runs while the app is in front but locked is not lost: its sounding entry comes. */
+    @Test
+    fun aJobWhileInFrontButLockedStillReminds() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        DecisionReminder.back(app)
+        Session.lock()
+        DecisionReminder.remind(app)
+        val late = entry()!!
+        assertEquals("1 decision is waiting to send. Open the app to send it.", late.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue("the job's entry may sound", late.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY)
+        // The person leaves without unlocking: the reminder stays.
+        DecisionReminder.left(app)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Opus P319: an old copy of the app that stops late never takes "in front" from the new one. */
+    @Test
+    fun anOldCopyStoppingLateKeepsTheNewOneInFront() {
+        DecisionReminder.back(app) // the old copy
+        DecisionReminder.back(app) // the new copy starts before the old one stops
+        DecisionReminder.left(app) // the old copy stops late
+        assertTrue(DecisionReminder.inFront)
+        DecisionReminder.left(app)
+        assertFalse(DecisionReminder.inFront)
+        DecisionReminder.left(app)
+        assertFalse("never below zero", DecisionReminder.inFront)
+        DecisionReminder.back(app)
+        assertTrue(DecisionReminder.inFront)
+    }
+
     /** Opus b137: it sounds once at most; leaving the app posts it silently, only the jobs' entry may sound. */
     @Test
     fun itAlertsOnlyOnceAndLeavingIsSilent() {
@@ -167,7 +198,7 @@ class DecisionReminderTest {
         DecisionReminder.back(app)
         // One is answered: the count follows (a job while locked says 1, not 2).
         box().remove(id)
-        DecisionReminder.inFront = false // the app is no longer in front (as at onStop, without its silent entry)
+        DecisionReminder.started.set(0) // the app is no longer in front (as at onStop, without its silent entry)
         Session.lock()
         DecisionReminder.remind(app)
         assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
@@ -176,7 +207,7 @@ class DecisionReminderTest {
         // The last one is answered: nothing is said any more, by a leave or by a job.
         box().remove(second)
         assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
-        DecisionReminder.inFront = false
+        DecisionReminder.started.set(0)
         Session.lock()
         DecisionReminder.remind(app)
         assertNull(entry())

@@ -57,7 +57,10 @@ class DecisionReminder : JobService() {
          * by [Session.isOpen]: the session stays open for a while after leaving, and a job that ran then is not planned
          * again, so its sounding entry would be lost.
          */
-        @Volatile internal var inFront = false
+        internal val inFront: Boolean get() = started.get() > 0
+
+        /** Opus P319: copies of the app started and not yet stopped, so an old copy stopping late never clears it. */
+        internal val started = java.util.concurrent.atomic.AtomicInteger(0)
 
         /** A test sets the clock and whether the phone has a network. */
         internal var now: () -> Long = System::currentTimeMillis
@@ -76,7 +79,7 @@ class DecisionReminder : JobService() {
          */
         fun left(context: Context) {
             val app = context.applicationContext
-            inFront = false
+            started.updateAndGet { maxOf(0, it - 1) }
             if (Session.isOpen) {
                 val waiting = refresh(app) ?: return
                 waiting.remindAt?.let { at -> scheduler(app)?.schedule(job(app, LATE_ID).setMinimumLatency(maxOf(0L, at - now())).build()) }
@@ -91,7 +94,7 @@ class DecisionReminder : JobService() {
 
         /** Back in front (`MainActivity.onStart`): the entry goes, the count follows the outbox while open; the app sends what waits at its unlock. */
         fun back(context: Context) {
-            inFront = true
+            started.incrementAndGet()
             NotificationManagerCompat.from(context).cancel(ENTRY_ID)
             if (Session.isOpen) refresh(context.applicationContext)
         }
@@ -117,9 +120,12 @@ class DecisionReminder : JobService() {
             NotificationManagerCompat.from(app).cancel(ENTRY_ID)
         }
 
-        /** A job ran: the entry again, unless the app is in front (it sends then). */
+        /**
+         * A job ran: the entry again, unless the app is in front and open (it sends then). In front but locked it comes
+         * too (Opus P319): a job is never planned again, and the person may leave without unlocking.
+         */
         internal fun remind(context: Context) {
-            if (inFront) return
+            if (inFront && Session.isOpen) return
             // Opus b137: the silent entry from leaving goes first, so this one sounds (only-alert-once would hush it).
             NotificationManagerCompat.from(context).cancel(ENTRY_ID)
             post(context.applicationContext, silent = false)

@@ -1,6 +1,8 @@
 package com.example.erp.core
 
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Alerts: what the phone shows for a signal (plans of 27 and 28 November 2026, finalised by the owner).
@@ -495,6 +497,24 @@ object Snoozes {
 
     /** b132: the last reminder rang ([at] passed, [MAX_TIMES] had): the thing is overdue, listed under "Needs you now". */
     fun spent(snooze: Snooze, nowMs: Long): Boolean = snooze.times >= MAX_TIMES && snooze.at <= nowMs
+
+    /** The server's day window for reminders: from [DAY_FROM] o'clock until [DAY_UNTIL] o'clock. */
+    const val DAY_FROM = 7
+    const val DAY_UNTIL = 21
+
+    /**
+     * P320 (Opus review): an automatic reminder (the second, set by itself) keeps the server's day window: one that would
+     * ring before 07:00 or from 21:00 rings at the next 07:00 instead. The first, which the person asked for, rings when asked.
+     */
+    fun inDay(at: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val time = Instant.ofEpochMilli(at).atZone(zone)
+        val open = time.toLocalDate().atTime(DAY_FROM, 0).atZone(zone)
+        return when {
+            time.hour < DAY_FROM -> open
+            time.hour >= DAY_UNTIL -> open.plusDays(1)
+            else -> time
+        }.toInstant().toEpochMilli()
+    }
 
     /** b132: after a reminder rang: the next one, or null when the thing had its last (it is kept, as [spent]). */
     fun rang(snooze: Snooze, nextAt: Long): Snooze? = if (snooze.times < MAX_TIMES) snooze.copy(at = nextAt, times = snooze.times + 1) else null

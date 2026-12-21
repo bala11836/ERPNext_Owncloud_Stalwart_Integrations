@@ -1415,7 +1415,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('internal var offerRemind = true', center)
         rules_snooze = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         self.assertIn('const val MAX_TIMES = 2', rules_snooze)
-        self.assertIn('val again = com.example.erp.core.Snoozes.rang(one, now + remindMs())', center)
+        self.assertIn('val again = com.example.erp.core.Snoozes.rang(one, com.example.erp.core.Snoozes.inDay(now + remindMs()))', center)
         self.assertIn('remind -> builder.addAction(0, "Open"', center)
         # The reminder's button is the rules' own sentence with the set hours: "Remind in 2 hours" by default.
         self.assertIn('fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"', rules)

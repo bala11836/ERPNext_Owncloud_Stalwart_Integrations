@@ -513,4 +513,17 @@ class AlertsTest {
         assertEquals(Snoozes.MAX * 2, kept.size)
         assertTrue((1..Snoozes.MAX).all { mark(it) in kept } && (21..40).all { mark(it) in kept } && mark(45) !in kept)
     }
+
+    /** P320 (Opus review): the automatic second reminder keeps 07:00-21:00; outside it, the next 07:00. */
+    @Test
+    fun p320_anAutomaticReminderWaitsForTheDay() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun at(text: String) = java.time.LocalDateTime.parse(text).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(at("2026-12-22T15:40"), Snoozes.inDay(at("2026-12-22T15:40"), zone))
+        assertEquals(at("2026-12-22T07:00"), Snoozes.inDay(at("2026-12-22T07:00"), zone))
+        assertEquals(at("2026-12-22T20:59"), Snoozes.inDay(at("2026-12-22T20:59"), zone))
+        assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-22T21:00"), zone))
+        assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-22T23:30"), zone))
+        assertEquals(at("2026-12-23T07:00"), Snoozes.inDay(at("2026-12-23T02:10"), zone))
+    }
 }

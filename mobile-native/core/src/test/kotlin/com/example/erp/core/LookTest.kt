@@ -95,13 +95,14 @@ class PaletteTest {
             }
             assertTrue("${look.name}: the kind word on the page", Contrast.ratio(look.accent, look.ground) >= strong)
             assertTrue("${look.name}: the muted heading on the page", Contrast.ratio(look.muted, look.ground) >= strong)
-            // The amount block: the figure and its label on the highlight, its edge on the page.
+            // The amount block: the figure ("Amount: X") on the highlight, its edge on the page.
             assertTrue("${look.name}: the amount on its block", Contrast.ratio(look.text, look.soft) >= strong)
-            assertTrue("${look.name}: the amount's label on its block", Contrast.ratio(look.muted, look.soft) >= strong)
             assertTrue("${look.name}: the amount block's edge", Contrast.ratio(look.line, look.ground) >= 3.0)
             // The quiet "Remind me later" button: the ink as its words, the line as its edge, on the bar's surface.
             assertTrue("${look.name}: the quiet button's words", Contrast.ratio(look.text, look.surface) >= strong)
             assertTrue("${look.name}: the quiet button's edge", Contrast.ratio(look.line, look.surface) >= 3.0)
+            // B6: "Needed before you can decide." in muted ink under the tick row, on the bar's surface.
+            assertTrue("${look.name}: the tick row's second line", Contrast.ratio(look.muted, look.surface) >= strong)
             // The ring page: the emblem and the confirmation pill (the chip colours) on both ends of the gradient; the
             // outlined button's edge (the muted vault ink) and its words on the gradient; the page's rim.
             for (vault in listOf(look.vaultTop, look.vaultBottom)) {

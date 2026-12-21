@@ -326,7 +326,11 @@ internal fun DecisionBar(seen: Boolean, onSeen: (Boolean) -> Unit, trouble: Stri
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(seen, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Look.Accent, uncheckedColor = Look.Ink, checkmarkColor = MaterialTheme.colorScheme.onPrimary))
-        Text("I have looked at everything above", style = MaterialTheme.typography.labelLarge, color = Look.Ink)
+        // B6: both agreed lines, the second in muted ink under the first.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("I have looked at everything above", style = MaterialTheme.typography.labelLarge, color = Look.Ink)
+            Text("Needed before you can decide.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        }
     }
     if (seen) decisions()
     onRemind?.let { OutlineButton(AlertCenter.remindLabel(), it, icon = R.drawable.ic_bell_ring, quiet = true) }
@@ -536,7 +540,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         // b129: decided here: in "Done today", and its own reminder goes.
-        val done = { words: Pair<String, Boolean> ->
+        val done = { words: Pair<String, Boolean?> ->
             InboxIds.done(DoneHere(item.mark, Approvals.heading(item), words.first, words.second, now()))
             val mark = item.mark
             scope.launch(Dispatchers.IO) { reminders.drop(mark) }
@@ -548,7 +552,7 @@ fun ServerInboxScreen(
             { open = null; scope.launch { withContext(Dispatchers.IO) { add(mark, about) }; version++ }; Unit }
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version,
-            onRemind = remind, onDone = { action -> done(DoneToday.word(action)) })
+            onRemind = remind, onDone = { action, intent -> done(DoneToday.word(action, intent)) })
         else ItemView(server, item, sign, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed, onRemind = remind, onDone = { verdict -> done(DoneToday.word(verdict)) })
         return
@@ -622,7 +626,11 @@ fun ServerInboxScreen(
             if (doneToday.isNotEmpty()) {
                 InboxSection("Done today", doneToday.size, muted = true)
                 PlainRows(doneToday.map { one ->
-                    { PlainRow(R.drawable.ic_inbox, "Decided", one.heading, "", pills = listOf(Triple(if (one.ok) StatusKind.OK else StatusKind.BAD, if (one.ok) R.drawable.ic_check else R.drawable.ic_cross_mark, one.line))) }
+                    { PlainRow(R.drawable.ic_inbox, "Decided", one.heading, "", pills = listOf(when (one.ok) {
+                        true -> Triple(StatusKind.OK, R.drawable.ic_check, one.line)
+                        false -> Triple(StatusKind.BAD, R.drawable.ic_cross_mark, one.line)
+                        null -> Triple(StatusKind.INFO, R.drawable.ic_inbox, one.line) // no intent from the server: a neutral mark
+                    })) }
                 })
             }
             // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
@@ -1042,7 +1050,7 @@ internal const val HR_NOT_READ_DECIDE = "Nothing can be decided until HR's part 
 @Composable
 internal fun FaceRows(faces: FaceWork, onOpen: () -> Unit) {
     if (faces.toConfirm > 0) PlainRow(R.drawable.ic_person, "New face", "$FACES_TO_CONFIRM: ${faces.toConfirm}", "New face registrations wait for your fingerprint.", pills = listOf(Triple(StatusKind.WAIT, null, "Waiting")), onClick = onOpen)
-    if (faces.photos > 0) PlainRow(R.drawable.ic_groups, "Team photo", "$PHOTOS_TO_CHECK: ${faces.photos}", "The face match was not sure. Check them in Faces to check.", pills = listOf(Triple(StatusKind.WAIT, null, "Waiting")), onClick = onOpen)
+    if (faces.photos > 0) PlainRow(R.drawable.ic_groups, "Faces to check", "$PHOTOS_TO_CHECK: ${faces.photos}", "The face match was not sure. Check them in Faces to check.", pills = listOf(Triple(StatusKind.WAIT, null, "Waiting")), onClick = onOpen)
 }
 
 internal const val FACES_TO_CONFIRM = "Faces to confirm"

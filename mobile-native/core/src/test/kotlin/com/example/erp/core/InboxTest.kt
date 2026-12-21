@@ -628,8 +628,13 @@ class ApprovalsTest {
         assertEquals("Flagged" to false, DoneToday.word(Verdict.FLAG))
         assertEquals("Approved" to true, DoneToday.word(Verdict.HR_APPROVE))
         assertEquals("Rejected" to false, DoneToday.word(Verdict.HR_REJECT))
-        assertEquals("Approved" to true, DoneToday.word("Approve"))
-        assertEquals("Rejected" to false, DoneToday.word("Reject"))
-        assertEquals("Submit for payment: done" to true, DoneToday.word("Submit for payment"))
+        // The mark comes from the server's intents, never from the label (Opus review of P320).
+        assertEquals("Approved" to true, DoneToday.word("Approve", OtherApprovals.POSITIVE))
+        assertEquals("Rejected" to false, DoneToday.word("Reject", OtherApprovals.NEGATIVE))
+        assertEquals("Decline: done" to false, DoneToday.word("Decline", OtherApprovals.NEGATIVE))
+        assertEquals("Submit for payment: done" to true, DoneToday.word("Submit for payment", OtherApprovals.POSITIVE))
+        assertEquals("Approve: done" to null, DoneToday.word("Approve", null))
+        assertEquals("Reject: done" to null, DoneToday.word("Reject", "neutral"))
+        assertEquals("Approve: done" to false, DoneToday.word("Approve", OtherApprovals.NEGATIVE))
     }
 }

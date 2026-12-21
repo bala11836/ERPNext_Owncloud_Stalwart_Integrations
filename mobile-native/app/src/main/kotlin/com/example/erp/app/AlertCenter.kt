@@ -595,7 +595,7 @@ object AlertCenter {
         when {
             waiting.deciding.isEmpty() && waiting.several == null -> stopReminding(context)
             listTimes(context, waiting) >= com.example.erp.core.Snoozes.MAX_TIMES -> stopReminding(context, forget = false)
-            else -> setReminder(context, System.currentTimeMillis() + remindMs())
+            else -> setReminder(context, com.example.erp.core.Snoozes.inDay(System.currentTimeMillis() + remindMs())) // P320: by day only
         }
     }
 
@@ -677,7 +677,7 @@ object AlertCenter {
         if (mark !in state(context).deciding) return unsnooze(context, mark)
         // b132 (MD, 18 Dec): at most two reminders. After the second the entry is kept as rung: Inbox shows the thing as
         // overdue under "Needs you now" and offers no reminder; it goes when the thing is decided or leaves the list.
-        val again = com.example.erp.core.Snoozes.rang(one, now + remindMs())
+        val again = com.example.erp.core.Snoozes.rang(one, com.example.erp.core.Snoozes.inDay(now + remindMs())) // P320: by day only
         if (again == null) { // kept as rung now: overdue. Its alarm (fired) is cancelled so none stays registered.
             context.getSystemService(AlarmManager::class.java).cancel(snoozeAlarm(context, mark))
             return keepSnoozes(context, snoozed(context) + (mark to one.copy(at = now)))

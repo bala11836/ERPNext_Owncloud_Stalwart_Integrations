@@ -98,6 +98,9 @@ class ServerApprovalsTest {
     /** b132 (review): the server's `intents` (JSON), or none. */
     private var intents: String? = null
 
+    /** The server's `actions` (JSON). */
+    private var actions = """["Approve", "Reject"]"""
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
@@ -106,7 +109,7 @@ class ServerApprovalsTest {
         "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
         "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to currency,
-        "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]", "intents" to intents,
+        "actions" to actions, "own" to "false", "others" to "[]", "intents" to intents,
     )
 
     /** b80: set, the list's read waits until the test lets it go. */
@@ -632,8 +635,7 @@ class ServerApprovalsTest {
         // One short line, the hidden character gone: it reads as the title it is, under it the real amount.
         shown("Cement 50 bags ₹4,500.00")
         // The real amount is named, and stands above the title.
-        reach(compose.onNodeWithText("Amount")).assertIsDisplayed() // the label over the figure, in its own block
-        reach(compose.onNodeWithText("₹1,50,000.00")).assertIsDisplayed()
+        reach(compose.onNodeWithText("Amount: ₹1,50,000.00")).assertIsDisplayed() // main's words, in its own block
         assertEquals(1, compose.onAllNodesWithText("Cement 50 bags ₹4,500.00").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\n", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\u202E", substring = true).fetchSemanticsNodes().size)
@@ -1128,8 +1130,24 @@ class ServerApprovalsTest {
         waitFor("Done: Approve.")
         tap("Back to the list")
         waitFor("Done today")
-        shown("Approved ")
+        // No `intents` from the server: the action's own name and a neutral mark, never a tick read from the label.
+        shown("Approve: done ")
         absent("Reject with your fingerprint")
+    }
+
+    /** Opus review of P320: "Done today" takes its mark from the server's `intents`: a negative "Decline" is a cross, "Decline: done". */
+    @Test
+    fun p320_aNegativeIntentOnDeclineIsDoneWithTheCross() {
+        actions = """["Approve", "Decline"]"""
+        intents = """{"Approve": "positive", "Decline": "negative"}"""
+        openItem()
+        look()
+        compose.onNode(hasText("Decline with your fingerprint") and hasClickAction()).performScrollTo().performClick()
+        waitSent(1)
+        tap("Back to the list")
+        waitFor("Done today")
+        shown("Decline: done ")
+        assertEquals(false, InboxIds.doneToday(java.time.LocalDateTime.now()).single().ok)
     }
 
     /** Review of 628e1cdd (7): a button's look never comes from its words. Without the server's `intents` every action is the same outlined button. */

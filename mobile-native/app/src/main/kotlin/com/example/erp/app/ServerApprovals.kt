@@ -207,8 +207,8 @@ internal fun ApprovalPage(
     sentVersion: String? = null,
     /** b129: "Remind me later" in the decision bar; null where it is not offered. */
     onRemind: (() -> Unit)? = null,
-    /** b129: an action went through (the server's action name), for "Done today". */
-    onDone: (String) -> Unit = {},
+    /** b129: an action went through (the server's action name and its `intents` word, if any), for "Done today". */
+    onDone: (String, String?) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -271,7 +271,7 @@ internal fun ApprovalPage(
             } else {
                 if (words.done) {
                     InboxIds.forget(OtherApprovals.key(found.decision))
-                    onDone(found.decision.action)
+                    onDone(found.decision.action, doc.intents[found.decision.action])
                     onDecided()
                 }
                 said = found.decision to words
@@ -318,7 +318,7 @@ internal fun ApprovalPage(
                     step = next
                     if (!answer.keepId) InboxIds.forget(key)
                     said = decision to answer
-                    if (answer.done) onDone(action)
+                    if (answer.done) onDone(action, doc.intents[action])
                     // P15: read again and asked again.
                     if (answer.lookAgain) readCount++
                     if (answer.done || answer.reread) onDecided()
@@ -398,16 +398,15 @@ private fun Shown(
     above()
     next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
-    // b132 (the designer's E4): the amount in its own block (20 dp corners, 16 dp inside): "Amount" over the figure at 28 sp.
+    // b132 (the designer's E4): the amount in its own block (20 dp corners, 16 dp inside), at 28 sp, in main's words "Amount: X".
     val amount = OtherApprovals.amount(item)
     if (OtherApprovals.amountHidden(item) || OtherApprovals.currencyMissing(item) || amount != null) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = Look.Soft, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
             Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Amount", style = MaterialTheme.typography.labelMedium, color = Look.Muted)
                 when {
                     OtherApprovals.amountHidden(item) -> Status(StatusKind.INFO, "Amount hidden from you")
                     OtherApprovals.currencyMissing(item) -> Status(StatusKind.INFO, "Currency not sent")
-                    else -> Text(amount!!, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp), color = Look.Ink)
+                    else -> Text("Amount: $amount", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp, lineHeight = 34.sp), color = Look.Ink)
                 }
             }
         }

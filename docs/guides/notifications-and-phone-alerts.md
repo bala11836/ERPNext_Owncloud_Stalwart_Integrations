@@ -64,8 +64,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
    "what waits for me" (`api.waiting`) as the signed-in person.
 3. **While it waits,** the person is reminded every 4 hours, only between 07:00 and 21:00.
    On the phone (P320) the person may also tap **Remind me in 2 hours** (the hours are the setting `remind_hours`) on
-   the ring page, the alert banner, the item's decision bar or the Inbox list. It decides nothing. Each item can be
-   put off **at most twice**; after the second reminder has rung it stays under "Needs you now" as "Overdue: reminded
+   the item's page in Inbox (its decision bar), the ring page and the alert banner. It decides nothing. Each item can
+   be put off **at most twice**: the first reminder rings when asked; the second, set by itself, keeps 07:00 to 21:00
+   (outside it, the next 07:00); after the second reminder has rung it stays under "Needs you now" as "Overdue: reminded
    twice, still waiting" and only "Stop" is left. Inbox shows three groups: "Needs you now", "Reminding later" (with
    "Rings again at 15:40" and "Decide now") and "Done today" (what this person decided on this phone today, kept in
    memory only, cleared at sign-out and at midnight). The decision ("I have looked at everything above", then the

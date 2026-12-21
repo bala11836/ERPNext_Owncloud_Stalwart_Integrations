@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
+import com.example.erp.core.BackgroundSend
 import com.example.erp.core.Reply
 import com.example.erp.core.Spread
 import java.util.UUID
@@ -104,6 +105,14 @@ class WaitCheck : JobService() {
             if (APP_HOLDS.busyMs() > 0) return true
             val reply = SendJob.connect(token.token).call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
             if (reply !is Reply.Answer) return true
+            // J9 as the send job: an ended token (401, a redirect to the sign-in, its codes) is forgotten with its copies,
+            // which also ends this check (review of c8c89ccc: it would otherwise ask 96 times a day without end).
+            if (reply.status == 401 || reply.status in 300..399 || BackgroundSend.step(null, reply.fields["code"]) == BackgroundSend.Step.TOKEN_ENDED) {
+                SendBox.forgetToken(context)
+                return false
+            }
+            // The server no longer lets the token read `waiting`: the check stops until a start answer lists it again.
+            if (reply.fields["code"] == "send_only") return false.also { cancel(context) }
             if (reply.status !in 200..299) return reply.status == 429 || reply.status >= 500
             // A damaged answer shows nothing and keeps nothing (fail closed); the next check reads again.
             // P321: under the token only the marks come (P297), so they are read alone, not as Inbox rows.

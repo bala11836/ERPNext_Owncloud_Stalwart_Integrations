@@ -17,8 +17,9 @@ discussion that led to a decision is not repeated here.
   ("2 waiting for you"). The same thing never rings again: a late Google alert for it is shown quietly, a repeat of one
   Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it waits anew.
   The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
-  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS`, only with the token, never
-  with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token). Everything `waiting` lists is
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS`, only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
   counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
   The 15 minutes are fixed in the code; an admin setting is a later item.
 - **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only

@@ -58,6 +58,7 @@ class AlertCenterTest {
         AlertCenter.inAppGone = null
         Session.lock()
         AlertCenter.clear(app)
+        SendSafe.wipe(app)
         key(false)
     }
 
@@ -119,6 +120,10 @@ class AlertCenterTest {
     /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
     @Test
     fun theLastRemovalTakesTheMissedCountAway() {
+        // The check rings only while the person's send-only token is held (P321 review: not after a sign-out).
+        SendSafe.chip = PlayedChip()
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keepToken(app, com.example.erp.core.SendToken("T".repeat(43), "a@example.com", System.currentTimeMillis())))
         AlertCenter.checked(app, setOf("%032x".format(77)))
         assertEquals("1 waiting for you", shown()[AlertCenter.MISSED_ID])
         AlertCenter.receive(app, payment)

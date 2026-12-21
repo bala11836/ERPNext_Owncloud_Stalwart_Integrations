@@ -250,4 +250,63 @@ class WaitCheckTest {
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to mark(1)), once = true)
         assertNull(shown()[AlertCenter.MISSED_ID])
     }
+
+    /** Review of c8c89ccc: an ended token is forgotten (J9), which ends the check; no call 96 times a day. */
+    @Test
+    fun anEndedToken_isForgottenAndTheCheckEnds() {
+        for (ended in listOf(Reply.Answer(401), Reply.Answer(302), Reply.Answer(403, fields = mapOf("code" to "send_token_invalid")), Reply.Answer(403, fields = mapOf("code" to "key_suspended")))) {
+            assertTrue(SendBox.keepToken(app, SendToken("T".repeat(43), me, System.currentTimeMillis())))
+            WaitCheck.follow(app, """["waiting"]""")
+            reply = { ended }
+            assertFalse(WaitCheck.runOnce(app))
+            assertNull("$ended: token forgotten", SendBox.token(app))
+            assertTrue("$ended: no check planned", pending().isEmpty())
+        }
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** The server took `waiting` off the token's calls: the check stops; the token stays for sending. */
+    @Test
+    fun sendOnly_theCheckStopsTheTokenStays() {
+        WaitCheck.follow(app, """["waiting"]""")
+        reply = { Reply.Answer(403, fields = mapOf("code" to "send_only")) }
+        assertFalse(WaitCheck.runOnce(app))
+        assertNull(app.getSystemService(JobScheduler::class.java).getPendingJob(WaitCheck.ID))
+        assertNotNull(SendBox.token(app))
+    }
+
+    /** Review of c8c89ccc: a list longer than any cap rings once, not at every check. */
+    @Test
+    fun aLongList_ringsOnceNotEveryCheck() {
+        val many = (1..1200).toList().toIntArray()
+        reply = { listing(*many) }
+        WaitCheck.runOnce(app)
+        assertEquals(rung("1200 waiting for you"), shown())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        WaitCheck.runOnce(app)
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** Nothing waits any more (its removals lost as well): the count from an earlier check goes. */
+    @Test
+    fun anEmptyList_takesTheOldCountAway() {
+        WaitCheck.runOnce(app)
+        reply = { listing() }
+        WaitCheck.runOnce(app)
+        assertNull(shown()[AlertCenter.MISSED_ID])
+    }
+
+    /** The app opened during the call: the list is kept, nothing rings over the open app. */
+    @Test
+    fun theAppOpenedDuringTheCall_noRing() {
+        reply = { Session.open(ByteArray(32)); listing(1, 2) }
+        try {
+            WaitCheck.runOnce(app)
+        } finally {
+            Session.lock()
+        }
+        assertEquals(emptyMap<Int, String?>(), shown())
+        WaitCheck.runOnce(app)
+        assertEquals("counted as read: no ring later either", emptyMap<Int, String?>(), shown())
+    }
 }

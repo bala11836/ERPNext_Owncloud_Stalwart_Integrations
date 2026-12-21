@@ -313,8 +313,12 @@ object AlertCenter {
         if (!PhoneLock.hasKey(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val words = Alerts.missed(listed, state(context), prefs.getStringSet(LISTED, emptySet()).orEmpty())
-        prefs.edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
-        if (words == null || !allowed(context)) return
+        // The whole list is kept (marks are small): a cut list would ring for the same cut marks at every check.
+        prefs.edit(commit = true) { putStringSet(LISTED, listed) }
+        // Nothing waits any more: a count left from an earlier check goes (its removals may have been lost too).
+        if (listed.isEmpty()) NotificationManagerCompat.from(context).cancel(MISSED_ID)
+        // Signed out during the call, or the app opened meanwhile (its Inbox is in charge then): nothing rings.
+        if (words == null || SendBox.token(context) == null || Session.isOpen || !allowed(context)) return
         val alert = AlertAction.Show(Slot.DECIDE, words, Strength.RING)
         val manager = NotificationManagerCompat.from(context)
         manager.notify(MISSED_ID, entry(context, alert).build())
@@ -529,7 +533,7 @@ object AlertCenter {
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
         // A1: the person saw the whole list: the background check counts from it, and its backup alert has done its work.
         known.listed?.let { listed ->
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet(LISTED, listed.take(Alerts.MAX_MARKS).toSet()) }
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putStringSet(LISTED, listed) }
             NotificationManagerCompat.from(context).cancel(MISSED_ID)
         }
         val now = state(context)

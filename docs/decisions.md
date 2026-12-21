@@ -13587,5 +13587,25 @@ check themselves in keep their existing workflows.
   Windows, not ours to make).
 - **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
   `thinclient-clock-rtc.service`, `thinclient-clock-net.service`, `tcsettings.py`, `thinclient.py`, `thinclient-settings`,
-  `thinclient-support-report`, `customize.sh`; guide `docs/guides/thin-clients.md`, section 21; register
+  `thinclient-support-report`, `customize.sh`; guide `docs/guides/thin-clients.md`, section 22; register
   THINCLIENT-18; tests `tests/test_thinclient_clock.py`. AI-assisted by Claude Code.
+
+### Thin clients: the stick's start screen from power-on, and desk room made by the stick (owner, 21-22 December 2026)
+
+- **What:** (1) A stick shows "Starting the thin client… Press Space for the start menu" from the start-up image's
+  first step, through the image check, and reads the keyboard as soon as it is ready; the running system keeps it for
+  `boot_menu.stick_seconds` after the check, then shows "Starting the thin client…" until the next page. The image
+  check's own line goes to the log, no longer to the screen. (2) On a PC installed next to Windows before v1.13 that
+  can run desks but has no room for them, the stick's "Update the installed thin client from this stick", and its new
+  line "Set up desks on this PC" at the same version, make `TC_DESKS` (1 GB) from TC_DATA's last 1 GB (TC_DATA's
+  FAT32 made smaller in place, every file checked; the partition table changed last); Windows is untouched. New
+  setting `host.desk_room_margin_mb` (512, 256 to 2048).
+- **Why:** (1) owner, 21 December 2026, "ok" to the proposal after the Lenovo V15 G4's stick journal showed ~25 s of
+  blank screen and a 3 s window nobody could hit; replaces the 3 s window of 20 December 2026 (P330). (2) owner,
+  21 December 2026: "no. add this functionality to stick updates instead", then "A it is"; replaces "the desks' 1 GB
+  comes from free space or from shrinking Windows" (20 December 2026) for PCs without free space. Screens agreed
+  22 December 2026 ("agree all eight screens and option a": Tables 5 and 7, Decision 4).
+- **Where:** `init-top/` and `init-bottom/thinclient-start-key`, `0031-thinclient-verify`, `thinclient-start-key`;
+  `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
+  `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
+  `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.

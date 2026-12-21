@@ -3871,6 +3871,9 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
   cases grub-enter, grub-other and bootscreen-windows read the four lines; grub-space uses the hidden screen); tests
   `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
   `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
+- **Replaced in part (owner, 21 December 2026, "ok"; screens agreed 22 December 2026, Table 5):** the line now shows
+  from the start-up image's first step, through the image check, not only for the 3 seconds after it; see section
+  21.1.
 
 ## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P327)
 
@@ -4102,7 +4105,103 @@ in `util-linux`, an essential package in every image; checked 22 December 2026 o
 P194); the `zram` kernel module is in `drivers/block`, which `drop_module_dirs` does not drop. No package was added
 (`thinclient.py` `CORE_PACKAGES` unchanged on this update).
 
-## 21. The PC's clock next to Windows, and the time from our server
+## 21. The stick's start screen from power-on, and desk room made by the stick (update after 20261220-02b4f65)
+
+Two lines of the next-build list (owner, 21 December 2026); their screens were agreed on 22 December 2026 ("agree all
+eight screens and option a": Tables 5 and 7 and Decision 4).
+
+### 21.1 "Press Space for the start menu" from the first second (P330 follow-up)
+
+- **Workflow:** a stick's start shows **"Starting the thin client… Press Space for the start menu"** from the start-up
+  image's first step, through the image check (about 25 s on the Lenovo V15 G4, where the screen was blank before),
+  and for `boot_menu.stick_seconds` (default 3, 0 to 10) after it. A Space counts as soon as the PC's keyboard is
+  ready (a Space held down counts once the keyboard is found): the start menu opens right after the check. Without a
+  Space the screen then shows **"Starting the thin client…"** until the approval, Wi-Fi or sign-in page. No keyboard:
+  as no Space. A check that refuses the system shows its texts as before ("The system in slot … was not started" and
+  the stick lines), on a cleared screen.
+
+  | Situation | Text shown | What the person can do |
+  |---|---|---|
+  | From the first second, through the image check | "Starting the thin client… Press Space for the start menu" | press Space |
+  | Space before the keyboard is ready | the same line; a Space counts once the keyboard is ready | wait |
+  | Space pressed | the start menu | pick a line |
+  | No Space, 3 s after the check | "Starting the thin client…" until the next page | wait |
+  | No keyboard | as no Space | wait |
+  | The image check refuses the system | unchanged texts | as before |
+- **Logic:** owner, 21 December 2026 ("ok"), replacing the 3-second window agreed on 20 December 2026 (P330): the
+  Lenovo's stick journal showed ~25 s of blank screen during the image check, the prompt for 3 s, then ~26 s blank,
+  and "no Space within 3 s" on both tries. The image check's own line ("Image check, slot A: …", an internal name) is
+  no longer written to the screen: it goes to the kernel log (the journal kept on TC_DATA) and to a serial console
+  when the start line names one (the virtual PC's test rounds read it there). The screen is shown only where the
+  running system's screen is: a line with `tc_slot=` and `tc_keywait=` above 0, never with `tc_mode=`, `tc_menu=`,
+  `tc_desk` or `tc_route=desktop`.
+- **Code:** `rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key` (new: draws the line, a background
+  helper reads the keyboard with busybox's `read -s -n 1 -t 1`, redraws every second, and on Space writes
+  `/run/thinclient-start-key.space`, kept into the running system), `init-bottom/thinclient-start-key` (new: ends the
+  helper before the running system starts), `rootfs/usr/lib/live/boot/0031-thinclient-verify` (`Tc_log`,
+  `Tc_screen_free`), `rootfs/usr/local/sbin/thinclient-start-key` (`EARLY`, `WAITING`, `draw`, `space_within(tick=)`),
+  `customize.sh` (the two steps executable). Tests: `tests/test_thinclient_start_key.py` (`FromTheFirstSecond`,
+  `WhenItShows`), `tests/test_thinclient_verify.py`.
+- **Not proven on a real PC yet:** how soon a laptop's own keyboard and a USB keyboard answer in the start-up image,
+  and whether the console font draws "…" (the start-up image has no font of its own; the running system's line had
+  the same character).
+
+### 21.2 Desk room made by the stick on PCs installed before v1.13 (P281 extension)
+
+- **Workflow:** an admin starts the PC from a stick and picks **"Update the installed thin client from this stick"**.
+  On a PC installed next to Windows that can run desks (processor cores, memory, virtualization, graphics for two
+  monitors; the monitors connected are not counted) but has no desk room (no `TC_DESKS`) and no 1 GB free on its
+  disk, the update is followed by **"Making room for desks…"**: the thin client's own data partition (TC_DATA,
+  4 GB) gives its last 1 GB to `TC_DESKS`; Windows is not touched. Done: the usual end text ("Done. The new version
+  starts at the next restart. Press Enter to restart.", or the "restarted twice" one). Not done: **"The thin client is
+  updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart."** When the stick and the
+  installed thin client have the same version, the stick's menu offers **"Set up desks on this PC"** instead (after
+  "Check this PC"), which does only the room, with the same texts. Elsewhere nothing extra is shown.
+
+  | Situation | Text shown | What the person can do |
+  |---|---|---|
+  | Desks possible, no room, no free space: after the copy | "Making room for desks…" | wait |
+  | Room made | the usual end text | Enter |
+  | Room not made, update done | "The thin client is updated. Desks could not be set up on this PC; it runs one desk. Press Enter to restart." | Enter |
+  | The PC cannot run desks, or has the room | nothing extra | as before |
+  | The update itself fails | "The update did not work. The installed thin client was not changed. Press Enter to go back." | Enter |
+- **Logic:** owner, 21 December 2026: "no. add this functionality to stick updates instead", then "A it is" (the room
+  from TC_DATA, 4 GB -> 3 GB, when the disk has no free space; this changes the agreement of 20 December 2026, where
+  the 1 GB came from free space or from shrinking Windows). Decision 4 (22 December 2026): PCs next to Windows normally
+  update over the network and a stick of the same version showed no update line, so the room has its own line at the
+  same version. Facts of 21 December 2026 (Lenovo V15 G4): TC_DATA 4083 MB, 1527 MB in use (two versions 710 + 704 MB,
+  journal 48 MB, an older copy 65 MB). The steps (`tcdeskroom`):
+  1. **Looked at, nothing changed if any fails:** both copies of the partition table whole and the same; the TC_DATA
+     partition is the one the menu found, not mounted, FAT32 by its own boot sector (and `vfat` by lsblk), its two FATs
+     the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a free-cluster count, are accepted); no
+     `TC_DESKS` and no 1 GB free; the clusters in use plus `host.desk_room_margin_mb` fit in what TC_DATA keeps; no
+     cluster beyond the new end is in use by no file. Every file's SHA-256 is taken.
+  2. **TC_DATA made smaller in place:** each cluster in use beyond the new end is copied to a free one before it and
+     read back; then the files, folders and the first folder are pointed at the copies; the old clusters are freed
+     last. At every moment every file reads the same; a stop part-way leaves at most clusters in use by no file. Then
+     every file's SHA-256 is compared and `fsck.fat -n` runs again, and only then is the file system's size lowered.
+     Its ID (`tc_data=` on the start lines), label and files do not change.
+  3. **The partition table:** TC_DATA's entry ends 1 GB earlier (type, ID, name, attributes unchanged), `TC_DESKS` (a
+     Linux data partition, whole MiB) takes the room; both copies, the backup first. The kernel is told (`partx`) and
+     `TC_DESKS` gets ext4; if that last part does not work, the PC makes the file system at its next start
+     (thinclient-host does so for a `TC_DESKS` without one).
+  A failure in steps 2 or 3 leaves the files as they were (checked) and shows the "could not be set up" text. Only
+  PCs next to Windows (TC_DATA with the slots as folders) are concerned; a PC with the stick's layout on its disk has
+  its free space after its partitions.
+- **Setting:** `host.desk_room_margin_mb`, default 512, 256 to 2048: how much more than TC_DATA's files must still fit
+  in what TC_DATA keeps (room for the next versions' growth). The stick reads it from its own applied settings, else
+  the default.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcdeskroom.py` (new: `Fat32` with `walk`, `hashes`, `relocate`,
+  `shrink`; `read_table`, `write_table`, `plan`, `needed`, `make_room`, `fsck_fine`), `rootfs/usr/local/sbin/thinclient-menu`
+  (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
+  `do_desks`, `lines`, `facts`), `tchost.DESKS_PART_MB` (1024), `tcsettings.py` (`host.desk_room_margin_mb`). Tests:
+  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk),
+  `tests/test_thinclient_menu.py`.
+- **Not proven on a real PC yet:** the whole step on a PC next to Windows (the Lenovo V15 G4 is the first), and how
+  long the move takes there. A later Windows `install.cmd` Upgrade still makes a TC_DATA under 4 GB that sits right
+  after C: 4 GB again by taking about 1 GB more from C: (its P222 step; `TC_DESKS` is not touched by it).
+
+## 22. The PC's clock next to Windows, and the time from our server
 
 Found 21 December 2026 on a laptop with the thin client installed next to Windows: its report lines were stamped about
 5.5 hours ahead (IST is UTC+5:30). The owner, 21 December 2026: "detect and correct time to local in next update"; the

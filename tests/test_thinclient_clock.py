@@ -4,7 +4,7 @@ partitions (GPT type, NTFS, BitLocker; removable and USB disks skipped), /etc/ad
 read as local time and the clock set once, the wait for the internet time, our server's Date over HTTPS, the setting
 (default, range, left out of the signed file at its default), the units and the image wiring. The image's own files
 are imported for real; blkid, the hardware clock, the system clock and the network are faked. What needs a real PC is
-in docs/guides/thin-clients.md, section 21. Written with AI assistance (Claude Code)."""
+in docs/guides/thin-clients.md, section 22. Written with AI assistance (Claude Code)."""
 import datetime
 import importlib.machinery
 import importlib.util

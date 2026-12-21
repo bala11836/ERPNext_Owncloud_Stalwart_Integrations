@@ -6,6 +6,8 @@ Written with AI assistance (Claude Code).
 import importlib.machinery
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
 SBIN = MODULE / 'rootfs/usr/local/sbin'
 UNIT = MODULE / 'rootfs/etc/systemd/system/thinclient-start-key.service'
+EARLY_TOP = MODULE / 'rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key'
+EARLY_BOTTOM = MODULE / 'rootfs/etc/initramfs-tools/scripts/init-bottom/thinclient-start-key'
+SH = shutil.which('sh')
+BUSYBOX = shutil.which('busybox')
 sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
 import tcsdboot as SD  # noqa: E402
 
@@ -54,11 +60,14 @@ class WhenItShows(unittest.TestCase):
         self.assertEqual(self.mod.TEXT, 'Starting the thin client… Press Space for the start menu')
         self.assertIn('Starting the thin client… Press Space for the start menu', self.mod.centred(self.mod.TEXT))
 
-    def run_main(self, line, tty=None, pressed=False):
+    def run_main(self, line, tty=None, pressed=False, early=False):
         root = Path(tempfile.mkdtemp())
         (root / 'cmdline').write_text(line + '\n', encoding='utf-8')
+        if early:
+            (root / 'early').write_text('how=key, during the image check\n', encoding='utf-8')
         calls = []
         with mock.patch.object(self.mod, 'CMDLINE', str(root / 'cmdline')), \
+                mock.patch.object(self.mod, 'EARLY', str(root / 'early')), \
                 mock.patch.object(self.mod, 'MARK', str(root / 'thinclient-menu')), \
                 mock.patch.object(self.mod, 'KMSG', str(root / 'kmsg')), \
                 mock.patch.object(self.mod, 'TTY', tty or str(root / 'no-such-tty')), \
@@ -92,6 +101,30 @@ class WhenItShows(unittest.TestCase):
         self.assertEqual((code, mark, calls), (0, '', []))
         self.assertIn('no Space within 3 s', log)
 
+    def test_no_space_leaves_the_agreed_waiting_line_on_the_screen(self):
+        # owner, 22 December 2026 (Table 5): "Starting the thin client…" until the next page, not a blank screen
+        self.assertEqual(self.mod.WAITING, 'Starting the thin client…')
+        with tempfile.NamedTemporaryFile(delete=False) as tty:
+            path = tty.name
+        self.addCleanup(os.unlink, path)
+        self.run_main('boot=live tc_slot=A tc_keywait=3', tty=path, pressed=False)
+        shown = Path(path).read_text(encoding='utf-8')
+        self.assertTrue(shown.rstrip().endswith('Starting the thin client…\x1b[?25l'), shown[-80:])
+        Path(path).write_bytes(b'')
+        self.run_main('boot=live tc_slot=A tc_keywait=3', tty=path, pressed=True)
+        self.assertTrue(Path(path).read_text(encoding='utf-8').endswith('\x1b[2J\x1b[H\x1b[?25h'))
+
+    def test_a_space_read_during_the_image_check_opens_the_menu_at_once(self):
+        start = time.monotonic()
+        code, mark, calls, log = self.run_main('boot=live tc_slot=A tc_keywait=3', early=True)
+        self.assertEqual((code, mark), (0, 'how=key\n'))
+        self.assertEqual(calls, [['systemctl', '--no-block', 'isolate', 'thinclient-install.target']])
+        self.assertIn('Space during the image check', log)
+        self.assertLess(time.monotonic() - start, 1)
+        # a start that shows no screen ignores it (a tool's start)
+        code, mark, calls, log = self.run_main('boot=live tc_mode=reset tc_keywait=3', early=True)
+        self.assertEqual((code, mark, calls), (0, '', []))
+
 
 @unittest.skipUnless(hasattr(os, 'openpty'), 'needs a pseudo-terminal')
 class TheKeyboard(unittest.TestCase):
@@ -117,6 +150,82 @@ class TheKeyboard(unittest.TestCase):
         self.assertIsNotNone(old)
         os.write(self.main, b' ')
         self.assertTrue(self.mod.space_within(self.side, 2), 'no Enter needed')
+
+
+@unittest.skipUnless(SH and os.name != 'nt', 'needs a POSIX sh')
+class FromTheFirstSecond(unittest.TestCase):
+    """The start-up image's own step (owner, 22 December 2026, Table 5): the line from its first step, a keyboard
+    helper through the image check, ended before the running system starts."""
+
+    def start(self, line, keys=None, shell=None):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / 'cmdline').write_text(line + '\n', encoding='utf-8')
+        (root / 'uptime').write_text('12.34 50.00\n', encoding='utf-8')
+        tty = root / 'tty'
+        tty.write_text('', encoding='utf-8')
+        (root / 'keys').write_text(keys or '', encoding='utf-8')
+        (root / 'run').mkdir()
+        env = dict(os.environ, TC_KEY_TTY=str(tty), TC_KEY_IN=str(root / 'keys'), TC_KEY_RUN=str(root / 'run'), TC_KEY_CMDLINE=str(root / 'cmdline'),
+                   TC_KEY_UPTIME=str(root / 'uptime'))
+        command = [shell, 'sh'] if shell else [SH]
+        done = subprocess.run(command + [str(EARLY_TOP)], env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        pid = root / 'run/thinclient-start-key.pid'
+        if pid.exists():
+            self.addCleanup(self.stop, int(pid.read_text().strip()))
+        return root
+
+    @staticmethod
+    def stop(pid):
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+
+    def test_a_sticks_line_shows_the_agreed_line_at_once(self):
+        root = self.start('boot=live tc_slot=A tc_keywait=3')
+        shown = (root / 'tty').read_text(encoding='utf-8')
+        self.assertIn('Starting the thin client… Press Space for the start menu', shown)
+        self.assertIn('\x1b[12;13H', shown, 'in the middle of an 80 x 25 screen when its size cannot be read')
+        self.assertTrue((root / 'run/thinclient-start-key.pid').exists())
+
+    def test_only_where_the_running_system_shows_it(self):
+        for line in ('boot=live tc_slot=A', 'boot=live tc_keywait=3', 'boot=live tc_slot=A tc_keywait=0',
+                     'boot=live tc_slot=A tc_keywait=x', 'boot=live tc_slot=A tc_keywait=3 tc_mode=reset',
+                     'boot=live tc_slot=A tc_keywait=3 tc_menu=1', 'boot=live tc_slot=A tc_keywait=3 tc_desk=2',
+                     'boot=live tc_slot=A tc_keywait=3 tc_route=desktop', 'boot=live tc_slot=A tc_keywait=123'):
+            with self.subTest(line=line):
+                root = self.start(line)
+                self.assertEqual((root / 'tty').read_text(encoding='utf-8'), '')
+                self.assertFalse((root / 'run/thinclient-start-key.pid').exists())
+
+    @unittest.skipUnless(BUSYBOX, 'needs busybox (the start-up image\'s shell)')
+    def test_a_space_is_kept_for_the_running_system(self):
+        root = self.start('boot=live tc_slot=A tc_keywait=3', keys=' ', shell=BUSYBOX)
+        mark = root / 'run/thinclient-start-key.space'
+        end = time.monotonic() + 10
+        while not mark.exists() and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertTrue(mark.exists())
+
+    def test_init_bottom_ends_the_helper(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        helper = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(helper.kill)
+        (root / 'thinclient-start-key.pid').write_text(f'{helper.pid}\n', encoding='utf-8')
+        env = dict(os.environ, TC_KEY_RUN=str(root), TC_KEY_TTY=str(root / 'tty'))
+        subprocess.run([SH, str(EARLY_BOTTOM)], env=env, check=True, timeout=20)
+        self.assertIsNotNone(helper.wait(timeout=5))
+        self.assertFalse((root / 'thinclient-start-key.pid').exists())
+
+    def test_in_the_image_and_executable(self):
+        customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        for path in (EARLY_TOP, EARLY_BOTTOM):
+            self.assertIn('"$root/etc/initramfs-tools/scripts/' + path.parent.name + '/thinclient-start-key"',
+                          customize)
+            self.assertTrue(os.access(path, os.X_OK), path)
 
 
 class TheUnitAndTheLines(unittest.TestCase):

@@ -7,6 +7,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -339,8 +340,13 @@ class AlertWatchTests(unittest.TestCase):
 
     def setUp(self):
         reset()
-        from erpnext_drive_integrations.mobile_push import alert_watch
+        from erpnext_drive_integrations.mobile_push import alert_watch, sender
         self.watch = alert_watch
+        # another test file's stub Frappe may have loaded these first: this file's stub here
+        for patch in (mock.patch.object(alert_watch, 'frappe', frappe), mock.patch.object(sender, 'frappe', frappe),
+                      mock.patch.object(api, 'frappe', frappe), mock.patch.dict(sys.modules, {'frappe': frappe})):
+            patch.start()
+            self.addCleanup(patch.stop)
         STATE.update(beat=Dict(stopped=0, last_execution=STATE['now'], creation=STATE['now']), sends=[], commits=0,
                      mail_status='Sent', logged=[], cache={}, queue_late=False)
         saved = dict(vars(frappe.db)), self.watch._queue_late

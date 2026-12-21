@@ -273,6 +273,11 @@ class Retrying(unittest.TestCase):
         api.register_device(TOKEN)
         site.cache[sender.CACHE_KEY] = ['access', 10 ** 12]
         self.posts = []
+        inbox = sys.modules.get('erpnext_drive_integrations.admin_alerts.api')
+        if inbox is not None:   # loaded by another test file over its own stub Frappe: use this file's here
+            patch = mock.patch.object(inbox, 'frappe', fake)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def answer(self, *answers):
         """Google answers these, one per try (an exception for network trouble)."""

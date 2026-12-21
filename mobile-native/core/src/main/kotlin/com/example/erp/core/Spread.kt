@@ -34,11 +34,11 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** S1 to S5: spreads the app's own waits. [random] gives numbers in [0, 1); null: no spread (S5). */
 class Spread(private val random: (() -> Double)? = SecureRandom()::nextDouble) {
-    /** S1, S2, S5: an automatic wait of [ms], spread. */
-    fun wait(ms: Long): Long {
+    /** S1, S2, S5: an automatic wait of [ms], spread between [low] and [high] times (b133's gate: 0.8 to 1.2). */
+    fun wait(ms: Long, low: Double = LOW, high: Double = HIGH): Long {
         val next = random ?: return ms
         if (ms <= MIN_MS) return ms
-        return maxOf(MIN_MS, (ms * (LOW + (HIGH - LOW) * next().coerceIn(0.0, 1.0))).toLong())
+        return maxOf(MIN_MS, (ms * (low + (high - low) * next().coerceIn(0.0, 1.0))).toLong())
     }
 
     /** S3, S5: the extra wait after signal came back, before the first automatic try. */

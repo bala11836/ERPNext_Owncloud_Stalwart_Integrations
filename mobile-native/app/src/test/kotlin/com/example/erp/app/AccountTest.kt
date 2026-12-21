@@ -1378,7 +1378,7 @@ class AccountTest {
         val account = signedInAndOpen(server, tracer)
         Safe(app).put("test-note", "a note")
         app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("deciding", setOf("mark-1")).commit()
-        app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).commit()
+        app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).putString(TEXT_SIZE_KEY, TextSize.LARGER.name).commit()
         SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.REMIND_HOURS, 9)!!
         val leave = StandInDraft.requestId
         val task = StandInTaskDraft.requestId
@@ -1414,7 +1414,7 @@ class AccountTest {
         assertNotEquals("the next task action is a new request", taskAction, TaskIds.of("TASK-1|3|start"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
-        assertEquals("the phone's own Outdoor switch stays", mapOf("outdoor-forced" to true), plain("display"))
+        assertEquals("the phone's own Outdoor switch and text size (P317) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER"), plain("display"))
         assertEquals(Welcome.NeedsSignIn(Account.SIGNED_OUT), screen(KeyState.NONE, false, account))
 
         tellServer()
@@ -2658,7 +2658,7 @@ class AccountTest {
         val account = account(server)
         server.bootstrapStatus = 500
         signIn(account, server)
-        assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), account.door)
+        assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true, quick = true), account.door)
         assertNull(account.user)
         assertEquals(nothing, plain(Account.FILE))
         assertFalse("S34: no use for a sign-in nobody confirmed", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
@@ -3081,7 +3081,7 @@ class AccountTest {
         wall += 2 * 86_400_000L
         assertTrue(open(account))
         account.start()
-        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true), account.door)
+        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, quick = true), account.door)
         server.bootstrapStatus = 200
         account.retry()
         assertTrue("2 days on the server's clock: in", account.door is Door.In)
@@ -3189,7 +3189,61 @@ class AccountTest {
         return account
     }
 
-    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, quick = true)
+
+    /** P308: at the B46 gate a try without any answer says so (noAnswer); a 5xx is an answer. Both get the quick tries. */
+    @Test
+    fun b46TheGateTellsNoAnswerFromAServerFailure() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 3 * 3_600_000L + 1
+        assertTrue(open(account))
+        account.start()
+        assertEquals("a 503: answered", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = false, quick = true), account.door)
+        server.close()
+        account.retry()
+        assertEquals("no connection: no answer", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = true, quick = true), account.door)
+    }
+
+    /** P308 (Opus re-review): at the B46 gate a paused app, a refused safe connection and a gateway's 403 keep Recovery's pace. */
+    @Test
+    fun b46TheGateIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 3 * 3_600_000L + 1
+        assertTrue(open(account))
+        val slow = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = false, quick = false)
+        server.bootstrapCode = SignIn.CLIENT_REVOKED
+        account.start()
+        assertEquals("a paused app", slow, account.door)
+        server.bootstrapCode = null
+        server.bootstrapStatus = 403
+        account.retry()
+        assertEquals("a gateway's 403", slow, account.door)
+        try {
+            callUnsafe = { method, _ -> method == SignIn.BOOTSTRAP }
+            account.retry()
+            assertEquals("a refused safe connection", slow, account.door)
+        } finally {
+            callUnsafe = { _, _ -> false }
+        }
+        server.bootstrapStatus = 503
+        account.retry()
+        assertEquals("a 5xx: quick", offlineStuck, account.door)
+    }
+
+    /** P308: outside the B46 gate only no answer or a 5xx gets the quick tries; a gateway's 403 keeps Recovery's pace. */
+    @Test
+    fun aStuckStartIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->
+        val account = account(server)
+        server.bootstrapStatus = 500
+        signIn(account, server)
+        assertEquals("a 5xx: quick", Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true, noAnswer = false, quick = true), account.door)
+        server.bootstrapStatus = 403
+        account.retry()
+        assertEquals("a gateway's 403: Recovery's pace", Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true, noAnswer = false, quick = false), account.door)
+        server.close()
+        account.retry()
+        assertEquals("no connection: quick, no answer", Door.Stuck(SignInFailure.NO_CONNECTION.sentence, retry = true, noAnswer = true, quick = true), account.door)
+    }
 
     @Test
     fun b46TheSameStartPastTheOfflineHoursShowsNothingKept() = Pretend().use { server ->

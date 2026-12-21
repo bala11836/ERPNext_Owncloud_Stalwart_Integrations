@@ -82,7 +82,7 @@ object FaceKit {
         started = true
         worker.execute {
             status.value = try {
-                val e = Engine(app)
+                val e = engineOnly(app) ?: error("the face engine could not be made")
                 // Every identity rule, on this phone, before anything can be registered (lesson E20).
                 val rules = RulesCheck.summary(RulesCheck.run(e.strangers.aura))
                 Log.i("Rules", "selftest $rules")
@@ -95,6 +95,23 @@ object FaceKit {
                 "Could not start: ${t.javaClass.simpleName}: ${t.message}"
             }
         }
+    }
+
+    private val engineLock = Any()
+
+    /** The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. */
+    private var made: Engine? = null
+
+    /** True once [start] ran in this process (the voice, the stores and Kokoro were made); the tests read it. */
+    internal val startedFull: Boolean get() = started
+
+    /**
+     * P349: the face engine alone (AuraFace, the landmarker, the live check), with no voice, Kokoro or store, for the
+     * own-face hint of a person without face work. [start] then uses the same engine and still sets [engine] only after
+     * its self-checks. Blocks: off the main thread only. Null when the face files are not here or the engine could not be made.
+     */
+    fun engineOnly(context: Context): Engine? = synchronized(engineLock) {
+        made ?: if (!available(context)) null else Engine(context.applicationContext).also { made = it }
     }
 
     /** Register and Check work only when the self-checks passed, the engine loaded and the store can be trusted. */

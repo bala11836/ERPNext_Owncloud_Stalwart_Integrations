@@ -84,7 +84,8 @@ class OwnFaceKeepTest {
         OwnFaceKeep.filesHere = { FaceKit.available(it) }
         OwnFaceKeep.startFiles = { c, l -> FaceFiles.start(c, l) }
         OwnFaceKeep.photoFace = { _, _ -> null }
-        OwnFaceKeep.faceWork = true
+        OwnFaceKeep.engineFor = { FaceKit.engineOnly(it) }
+        OwnFaceKeep.faceWork(app, true)
         Safe.wipe(app)
         Session.lock()
     }
@@ -172,9 +173,12 @@ class OwnFaceKeepTest {
 
     @Test fun aHintOnlyPersonKeepsThePlainCameraAndTheHintComesFromThePhoto() {
         // Without face work (and no field build): the check-in's camera stays the plain one, exactly as without the hint.
-        OwnFaceKeep.faceWork = false
+        assertFalse("before any start answer: the face check where files are, as before", OwnFaceKeep.plainCamera(app))
+        OwnFaceKeep.faceWork(app, false)
         assertTrue(OwnFaceKeep.plainCamera(app))
-        OwnFaceKeep.faceWork = true
+        OwnFaceKeep.wipe(app)
+        assertTrue("a wipe of the copy keeps the role's answer, so the camera stays plain", OwnFaceKeep.plainCamera(app))
+        OwnFaceKeep.faceWork(app, true)
         assertFalse("face work keeps the face check", OwnFaceKeep.plainCamera(app))
         keptCopy()
         OwnFaceKeep.photoFace = { _, photo -> assertEquals("data:image/jpeg;base64,AAAA", photo); vector(1) }
@@ -196,13 +200,30 @@ class OwnFaceKeepTest {
         assertFalse(OwnFaceKeep.hasCopy.value)
     }
 
-    @Test fun removeMyFaceTakesTheYesBack() {
+    @Test fun removeMyFaceTakesTheYesBackAndAsksAgain() {
         keptCopy()
         assertTrue(OwnFaceKeep.hasCopy.value)
-        OwnFaceKeep.answer(app, false)
+        OwnFaceKeep.remove(app)
         assertFalse(kept.exists())
         assertFalse(OwnFaceKeep.hasCopy.value)
-        assertEquals(false, OwnFaceKeep.consent(app))
+        assertNull("the card asks again: the way back to a yes", OwnFaceKeep.consent(app))
+    }
+
+    @Test fun theHintReadsThePhotoWithTheEngineAloneNeverTheVoiceKokoroOrStores() {
+        var asked = 0
+        OwnFaceKeep.engineFor = { asked++; null }
+        val out = java.io.ByteArrayOutputStream()
+        android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+        val photo = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        assertNull(readPhoto(app, photo))
+        assertFalse("FaceKit.start (voice, Kokoro, stores) never ran", FaceKit.startedFull)
+        // And by construction: the photo path asks only for the engine.
+        val source = File("src/main/kotlin/com/example/erp/face/OwnFaceKeep.kt").readText()
+        val read = source.substringAfter("internal fun readPhoto(").substringBefore("\n}\n")
+        assertFalse(read.contains("FaceKit.start"))
+        assertTrue(read.contains("OwnFaceKeep.engineFor(context)"))
+        assertTrue(source.contains("internal var engineFor: (Context) -> Engine? = { FaceKit.engineOnly(it) }"))
+        assertTrue(asked <= 1)
     }
 
     @Test fun keptInTheNoBackupFolder() {

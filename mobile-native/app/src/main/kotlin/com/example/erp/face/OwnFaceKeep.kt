@@ -64,6 +64,9 @@ object OwnFaceKeep {
     private const val DIR = "own-face"
     private const val FILE = "own.sealed"
     private const val PREFS = "own-face"
+    // Plain: one yes or no about the person's role, nothing about their face.
+    private const val WORK_PREFS = "own-face-work"
+    private const val FACE_WORK = "face_work"
     // Plain, as PhoneFaces' own: times and a version say nothing about a person.
     private const val ANSWERED_UP = "answered_up"
     private const val ANSWERED_BOOT = "answered_boot"
@@ -83,8 +86,8 @@ object OwnFaceKeep {
     internal var startFiles: (Context, FaceLine) -> Unit = { c, l -> FaceFiles.start(c, l) }
     /** The model's 512 numbers for a check-in photo (a data URL), or null (a seam for the tests). */
     internal var photoFace: (Context, String) -> FloatArray? = ::readPhoto
-    /** Whether the signed-in person has face work (Account, at each start); true until a start said otherwise. */
-    @Volatile var faceWork = true
+    /** The face engine for the hint (a seam for the tests): the engine alone, never the voice, Kokoro or the stores. */
+    internal var engineFor: (Context) -> Engine? = { FaceKit.engineOnly(it) }
     /** True while a copy is kept: the "Remove my face from this phone" row shows. */
     val hasCopy = MutableStateFlow(false)
     @Volatile internal var upAtAnswer: Long? = null
@@ -126,7 +129,28 @@ object OwnFaceKeep {
      * P349: a person without face work whose face files are here only for the hint (not inside a field build) keeps the
      * plain camera at check-in: the hint never changes the check-in's camera, its live gate or its sentences.
      */
-    fun plainCamera(context: Context): Boolean = !faceWork && !FaceFiles.inApp(context)
+    fun plainCamera(context: Context): Boolean = !faceWork(context) && !FaceFiles.inApp(context)
+
+    /**
+     * Whether the signed-in person has face work, as the last start answer said (Account, at each start). Kept in its
+     * own small file that no wipe of the copy clears, so the camera decides the same before this process's first start
+     * answer; never written yet means no start ever said otherwise (old behaviour: the face check where files are).
+     */
+    fun faceWork(context: Context): Boolean = work(context).getBoolean(FACE_WORK, true)
+
+    fun faceWork(context: Context, value: Boolean) = work(context).edit(commit = true) { putBoolean(FACE_WORK, value) }
+
+    private fun work(c: Context) = c.applicationContext.getSharedPreferences(WORK_PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * "Remove my face from this phone": the copy goes and the answer is forgotten, so the card asks again at the next
+     * own check-in (the way back to a yes).
+     */
+    fun remove(context: Context) {
+        val app = context.applicationContext
+        Safe(app).remove(CONSENT)
+        wipe(app)
+    }
 
     /**
      * The hint for a photo of the plain camera: the model reads it off the main thread, after the photo was given to
@@ -313,7 +337,9 @@ object OwnFaceKeep {
 internal fun OwnFaceConsent() {
     val context = LocalContext.current
     val offer = OwnFaceKeep.offer ?: return
-    var open by remember(offer) { mutableStateOf(OwnFaceKeep.consent(context) == null) }
+    val kept by OwnFaceKeep.hasCopy.collectAsState()
+    // Asked again after "Remove my face from this phone" (the copy and the answer went).
+    var open by remember(offer, kept) { mutableStateOf(OwnFaceKeep.consent(context) == null) }
     if (!open) return
     Panel {
         Text(OwnFace.CONSENT_TITLE, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -323,19 +349,17 @@ internal fun OwnFaceConsent() {
     }
 }
 
-/** The model's numbers for one still photo (a data URL): FaceKit's engine, started if needed, as the face check reads. */
-private fun readPhoto(context: Context, photo: String): FloatArray? {
+/**
+ * The model's numbers for one still photo (a data URL), with the face engine alone ([OwnFaceKeep.engineFor]: never
+ * the voice, Kokoro or the stores). The landmarker runs in VIDEO mode, which takes any single frame whose time is later
+ * than the last one ([Engine.analyse] keeps the times rising), so one photo is read as a first frame. MediaPipe cannot
+ * run in the unit tests; the phone check (a yes, a match) proves it on the device.
+ */
+internal fun readPhoto(context: Context, photo: String): FloatArray? {
     val bytes = android.util.Base64.decode(photo.substringAfter("base64,"), android.util.Base64.NO_WRAP)
     val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
     try {
-        android.os.Handler(android.os.Looper.getMainLooper()).post { FaceKit.start(context) }
-        val until = android.os.SystemClock.elapsedRealtime() + 20_000
-        var engine = FaceKit.engine
-        while (engine == null && android.os.SystemClock.elapsedRealtime() < until) {
-            Thread.sleep(100)
-            engine = FaceKit.engine
-        }
-        val e = engine ?: return null
+        val e = OwnFaceKeep.engineFor(context) ?: return null
         return synchronized(e) { e.read(bitmap, e.analyse(bitmap, android.os.SystemClock.uptimeMillis()))?.let { e.auraEmbed(it.face) } }
     } finally {
         bitmap.recycle()
@@ -343,8 +367,8 @@ private fun readPhoto(context: Context, photo: String): FloatArray? {
 }
 
 /**
- * P349: the person takes back their yes: the copy goes at once (the card asks again only after a new sentence). Shown
- * only while a copy is kept; a 48 dp row with its icon and words.
+ * P349: the person takes back their yes: the copy and the answer go at once, and the card asks again at the next own
+ * check-in. Shown only while a copy is kept; a 48 dp row with its icon and words.
  */
 @Composable
 internal fun OwnFaceRemove() {
@@ -352,7 +376,7 @@ internal fun OwnFaceRemove() {
     val kept by OwnFaceKeep.hasCopy.collectAsState()
     if (!kept) return
     OutlinedButton(
-        { OwnFaceKeep.answer(context, false) },
+        { OwnFaceKeep.remove(context) },
         Modifier.fillMaxWidth().heightIn(min = Look.Touch),
         shape = RoundedCornerShape(Look.Touch / 2),
         border = BorderStroke(2.dp, Look.Bad),

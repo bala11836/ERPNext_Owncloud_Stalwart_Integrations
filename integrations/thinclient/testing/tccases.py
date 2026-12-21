@@ -1256,6 +1256,9 @@ def bootscreen_windows(run, case='bootscreen-windows'):
         got = p.wait(re.escape(win) + r'|Image check, slot', 120)
         first = got if got and win in got else None
         if first:
+            # systemd-boot draws its lines one by one, the serial console with them: the screenshot waits for the last
+            # line (round 20261221-1354dea: read after "Windows" only, the shot held two lines and no countdown yet)
+            p.wait(re.escape(run.texts['MAKESTICK']), 5)
             ok, report = p.screen_check('first', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
             why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
             tools = [t for t in (run.texts['RESET_HERE'], run.texts['MAKESTICK']) if p.console.find(re.escape(t), p.mark)]
@@ -1277,6 +1280,8 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.start()
     try:
         seen = p.wait(re.escape(win), 120)
+        if seen:   # the last line drawn, as at the first start
+            p.wait(re.escape(run.texts['MAKESTICK']), 5)
         # P313 (owner, 20 December 2026): "every start shows Thin client (v1.N), Windows, Reset this thin client, Make
         # a new stick" (before 21 December 2026 this case wanted Thin client and Windows only, and no Reset line)
         ok, report = p.screen_check('screen', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
@@ -1527,7 +1532,9 @@ def grub(run, case):
             hl = ''
             for i in range(1, 30):
                 txt = tclib.one_line(p.read_screen(f'grub{i}'))
-                if re.search(r'Windows|Thin|Started', txt):
+                # the whole screen: GRUB draws its lines one by one and its countdown last (round 20261221-bdadd81: a
+                # shot with "Thin client" and "Windows" only, no countdown yet, read as two lines missing)
+                if re.search(r'Windows|Thin|Started', txt) and re.search(r'automatically', txt):
                     hl = txt
                     break
                 time.sleep(1)

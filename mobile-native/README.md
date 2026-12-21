@@ -67,6 +67,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
     team say "No answer in time." (with a copy: "No answer in time. Shown as of ..."). Not bounded beyond each call's
     own limits yet: the one-call reads of away-day incidents, number checks, payslips, pay, exceptions, phones, access
     requests, an approval's page and face registration's workers (cleanup list).
+  - `StartWait` (b133, 18 Dec 2026): the gate after a long time closed does not wait on one slow server answer. Past
+    the offline hours nothing kept is shown until the server answers (B46 stays); the start is asked at once, and a
+    stuck start (no answer within its 20 s limit, a server failure) is asked again by itself after 2, 4, 8, 15, 30 s,
+    then every 30 s while the screen is in front, and at every return of the network (Recovery). After 5 s the screen
+    says "The company system is slow. Still trying… 7 s" with the seconds; a failed try says so; no network says "No signal".
+    "Try again" stays as an extra, never the only way. A try the server answered (try later, unreadable) gets the
+    neutral "Trying again by itself… 23 s"; only a try without any answer says "No answer from the company system yet".
+    Unchanged: "Open" on a ringing approval leads into MainActivity's gate, so it shows the same screen and line.
+    P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
+    unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
+    (one try counted per door change, planned only in front, nothing runs while locked).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

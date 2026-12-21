@@ -37,6 +37,20 @@ discussion that led to a decision is not repeated here.
 - **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a webcam
   with `0e` allowed, newer Intel laptops that need the SOF driver.
 
+### The thin client's locale, India by default; dates as dd-MMM-yy (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible". A new setting `locale` (`india`, the default: en-IN and Asia/Kolkata;
+  or `uk`: en-GB and Europe/London) gives the browsers' language and the PC's time zone; `language` and `timezone` now
+  default to "" (the locale's) and win when set. Replaces the defaults en-US and UTC.
+- **Why:** one switch per company instead of two values that must agree; a short list checked in code so a setting
+  cannot break the PC. The system locale stays C.UTF-8: locale data would be a new package and nothing on the thin
+  client prints dates through it. The only date the thin client shows people (the Desk bar) is dd-MMM-yy; logs stay
+  ISO. Pages format their own dates; no browser setting forces dd-MMM-yy there.
+- **Where:** `tcsettings.py` (`LOCALES`, `language`, `timezone`, `point_localtime`), `thinclient.py`,
+  `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 21; tests:
+  `tests/test_thinclient_locale.py`.
+
 ### Stalwart 1.3.2: security upgrade, prepared and tested on the test site (P361, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "go" for "Mail server security upgrade (Stalwart 1.3.2): prepare and test it on

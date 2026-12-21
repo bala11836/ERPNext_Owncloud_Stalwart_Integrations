@@ -1064,12 +1064,13 @@ client](../sop/thin-client-approval.md).
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
-`language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
+`locale` (section 21), `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
 `printers`, `default_printer`, `printer_retry_seconds` (60, 15 to 3600), `time_wait_seconds` (15, 0 to 120),
 `debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`, `tailnet.login_server`
 ("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
-**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
+**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `locale`, `language`, `timezone`,
+`keyboard_layout`,
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
 `support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report),
@@ -3904,5 +3905,71 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
 2. For webcams: add `0e` to `usb.allow_classes` in the signed settings (section 19).
 3. After a new image, on a real PC: play a sound on the Desk, move the slider to 0 and back, restart and check that the
    level stayed; on a PC with desks, the same in desk 1 and with a USB headset on desk 2.
+
+Written with AI assistance (Claude).
+
+## 21. The locale: India by default; dates as dd-MMM-yy (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "build 'locale' as configurable item with default set to india / force date format
+in dd-mmm-yy format as far as possible".
+
+### Workflow
+
+1. Nothing to set for India: every image from this change starts in English (India) and the time zone Asia/Kolkata.
+2. Another company sets `locale` in its profile (for the image) or in the signed settings (for PCs already out). The
+   time zone changes at once; the browsers' language at the kiosk's next start.
+3. Where one value must differ (a branch in another time zone), `timezone` or `language` is set and wins over the
+   locale.
+
+### Logic
+
+- **Two locales for now, checked in code** (`tcsettings.LOCALES`): `india` = `en-IN` and `Asia/Kolkata` (the default);
+  `uk` = `en-GB` and `Europe/London`. A new one is a line there and a test. Before 22 December 2026 the defaults were
+  `en-US` and `UTC`.
+- **What it sets:** Chromium's `--lang` for the Desk, the Web window and Personal (Chromium shows its own screens in
+  British English for en-IN; its en-GB language pack is kept in every image); the PC's time zone (`/etc/localtime`,
+  `/etc/timezone`), which the Desk bar's clock, the ERP's restricted hours (`tcsession.timezone`) and the logs use.
+- **Not the system's own locale.** The system stays on `C.UTF-8`: the image has no locale data (Debian's `locales`
+  package would be a new package, the owner's tool choice) and nothing on the thin client prints dates through it.
+- **Dates as dd-MMM-yy, as far as possible.** Every date the thin client itself shows people is in that form: today
+  only the Desk bar's second line ("22-Dec-26"). A search of the image found no other date shown to people; the logs,
+  the support report and the file names keep ISO dates (2026-12-22) because they are for machines and sorting.
+  Pages (the ERP, the Drive, government sites) format their own dates: Chromium's en-IN gives them 22/12/2026, and no
+  browser setting forces dd-MMM-yy on a page. The ERP's own date format is the ERP's system setting, outside the thin
+  client.
+- **PCs with older images.** The signed file carries the language the locale gives (`en-IN`), and leaves out `locale`
+  at its default and an empty `timezone` (`thinclient.leave_out_defaults`), so images built before this change still
+  take it. A signed file made before this change carries `language: en-US`, which wins until the file is signed again.
+- **The build cache.** `TC_LANGUAGE` is part of the base layer's key (it chooses the language packs), so the first
+  image after this change builds the base again once; the packs it keeps are the same (en-US, en-GB).
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsettings.py`: `LOCALES`, `DEFAULTS['locale']`, `language()`, `timezone()`,
+  `point_localtime()`, `files()` (`etc/timezone`, group `locale`), the checks; `thinclient-settings` (`RESTART['locale']`:
+  nothing restarts); `thinclient.py` (`DEFAULTS`, `check_profile`, `operational`, `build_env`); `thinclient-profile-ctl`
+  (`kiosk_look`).
+- Settings:
+
+  | Setting | Default | Range | Who |
+  |---|---|---|---|
+  | `locale` | `india` | `india`, `uk` | admin |
+  | `language` | `""` (the locale's) | `""` or a tag such as `en-IN` | admin |
+  | `timezone` | `""` (the locale's) | `""`, `UTC` or `Area/City` | admin |
+
+- Refusals: "locale must be one of india, uk", "language must look like en-IN, or be "" (the locale's)",
+  "timezone must be UTC or Area/City, or "" (the locale's)".
+- Tests: `tests/test_thinclient_locale.py`.
+
+### What only a real PC shows (not checked)
+
+- That Chromium already running follows a new time zone from the signed settings without a restart.
+- Pointing `/etc/localtime` is tested only where the test machine makes symbolic links (Linux).
+
+### Setup checklist
+
+1. India: nothing to set.
+2. Elsewhere: `locale` in the profile or the signed settings; `timezone` or `language` only for an exception.
+3. After a new image: the Desk bar shows the local time, and Chromium's own screens are in English.
 
 Written with AI assistance (Claude).

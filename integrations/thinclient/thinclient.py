@@ -47,8 +47,12 @@ DEFAULTS = {
     # name comes from its private profile only.
     'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
-    'language': 'en-US',
-    'timezone': 'UTC',
+    # The locale (owner, 22 December 2026: "build 'locale' as configurable item with default set to india"): india or
+    # uk (tcsettings.LOCALES); it gives the browsers' language and the time zone. language and timezone, when set, win;
+    # '' = the locale's. Before 22 December 2026 the defaults were en-US and UTC.
+    'locale': 'india',
+    'language': '',
+    'timezone': '',
     'keyboard_layout': 'us',
     'ntp_servers': [],              # empty: Debian's pool
     'display_scale': 1.0,
@@ -377,10 +381,12 @@ def check_profile(profile):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
     if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
         errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
-    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
-        errors.append('language must look like en-US')
-    if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
-        errors.append('timezone must be UTC or Area/City')
+    if s['locale'] not in tcsettings.LOCALES:
+        errors.append('locale must be one of ' + ', '.join(sorted(tcsettings.LOCALES)))
+    if not isinstance(s['language'], str) or (s['language'] and not LANGUAGE.match(s['language'])):
+        errors.append('language must look like en-IN, or be "" (the locale\'s)')
+    if not isinstance(s['timezone'], str) or (s['timezone'] and not TIMEZONE.match(s['timezone'])):
+        errors.append('timezone must be UTC or Area/City, or "" (the locale\'s)')
     if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
         errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
     if _count(errors, 'ntp_servers', s['ntp_servers']):
@@ -587,7 +593,8 @@ def keyring_with_spare(main, spare):
 def operational(s):
     """The operational part of a profile: what the signed settings file carries (P194)."""
     return {
-        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'language': s['language'],
+        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'locale': s['locale'],
+        'language': s['language'], 'timezone': s['timezone'],
         'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
         'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
         'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
@@ -661,12 +668,12 @@ def build_env(s, version):
         'TC_PACKAGES': ','.join(packages(s)),
         'TC_SQUASHFS_OPTIONS': COMPRESSION[s['compression']],
         'TC_DROP_MODULE_DIRS': ' '.join(s['drop_module_dirs']),
-        'TC_TIMEZONE': s['timezone'],
+        'TC_TIMEZONE': tcsettings.timezone(s),
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
         'TC_UPDATE_KEYRING_B64': keyring_with_spare(s['update_keyring_b64'], s['update_spare_keyring_b64']),
         'TC_SETTINGS_KEYRING_B64': keyring_with_spare(s['settings']['keyring_b64'], s['settings']['spare_keyring_b64']),
-        'TC_LANGUAGE': s['language'],
+        'TC_LANGUAGE': tcsettings.language(s),
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
         'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
@@ -724,6 +731,15 @@ def leave_out_defaults(out):
     hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
     logo)."""
     out = dict(out)
+    # The locale (22 December 2026): images built before it refuse a language of "" and do not know locale or
+    # timezone. The file carries the language the locale gives (the same on a newer image), and leaves out the locale
+    # at its default and an empty timezone.
+    if out.get('language') == '':
+        out['language'] = tcsettings.language(out)
+    if out.get('timezone') == '':
+        del out['timezone']
+    if out.get('locale') == tcsettings.DEFAULTS['locale']:
+        del out['locale']
     # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
     # logo still reaches them (sign_settings.py adds it with a logo).
     if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:

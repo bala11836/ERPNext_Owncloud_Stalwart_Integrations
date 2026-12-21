@@ -215,8 +215,9 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
 | `brand_name` | `Unformat` | The deployment's name (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Since 15 December 2026 it no longer names the boot menu or the PC's boot entry: those are always **"Thin Client"** (`thinclient.BOOT_NAME`, `tcsdboot.BOOT_NAME`; owner: "its not <company> until its enrolled"). An update renames an existing firmware entry that starts our loader once, after its first good start (`tcfwentry`, `thinclient-stick good`); an entry Windows manages is renamed when `install.cmd` runs again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
-| `language` | `en-US` | Browser language, such as `en-US`. |
-| `timezone` | `UTC` | `UTC` or `Area/City`. |
+| `locale` | `india` | `india` (English (India) `en-IN`, time zone `Asia/Kolkata`) or `uk` (`en-GB`, `Europe/London`) (owner, 22 December 2026: "build 'locale' as configurable item with default set to india"). Also in the signed settings, where a change applies at once (the time zone) or at the kiosk's next start (the language). |
+| `language` | `""` (the locale's) | Browser language, such as `en-IN`; when set it wins over the locale. Before 22 December 2026 the default was `en-US`. |
+| `timezone` | `""` (the locale's) | `UTC` or `Area/City`; when set it wins over the locale. Before 22 December 2026 the default was `UTC`. |
 | `keyboard_layout` | `us` | XKB layout, optionally with a variant: `de(nodeadkeys)`. |
 | `ntp_servers` | `[]` = Debian's pool | 0 to 4 host names or IPv4 addresses. |
 | `display_scale` | `1.0` | 0.5 to 3.0, for small or very large screens. |

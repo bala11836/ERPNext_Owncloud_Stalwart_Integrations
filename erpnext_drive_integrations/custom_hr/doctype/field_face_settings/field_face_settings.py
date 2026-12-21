@@ -27,4 +27,4 @@ class FieldFaceSettings(Document):
     def on_update(self):
         # P141: the face numbers reach the phone in bootstrap's settings, so a change is a new settings version.
         from erpnext_drive_integrations.custom_hr import app_settings
-        app_settings.record_version(self.doctype)
+        app_settings.record_version(self.doctype, trust=('face',))

@@ -397,6 +397,9 @@ object OtherApprovals {
         code == "no_check_in" -> Said(CHECK_IN_FIRST, false)
         code == "away_today" -> Said(AWAY_TODAY, false)
         code == "key_suspended" -> Said(KEY_SUSPENDED, false)
+        // P311 (SignedDecision SD15): a kind that needs signal; not kept on the phone, so the list is read again.
+        code == SignedDecision.NOT_KEPT_CODE -> Said(SignedDecision.NOT_KEPT, false, reread = true)
+        code == SignedDecision.SIGNAL_ONLY_CODE -> Said(SignedDecision.SIGNAL_ONLY, false)
         code == "no_workflow" -> Said("This has no approval steps any more. Nothing was decided.", false, reread = true)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.", false)

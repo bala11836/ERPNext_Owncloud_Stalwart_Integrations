@@ -852,3 +852,20 @@ class Join(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PhoneNetworkKeyDoctype(unittest.TestCase):
+    """B3: the key record is written by the server only; System Manager may read it, nobody may change it."""
+
+    def test_read_only_for_everyone(self):
+        path = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/phone_network_key/phone_network_key.json'
+        doc = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(doc['in_create'], 1)
+        self.assertEqual([p['role'] for p in doc['permissions']], ['System Manager'])
+        rights = doc['permissions'][0]
+        self.assertEqual((rights.get('read'), rights.get('report')), (1, 1))
+        for right in ('create', 'write', 'delete', 'import', 'export', 'submit', 'cancel', 'amend', 'share'):
+            self.assertFalse(rights.get(right), right)
+        self.assertTrue(doc['fields'])
+        for field in doc['fields']:
+            self.assertEqual(field.get('read_only'), 1, field['fieldname'])

@@ -51,7 +51,14 @@ Tc_screen_free ()
 	_TC_KPID=$(cat /run/thinclient-start-key.pid 2>/dev/null)
 	case "${_TC_KPID}" in
 		''|*[!0-9]*) ;;
-		*) kill "${_TC_KPID}" 2>/dev/null; rm -f /run/thinclient-start-key.pid; printf '\033[2J\033[H\033[?25h' > /dev/console ;;
+		*)
+			kill "${_TC_KPID}" 2>/dev/null
+			rm -f /run/thinclient-start-key.pid
+			# It may have been stopped inside a read that switched the keyboard's echo off: the console's usual
+			# settings again, before any text or shell needs them.
+			stty sane 2>/dev/null < /dev/tty1 || true
+			printf '\033[2J\033[H\033[?25h' > /dev/console
+			;;
 	esac
 }
 

@@ -3,7 +3,7 @@
 
 Frappe and the records are faked; the report's code runs for real. These checks fail if anyone outside the owner's
 `face_report_roles` gets rows, if a view is not written in the Access Log, if a score number reaches the output,
-if "Close" / "Far" / "Nobody above the floor" are decided against another line than the server's, if the counts per
+if "Close" / "Far" / "No face came close" are decided against another line than the server's, if the counts per
 reason or the other-team column are wrong, if a worker is shown on a row that names none, or if the report's margin
 reaches the phone, or if the report can run as a prepared (background) report or over more than 92 days.
 Run:  PYTHONUTF8=1 PYTHONPATH=. python tests/test_face_check_results.py
@@ -122,7 +122,7 @@ class Report(unittest.TestCase):
         for user in ('hr-exec@x', 'sup@x', 'nobody@x'):
             frappe.session.user = user
             frappe.local.response = {}
-            with self.assertRaises(PermissionError, msg=user):
+            with self.assertRaisesRegex(PermissionError, '^You are not allowed to see this report.$', msg=user):
                 self.run_report()
             self.assertEqual(frappe.local.response.get('code'), 'not_allowed')
         self.assertEqual(access_log.logged, [], 'a refused view reads nothing and logs nothing')
@@ -212,7 +212,7 @@ class Report(unittest.TestCase):
             ('Not sure who it is', 'Far', 'Worker Two'),
             ('Looks like a worker from another team', 'Close', 'Not known'),
             ('Not a live face', 'Far', 'Not known'),
-            ('No one close enough', 'Nobody above the floor', 'Not known'),
+            ('No one close enough', 'No face came close', 'Not known'),
         ])
         for row in rows:
             self.assertEqual(set(row), {'at', 'site', 'worker', 'reason', 'how_close'})
@@ -230,8 +230,8 @@ class Report(unittest.TestCase):
         self.assertEqual(report.how_close(0.40, 0.45, 0.05), 'Close')
         self.assertEqual(report.how_close(0.3999, 0.45, 0.05), 'Far')
         self.assertEqual(report.how_close(0.47, 0.45, 0.05), 'Close', 'above the line yet failed (other team)')
-        self.assertEqual(report.how_close(None, 0.45, 0.05), 'Nobody above the floor')
-        self.assertEqual(report.how_close(0.0, 0.45, 0.05), 'Nobody above the floor', 'a Float column stores 0')
+        self.assertEqual(report.how_close(None, 0.45, 0.05), 'No face came close')
+        self.assertEqual(report.how_close(0.0, 0.45, 0.05), 'No face came close', 'a Float column stores 0')
         self.assertEqual(report.how_close(0.0, 0.45, 0.05, 'photo_of_photo'), '', 'nobody was compared')
         self.assertEqual(report.how_close(0.47, 0.45, 0.05, 'photo_of_photo'), '')
         # The line is read from the server's matching rules, never copied: a higher line turns Close into Far.
@@ -267,6 +267,8 @@ class Settings(unittest.TestCase):
         definition = json.loads((folder / 'face_check_results.json').read_text(encoding='utf-8'))
         self.assertEqual((definition['ref_doctype'], definition['report_type']), ('Field Face Attempt', 'Script Report'))
         self.assertIs(definition['prepared_report'], 0, 'a prepared report would skip the role check and the log')
+        self.assertIs(definition['disable_prepared_report_automation'], 1,
+                      'Frappe v16 switches a report to prepared after one run over 15 seconds')
         self.assertEqual({r['role'] for r in definition['roles']}, set(app_settings.FACE_REPORT_ROLES))
         source = (folder / 'face_check_results.py').read_text(encoding='utf-8')
         self.assertNotIn('log_error', source, 'nothing of a face check goes into the error log')

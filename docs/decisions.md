@@ -14,16 +14,22 @@ discussion that led to a decision is not repeated here.
     team (`other_team`; the words the owner's agent suggested);
   - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
     known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
-    the match line, "Far" below that, "Nobody above the floor" when the row kept no score.
-- **Never the score:** the number is not in the report, its export, any call of the report or any log it writes.
+    the match line, "Far" below that, "No face came close" when the row kept no score (the
+    words the owner's agent suggested; not yet agreed), empty for a photo of a photo.
+- **Never the score:** the number is not in the report, any call of the report or any log it writes.
   "How close" is empty for a photo of a photo (nobody was compared).
 - **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
-  and the log: `prepared_report` stays 0, a run as a background job is refused, and the period is at most 92 days.
+  and the log: `prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 switches a report
+  to prepared after one run over 15 seconds; owner's agent, review on #472), a run as a background job is refused,
+  and the period is at most 92 days (a fixed safety limit in code, not a setting). `site` has no index; fine at
+  today's numbers.
+- **No export:** Field Face Attempt gives no role the export right, and "Export in background" is a job, so it is
+  refused; permissions are not widened for it.
 - **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
   Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
   refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
 - **Every view is logged** in Frappe's Access Log, as the viewer: who, this report, the view and its filters, when;
-  an export runs the report, so it is logged too. A view whose log cannot be written shows nothing. The log holds no
+  Frappe queues the row, so a view is refused only when the queueing itself fails. The log holds no
   face data.
 - **"Close" margin:** `report_close_margin`, owner only, 0.05 by default (0.01 to 0.20), in Field Face Settings; the
   line is the one the server matches with (`face_service.rules()`), read at each view, never copied. The margin is not

@@ -3,15 +3,18 @@ Field Face Attempt), for the admin and the HR Head. Read only.
 
 * **Counts:** one row per day and site: all checks, matched, and each of the five reasons a check failed.
 * **Failed checks:** one row each: time, site, the worker only when the row already names one, the reason, and how
-  close it came in words ("Close", "Far", "Nobody above the floor"; empty for a photo of a photo, where nobody was
+  close it came in words ("Close", "Far", "No face came close"; empty for a photo of a photo, where nobody was
   compared). The score itself is never shown, exported, answered or logged.
 
 Never a prepared report (a background run with stored results would skip the role check and the log):
-`prepared_report` stays 0, a run as a background job is refused, and a period is at most MAX_DAYS, so a run stays short.
+`prepared_report` stays 0 and `disable_prepared_report_automation` is 1 (Frappe v16 would otherwise switch it to
+prepared after one run over 15 seconds), a run as a background job is refused, and a period is at most MAX_DAYS, a
+fixed safety limit, so a run stays short.
 
 Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
-else (`not_allowed`). Every view, an export too, is written in Frappe's Access Log (who, this report and its filters,
-when). No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+else (`not_allowed`). Every view is written in Frappe's Access Log (who, this report and its filters, when). There is
+no export: Field Face Attempt gives no role the export right, and "Export in background" runs as a job, which is
+refused. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
 """
 import json
 
@@ -26,9 +29,10 @@ MATCH, FAILED_CHECK = 'match', 'failed_check'
 REASONS = (('none', 'No one close enough'), ('uncertain', 'Not sure who it is'), ('not_live', 'Not a live face'),
            ('photo_of_photo', 'Photo of a photo'), ('other_team', 'Looks like a worker from another team'))
 WORDS = dict(REASONS)
-CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'Nobody above the floor', 'Not known'
+CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'No face came close', 'Not known'
+REFUSED = 'You are not allowed to see this report.'  # role-neutral: true however the owner sets face_report_roles
 PHOTO_OF_PHOTO = 'photo_of_photo'
-MAX_DAYS = 92  # about a quarter
+MAX_DAYS = 92  # a fixed safety limit (about a quarter), not a setting: it keeps a run short
 
 COUNT_COLUMNS = [
     {'fieldname': 'day', 'label': 'Day', 'fieldtype': 'Date', 'width': 110},
@@ -91,18 +95,19 @@ def execute(filters=None):
     user = frappe.session.user
     if not allowed(user):
         frappe.local.response['code'] = 'not_allowed'
-        raise frappe.PermissionError('Only the admin and the HR Head can open the face check report.')
+        raise frappe.PermissionError(REFUSED)
     if getattr(frappe.local, 'job', None):
         # Frappe's prepared report runs this in a background job and stores the result: never for this report.
         frappe.local.response['code'] = 'not_allowed'
-        raise frappe.PermissionError('The face check report is never run in the background.')
+        raise frappe.PermissionError(REFUSED)
     start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))
     if start > end:
         frappe.throw('"From" must not be after "To".')
     if (end - start).days + 1 > MAX_DAYS:
         frappe.throw(f'Choose at most {MAX_DAYS} days at a time.')
     view = FAILED if filters.get('view') == FAILED else COUNTS
-    # Every view is logged before anything is read (who, this report, its filters, when); no log, no report.
+    # Every view is logged before anything is read (who, this report, its filters, when). make_access_log queues the
+    # row (a deferred insert) in a GET: a view is refused only when the queueing itself fails.
     from frappe.core.doctype.access_log.access_log import make_access_log
     make_access_log(doctype=LOG, report_name=REPORT, method=view,
                     filters=json.dumps({'view': view, 'from_date': str(start), 'to_date': str(end),
@@ -110,7 +115,8 @@ def execute(filters=None):
     where = {'source': 'Online', 'kind': ['in', [MATCH, FAILED_CHECK]], 'at': ['between', [str(start), str(end)]]}
     if filters.get('site'):
         where['site'] = filters.get('site')
-    # ponytail: every row of the period in memory; a database count per day and site if periods grow large.
+    # ponytail: every row of the period (at most MAX_DAYS) in memory, and `site` has no index; a database count per
+    # day and site, and an index, if the rows grow large.
     rows = frappe.get_all(LOG, filters=where, fields=['at', 'site', 'kind', 'outcome', 'score', 'employee'],
                           order_by='at desc')
     if view == COUNTS:

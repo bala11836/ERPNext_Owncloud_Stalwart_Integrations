@@ -60,11 +60,20 @@ the online face checks went, by day and site or one failed check at a time:
 2. **Counts** gives, per day and site, all face checks, the matched ones and each reason a check failed: No one close
    enough, Not sure who it is, Not a live face, Photo of a photo, Looks like a worker from another team.
 3. **Failed checks** gives each failed check: the time, the site, the worker only when a later mark named one
-   (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "Nobody
-   above the floor" (empty for a photo of a photo: nobody was compared). The score number is never shown; a close
-   call is judged by the words. At most 92 days at a time.
-4. Anyone else is refused by the server. Every view and export is written in the Access Log (who, which view and
-   filters, when). There is no phone screen for it yet.
+   (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "No face
+   came close" (empty for a photo of a photo: nobody was compared). The score number is never shown; a close
+   call is judged by the words. At most 92 days at a time: a fixed safety limit in code, not a setting, so
+   a run stays short.
+4. Anyone else is refused by the server ("You are not allowed to see this report."). Every view is written in the
+   Access Log (who, which view and
+   filters, when). Frappe queues that row rather than writing it at once, so a view is refused only when the queueing
+   itself fails; a row can be lost if the server stops before the queue is written.
+5. **There is no export.** Field Face Attempt gives no role (not the HR Head, not the admin) the export right, and
+   "Export in background" is always refused, because it runs as a background job, which this report never does.
+6. The report is never a prepared (background) report: its record keeps `prepared_report` off and
+   `disable_prepared_report_automation` on. Each run reads every check of the period; the site column has no index.
+   That is fine at today's numbers; a database count and an index come if the rows grow large.
+7. There is no phone screen for it yet.
 
 ## 4. The rules (logic)
 

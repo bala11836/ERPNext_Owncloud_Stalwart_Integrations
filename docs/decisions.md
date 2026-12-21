@@ -12,19 +12,27 @@ discussion that led to a decision is not repeated here.
   container, on test and production. It opens one critical admin alert, title "Phone alerts are stuck", text "Phone
   alerts have not gone out for more than 2 minutes. The server's background work may have stopped. Please check the
   server.", when the scheduler or a worker is stopped (the push sweep, due every minute, has not started for 3
-  minutes or is switched off) or a `Mobile Push Send` waits more than 2 minutes past its next try. When that clears
-  it resolves the alert with "Phone alerts are going out again."
+  minutes or is switched off; Frappe sets its `last_execution` when a worker starts it), the oldest job on the queue
+  pushes use (`push`, or `short` until it is set up) has waited more than 2 minutes, or a `Mobile Push Send` is more
+  than 2 minutes past its next try (our reading of "a row older than 2 minutes", for the owner to confirm). When that
+  clears it resolves the alert with "Phone alerts are going out again."
 - **Why:** retries, lost-job recovery, the mail record and the push watchdog (P299) all run from the scheduler. With
   the scheduler stopped nothing retries and nobody is told; nothing watched it.
-- **How:** the inbox row is the state (one alert per problem, no mail on a repeat, a mail again only after it cleared
-  and came back), so it survives restarts and needs no scheduler job. The alert mail is sent at once
-  (`upsert(..., mail_now=True)`, `frappe.sendmail(now=True)`), not through the mail queue, which needs the scheduler;
-  nothing is queued, so it works with every worker down. A resolve's own detail now goes into the "[Resolved]" mail
-  (every alert). No names, hosts or counts in the texts; the check prints only `stuck`, `ok` or `off`. On the test
-  site only the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
+- **How:** the inbox row is the state (one alert per problem, no mail on a repeat), so it survives restarts and needs
+  no scheduler job. `upsert(..., mail_now=True)` sends the mail at once (`frappe.sendmail(now=True)`, sent after the
+  commit), not through the mail queue, which needs the scheduler; nothing is queued, so it works with every worker
+  down. For this caller only: a reopening is always mailed (no hourly limit), the resolved mail carries "Phone alerts
+  are going out again.", and the check reads the mail's Email Queue row: not `Sent` (muted, held, refused) puts back
+  what the admin was last told, writes an Error Log entry and fails the run, so the next run mails again. The timer
+  runs the check through the alert sender (`alert-watch-run`, critical), so a run that cannot happen is reported too;
+  it prints only `stuck`, `ok`, `off` or one fixed ERROR line, never bench's output (it can name the site). While
+  the alert is open, the P299 watchdog's "Phone alerts are not going out" stays a warning, so one problem mails once.
+  Without the inbox: one Error Log entry per problem. No names, hosts or counts in the texts. On the test site only
+  the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
 - **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
-  `deployment/alert-watch.service.example` and `.timer.example`, `tests/admin_alerts/test_api.py`
-  (`AlertWatchTests`); install steps in `docs/production-moves.md`; guides
+  `mobile_push/sender.py` (`watchdog`, `_watch_open`), `deployment/alert-watch.service.example` and `.timer.example`,
+  tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_send_alert.py`,
+  `tests/test_mobile_push_behaviour.py`; install steps in `docs/production-moves.md`; guides
   `docs/guides/notifications-and-phone-alerts.md` and `docs/guides/operations-monitoring-and-alerts.md`.
 
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)

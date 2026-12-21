@@ -257,6 +257,39 @@ class UnitWiringTests(unittest.TestCase):
                 if 'DynamicUser=yes' in text:                # the token is 0640 root:cloud-alerts
                     self.assertIn('SupplementaryGroups=cloud-alerts', text)
 
+    def test_the_phone_alert_watch_reports_a_failed_run_without_bench_output(self):
+        """P351: the watch runs through the sender on its own key, in the newest backend container, and prints only
+        its one word or a fixed ERROR line: bench's traceback (which can name the site) never reaches the alert."""
+        import os
+        import shutil
+        import subprocess
+        args, command = unit_run((ROOT / 'deployment/alert-watch.service.example').read_text())
+        self.assertEqual((args.command, args.if_configured, args.key, args.severity),
+                         ('run', True, 'alert-watch-run', 'critical'))
+        self.assertEqual(command[:2], ['/bin/sh', '-c'])
+        script = command[2].replace('$$', '$').replace('%%', '%')
+        sh = shutil.which('sh')
+        if not sh:
+            self.skipTest('no sh')
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        fake = Path(folder, 'docker')
+        fake.write_text('#!/bin/sh\n'
+                        'if [ "$1" = ps ]; then printf "2026-12-20 09:00:00 +0000 UTC|old\\n'
+                        '2026-12-21 09:00:00 +0000 UTC|new\\n"; exit 0; fi\n'
+                        'echo "$2" > "$(dirname "$0")/used"; printf "%s\\n" "$FAKE_OUT"; exit "$FAKE_CODE"\n',
+                        newline='\n')
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH=folder + os.pathsep + os.environ.get('PATH', ''))
+        for out, code, printed, exit_code in [('"ok"', 0, 'ok', 0), ('"stuck"', 0, 'stuck', 0),
+                                              ('Traceback\n  site.example.com private-host\nRuntimeError: x', 1,
+                                               'ERROR the phone alert watch could not run (exit 1)', 1)]:
+            run = subprocess.run([sh, '-c', script], env=dict(env, FAKE_OUT=out, FAKE_CODE=str(code)),
+                                 capture_output=True, text=True)
+            self.assertEqual((run.stdout.strip(), run.returncode), (printed, exit_code))
+            self.assertNotIn('example', run.stdout + run.stderr)
+            self.assertEqual(Path(folder, 'used').read_text().strip(), 'new')   # the newest container
+
     def test_both_steps_of_the_upstream_copies_job_report(self):
         """P124 has two steps: a failed copy must not stop the RustFS copy ("-"), and each reports on its own key."""
         import shlex

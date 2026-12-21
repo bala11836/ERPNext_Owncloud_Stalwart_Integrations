@@ -92,8 +92,8 @@ def get_value(doctype, filters, fields=None, as_dict=False, for_update=False):
     return Dict({f: row[f] for f in fields}) if row else None
 
 
-def set_value(doctype, name, field, value, update_modified=True):
-    STATE['rows'][name][field] = value
+def set_value(doctype, name, field, value=None, update_modified=True):
+    STATE['rows'][name].update(field if isinstance(field, dict) else {field: value})
     STATE['rows'][name]['modified_touched'] = update_modified
 
 
@@ -107,8 +107,12 @@ frappe.request = types.SimpleNamespace(get_data=lambda as_text=False: STATE['bod
 frappe.get_request_header = lambda name: STATE['headers'].get(name)
 frappe.session = types.SimpleNamespace(user='admin@example.com')
 frappe.get_roles = lambda user: STATE['roles'].get(user, [])
-frappe.sendmail = lambda recipients, subject, message, now=False: STATE['mails'].append(
-    {'to': recipients, 'subject': subject, 'message': message, 'now': now})
+def sendmail(recipients, subject, message, now=False):
+    STATE['mails'].append({'to': recipients, 'subject': subject, 'message': message, 'now': now})
+    return Dict(name=f'EQ-{len(STATE["mails"])}')
+
+
+frappe.sendmail = sendmail
 limiter = types.ModuleType('frappe.rate_limiter')
 limiter.rate_limit = lambda **kw: (lambda f: f)
 utils = types.ModuleType('frappe.utils')
@@ -337,23 +341,39 @@ class AlertWatchTests(unittest.TestCase):
         reset()
         from erpnext_drive_integrations.mobile_push import alert_watch
         self.watch = alert_watch
-        STATE.update(beat=Dict(stopped=0, last_execution=STATE['now'], creation=STATE['now']), sends=[], commits=0)
-        self.saved = frappe.db.get_value, getattr(frappe.db, 'count', None), getattr(frappe.db, 'commit', None)
-        frappe.db.get_value = lambda doctype, *a, **k: (
-            STATE['beat'] if doctype == 'Scheduled Job Type' else get_value(doctype, *a, **k))
+        STATE.update(beat=Dict(stopped=0, last_execution=STATE['now'], creation=STATE['now']), sends=[], commits=0,
+                     mail_status='Sent', logged=[], cache={}, queue_late=False)
+        saved = dict(vars(frappe.db)), self.watch._queue_late
+        self.addCleanup(lambda: (vars(frappe.db).clear(), vars(frappe.db).update(saved[0]),
+                                 setattr(self.watch, '_queue_late', saved[1])))
+        self.addCleanup(lambda: [delattr(frappe, n) for n in ('enqueue', 'log_error', 'cache') if hasattr(frappe, n)])
+
+        def value(doctype, *a, **k):
+            if doctype == 'Scheduled Job Type':
+                return STATE['beat']
+            if doctype == 'Email Queue':
+                return STATE['mail_status']
+            return get_value(doctype, *a, **k)
+        frappe.db.get_value = value
         frappe.db.count = lambda doctype, filters: sum(
             1 for row in STATE['sends'] if row['state'] == filters['state'] and row['next_try'] < filters['next_try'][1])
         frappe.db.commit = lambda: STATE.update(commits=STATE['commits'] + 1)
         utils.get_datetime = lambda value: value
         frappe.enqueue = lambda *a, **k: self.fail('the watch must not need a worker')
-
-    def tearDown(self):
-        frappe.db.get_value, frappe.db.count, frappe.db.commit = self.saved
-        del frappe.enqueue
+        frappe.log_error = lambda title, message: STATE['logged'].append((title, message))
+        frappe.cache = types.SimpleNamespace(get_value=STATE['cache'].get,
+                                             set_value=lambda k, v, expires_in_sec=None: STATE['cache'].update({k: v}))
+        self.real_late, self.watch._queue_late = self.watch._queue_late, lambda limit: STATE['queue_late']
 
     def run_at(self, minutes_later):
         later(minutes_later)
         return self.watch.check()
+
+    def beat_now(self):
+        STATE['beat'].last_execution = STATE['now']
+
+    def subjects(self):
+        return [m['subject'] for m in STATE['mails']]
 
     def test_scheduler_stopped_one_alert_then_quiet_then_one_cleared_line(self):
         self.assertEqual(self.watch.check(), 'ok')
@@ -368,15 +388,55 @@ class AlertWatchTests(unittest.TestCase):
                          ('critical', 'mobile_push:alert-watch', self.watch.STUCK))
         self.assertEqual(self.run_at(5), 'stuck')          # still stopped: no second alert, no second mail
         self.assertEqual((len(STATE['rows']), len(STATE['mails'])), (1, 1))
-        STATE['beat'].last_execution = STATE['now'] + datetime.timedelta(minutes=4)
-        self.assertEqual(self.run_at(5), 'ok')             # the scheduler runs again
+        later(5)
+        self.beat_now()
+        self.assertEqual(self.watch.check(), 'ok')         # the scheduler runs again
         self.assertEqual(len(STATE['mails']), 2)
         self.assertEqual((STATE['mails'][1]['subject'], STATE['mails'][1]['now']), ('[Resolved] Phone alerts are stuck', True))
         self.assertIn('Phone alerts are going out again.', STATE['mails'][1]['message'])
         self.assertEqual(next(iter(STATE['rows'].values()))['status'], 'Resolved')
+        self.beat_now()
         self.assertEqual(self.run_at(1), 'ok')             # cleared and quiet: nothing more
         self.assertEqual(len(STATE['mails']), 2)
         self.assertGreaterEqual(STATE['commits'], 1)
+
+    def test_a_problem_that_comes_back_within_the_hour_is_mailed_again(self):
+        STATE['beat'].stopped = 1
+        self.watch.check()                                 # 10:00 stuck: mailed
+        STATE['beat'].stopped = 0
+        later(5); self.beat_now(); self.watch.check()      # 10:05 cleared: mailed
+        STATE['beat'].stopped = 1
+        later(5); self.watch.check()                       # 10:10 stuck again: mailed
+        self.assertEqual(self.subjects(), ['[Alert] Phone alerts are stuck', '[Resolved] Phone alerts are stuck',
+                                           '[Alert] Phone alerts are stuck'])
+
+    def test_a_mail_that_did_not_go_out_fails_the_run_and_is_sent_at_the_next(self):
+        STATE['beat'].stopped = 1
+        STATE['mail_status'] = 'Not Sent'                  # muted, held or refused by the mail server
+        with self.assertRaises(RuntimeError):
+            self.watch.check()
+        row = next(iter(STATE['rows'].values()))
+        self.assertEqual((row['status'], row['mailed_state']), ('Open', None))
+        self.assertEqual([t for t, _ in STATE['logged']], ['Phone alerts are stuck'])
+        STATE['mail_status'] = 'Sent'
+        self.assertEqual(self.run_at(5), 'stuck')          # tried again, and now sent
+        self.assertEqual(len(STATE['mails']), 2)
+        self.assertEqual(row['mailed_state'], 'open')
+        self.assertEqual(self.run_at(5), 'stuck')          # and then quiet
+        self.assertEqual(len(STATE['mails']), 2)
+        STATE['beat'].stopped = 0                          # the resolved mail fails too, then goes at the next run
+        self.beat_now()
+        STATE['mail_status'] = 'Not Sent'
+        with self.assertRaises(RuntimeError):
+            self.watch.check()
+        self.assertEqual((row['status'], row['mailed_state']), ('Resolved', 'open'))
+        STATE['mail_status'] = 'Sent'
+        self.beat_now()
+        self.assertEqual(self.watch.check(), 'ok')
+        self.assertEqual(self.subjects()[-1], '[Resolved] Phone alerts are stuck')
+        self.assertEqual(len(STATE['mails']), 4)
+        self.watch.check()
+        self.assertEqual(len(STATE['mails']), 4)
 
     def test_a_switched_off_sweep_is_a_stopped_scheduler(self):
         STATE['beat'].stopped = 1
@@ -391,6 +451,33 @@ class AlertWatchTests(unittest.TestCase):
         self.assertEqual(self.watch.check(), 'stuck')
         self.assertEqual(len(STATE['mails']), 1)
 
+    def test_a_push_job_waiting_on_its_queue_alerts(self):
+        STATE['queue_late'] = True                         # the default worker runs the sweep; no one takes pushes
+        self.assertEqual(self.watch.check(), 'stuck')
+
+    def test_the_oldest_queued_push_job_is_judged_by_its_age_and_redis_down_is_late(self):
+        now = datetime.datetime(2026, 12, 21, 10, 0, tzinfo=datetime.timezone.utc)
+        jobs = types.ModuleType('frappe.utils.background_jobs')
+        queued = {}
+
+        class Queue:
+            def get_job_ids(self, offset, length):
+                return list(queued)[offset:offset + length]
+
+            def fetch_job(self, name):
+                return Dict(enqueued_at=queued[name])
+        jobs.get_queue = lambda name: Queue() if name == 'short' else self.fail(name)   # no push queue set up
+        sys.modules['frappe.utils.background_jobs'] = jobs
+        self.addCleanup(sys.modules.pop, 'frappe.utils.background_jobs')
+        real = self.real_late
+        self.assertFalse(real(now))                        # nothing waiting
+        queued['j1'] = now - datetime.timedelta(seconds=30)
+        self.assertFalse(real(now - datetime.timedelta(minutes=2)))
+        queued['j1'] = now - datetime.timedelta(minutes=3)
+        self.assertTrue(real(now - datetime.timedelta(minutes=2)))
+        jobs.get_queue = lambda name: (_ for _ in ()).throw(ConnectionError('redis'))
+        self.assertTrue(real(now))
+
     def test_texts_carry_no_names_hosts_or_counts(self):
         STATE['beat'].stopped = 1
         STATE['sends'] = [{'state': 'retry', 'next_try': STATE['now'] - datetime.timedelta(minutes=9)}] * 7
@@ -401,10 +488,32 @@ class AlertWatchTests(unittest.TestCase):
         for text in (row['title'], row['detail'], self.watch.CLEARED, STATE['mails'][0]['subject']):
             self.assertRegex(text, r"^[A-Za-z2 .,'\[\]]+$")   # words only: no count, address, site or host
 
+    def test_without_the_inbox_one_error_log_entry_per_problem(self):
+        frappe.conf['cloud_features'] = {'admin_alerts': False}
+        STATE['beat'].stopped = 1
+        self.assertEqual(self.watch.check(), 'stuck')
+        self.assertEqual(self.run_at(5), 'stuck')
+        self.assertEqual(len(STATE['logged']), 1)
+        STATE['beat'].stopped = 0
+        self.beat_now()
+        self.assertEqual(self.watch.check(), 'ok')
+        STATE['beat'].stopped = 1
+        self.watch.check()
+        self.assertEqual(len(STATE['logged']), 2)
+        self.assertEqual((STATE['rows'], STATE['mails']), ({}, []))
+
     def test_without_the_push_feature_there_is_nothing_to_watch(self):
         STATE['beat'] = None
         self.assertEqual(self.watch.check(), 'off')
         self.assertEqual(STATE['rows'], {})
+
+    def test_other_callers_keep_their_answer_hourly_limit_and_resolved_mail(self):
+        send()
+        result = send(state='resolved', detail='Back to normal.')
+        self.assertNotIn('mail', result)
+        self.assertNotIn('Back to normal.', STATE['mails'][-1]['message'])   # only a mail_now resolve shows it
+        send()                                             # reopened within the hour: no mail, as before
+        self.assertEqual(len(STATE['mails']), 2)
 
 
 class ShapeTests(unittest.TestCase):

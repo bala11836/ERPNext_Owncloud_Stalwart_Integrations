@@ -2,10 +2,12 @@
 
     bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.check
 
-(`deployment/alert-watch.service.example`). It needs no scheduler job and no worker: it reads two things from the
-database and opens or resolves one serious (critical) alert in the admin inbox, whose mail is sent at once, not
-queued. The inbox row is the state, so one problem is one alert and one mail across restarts; it mails again only
-after the problem cleared and came back. Its texts carry no names, hosts or counts (agreed on #225, 21 Dec 2026).
+(`deployment/alert-watch.service.example`, through the alert sender's `run`, key `alert-watch-run`). It needs no
+scheduler job and no worker: it reads the database and Redis and opens or resolves one serious (critical) alert in
+the admin inbox, whose mail is sent at once, not left to the mail queue. The inbox row is the state, so one problem
+is one alert and one mail across restarts; it mails again only after the problem cleared and came back. A mail that
+did not go out is tried again at the next run and fails the run, so the sender's own alert reports it. Its texts
+carry no names, hosts or counts (agreed on #225, 21 Dec 2026).
 """
 import datetime
 
@@ -14,41 +16,73 @@ import frappe
 from erpnext_drive_integrations.mobile_push import rules, sender
 
 # ponytail: constants; an admin setting when an admin needs other numbers (the 5 minutes are in the host timer)
-WAIT_MINUTES = 2   # a kept send this long past its next try: nothing is sending
+WAIT_MINUTES = 2   # a kept send or a queued push job this long overdue: nothing is sending
 BEAT_MINUTES = 3   # the every-minute sweep last started longer ago: the scheduler or its worker has stopped
 KEY = 'alert-watch'
+ALERT_KEY = f'{sender.ALERT_SOURCE}:{KEY}'
 TITLE = 'Phone alerts are stuck'
 STUCK = ("Phone alerts have not gone out for more than 2 minutes. The server's background work may have stopped. "
          "Please check the server.")
 CLEARED = 'Phone alerts are going out again.'
+LOGGED = 'mobile_push_alert_watch_logged'
+
+
+def _queue_late(limit):
+    """Whether the oldest job waiting on the queue pushes use now (`push`, or `short` until it is set up) was queued
+    before `limit` (UTC): the default worker runs the sweep, but no worker takes the pushes. Redis that cannot be
+    asked counts as late: no job runs without it."""
+    try:
+        from frappe.utils.background_jobs import get_queue
+        queue = get_queue(sender.queue())
+        oldest = queue.get_job_ids(0, 1)
+        job = queue.fetch_job(oldest[0]) if oldest else None
+        return bool(job and job.enqueued_at and job.enqueued_at < limit)
+    except Exception:  # noqa: BLE001 - see above
+        return True
 
 
 def stuck(now=None):
-    """True while the scheduler or worker is stopped (the push sweep, due every minute, has not started for
-    BEAT_MINUTES or is switched off) or a `Mobile Push Send` waits more than WAIT_MINUTES past its next try; None when
-    the push feature is not installed (no sweep job to judge by). On the test site only the push jobs run, and they
-    are all this needs."""
+    """True while the scheduler or its worker is stopped (the push sweep, due every minute, has not started for
+    BEAT_MINUTES or is switched off; Frappe sets `last_execution` when a worker starts the job), a `Mobile Push Send`
+    waits more than WAIT_MINUTES past its next try, or the oldest push job has waited that long on its queue; None
+    when the push feature is not installed (no sweep job to judge by). On the test site only the push jobs run, and
+    they are all this needs."""
     now = now or frappe.utils.now_datetime()
     beat = frappe.db.get_value('Scheduled Job Type', {'method': sender.JOB + 'sweep'},
                                ['stopped', 'last_execution', 'creation'], as_dict=True)
     if not beat:
         return None
     last = frappe.utils.get_datetime(beat.last_execution or beat.creation)   # Frappe's own fallback before a first run
-    late = frappe.db.count(sender.SEND, {'state': rules.RETRY,
-                                         'next_try': ['<', now - datetime.timedelta(minutes=WAIT_MINUTES)]})
-    return bool(beat.stopped or last < now - datetime.timedelta(minutes=BEAT_MINUTES) or late)
+    wait = datetime.timedelta(minutes=WAIT_MINUTES)
+    late = frappe.db.count(sender.SEND, {'state': rules.RETRY, 'next_try': ['<', now - wait]})
+    return bool(beat.stopped or last < now - datetime.timedelta(minutes=BEAT_MINUTES) or late
+                or _queue_late(datetime.datetime.now(datetime.timezone.utc) - wait))
 
 
 def check():
-    """The host timer's entry point: 'stuck', 'ok' or 'off'. Never a name, a host or a count."""
+    """The host timer's entry point: 'stuck', 'ok' or 'off'. Never a name, a host or a count. Raises when the alert
+    mail did not go out (the next run tries again)."""
     problem = stuck()
     if problem is None:
         return 'off'
     from erpnext_drive_integrations.admin_alerts import api as alerts
     if not alerts.enabled():
-        return 'stuck (no alert inbox)' if problem else 'ok'
-    alerts.upsert(sender.ALERT_SOURCE, alerts.validate({
+        # one Error Log entry per problem, not one every 5 minutes
+        if problem and not frappe.cache.get_value(LOGGED):
+            frappe.log_error(TITLE, STUCK + ' (The admin alert inbox is switched off.)')
+        frappe.cache.set_value(LOGGED, 1 if problem else None, expires_in_sec=7 * 86400)
+        frappe.db.commit()
+        return 'stuck' if problem else 'ok'
+    result = alerts.upsert(sender.ALERT_SOURCE, alerts.validate({
         'key': KEY, 'severity': 'critical', 'title': TITLE, 'detail': STUCK if problem else CLEARED,
         'state': 'open' if problem else 'resolved'}), mail_now=True)
-    frappe.db.commit()
+    frappe.db.commit()   # the mail goes out here (sendmail(now=True) sends after the commit)
+    mail = result.get('mail')
+    if mail and frappe.db.get_value('Email Queue', mail, 'status') != 'Sent':
+        # muted, held or refused: put back what the admin was last told, so the next run mails again; fail this run
+        frappe.db.set_value(alerts.DOCTYPE, result['name'], {'mailed_state': None if problem else 'open',
+                                                             'last_mailed': None}, update_modified=False)
+        frappe.log_error(TITLE, 'The alert mail did not go out; the next run tries again.')
+        frappe.db.commit()
+        raise RuntimeError('the phone alert mail did not go out')
     return 'stuck' if problem else 'ok'

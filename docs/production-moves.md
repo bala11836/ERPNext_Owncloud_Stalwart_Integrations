@@ -215,6 +215,8 @@ the alert sender in `/opt/cloud-alerts` and the `cloud-alerts` group (`erpnext_d
 `deployment/alert-watch.service.example` and `deployment/alert-watch.timer.example` to `/etc/systemd/system/`
 (without `.example`); in the service set the ERP backend container's name prefix (`backend-`) and `SITE` (on the
 test server the test container and test site); `systemctl daemon-reload && systemctl enable --now alert-watch.timer`.
+The unit runs through the alert sender (key `alert-watch-run`): install it in `/opt/cloud-alerts` with the
+`cloud-alerts` group first (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender").
 Check: `systemctl start alert-watch.service` and `journalctl -u alert-watch.service -n 5` show `ok`. It needs the
 release with `mobile_push/alert_watch.py` deployed first, and on the test site the push jobs (`sender.sweep`,
 `sender.watchdog`) running. To prove it on test: stop the scheduler (`bench --site <site> scheduler pause`), wait for

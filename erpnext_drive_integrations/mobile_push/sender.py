@@ -322,14 +322,24 @@ def watchdog():
         problems['given_up'] = (f'{given_up} alert(s) for a decision or work (an approval, a check, a returned entry '
                                 'or work given) did not reach the phone in 60 minutes and were given up in the last '
                                 'hour (Error Log "Mobile push given up"); those people were mailed instead.')
+    # P351: while the host watch's "Phone alerts are stuck" is open (critical, mailed), this one stays a warning, so
+    # one problem never mails the admin twice
+    serious = {'stuck', 'unsent'} & set(problems) and not _watch_open()
     _alert('push-backlog', 'Phone alerts are not going out', '\n'.join(problems.values()),
-           'critical' if {'stuck', 'unsent'} & set(problems) else 'warning', ','.join(problems))
+           'critical' if serious else 'warning', ','.join(problems))
     named = QUEUE in (frappe.conf.get('workers') or {})
     _alert('push-queue', 'Phone alerts use the short queue', '' if queue() == QUEUE else (
         'The push queue is named under "workers" but no worker listens on it: start `bench worker --queue push`.'
         if named else 'The push queue is not set up: add "push" under "workers" in common_site_config.json and start '
         'a worker for it (guide: notifications and phone alerts).'), 'info', 'named' if named else 'not named')
     return list(problems.values())
+
+
+def _watch_open():
+    try:
+        return bool(frappe.db.exists('System Alert', {'alert_key': f'{ALERT_SOURCE}:alert-watch', 'status': 'Open'}))
+    except Exception:  # noqa: BLE001 - without the inbox there is no watch alert
+        return False
 
 
 def _named():

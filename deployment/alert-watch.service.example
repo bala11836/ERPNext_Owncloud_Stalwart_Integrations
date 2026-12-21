@@ -6,9 +6,13 @@ Requires=docker.service
 [Service]
 Type=oneshot
 # Runs outside the ERP scheduler, so it still works when the scheduler and every worker are stopped. Root: it runs
-# `bench execute` in the running ERP backend container. Replace backend- with the prefix of that container's name
-# and SITE with the site (on the test server: the test container and test site). The check prints only stuck, ok
-# or off; it raises and clears the alert itself (admin inbox, serious, mailed at once). "$$" is systemd's "$".
-ExecStart=/bin/sh -c 'exec /usr/bin/docker exec "$$(/usr/bin/docker ps -q -f name=^backend- | head -n 1)" bench --site SITE execute erpnext_drive_integrations.mobile_push.alert_watch.check'
+# `bench execute` in the newest running ERP backend container. Replace backend- with the prefix of that container's
+# name and SITE with the site (on the test server: the test container and test site). The check raises and clears
+# "Phone alerts are stuck" itself (admin inbox, serious, mailed at once) and answers stuck, ok or off.
+# The alert sender (erpnext_drive_integrations/admin_alerts/README.md, "Installing the sender") reports a run that
+# fails (no container, no database, the alert mail not sent) on its own key; without /etc/cloud-alerts/config.json
+# it just runs the check. Only that one word, or one fixed ERROR line, is printed: bench's own output can name the
+# site, so it never reaches the journal, the inbox or a mail. "$$" and "%%" are systemd's "$" and "%".
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key alert-watch-run --title "Phone alert watch could not run" --severity critical -- /bin/sh -c 'c=$$(docker ps -f name=^backend- --format "{{.CreatedAt}}|{{.ID}}" | sort -r | head -n 1 | cut -d "|" -f 2); out=$$(docker exec "$$c" bench --site SITE execute erpnext_drive_integrations.mobile_push.alert_watch.check 2>&1); code=$$?; word=$$(printf "%%s\n" "$$out" | tail -n 1 | tr -dc a-z); case "$$code:$$word" in 0:ok|0:stuck|0:off) echo "$$word" ;; *) echo "ERROR the phone alert watch could not run (exit $$code)"; exit 1 ;; esac'
 UMask=0077
 TimeoutStartSec=120

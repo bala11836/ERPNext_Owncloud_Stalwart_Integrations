@@ -469,6 +469,24 @@ class Retrying(unittest.TestCase):
         sender.watchdog()
         self.assertIsNone(site.cache.get(sender.WATCH_KEY + ':push-queue'), 'set up: resolved')
 
+    def test_the_watchdog_mails_no_second_critical_while_the_host_watch_is_open(self):
+        """P351: one problem, one critical mail: while "Phone alerts are stuck" is open the backlog alert is a warning."""
+        patch = mock.patch.object(sender, '_service', return_value=mock.Mock(
+            unsent=lambda minutes: 0, still_waits=lambda name: True))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.deliver(Answer(503))
+        later(minutes=15)
+        with mock.patch.object(sender, '_alert') as alert:
+            sender.watchdog()
+            self.assertEqual(alert.call_args_list[0].args[3], 'critical')
+            site.rows['SA-1'] = dict(alert_key='mobile_push:alert-watch', status='Open')
+            sender.watchdog()
+            self.assertEqual(alert.call_args_list[2].args[3], 'warning')
+            site.rows['SA-1']['status'] = 'Resolved'
+            sender.watchdog()
+            self.assertEqual(alert.call_args_list[4].args[3], 'critical')
+
     def rq(self, prefix='b7f2c9'):
         """A fake `frappe.utils.background_jobs`: queue names made by its own `generate_qname`, never assumed."""
         jobs = types.ModuleType('frappe.utils.background_jobs')

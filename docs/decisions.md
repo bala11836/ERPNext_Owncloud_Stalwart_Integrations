@@ -13330,3 +13330,30 @@ check themselves in keep their existing workflows.
   `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### The own-face hint: the person's own face on their phone for "Looks like you" — P349 (owner and MD, 19 and 21 December 2026)
+
+- **Why:** a person checking themselves in waits for the server's match to know whether the selfie will pass; a quick
+  hint on the phone saves a retake.
+- **Decided (the MD, 19 and 21 December 2026: "kept privately on the phone and never in backups"; the owner, 21
+  December 2026 on #225: "every phone that shows the hint downloads the face model once ... The server match stays
+  final"; the owner's agent, 21 December 2026: "`own_face` must refuse any call that doesn't come from the app's phone
+  sign-in"):**
+  - `custom_hr.face_api.own_face(version, consent_version)` (GET) answers the caller's own confirmed face only; it
+    takes no employee, so no other person's face can be asked for. A waiting registration or a blocked face answers
+    `registered: false`.
+  - It answers only the phone app's own sign-in: our native app's checked token whose device is `phone`, and no
+    send-only token (`phone_app_only` otherwise). Chosen over the registered face phone (`face_download`'s
+    `device_id`) because most people who check themselves in have no registered face phone; the token's device is
+    set at the app's sign-in and is the one the request trace records. A cookie session's device is not taken.
+  - The phone keeps it sealed with its data key in the no-backup folder and wipes it wherever it wipes the face files
+    (sign-out, another person, deactivation, the server's wipe order, a key erase or new fingerprint), on a new
+    version, on `registered: false`, on a "no", and after `days_without_contact_wipe` of proven time; an untrusted
+    clock only locks it. The hint never refuses, delays or changes a check-in; nothing it decides is sent.
+  - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
+    sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
+    model files are also listed for a person offered the hint (public model files only).
+- **Where:** `custom_hr/own_face.py`, `custom_hr/face_api.py`, `custom_hr/api.py` (bootstrap), `custom_hr/face_phone.py`
+  (`face_files_for`), `custom_hr/app_settings.py`; the app's `core` `OwnFace` and `face/OwnFaceKeep.kt`; tests
+  `tests/test_custom_hr_own_face.py`, `OwnFaceTest`, `OwnFaceKeepTest`; guide `docs/guides/phone-app.md`, SOP
+  `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.

@@ -50,6 +50,7 @@ import com.example.erp.core.FaceOutcome
 import com.example.erp.core.FacePicks
 import com.example.erp.core.Identified
 import com.example.erp.core.TeamCapture
+import kotlinx.coroutines.launch
 
 /**
  * The face trial's capture screen inside check-in and team marking (MD, 1 Dec 2026: live, like the trial, no "take a
@@ -273,6 +274,8 @@ internal class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?
     var asking by mutableStateOf(false)
     /** O30: the session saw the check-in's step done. */
     var cueSeen = false
+    /** P349: the own copy matched ("Looks like you"); shown only, never sent or decided on. */
+    var hint by mutableStateOf(false)
 }
 
 /** P172 (O30): the check-in's step as the trial's session asks it (the trial's own words and measures). */
@@ -290,8 +293,13 @@ private fun namesOpen(check: Check, run: CaptureRun?): Boolean = check.byName &&
 
 @Composable
 private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?, calm: Boolean = false): Check {
-    val check = remember(s) { Check(own = selfie && who != null, byName = who == null, team = run?.takeIf { !(selfie && who != null) }?.let { TeamCheck(it, who?.employee) }) }
+    val check = remember(s) {
+        // P349: a new own capture starts without the last one's hint.
+        if (selfie && who != null) OwnFaceKeep.shown.value = false
+        Check(own = selfie && who != null, byName = who == null, team = run?.takeIf { !(selfie && who != null) }?.let { TeamCheck(it, who?.employee) })
+    }
     ForgetWhenGone(s, check.team)
+    val context = LocalContext.current
     val ui by s.ui.collectAsState()
     val result = ui.result
     fun name(label: String) = people.firstOrNull { Rules.key(it.employee) == Rules.key(label) }?.name
@@ -360,6 +368,15 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             val target = who!!.employee
             check.picked = target
             show(bands(target, s.check?.takeIf { it.recognised }?.scores?.firstOrNull()?.first?.label, 0), target)
+            // P349: the hint from the person's own copy, on its own thread: it never waits for, changes or refuses the
+            // check-in above (the server's match stays final); a mismatch shows nothing.
+            val reading = s.template
+            launch(kotlinx.coroutines.Dispatchers.IO) {
+                if (OwnFaceKeep.looksLikeYou(context, target, reading)) {
+                    check.hint = true
+                    OwnFaceKeep.shown.value = true
+                }
+            }
             return@LaunchedEffect
         }
         // The team (P155): the server's word decides, through `face_identify` with this capture's attempt ID (I1-I4).
@@ -480,6 +497,7 @@ internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: C
         else -> Text(d.words, fontSize = 17.sp, color = Color.Black)
     }
     check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
+    if (check.own && check.hint) Text("✓ " + com.example.erp.core.OwnFace.LOOKS_LIKE_YOU, fontSize = 17.sp, color = GREEN)
     val answer = shotOf(check, face, cue)
     // b136: an accepted online check-in went on by itself; no "Use this" to tap.
     if (answer != null && !(stepped && good) && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {

@@ -213,6 +213,8 @@ data class SignedIn(
     val officeMailbox: String? = null,
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
+    /** P349: the server offers the person's own face for the check-in hint (`own_face`); null on a server without it. */
+    val ownFace: OwnFace.Offer? = null,
 ) {
     /**
      * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
@@ -446,6 +448,8 @@ object SignIn {
         "72a591ce189d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): c2f55e5d6f97, P349 on the owner's main 33a98440: the `own_face` call and bootstrap's `own_face` offer.
+        "c2f55e5d6f97",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -702,6 +706,7 @@ object SignIn {
             mailboxes = texts(answer["mailboxes"]), officeMailbox = text("office_mailbox"),
             // A number, or the number as text (the connection hands every field on as text).
             settingsVersion = (answer["settings_version"] as? Number)?.toInt() ?: text("settings_version")?.toIntOrNull(),
+            ownFace = OwnFace.offer(answer["own_face"]),
         )
         @Suppress("UNCHECKED_CAST")
         val sent = (answer["settings"] as? Map<String, Any?>).orEmpty()

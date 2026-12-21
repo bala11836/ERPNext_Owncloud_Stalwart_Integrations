@@ -1,0 +1,271 @@
+package com.example.erp.face
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
+import com.example.erp.app.Account
+import com.example.erp.app.Look
+import com.example.erp.app.MainButton
+import com.example.erp.app.OutlineButton
+import com.example.erp.app.Panel
+import com.example.erp.app.Safe
+import com.example.erp.app.Session
+import com.example.erp.core.Door
+import com.example.erp.core.FacePhone
+import com.example.erp.core.OwnFace
+import com.example.erp.core.Reply
+import com.example.erp.core.Seal
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * P349: the signed-in person's own registered face, kept on their phone for the check-in hint only (core [OwnFace],
+ * rows OF1-OF15). Sealed with the app's data key (the fingerprint) in the no-backup folder, as [PhoneFaces] keeps the
+ * markers' faces; no key, lock or clock of the app is changed.
+ *
+ * Fetched only when the server offers it (`own_face` in bootstrap) and the person said yes on the consent card. A yes
+ * also brings the face files (the P324 model download, [FaceFiles]) to a phone without face work, Wi-Fi only; the hint
+ * needs them, since without them no reading of the selfie exists (owner, 21 Dec: every phone that shows the hint
+ * downloads the model once). Deleted at every [PhoneFaces.wipe] (sign-out, another person, a deactivation, the
+ * server's wipe order, a key erase or a new fingerprint, all through FaceKit) and at every [com.example.erp.app.Safe]
+ * wipe, when the server says `registered: false` or sends a new version, when the person says no, and when the proven
+ * time since the last good answer passes `wipe_after_days`. A time that cannot be trusted only locks it (rule 7).
+ */
+// Holds only the application's context, which lives as long as the process.
+@SuppressLint("StaticFieldLeak")
+object OwnFaceKeep {
+    private const val TAG = "OwnFace"
+    private const val DIR = "own-face"
+    private const val FILE = "own.sealed"
+    private const val PREFS = "own-face"
+    // Plain, as PhoneFaces' own: times and a version say nothing about a person.
+    private const val ANSWERED_UP = "answered_up"
+    private const val ANSWERED_BOOT = "answered_boot"
+    private const val ANCHOR = "answered_true"
+    private const val SEEN = "seen"
+    private const val SEEN_BOOT = "seen_boot"
+    private const val SEEN_UP = "seen_up"
+    private const val WIPE_DAYS = "wipe_after_days"
+    private const val VERSION = "version"
+    /** In the safe (sealed, gone with it at every wipe): "yes" or "no", a line break, the sentence answered. */
+    internal const val CONSENT = "own_face.consent"
+
+    internal var clock: FaceClock = PhoneClock
+    /** Whether the face files are on this phone (a seam for the tests). */
+    internal var filesHere: (Context) -> Boolean = { FaceKit.available(it) }
+    /** Starts the face files' download (a seam for the tests). */
+    internal var startFiles: (Context, FaceLine) -> Unit = { c, l -> FaceFiles.start(c, l) }
+    @Volatile internal var upAtAnswer: Long? = null
+    @Volatile private var wipes = 0
+    private val worker = Executors.newSingleThreadExecutor()
+
+    /** What the last start answer offered (null: nothing), for whom, and the line bound to that sign-in. */
+    @Volatile var offer: OwnFace.Offer? = null
+        private set
+    @Volatile private var user: String? = null
+    @Volatile private var line: FaceLine? = null
+
+    /** The last own capture's hint, shown on My attendance while it sends; false at every new capture and every wipe. */
+    val shown = MutableStateFlow(false)
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun file(c: Context) = AtomicFile(File(File(c.applicationContext.noBackupFilesDir, DIR), FILE))
+
+    /** At every start answer that let the person in (Account): what the server offers now, then a fetch off the main thread. */
+    fun started(context: Context, account: Account) {
+        val app = context.applicationContext
+        val person = (account.door as? Door.In)?.person
+        set(app, person?.ownFace, person?.user, FaceLine.of(account))
+        worker.execute { refreshNow(app) }
+    }
+
+    /** [started]'s state (the tests set it directly). A server that stopped offering it: the copy goes. */
+    @Synchronized
+    internal fun set(context: Context, offer: OwnFace.Offer?, user: String?, line: FaceLine?) {
+        if (offer == null || user == null || (this.user != null && this.user != user)) wipe(context)
+        this.offer = offer
+        this.user = user
+        this.line = line
+    }
+
+    /** The person's answer to [offer]'s sentence; null when not asked yet (or the sentence changed). */
+    fun consent(context: Context): Boolean? {
+        val o = offer ?: return null
+        val kept = Safe(context.applicationContext).get(CONSENT) ?: return null
+        val answer = kept.substringBefore('\n')
+        return if (kept.substringAfter('\n', "") != o.consentText) null else answer == "yes"
+    }
+
+    /**
+     * The consent card's answer: kept in the safe; a no deletes any copy, a yes fetches it and brings the face files
+     * when they are not here (Wi-Fi only: on mobile data they wait for the next start on Wi-Fi).
+     */
+    fun answer(context: Context, yes: Boolean) {
+        val app = context.applicationContext
+        val o = offer ?: return
+        Safe(app).put(CONSENT, (if (yes) "yes" else "no") + "\n" + o.consentText)
+        if (!yes) return wipe(app)
+        val l = line
+        worker.execute {
+            refreshNow(app)
+            if (l != null && l.sameSignIn() && !filesHere(app)) startFiles(app, l)
+        }
+    }
+
+    /**
+     * For a person without face work, at each start (Account): true, bring the face files (the person said yes); false,
+     * none are wanted (no offer, or not a yes); null, not known now (the app is locked): leave them as they are.
+     */
+    fun filesWanted(context: Context): Boolean? = when {
+        offer == null -> false
+        !Session.isOpen -> null
+        else -> consent(context) == true
+    }
+
+    /** One fetch on the calling thread (the tests call it directly). Any failure keeps what is held; the days govern it. */
+    internal fun refreshNow(context: Context) {
+        try {
+            fetch(context.applicationContext)
+        } catch (e: IOException) {
+            Log.e(TAG, "the own face could not be kept: ${e.javaClass.simpleName}")
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "the own face fetch: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun fetch(app: Context) {
+        val o = offer ?: return
+        val me = user ?: return
+        val l = line ?: return
+        if (!l.sameSignIn() || !Session.isOpen || consent(app) != true) return
+        val token = wipes
+        val held = prefs(app).getString(VERSION, null)?.takeIf { file(app).baseFile.exists() }
+        val reply = l.reader.call(OwnFace.CALL, OwnFace.args(held, o.consentVersion), UUID.randomUUID().toString())
+        if (reply !is Reply.Answer || reply.status != 200) return
+        when (val a = OwnFace.read(reply.fields, me, held, ::jsonOf)) {
+            OwnFace.Answer.None -> wipe(app)
+            OwnFace.Answer.Unreadable -> Log.e(TAG, "the own face answer was not readable; nothing kept")
+            is OwnFace.Answer.Unchanged -> keep(app, token, l, null, a.serverNowUtc, a.wipeAfterDays)
+            is OwnFace.Answer.Got -> keep(app, token, l, a.data, a.serverNowUtc, a.data.wipeAfterDays)
+        }
+    }
+
+    /** Written only when no wipe came since the fetch began and the same person is still signed in. */
+    @Synchronized
+    private fun keep(app: Context, token: Int, l: FaceLine, data: OwnFace.Data?, utc: String?, days: Int) {
+        if (token != wipes || !l.sameSignIn()) return
+        if (data != null) {
+            val sealed = Session.withKey { Seal.seal(it, FILE, OwnFace.encode(data)) } ?: return
+            val f = file(app).also { it.baseFile.parentFile?.mkdirs() }
+            val out = f.startWrite()
+            try {
+                out.write(sealed)
+                f.finishWrite(out)
+            } catch (e: IOException) {
+                f.failWrite(out)
+                throw e
+            }
+        }
+        val up = clock.up(app)
+        val anchor = FacePhone.utcMs(utc) ?: networkNow(app)
+        prefs(app).edit(commit = true) {
+            putLong(ANSWERED_UP, up); putInt(ANSWERED_BOOT, clock.boot(app)); putInt(WIPE_DAYS, days)
+            if (anchor != null) putLong(ANCHOR, anchor) else remove(ANCHOR)
+            putLong(SEEN, 0); remove(SEEN_BOOT); remove(SEEN_UP)
+            if (data != null) putString(VERSION, data.version)
+        }
+        upAtAnswer = up
+    }
+
+    private fun networkNow(c: Context): Long? = try {
+        clock.networkNow(c)
+    } catch (e: RuntimeException) {
+        null
+    }
+
+    /**
+     * The copy to compare with now: null when none, locked (the time not trusted), another person's, or damaged
+     * (then deleted); deleted when the proven time passed the days. Off the main thread.
+     */
+    @Synchronized
+    internal fun usable(context: Context): OwnFace.Data? {
+        val app = context.applicationContext
+        val p = prefs(app)
+        if (!file(app).baseFile.exists() || !p.contains(ANSWERED_UP)) return null
+        val upNow = clock.up(app)
+        val since = upAtAnswer?.takeIf { upNow >= it }?.let { FacePhone.Since(upNow - it, false, oneStart = true) } ?: run {
+            val upThen = p.getLong(ANSWERED_UP, Long.MAX_VALUE)
+            val bootThen = p.getInt(ANSWERED_BOOT, -1)
+            FacePhone.sinceAnswer(
+                upThen, bootThen, upNow, clock.boot(app), p.getLong(SEEN, 0),
+                seenBoot = if (p.contains(SEEN_BOOT)) p.getInt(SEEN_BOOT, -1) else bootThen,
+                seenUp = if (p.contains(SEEN_UP)) p.getLong(SEEN_UP, 0) else upThen,
+                anchorMs = if (p.contains(ANCHOR)) p.getLong(ANCHOR, 0) else null,
+            ) { networkNow(app) }
+        }
+        // The time seen is kept, so the proven time grows over restarts (as PhoneFaces' own).
+        p.edit {
+            putLong(SEEN, since.ms); putInt(SEEN_BOOT, clock.boot(app)); putLong(SEEN_UP, upNow)
+            if (!since.oneStart) putInt(ANSWERED_BOOT, -1)
+        }
+        when (OwnFace.keep(since, p.getInt(WIPE_DAYS, 1))) {
+            OwnFace.Keep.DELETE -> { wipe(app); return null }
+            OwnFace.Keep.LOCK -> return null
+            OwnFace.Keep.USE -> Unit
+        }
+        val bytes = try { file(app).readFully() } catch (e: IOException) { null }
+        val data = bytes?.let { b -> Session.withKey { Seal.open(it, FILE, b) } }?.let(OwnFace::decode)
+        if (data == null) {
+            // Locked app: nothing to compare now; a file not sealed with this key or damaged: deleted.
+            if (Session.isOpen) wipe(app)
+            return null
+        }
+        return data.takeIf { it.user == user }
+    }
+
+    /** OF10, OF11: "Looks like you" for a match of [employee]'s own copy, only with the face model here; false shows nothing. Off the main thread. */
+    fun looksLikeYou(context: Context, employee: String, face: FloatArray?): Boolean =
+        offer != null && filesHere(context) && OwnFace.hint(face, usable(context), employee)
+
+    /** The copy and its times go. Works while locked. The consent answer stays in the safe (it goes with the safe). */
+    @Synchronized
+    fun wipe(context: Context) {
+        val app = context.applicationContext
+        wipes++
+        upAtAnswer = null
+        shown.value = false
+        File(app.noBackupFilesDir, DIR).deleteRecursively()
+        prefs(app).edit(commit = true) { clear() }
+    }
+}
+
+/**
+ * P349: the one-time consent card on My attendance, while the server offers the hint and the person has not answered
+ * its sentence. Either answer leaves the check-in exactly as it is; it never blocks the button. Texts: core [OwnFace].
+ */
+@Composable
+internal fun OwnFaceConsent() {
+    val context = LocalContext.current
+    val offer = OwnFaceKeep.offer ?: return
+    var open by remember(offer) { mutableStateOf(OwnFaceKeep.consent(context) == null) }
+    if (!open) return
+    Panel {
+        Text(OwnFace.CONSENT_TITLE, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        Text(offer.consentText, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        MainButton(OwnFace.CONSENT_YES, { OwnFaceKeep.answer(context, true); open = false })
+        OutlineButton(OwnFace.CONSENT_NO, { OwnFaceKeep.answer(context, false); open = false })
+    }
+}

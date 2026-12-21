@@ -295,6 +295,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
   for later; it never holds up another item.
 
+- **One's own face for a quick hint at check-in** (P349; `core` `OwnFace`, rows OF1-OF15; `app` `face/OwnFaceKeep.kt`):
+  only when the server offers it (`own_face` in bootstrap, the owner's switch `own_face_hint`) and the person said yes
+  on a one-time card on My attendance (the server's sentence, else ours; every text in `OwnFace`). A yes also brings
+  the face files (the P324 model download, Wi-Fi only) to a phone without face work; no hint before they are here.
+  The person's own confirmed face only (the server takes no employee and answers only this app's phone sign-in; another
+  user's answer is refused here too), sealed with the fingerprint's data key in the no-backup folder. It only adds
+  "Looks like you" to one's own check-in; a mismatch shows nothing, never refuses or waits, and nothing it decides is
+  sent: the server's match stays final. Deleted at sign-out, another person, a deactivation, the server's wipe order,
+  a key erase or new fingerprint (every `PhoneFaces.wipe`), every `Safe.wipe`, a new face version, `registered:
+  false`, a no on the card, and when the proven time passes `wipe_after_days` (1 to 30); a time that cannot be trusted
+  only locks it.
+
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
   or turn right), takes the selfie only after the camera saw the step done by the one face in the picture (MediaPipe's

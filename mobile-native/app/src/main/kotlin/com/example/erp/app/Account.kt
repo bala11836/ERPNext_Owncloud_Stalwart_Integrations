@@ -808,8 +808,18 @@ class Account(
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
         // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
-        // A person without face work keeps no face files (they are public models, but take hundreds of MB).
-        (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }
+        // A person without face work keeps no face files (they are public models, but take hundreds of MB), unless they
+        // said yes to the own-face hint (P349: the model reads their selfie; owner, 21 Dec).
+        // P349: the own face for the check-in hint first, only when the server offers it and the person said yes (own thread).
+        if (door is Door.In) com.example.erp.face.OwnFaceKeep.started(app, this)
+        (door as? Door.In)?.facts?.let {
+            if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this)
+            else when (com.example.erp.face.OwnFaceKeep.filesWanted(app)) {
+                true -> com.example.erp.face.FaceFiles.start(app, com.example.erp.face.FaceLine.of(this))
+                false -> com.example.erp.face.FaceFiles.deleteAll(app)
+                null -> Unit // locked: the person's answer cannot be read now; the files stay until the next start
+            }
+        }
     }
 
     /**

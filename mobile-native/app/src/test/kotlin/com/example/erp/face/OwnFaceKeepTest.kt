@@ -1,0 +1,257 @@
+package com.example.erp.face
+
+import android.content.Context
+import com.example.erp.app.Safe
+import com.example.erp.app.Session
+import com.example.erp.core.OwnFace
+import com.example.erp.core.Reply
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * P349: the own face copy on the phone against a pretend server (`OwnFace.CALL`), with set clocks. Each rule of the MD's go (19 Dec): only the person's own data, a hint and never a refusal, every
+ * deletion path, an untrusted clock locks, a consent refusal changes nothing. Made-up users and IDs only.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class OwnFaceKeepTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val me = "worker@example.com"
+    private val employee = "EMP-0001"
+    private val day = 86_400_000L
+    private val kept get() = File(app.noBackupFilesDir, "own-face/own.sealed")
+
+    private class Clock(var up: Long, var boot: Int, var net: Long? = null) : FaceClock {
+        override fun wall(context: Context) = 1_800_000_000_000L
+        override fun up(context: Context) = up
+        override fun boot(context: Context) = boot
+        override fun networkNow(context: Context) = net
+    }
+
+    private val clock = Clock(1_000, 3)
+    private var answer: () -> Reply = { Reply.NoConnection("none") }
+    private val calls = mutableListOf<Map<String, String?>>()
+    private var same = true
+    private val line = FaceLine({ m, a, _ -> assertEquals(OwnFace.CALL, m); calls += a; answer() }, { _, _, _ -> error("no save") }, { _, _, _, _, _ -> error("no file") }) { same }
+
+    private fun vector(seed: Int) = java.util.Random(seed.toLong()).let { r -> FloatArray(512) { r.nextGaussian().toFloat() } }
+    private fun b64(v: FloatArray) = Base64.getEncoder().encodeToString(ByteBuffer.allocate(2048).order(ByteOrder.LITTLE_ENDIAN).apply { v.forEach { putFloat(it) } }.array())
+
+    private fun face(seed: Int = 1, version: String = "7", user: String = me, days: Int = 3) = Reply.Answer(200, null, mapOf(
+        "user" to user, "registered" to "true", "employee" to employee, "version" to version, "model_id" to "auraface-v1",
+        "templates" to "[\"${b64(vector(seed))}\"]", "match_line" to "0.6", "wipe_after_days" to "$days",
+        "server_now_utc" to "2027-01-15T08:00:00+00:00",
+    ))
+
+    private fun offered(user: String = me) = OwnFaceKeep.set(app, OwnFace.Offer(OwnFace.CONSENT, "4"), user, line)
+    private fun agree() = Safe(app).put(OwnFaceKeep.CONSENT, "yes\n" + OwnFace.CONSENT)
+
+    /** Offered, agreed, and the server's copy kept. */
+    private fun keptCopy(seed: Int = 1) {
+        offered(); agree()
+        answer = { face(seed) }
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(kept.exists())
+    }
+
+    @Before
+    fun setUp() {
+        Session.open(ByteArray(32) { 7 })
+        OwnFaceKeep.clock = clock
+        OwnFaceKeep.filesHere = { true }
+        OwnFaceKeep.wipe(app)
+        Safe(app).remove(OwnFaceKeep.CONSENT)
+    }
+
+    @After
+    fun tearDown() {
+        OwnFaceKeep.set(app, null, null, null)
+        OwnFaceKeep.clock = PhoneClock
+        OwnFaceKeep.filesHere = { FaceKit.available(it) }
+        OwnFaceKeep.startFiles = { c, l -> FaceFiles.start(c, l) }
+        Safe.wipe(app)
+        Session.lock()
+    }
+
+    @Test fun ownCopyKeptSealedAndItsMatchSaysLooksLikeYou() {
+        keptCopy()
+        assertEquals(listOf(mapOf<String, String?>("consent_version" to "4")), calls)
+        assertFalse("sealed, never plain", String(kept.readBytes(), Charsets.ISO_8859_1).contains(employee))
+        assertTrue(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+    }
+
+    @Test fun aLocalMismatchShowsNothingAndRefusesNothing() {
+        keptCopy()
+        // Another face, another employee, no reading: false, which shows nothing; there is no refusal to give.
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(2)))
+        assertFalse(OwnFaceKeep.looksLikeYou(app, "EMP-0002", vector(1)))
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, null))
+        assertTrue("the copy is kept; a mismatch deletes nothing", kept.exists())
+    }
+
+    @Test fun notAskedYetFetchesNothing() {
+        offered()
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(calls.isEmpty())
+        assertNull(OwnFaceKeep.consent(app))
+    }
+
+    @Test fun consentRefusedFetchesNothingAndDeletesAnyCopy() {
+        keptCopy()
+        OwnFaceKeep.answer(app, false)
+        assertFalse(kept.exists())
+        assertEquals(false, OwnFaceKeep.consent(app))
+        calls.clear()
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(calls.isEmpty())
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+    }
+
+    @Test fun aChangedSentenceIsAskedAgain() {
+        keptCopy()
+        OwnFaceKeep.set(app, OwnFace.Offer("A new sentence.", "5"), me, line)
+        assertNull(OwnFaceKeep.consent(app))
+    }
+
+    @Test fun anotherPersonsDataIsNeverKept() {
+        offered(); agree()
+        answer = { face(user = "someone@example.com") }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+    }
+
+    @Test fun aSignInThatEndedMeanwhileKeepsNothing() {
+        offered(); agree()
+        answer = { same = false; face() }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse(kept.exists())
+    }
+
+    @Test fun withoutTheServerCapabilityNothingIsAskedAndTheCopyGoes() {
+        keptCopy()
+        OwnFaceKeep.set(app, null, me, line)
+        assertFalse(kept.exists())
+        calls.clear()
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun aYesBringsTheFaceModelAndNoHintBeforeItIsHere() {
+        var started = 0
+        OwnFaceKeep.startFiles = { _, _ -> started++ }
+        OwnFaceKeep.filesHere = { false }
+        offered()
+        assertEquals(false, OwnFaceKeep.filesWanted(app))
+        answer = { face() }
+        OwnFaceKeep.answer(app, true)
+        waitFor { kept.exists() && started == 1 }
+        assertEquals(true, OwnFaceKeep.filesWanted(app))
+        assertFalse("no model, no hint", OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        OwnFaceKeep.filesHere = { true }
+        assertTrue(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        Session.lock()
+        assertNull("locked: not known, the files are left as they are", OwnFaceKeep.filesWanted(app))
+    }
+
+    @Test fun keptInTheNoBackupFolder() {
+        keptCopy()
+        assertTrue(kept.canonicalPath.startsWith(app.noBackupFilesDir.canonicalPath))
+    }
+
+    @Test fun lockedAppAsksNothing() {
+        offered(); agree()
+        Session.lock()
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun deletedAtEveryFaceWipe() {
+        // Sign-out, another person, a key erase or a new fingerprint (FaceKit.forget), a deactivation (FaceKit.withdraw)
+        // and the server's wipe order all go through PhoneFaces.wipe.
+        keptCopy(); PhoneFaces.wipe(app); assertFalse(kept.exists())
+        keptCopy(); FaceKit.forget(app); assertFalse(kept.exists())
+        keptCopy(); FaceKit.withdraw(app); assertFalse(kept.exists())
+        keptCopy(); Safe.wipe(app); assertFalse(kept.exists())
+    }
+
+    @Test fun deletedWhenAnotherPersonSignsIn() {
+        keptCopy()
+        offered(user = "someone@example.com")
+        assertFalse(kept.exists())
+    }
+
+    @Test fun deletedWhenTheServerSaysNotRegistered() {
+        keptCopy()
+        answer = { Reply.Answer(200, null, mapOf("user" to me, "registered" to "false")) }
+        OwnFaceKeep.refreshNow(app)
+        assertFalse(kept.exists())
+    }
+
+    @Test fun aNewFaceVersionReplacesTheOldCopy() {
+        keptCopy(seed = 1)
+        answer = { face(seed = 5, version = "8") }
+        OwnFaceKeep.refreshNow(app)
+        assertEquals(mapOf<String, String?>("version" to "7", "consent_version" to "4"), calls.last())
+        assertFalse(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+        assertTrue(OwnFaceKeep.looksLikeYou(app, employee, vector(5)))
+    }
+
+    @Test fun unchangedRenewsTheTime() {
+        keptCopy()
+        clock.up += 2 * day
+        answer = { Reply.Answer(200, null, mapOf("user" to me, "registered" to "true", "unchanged" to "true", "version" to "7", "wipe_after_days" to "3")) }
+        OwnFaceKeep.refreshNow(app)
+        clock.up += 2 * day
+        assertTrue("2 days since the renewed answer, within 3", OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
+    }
+
+    @Test fun deletedWhenTheProvenTimePassesTheDays() {
+        keptCopy()
+        clock.up += 3 * day
+        assertNull(OwnFaceKeep.usable(app))
+        assertFalse(kept.exists())
+    }
+
+    @Test fun anUntrustedClockLocksAndDeletesNothing() {
+        keptCopy()
+        // A restart without the network's time: nothing proves how long the phone was off.
+        OwnFaceKeep.upAtAnswer = null
+        clock.boot += 1
+        clock.up = 60_000
+        assertNull(OwnFaceKeep.usable(app))
+        assertTrue("locked, not deleted", kept.exists())
+        // The network's time then proves it is still within the days: usable again.
+        clock.net = com.example.erp.core.FacePhone.utcMs("2027-01-15T08:00:00+00:00")!! + day
+        assertNotNull(OwnFaceKeep.usable(app))
+    }
+
+    @Test fun aNoAnswerKeepsTheCopy() {
+        keptCopy()
+        answer = { Reply.NoConnection("none") }
+        OwnFaceKeep.refreshNow(app)
+        assertTrue(kept.exists())
+    }
+
+    private fun waitFor(done: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!done()) {
+            assertTrue("timed out", System.currentTimeMillis() < until)
+            Thread.sleep(10)
+        }
+    }
+}

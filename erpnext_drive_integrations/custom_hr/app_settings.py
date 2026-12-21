@@ -184,6 +184,11 @@ SETTINGS = (
             'nothing (outside_shift)', 0, 180),
     Setting('fence_keep_days', 45, 'number', 'Days site entry and exit times are kept', 'then deleted by the daily '
             'job; a missed check-in can be claimed only within these days', 1, 90),
+    # P349 (the owner and the MD, 19 and 21 December 2026): the person's own face on their phone for the "Looks like
+    # you" hint at their own check-in (own_face.py). The owner's switch; the phone learns it from bootstrap's `own_face`.
+    Setting('own_face_hint', 'no', 'yes_no', 'Offer the "Looks like you" hint at one\'s own check-in',
+            'yes: a person who agrees on their phone keeps a sealed copy of their own registered face there (never in '
+            'backups) and downloads the face model once; the server\'s check stays final', owner_only=True, phone=False),
     # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
     Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
             'with a live send-only token; once per silence', 15, 240, phone=False),

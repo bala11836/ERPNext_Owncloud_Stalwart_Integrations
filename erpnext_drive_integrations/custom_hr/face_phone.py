@@ -789,14 +789,19 @@ def manifest_entries(root, read_json=None):
 
 def may_have(user, kind):
     """The voice files and the licence notices are for anyone signed in; the face part's files only for the people
-    who need the face part."""
-    return kind in ('voice', 'notice') or needs_face_part(user)
+    who need the face part, and (P349) for a person offered the own-face hint: the public model files only."""
+    return kind in ('voice', 'notice') or face_files_for(user)
+
+
+def face_files_for(user):
+    from erpnext_drive_integrations.custom_hr import own_face
+    return needs_face_part(user) or own_face.wants_files(user)
 
 
 def addon_manifest():
     user = require_user()
     entries = [e for e in manifest_entries(_addon_root()) if may_have(user, e['kind'])]
-    return {'files': entries, 'face_part': needs_face_part(user)}
+    return {'files': entries, 'face_part': face_files_for(user)}
 
 
 def addon_file(name):

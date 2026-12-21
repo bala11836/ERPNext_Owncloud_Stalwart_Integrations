@@ -506,6 +506,7 @@ object PhoneFaces {
         if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()
+        OwnFaceKeep.wipe(app) // P349: the person's own face copy goes on every path that wipes the faces
         // B2 (MD's rule): the team's unsent marks go only at a sign-out, another person or a key erase (the files go
         // too), never at a withdrawal (a bare 403, a second 401, the role's end).
         if (files) TeamMarks.wipe(app)

@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1102,6 +1103,7 @@ private fun OwnHome(
     placeNext: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE,
 ) = AttendancePage {
     TopBar(onBack = onBack)
+    val looksLikeYou by com.example.erp.face.OwnFaceKeep.shown.collectAsState()
     Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (!facts.online) Notice(StatusKind.NONE, offlineWords(keepsIn, keepsOut))
     // b120: read at every drawing (a quick read of the phone's own record), so the screen says it before any tap.
@@ -1168,6 +1170,8 @@ private fun OwnHome(
                 val signing = actions.key != null && now.action == OwnAction.CHECK_IN
                 val selfie = now.action == OwnAction.CHECK_IN && (signing || Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked))
                 if (selfie) Status(StatusKind.INFO, if (site.workFromHomeToday) Attendance.WORK_FROM_HOME_SELFIE else "This site asks for a selfie with the check-in.")
+                // P349: the one-time question about the own face hint; never in the way of the button below.
+                if (selfie && !sending) com.example.erp.face.OwnFaceConsent()
                 // b120: without the key its refusal stands in for the button below; an earlier tap's no-key words are not
                 // said twice, any other trouble still is.
                 if (trouble != null && !(noKey && noKeyWords(trouble))) RefusalNotice(trouble)
@@ -1176,7 +1180,11 @@ private fun OwnHome(
                 val with = if (fingerprint || signing) ", with your fingerprint" else ""
                 val entry = now.entry
                 when {
-                    sending -> Status(StatusKind.WAIT, SENDING)
+                    sending -> {
+                        Status(StatusKind.WAIT, SENDING)
+                        // P349: the phone's own hint, shown only; the company system's answer decides.
+                        if (looksLikeYou) Status(StatusKind.OK, com.example.erp.core.OwnFace.LOOKS_LIKE_YOU)
+                    }
                     askingStep -> Status(StatusKind.WAIT, ASKING_STEP)
                     // b120: nothing signed is offered without the key, with or without signal; its way on instead.
                     noKey && now.action == OwnAction.CHECK_IN -> NoKeyHere(NO_KEY_HERE_IN, actions.toPhone)

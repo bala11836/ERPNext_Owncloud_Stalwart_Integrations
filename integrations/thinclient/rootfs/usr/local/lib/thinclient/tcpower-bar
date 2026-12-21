@@ -1,0 +1,36 @@
+#!/usr/bin/python3
+"""The power-off notice (P251): swaybar's status command for the "power" bar, as the kiosk user. thinclient-power shows
+the bar in the last minute before the PC powers off at the sign-in page and writes the time it powers off; this prints
+"This PC turns off in N s - move the mouse to keep it on" every second, and nothing while there is no notice. swaybar's
+i3bar protocol: a header, then one JSON array of blocks per line. Written with AI assistance (Claude).
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True
+import tcpower  # noqa: E402
+
+
+def blocks(at, now):
+    """The bar's blocks for a power-off at `at` (None: no notice)."""
+    if at is None:
+        return []
+    return [{'name': 'power', 'full_text': '  ' + tcpower.notice_text(at - now) + '  ', 'color': '#ffffff',
+             'background': '#b3261e', 'urgent': True, 'separator': False}]
+
+
+def main():
+    sys.stdout.write(json.dumps({'version': 1}) + '\n[\n')
+    first = True
+    while True:
+        sys.stdout.write(('' if first else ',') + json.dumps(blocks(tcpower.read_notice(), int(time.time()))) + '\n')
+        sys.stdout.flush()
+        first = False
+        time.sleep(1)
+
+
+if __name__ == '__main__':
+    main()

@@ -46,7 +46,7 @@ EXEMPTION = 'Promoter Exemption'
 OPEN, SUSPENDED, CLEARED, LIFTED = 'Open', 'Suspended', 'Cleared', 'Lifted'
 # Payment documents: submitting one pays (owner: "pay only on the phone"). A Journal Entry pays when it is a bank or
 # cash entry.
-PAY_DOCTYPES = ('Payment Entry', 'Payment Order', 'Payroll Entry', 'Salary Slip')
+PAY_DOCTYPES = rules.PAY_DOCTYPES
 PAYING_JOURNALS = ('Bank Entry', 'Cash Entry')
 # Document methods that pay (called through run_doc_method or REST v2), per document type.
 PAY_METHODS = {'Payroll Entry': ('submit_salary_slips', 'make_bank_entry', 'make_payment_entry'),
@@ -371,10 +371,12 @@ def cleared_today(user, day):
 
 # ---------- the guard ----------
 
-def guard(action, doctype=None, name=None, amount=None):
+def guard(action, doctype=None, name=None, amount=None, check_in=True):
     """Every verify, approve, pay and submit of a person's request: the key not suspended; not away today (else the
     day is flagged and their sessions end); the key phone for verify, approve and pay; a check-in today after the
-    grace window. Each action is checked once per request."""
+    grace window. Each action is checked once per request. `check_in` False (P290, only `face_registration_decide` on
+    a first registration while the person deciding has no confirmed face of their own) leaves out only the check-in
+    today; every other rule and the signature stay, and the pass is not remembered for the rest of the request."""
     if not applies():
         return
     from erpnext_drive_integrations.custom_hr import send_token
@@ -403,7 +405,7 @@ def guard(action, doctype=None, name=None, amount=None):
         else:  # nobody to check in as: the fallback hour, and never a check-in (HR links the employee record)
             day = now.date()
             started = rules.day_start(day, None, setting('presence_day_start_hour'))
-        if rules.grace_over(started, now, setting('check_in_grace_minutes')) and not (
+        if check_in and rules.grace_over(started, now, setting('check_in_grace_minutes')) and not (
                 employee and checked_in(employee, day)):
             refuse(_('Check in with your phone first: without a check-in today you cannot submit, verify, approve '
                      'or pay.') if employee else _('Your user has no active employee record to check in with, so '
@@ -416,8 +418,9 @@ def guard(action, doctype=None, name=None, amount=None):
         # P183: decided on the phone: a request the person started on a computer for this document is done.
         from erpnext_drive_integrations.custom_hr import phone_requests
         phone_requests.done(user, doctype, name)
-    done.add(action)
-    _set_local('p172_passed', done)
+    if check_in:
+        done.add(action)
+        _set_local('p172_passed', done)
 
 
 # ---------- a decision signed by the phone key (P217, S10; MDD-2) ----------
@@ -427,10 +430,11 @@ SIGNED_DECISION_LOCAL = 'p217_signed'
 
 def signed_decisions_on():
     """MDD-2: every verify, approve and pay is signed by the phone key. The owner's switch `decision_signature` turns
-    it off only on a test site (O1, owner's agent, 10 December 2026): on any other tier a stored `no` is not obeyed
-    (and its page refuses to save it)."""
-    from erpnext_drive_integrations.custom_hr import app_settings
-    return setting('decision_signature') != 'no' or not app_settings.test_tier()
+    it off on any site under the owner's exception (owner, 14 December 2026: "ok", until the app that signs ships;
+    it replaced O1, which allowed it only on a test site). Only the owner's own save counts: a `no` written around
+    the page is held at the newest settings version (app_settings.values), and while it is off the admin alert inbox
+    shows a standing notice (app_settings.signature_notice)."""
+    return setting('decision_signature') != 'no'
 
 
 def decision_target():
@@ -441,7 +445,7 @@ def decision_target():
     return mobile.method_path(path) or str(path or '')
 
 
-def require_signed_decision(action, doctype=None, name=None):
+def require_signed_decision(action, doctype=None, name=None, strict=False):
     """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over
     this very request (`X-Signed-Decision`): the person, the call, the request ID and the SHA-256 of the exact body,
     signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
@@ -454,7 +458,10 @@ def require_signed_decision(action, doctype=None, name=None):
     into the owner's daily summary, `record_apple` and `apple_daily_digest`, as before), and a web page on the phone,
     which has a cookie session instead of the app's token, stays refused (O3, `decision_web_view_unsigned` = no:
     signed decisions are on in production only once every decision screen is native). Refusals: `signature_needed`,
-    `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`."""
+    `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`.
+
+    `strict` (P241, `pn_join` only): the signature counts once, with no exception for a request whose answer is kept
+    (the private network's join key is never kept for a repeat answer)."""
     if action not in rules.PHONE_ONLY_ACTIONS or _local(SIGNED_DECISION_LOCAL) or not signed_decisions_on():
         return
     from erpnext_drive_integrations.portal import mobile
@@ -499,10 +506,22 @@ def require_signed_decision(action, doctype=None, name=None):
                 'signature_expired': _('The fingerprint for this was given too long ago. Do it again.'),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
-    once_only(signature, user, sent['request_id'], window, resend)
+    once_only(signature, user, sent['request_id'], window, resend, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
+        _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+MADE_OFFLINE_LOCAL = 'p217_made_offline'
+
+
+def made_offline_at():
+    """Q8 (owner's answer on #383): when the phone made the decision of this request, as `YYYY-MM-DD HH:MM` in the
+    site's time, if the app sent it late (kept without signal or after a lost answer, its fingerprint older than
+    `decision_signature_seconds`); else None."""
+    moment = _local(MADE_OFFLINE_LOCAL)
+    return moment.strftime('%Y-%m-%d %H:%M') if moment else None
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
@@ -515,8 +534,9 @@ def decides(doctype, name, field=None, protective=False):
     """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
     Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
     document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
-    `modified`. `protective`: a call that only takes access away (an Undo) is never stale, so a late automatic resend
-    of it always goes through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    `modified`. `protective`: a call that only takes access away (an Undo), or a create that overwrites nothing (HR's
+    leave request and marked day, custom_hr/hr_writes.py), is never stale, so a late automatic resend of it always goes
+    through (fifth review, Q; the signature, its one use and the resend window still apply)."""
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 
@@ -605,9 +625,10 @@ def keep_pay_mark():
         _set_local(NO_RELEASE_LOCAL, True)
 
 
-def once_only(signature, user, request_id, window, resend=0):
+def once_only(signature, user, request_id, window, resend=0, strict=False):
     """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
-    answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers)."""
+    answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers). `strict`:
+    no such exception (P241)."""
     import hashlib
     from erpnext_drive_integrations.custom_hr import request_log
     key = 'p217:decision:' + hashlib.sha256(str(signature).encode()).hexdigest()
@@ -627,7 +648,7 @@ def once_only(signature, user, request_id, window, resend=0):
         if after_rollback is not None and hasattr(after_rollback, 'add'):
             after_rollback.add(lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
         return
-    if frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
+    if not strict and frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
         return
     refuse(_('This fingerprint was already used for another request. Do it again.'), 'signature_used',
            frappe.ValidationError)

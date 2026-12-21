@@ -227,6 +227,29 @@ class StickBootFiles(unittest.TestCase):
             self.mod.boot()
         self.assertFalse((self.efi / 'EFI/thinclient/boot/next/shimx64.efi').exists())
 
+    def test_the_authenticode_hash_leaves_out_the_certificate_table_entry(self):
+        # The firmware's and dbx's hash skips the checksum, the certificate table entry (data directory 4) and the
+        # certificates. Before 12 December 2026 the entry was read 32 bytes too far (P224 found it: the hashes never
+        # matched the TPM's PCR 4 events or pesign), so a revoked file could not be matched in dbx.
+        def signed(cert):
+            head = bytearray(0x400)
+            head[:2] = b'MZ'
+            struct.pack_into('<I', head, 0x3c, 0x80)
+            head[0x80:0x84] = b'PE\0\0'
+            struct.pack_into('<HH', head, 0x84, 0x8664, 1)
+            struct.pack_into('<H', head, 0x80 + 20, 240)
+            opt = 0x80 + 24
+            struct.pack_into('<H', head, opt, 0x20b)
+            struct.pack_into('<I', head, opt + 60, 0x400)
+            struct.pack_into('<I', head, opt + 108, 16)
+            head[opt + 240:opt + 248] = b'.text\0\0\0'
+            struct.pack_into('<II', head, opt + 240 + 16, 0x200, 0x400)
+            body = b'code'.ljust(0x200, b'\0')
+            if cert:
+                struct.pack_into('<II', head, opt + 112 + 8 * 4, 0x600, len(cert))
+            return bytes(head) + body + cert
+        self.assertEqual(self.mod.authenticode_sha256(signed(b'')), self.mod.authenticode_sha256(signed(b'C' * 64)))
+
     def test_a_tampered_boot_set_is_refused(self):
         blob, files = boot_set('v2')
         tampered = blob.replace(files['menu.cfg'], files['menu.cfg'][:-2] + b'X\n')
@@ -425,9 +448,9 @@ class LoaderAndBuild(unittest.TestCase):
                         .startswith('# thinclient-stick-loader'))
 
     def test_the_menus_say_which_boot_set_started(self):
-        self.assertIn('tc_slot=$pick tc_boot=$tc_bootset; then',
+        self.assertIn('tc_slot=$pick tc_boot=$tc_bootset tc_loader=grub-$grub_platform tc_esp=$tcespid $tcmenu $tckeywait; then',
                       (MODULE / 'templates/stick-grub.cfg').read_text(encoding='utf-8'))
-        self.assertIn('tc_data=@DATA_UUID@ tc_boot=$tc_bootset; then',
+        self.assertIn('tc_data=@DATA_UUID@ tc_boot=$tc_bootset tc_loader=grub-efi $tcmenu; then',
                       (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8'))
 
     def test_the_stick_build_has_larger_slots_fits_8_gb_and_ships_the_boot_set(self):
@@ -460,6 +483,35 @@ class LoaderAndBuild(unittest.TestCase):
         self.assertIn('ExecStart=/usr/local/sbin/thinclient-stick boot', service)
         self.assertNotIn('!tc_route=desktop', service, 'desktops too')
         self.assertIn('OnBootSec=7min', (units / 'thinclient-stick-boot.timer').read_text(encoding='utf-8'))
+
+    def test_the_boot_files_follow_the_good_mark_at_once(self):
+        # 19 December 2026, an old BIOS PC with the thin client on its own disk: the new version's boot files (the new
+        # start menu) were written only by the timer, seven minutes into its first good start, so a restart before
+        # then kept the old menu. The good mark now starts the boot-files step itself; the timer stays as a second try.
+        units = MODULE / 'rootfs/etc/systemd/system'
+        good = (units / 'thinclient-stick-good.service').read_text(encoding='utf-8')
+        self.assertIn('ExecStart=/usr/local/sbin/thinclient-stick good\n'
+                      'ExecStartPost=-/usr/bin/systemctl --no-block start thinclient-stick-boot.service', good)
+        # a failed good mark runs no ExecStartPost: no boot files from a start that was not marked good
+        self.assertNotIn('ExecStopPost', good)
+        timer = (units / 'thinclient-stick-boot.timer').read_text(encoding='utf-8')
+        self.assertIn('ConditionPathExists=!/run/thinclient-menu', timer)
+        self.assertIn('ConditionPathExists=!/run/thinclient-menu',
+                      (units / 'thinclient-stick-good.timer').read_text(encoding='utf-8'),
+                      'the start menu\'s start marks nothing good, so it writes no boot files either')
+
+    def test_the_bios_loader_reads_the_menu_once(self):
+        # 19 December 2026: core.img's own config ran "configfile $prefix/grub.cfg", so the menu Shift or Esc showed
+        # was a menu inside a menu; Esc left it, GRUB's normal mode read the menu again, hidden, and the thin client
+        # started a second later. Normal mode reads $prefix/grub.cfg by itself: the early config only finds TC_EFI.
+        text = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        early = text[text.index('cat > "$work/early.cfg" <<\'EARLY\'\n'):]
+        early = early[early.index('\n') + 1:early.index('\nEARLY\n')]
+        lines = [line.strip() for line in early.splitlines()]
+        self.assertFalse([line for line in lines if line.split()[:1] in (['configfile'], ['source'], ['normal'])],
+                         'the menu is read once, by normal mode')
+        self.assertEqual(lines[-2:], ['set prefix=($root)/EFI/debian', 'clear'])
+        self.assertIn('-p /EFI/debian', text)
 
     def test_the_image_has_the_signature_checker(self):
         import thinclient as tc

@@ -7,6 +7,11 @@ Description=Send the support report after the start and then now and then
 # 11 December 2026: the printers' service pulls in network-online.target).
 ConditionKernelCommandLine=!tc_mode=install
 ConditionKernelCommandLine=!tc_mode=remove
+ConditionKernelCommandLine=!tc_mode=makestick
+ConditionKernelCommandLine=!tc_mode=erase
+ConditionKernelCommandLine=!tc_mode=reset
+ConditionKernelCommandLine=!tc_mode=check
+ConditionPathExists=!/run/thinclient-menu
 
 [Timer]
 OnBootSec=240s

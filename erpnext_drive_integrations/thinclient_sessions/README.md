@@ -1,0 +1,209 @@
+# Thin clients: Work and Personal, and the session log (P236)
+
+## Purpose
+
+A thin client offers two profiles at its start screen: **Work** (the Desk, as always) and **Personal**, a separate
+browser for the person's own use that reaches only the internet and is wiped at sign-out, at idle and at restart.
+Either way the person signs in with their company account first, only so the company knows who used its connection
+and when. This module is the server's side: who may open Personal, where and when (the admin's settings; the final
+design, owner, 13 December 2026: "ya go"), and one
+session log for both profiles, with a page for the admin. The thin client's side (the start screen, the Personal
+browser, its firewall and wipe, the events it sends) is in `integrations/thinclient/`. Development is assisted by AI
+agents (Claude Code).
+
+**What is recorded:** who, which thin client, which site, which profile, the start, the end, the duration and how it
+ended. **Never** the sites visited, page titles or anything typed (owner, 13 December 2026).
+
+## Contents
+
+- `rules.py`: the settings with their defaults and ranges, the checks of a save, who may open Personal where and when
+  (`offer`, `decide`, `policy`), the ticket, and the session log's arithmetic (events, stale sessions, totals,
+  retention). No Frappe; unit-tested.
+- `api.py`: the calls (below) and the two jobs.
+- `desk.py`: the Desk menu entry "Thin client sessions", only for the log's readers; P311: "LocalSend transfers"
+  (`/app/localsend-transfer`), only for System Manager.
+- `localsend.py` (no Frappe) and `localsend_api.py`: P311, the LocalSend transfer record (below).
+- `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
+  everyone at the first migrate (`install`).
+- `hooks.py`: the role's two hooks, the daily retention job and the hourly job for sessions no longer heard from.
+- Doctypes (in `cloud_integrations/doctype/`): **Thin Client Profile Settings** (single, System Manager; Frappe's
+  version history records who changed what and when), its tables **Thin Client Site**, **Thin Client Device** and
+  **Thin Client Restricted Hours**, **Thin Client Session** (read only; written by the calls), and P311's **LocalSend
+  Transfer** (read only, System Manager only; written by the thin clients' reports).
+- `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
+  admin page `/thin-client-sessions`.
+- `../www/place_holder.html` (block "P236") and `place_holder.py`: the Desk page's half on a thin client.
+
+## Requirements
+
+- Thin clients with the P236 image (`integrations/thinclient/`: `thinclient-profile-ctl` and the helper's `/session/*`
+  calls); an older image never asks for a ticket, and its sessions are not logged.
+- The Desk page on thin clients (`?thinclient=1`, P219).
+- The ERP reachable from the thin clients at the Desk's own address (the `offer` and `event` calls carry no sign-in).
+
+## Configuration
+
+Everything is in the admin screen below; there are no site_config keys. The feature can be switched off with
+`cloud_features.thinclient_sessions: false`.
+
+## Who may use Personal: the role
+
+**Personal profile on thin clients** (no Desk access, so a website user stays one). Everyone has it by default:
+
+- a new user gets it as they are created (`before_insert` puts it in their own roles, so it is saved with them);
+- everyone who existed before the feature gets it once, at the first migrate after installing (`setup.install`, all
+  users except Guest and Administrator, disabled ones too so a re-enabled person has it as everyone else does). The
+  settings then remember `role_backfill_done`, so a later migrate never gives it back to someone the admin took it
+  from;
+- the admin removes it from a person (their user's roles) to keep them out of Personal: their next ticket is refused
+  (`tc_personal_not_for_you`) and a running session ends at its next beat (`allowed: false`).
+
+## Settings (Thin Client Profile Settings; System Manager)
+
+All defaults are in `rules.py` (`SETTINGS`, `SWITCHES`, `SITE_PERSONAL_DEFAULT`); a save is checked against them and
+Frappe's version history records who changed what and when.
+
+| Setting | Default | Allowed | What it does |
+|:--|:--|:--|:--|
+| `idle_minutes` | 10 | 2 to 60 | No key or mouse input in Personal for this long ends it and wipes it. |
+| `sites` (table: site, Offer Personal here) | none (every site on) | a site name of 1 to 80 characters, each once; on or off | Turn Personal off at a site (a weak connection, for example). |
+| `devices` (table) | none | a thin client's name (`thinclient-…`, as the Devices page shows it), a site of 1 to 80 characters, a company (optional); each thin client once | Which site and company each thin client is at. A thin client not listed has no site (on) and no company. |
+| `restricted_hours` (table: applies to, value, days, from, to) | none | Company or Site; a name; days empty (every day) or a comma list of Mon..Sun (the day a window starts); from and to both times, not equal; to before from runs overnight; several rows per company or site | During these hours Personal is not offered, except short sessions. A thin client follows its site's rows when its site has any, else its company's (the most specific wins). The thin client's own local time. |
+| `short_sessions` | on | on or off | Allow short personal sessions during restricted hours. |
+| `short_minutes` | 5 | 1 to 30 | How long a short session lasts; the thin client warns one minute before its end, then wipes it ("short-session"). |
+| `short_per_day` | 3 | 1 to 20 | Short sessions a person may open a day (the thin client's own day, on any thin client). |
+| `short_gap_minutes` | 30 | 0 to 240 | The least time from the end of one short session (or now, while one is open) to the start of the next. |
+| `extensions_allowed` | empty (every extension) | at most 200 extension IDs (32 letters a to p) | Only these extensions in Personal. |
+| `extensions_blocked` | empty | at most 200 extension IDs; none also in the allowed list | Never these extensions in Personal. |
+| `retention_days` | 90 | 30 to 365 | Session rows that started earlier are deleted every day. |
+| `log_reader_roles` | empty | existing role names, one per line | Who may read the session log, besides System Manager. |
+| `localsend_retention_days` | 365 | 30 to 3650 | P311: LocalSend transfer records older than this are deleted every day. |
+| `role_backfill_done` | off (hidden, read only) | set by the migrate | The role was given to existing users once. |
+
+Every migrate stores the default of each setting not stored yet (`setup.store_defaults`; never changes a saved value):
+the settings form loads a single from the database once any value of it is stored, and Frappe showed a number never
+stored as 0 (found on the test site, 20 December 2026). A stored value out of range falls back to its default; a row
+that does not pass the checks is left out. Refusals when
+saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`, `tc_bad_level`,
+`tc_bad_site`, `tc_duplicate_site`, `tc_bad_extension_id`, `tc_bad_role`, `tc_bad_device`.
+
+## Who, where, when
+
+- **Offered at a thin client** (its start screen, before anyone signs in, `offer`): when its site is on, and either no
+  restricted hours are on now or short sessions are allowed. `until`: when the offer next goes away (the start of the
+  next restricted hours, when short sessions are off), else none.
+- **For a person** (after the company sign-in, `ticket`), in this order: the site off (`tc_personal_off`); the role
+  missing (`tc_personal_not_for_you`); outside restricted hours: a normal session. During restricted hours: short
+  sessions off (`tc_personal_outside_hours`); the person's short sessions today reach `short_per_day`
+  (`tc_short_limit`); the last one ended (or is still open) less than `short_gap_minutes` ago (`tc_short_gap`, with the
+  time the next may start); otherwise a **short** session (the row's `short` is set, and the ticket carries it).
+- **A running Personal session** learns at its ticket, its start and every beat (5 minutes) its `policy`:
+  - the role removed or the site switched off: `allowed: false`, `ends_at: null`; the thin client ends it now;
+  - a short session: `ends_at` = its start + `short_minutes`, `end_reason` `short-session`, `warn_seconds` 60;
+  - a normal session: `ends_at` = when restricted hours next begin (searched 8 days ahead; `null` when none),
+    `end_reason` `restricted-hours`, `warn_seconds` 300: the thin client warns five minutes before and wipes it at
+    their start. **Restricted hours already on** (the admin added them while it ran): the server stores, once, the
+    row's `planned_end` = then + 5 minutes, and every later answer gives that same end, so the five-minute warning
+    still comes and beats do not push the end later.
+
+## Calls (`erpnext_drive_integrations.thinclient_sessions.api`)
+
+| Call | Who | Answer |
+|:--|:--|:--|
+| `offer` GET `device`, `tz` | anyone (the thin client, before sign-in) | `{personal, until}` and nothing else |
+| `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`, and for Personal also `short` and `policy`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
+| `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Personal `{allowed, idle_minutes, ends_at, end_reason, warn_seconds, extensions_allowed, extensions_blocked}` |
+| `live` GET | readers | open Personal sessions heard from in the last 15 minutes |
+| `totals` GET `period` (`day`, `week`) | readers | seconds per person, Work and Personal, today or this week (Monday first, the site's time zone) |
+| `sessions` GET `limit` (1 to 500), `offset`, `user` | readers | the latest sessions; each with `reason` and `reason_name` ("sign-out", "idle", "restart", "short session ended", "restricted hours", "unknown") and `short` |
+
+Refusals: `tc_not_signed_in` (403), `tc_bad_request` (400), `tc_session_taken` (409, the session id is another
+person's), `tc_personal_off`, `tc_personal_not_for_you`, `tc_personal_outside_hours`, `tc_short_limit`,
+`tc_short_gap` (403), `tc_bad_ticket` (403, not
+signed by this site, or not for this session), `tc_not_allowed` (the reads, for anyone but System Manager and the
+roles named).
+
+**The ticket** is `v1.<contents>.<signature>`: the session id, the person, the profile, the thin client, its time zone,
+when it was issued and whether it is a short session, signed (HMAC-SHA256) with a key derived from the site's own encryption key, used for nothing
+else. Only this server can make or check one; the thin client keeps it for the session's events.
+
+**Every event may come more than once** (the thin client keeps it until it gets an answer, also across a lost network
+and a restart): a start keeps the earliest time, a beat the latest, an end only the first; a session the server closed
+as `unknown` gets the thin client's own end when it arrives. A time more than two minutes ahead of the server's clock is
+held back. A row missing (deleted) is written again from the ticket.
+
+## The LocalSend transfer record (P311)
+
+Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+requried", "only admin", then "go, add it to this build". Each thin client's LocalSend service (P308,
+`integrations/thinclient/`, `thinclient-localsend`) reports every send and receive of the person signed in there, as it
+happens; it keeps a report on its data partition while the ERP cannot be reached and sends it later.
+
+**What a record holds** (doctype **LocalSend Transfer**, list `/app/localsend-transfer`, newest first; filters: person,
+thin client, file name, result, direction, and the time; search by file name, name or LocalSend name):
+
+| Field | Example |
+|:--|:--|
+| Time | 20 Dec 2026, 16:05 (the thin client's time, held back to the server's clock plus two minutes) |
+| From | `Ravi Kumar ✓ (thinclient-a1b2c3)` (ours: the full name and the thin client), or `LS_john ? (192.168.1.20)` |
+| To | `Priya Shah ✓ (100.64.0.7)` (a colleague on one of our thin clients, over the private network) or `LS_xyz ? (address)` |
+| File | name, size in bytes, SHA-256 fingerprint |
+| Result | `sent`, `accepted`, `declined`, `cancelled`, `failed`, `virus found`, with a short detail (for example "no answer in 60 seconds"); and for an offer refused before the person is asked (no fingerprint: no file arrived): `refused: type not allowed`, `refused: too large`, `refused: busy`, `refused: receiving off`, `refused: outside the organization`, `refused: nobody signed in` (at most 20 a minute per sender address; the thin client counts the rest and puts the count in that address's next record) |
+| Saved in Drive | for an accepted file received by one of ours: `Personal/Downloads/<name>` of the receiver, and Drive's link when Drive gave the file's id |
+
+**Never** a copy of the file. Transfers between two devices that are not ours are not seen. A transfer between two of
+our thin clients is two records (the sender's "Sent" and the receiver's "Received").
+
+**Who:** System Manager only, read only (no edit, no delete; the list's report and export are allowed). Only the
+daily job deletes. The doctype is not marked "read only" in Frappe (Frappe then gives it no list page: "Page
+localsend-transfer not found", found on the test site on 20 December 2026); its permissions give System Manager read,
+report and export only, and its controller refuses (`ls_read_only`) any insert but the report's, any change, and any
+delete but the daily job's.
+
+**The call** `erpnext_drive_integrations.thinclient_sessions.localsend_api.report` POST (JSON): `ticket` (the Work
+session's ticket the thin client already holds for the session log), `id` (32 hex, made by the thin client), `at`
+(unix seconds), `direction` (`sent`, `received`), `result` (sent: `sent`, `declined`, `cancelled`, `failed`;
+received: `accepted`, `declined`, `cancelled`, `failed`, `virus`, `refused-type`, `refused-size`, `refused-busy`,
+`refused-off`, `refused-outside`, `refused-signed-out`), `file_name`, `file_size`, `sha256`, `detail`,
+`peer_alias`, `peer_address`, `peer_fingerprint`, `peer_verified`, `peer_full_name` (kept only when verified),
+`drive_path`, `drive_link` (https only; kept only for a received, accepted file), and optionally `user` and `device`.
+Answers `{ok}`, or `{ok, duplicate}` for an id already recorded. The person and the thin client come from the ticket
+alone (signed by this site, P236); the report cannot choose them.
+
+Refusals: `tc_bad_ticket` (403, not a ticket from this site), `ls_not_work` (403, a Personal session's ticket),
+`ls_other_user` (403, the report names someone other than the ticket's person), `ls_other_device` (403, another thin
+client), `ls_id_taken` (409, the id is another thin client's or person's report), `ls_outside_session` (403, a time
+more than 30 minutes after the session's recorded end or more than a day before its start: an old ticket cannot add
+transfers later), `ls_bad_request` (400).
+
+## Jobs
+
+- **Hourly** `close_stale`: an open session not heard from for 30 minutes is closed as `unknown` at its last beat
+  (a power cut, a lost network).
+- **Daily** `purge`: sessions that started more than `retention_days` ago are deleted.
+- **Daily** `localsend_api.purge` (P311): LocalSend transfer records older than `localsend_retention_days` (365 by
+  default) are deleted.
+
+## Tests
+
+`tests/test_thinclient_sessions.py`: the settings, their defaults and ranges, every refusal code; the role (given at
+creation and once at the migrate, never given back after removal; removing it refuses Personal and ends a running
+session at its next beat); the site switch; restricted hours (several windows and days, the site over the company,
+overnight, the thin client's time zone); short sessions (their end and warning, the gap, the daily limit on the thin
+client's own day); a session crossing into restricted hours (its end at their start, the five-minute warning, a stable
+end when they were added while it ran); the ticket (a changed or foreign one refused); Work and Personal sessions
+logged, every end reason, resends without duplicates, a cut connection, the stale and retention jobs, the live view,
+totals per day and week, readers only; the Desk page's calls in order (run with node). P311: the LocalSend record
+(the ticket's person and thin client, another person or thin client refused, a Personal ticket refused, the same id
+twice, another's id, an old ticket after its session, bad values, an unverified full name never kept, the retention
+job and its setting, System Manager only, read only, the menu entry).
+
+## Reuse
+
+Independent of the rest of the add-on apart from the Desk menu entry and the Desk page's block. `rules.py` can be used
+by another Frappe app as it is.
+
+## Licenses
+
+Our own code, under the repository's licence (AGPL-3.0-or-later). The thin client's block list and its sources' licences
+are in `integrations/thinclient/blocklist-lock.json`.

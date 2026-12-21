@@ -504,7 +504,7 @@ class EveryWrite(unittest.TestCase):
         root = ROOT / 'erpnext_drive_integrations'
         calls = {
             'custom_hr/api.py': ('verify', 'save_capture', 'submit', 'review', 'hr_confirm', 'review_many',
-                                 'attendance_exception_review', 'self_check_in', 'self_correct', 'self_check_out',
+                                 'attendance_exception_review', 'attendance_exception_record_day', 'self_check_in', 'self_correct', 'self_check_out',
                                  'face_enrol', 'face_registration_decide', 'face_capture', 'face_queue_resolve',
                                  'face_queue_reject'),
             'custom_hr/face_api.py': ('face_phone_register', 'face_phone_revoke', 'face_phone_lift', 'face_unblock'),
@@ -512,6 +512,7 @@ class EveryWrite(unittest.TestCase):
             'team_tasks/inbox.py': ('read',),
             'mobile_push/api.py': ('register_device', 'unregister_device'),
             'drive_store/api.py': ('upload_photo',),
+            'notifications/approvals.py': ('amend_once',),   # approval_amend (P238)
         }
         for path, names in calls.items():
             source = (root / path).read_text(encoding='utf-8')

@@ -188,6 +188,60 @@ div {
             });
             innerAlert("App ready");
             cloudInstallViewFilterGuard();
+            cloudFileTabKeys();
+        };
+
+        /* cloud-integrations (P277; owner, 20 December 2026): Ctrl+PageUp / Ctrl+PageDown move between the Desk's tabs
+           (Drive and its files; they replace Alt+PageUp / Alt+PageDown, which this page no longer takes) in every
+           editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown
+           between sheets (Alt+PageUp / Alt+PageDown switch sheets there, ONLYOFFICE's own): the keys are taken before
+           ONLYOFFICE sees them and the page around (window.top) is told
+           {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}. In every editor, Alt+Tab and
+           Alt+Shift+Tab go to the Desk's application switcher, with the release of Alt that follows:
+           {source: 'cloud-desk-keys', type: 'app-switch', key: 'tab' | 'alt-up', back}; that release is kept from
+           ONLYOFFICE so its key tips do not come up. Outside the Desk on a thin client nothing listens to them.
+           Ctrl+PageUp / Ctrl+PageDown are taken only on a thin client (the Desk keeps tabs there): Drive's page says so
+           ({source: 'cloud-desk-tabs', on: true} from window.parent, once the Desk told Drive "file-tabs"); on a PC
+           they stay ONLYOFFICE's (and the browser's), as before. */
+        var cloudDeskTabs = false;
+        window.addEventListener('message', function (e) {
+            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.on === true) cloudDeskTabs = true;
+        }, false);
+        var cloudFileTabKeys = function () {
+            var tries = 0, timer = setInterval(function () {
+                var frame = document.querySelector('iframe[name="frameEditor"]');
+                var w = frame && frame.contentWindow, doc = null;
+                try { doc = w && w.document; } catch (e) {}
+                if (++tries > 120) clearInterval(timer);
+                if (!doc || !doc.body) return;
+                clearInterval(timer);
+                if (w.__cloudFileTabKeys) return;
+                w.__cloudFileTabKeys = true;
+                var swallow = false;
+                var tell = function (data) { try { w.top.postMessage(data, '*'); } catch (x) {} };
+                w.addEventListener('keydown', function (e) {
+                    if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        swallow = true;
+                        tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });
+                        return;
+                    }
+                    if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });
+                }, true);
+                w.addEventListener('keyup', function (e) {
+                    if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        swallow = false;
+                        tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'alt-up' });
+                    }
+                }, true);
+            }, 250);
         };
 
         /* SHEET-VIEW-FILTER-GUARD-BEGIN */
@@ -258,6 +312,10 @@ div {
         };
 
         var onDocumentStateChange = function (event) {
+            /* cloud-integrations (P277): the Desk keeps a file tab open until its changes are saved, so the
+               start page tells Drive when changes are saving (true) and when they are saved (false). */
+            try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*'); } catch (e) {}
+            if (!fileInfo.EditNotificationPostMessage) return;
             if (event.data) {
                 documentChanged = true;
                 if (sendNotificationTimer===undefined) {
@@ -1023,7 +1081,7 @@ div {
 				},
 				"events": {
                     "onAppReady": onAppReady,
-                    "onDocumentStateChange": fileInfo.EditNotificationPostMessage ? onDocumentStateChange : undefined,
+                    "onDocumentStateChange": onDocumentStateChange, /* cloud-integrations (P277): always, for the saving state */
                     'onRequestEditRights': fileInfo.EditModePostMessage || fileInfo.HostEditUrl ? onRequestEditRights : undefined,
                     'onRequestSaveAs': customizationSaveAs ? onRequestSaveAs : undefined,
                     "onError": onError,

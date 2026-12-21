@@ -53,7 +53,13 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
    reconnect; the server matches it then and counts it by its capture time. One it cannot match goes to an approver.
    While it waits, the phone shows it with its requests, and it counts.
 3. After the grace window (default 60 minutes from the shift start), a person without a check-in cannot submit,
-   verify, approve or pay.
+   verify, approve or pay. **One exception (P290, owner 17 December 2026):** deciding a waiting **first** face
+   registration (`face_registration_decide`, Confirm or Reject) needs no check-in while the person deciding has an
+   employee record but no confirmed face of their own, so a new site's project manager can confirm its first faces.
+   The key phone, the signature and every other rule stay; once their own face is confirmed, the check-in is needed
+   again, and every other decision keeps it. No exemption for a first registration that looked like another
+   employee's face (registered as a look-alike), nor for a decider whose own face was found wrong or a registration
+   of whose own face (any kind, any of their employee records) was rejected.
 
 **At a desk:** the laptop, desktop or thin client signs in by the phone's QR code (one at a time). There the person
 views, drafts and submits; verify, approve and pay say "on your phone". The second device is signed out after 30
@@ -90,7 +96,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | Apple-group members approve from their Apple sign-in until the iPhone app, recorded; an owner switch ends it; payments only up to a limit (default ₹25,000), each one told to the person's devices, the day's list to the owner (AP1 to AP3, owner, 2 December 2026). An Apple Passwords key syncs to the person's iPad and Mac: the rule means "the person's Apple devices". | Owner, 2 December 2026 (the risk accepted for the Apple group on 30 November 2026). |
 | Second devices: one at a time; idle 15–60 minutes (default 30) and a hard cap of 4 hours, enforced by the business system (the sign-in service has no idle time). | Owner, 2 December 2026. |
 | A face is registered only under the agreement in force (version 5, 2026-12-5). | Owner, 7 December 2026 (agreement version 5 approved; version 4 of 2 December before it). |
-| Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature`) is refused outside a test site. An Apple-exception sign-in cannot sign: its decisions go unsigned only while `apple_signin_approvals` is on, each in the owner's daily summary (O2). The phone's web pages cannot sign and stay refused (`decision_web_view_unsigned` = no, O3): signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site; O2 and O3 answered on #225). |
+| Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature` = no) is the owner's alone; since the owner's exception of 14 December 2026 it is allowed on production until the app that signs ships, with a standing notice "Phone-key signatures are switched off" in the admin alert inbox while it is off (replacing "refused outside a test site", O1 of 10 December 2026). An Apple-exception sign-in cannot sign: its decisions go unsigned only while `apple_signin_approvals` is on, each in the owner's daily summary (O2). The phone's web pages cannot sign and stay refused (`decision_web_view_unsigned` = no, O3): signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site; O2 and O3 answered on #225). |
 | A decision approved with the fingerprint that failed on the network is sent again by the app by itself, with no second fingerprint: the same request with the same signature counts up to `decision_resend_hours` (24) after the fingerprint, once; a carried-out one gets its first answer. A payment too; only a Payment Entry made and paid online in the same request is not resent (its name, the payout's key, may change), and the person does it again. | MD, 11 December 2026 (money decision). |
 | A save kept on the phone goes out on the signature the phone key made when it was saved: one fingerprint, not two (a correction needs no check-in signature of its own). The owner switches each kind off (`late_signature_kinds`: `correction`, `check_out`, `tasks`). | Owner, 11 December 2026 (P217, S10, BG-S11, BG-S12, O4). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
@@ -114,8 +120,8 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
   document methods, Data Import).
 
 **Where verify, approve and pay are checked:** the attendance calls (`verify`, `review`, `review_many`,
-`hr_confirm`, `attendance_exception_review`), face registration confirm, the face queue, team requests, the phone
-sign-up decisions, P118's `approval_decide`, the incident decision; every save that moves a workflow state by a
+`hr_confirm`, `attendance_exception_review`, `attendance_exception_record_day`), face registration confirm, the face queue, team requests, the phone
+sign-up decisions, P118's `approval_decide`, P238's `approval_amend`, the incident decision; every save that moves a workflow state by a
 decision and every submit of a payment document (Payment Entry, Payment Order, Payroll Entry, Salary Slip, a bank or
 cash Journal Entry), whatever route saves it (Desk, `frappe.client`, REST v1 and v2, `run_doc_method`, the workflow's
 mail links); Frappe's bulk workflow approval and its submission queue in the request that queues them; an Auto Repeat
@@ -175,7 +181,9 @@ record), and every session of theirs ends (in this system at once, with their ap
 every application, as the kill switch does, but the phone too). One failing step never hides the others; the answer
 says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. Never for
 oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
-sign-in service that cannot be read refuses rather than guess. Lifting stays as before. The lists are for the admin
+sign-in service that cannot be read refuses rather than guess. An admin may block one of the owner's accounts; every
+owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);
+when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told". Lifting stays as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
@@ -197,6 +205,37 @@ those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the 
 
 **Setup checklist.** (1) The admin is enrolled on a phone key and checks in. (2) The sign-in service can be asked
 (`cloud_signup_authentik`). (3) At least two admins have enrolled keys, so one can be blocked if needed.
+
+## The admin's phone: people, settings and site setup (P242, needs 8, 9, 10 on #225)
+
+**Workflow.** Every admin job can be done from the admin's key phone too (MD, 8 December 2026): **People** (search a
+person, see their roles, give or take one role, switch an account off or on), **Settings** (each setting with its
+value, default and range; change one) and **Sites** (make or change a site, the standard shifts). Each change needs
+the day's check-in, the fingerprint (the phone key signs the request), a reason and is written in the Activity Log
+(subject `admin-phone: ...`). The computer's Desk pages stay as they are.
+
+**Logic.** Only roles on the owner's list `phone_admin_roles` (Phone App Settings, owner only; System Manager only if
+the owner adds it; Frappe's own roles never) are given or taken. Nobody changes their own account; Administrator and
+Guest are never changed, the owner's accounts only by the owner; the last admin with an enrolled phone key keeps the
+role and the account (`last_admin`; Administrator stays the fallback on the server). Names are matched in any case.
+Switching an account off ends its sessions here at once but **not** at the sign-in service: the person's mail and
+files still work. Their phone is then answered `account_disabled` and wipes its faces and unsent work (DA-1); *block*
+wipes nothing on the phone. To cut a person off completely use *block* above. An account holding a role outside the
+owner's list (System Manager, for one) is switched back on by the owner only. An admin may block an owner's account,
+and every owner is told at once (above); role and on/off changes of the owner's accounts stay the owner's. In the app,
+switching off is shown as "ERP access off" (P242, owner, 14 December 2026). A setting is changed through its page's own
+checks, as on the Desk; a security setting by the owner only (`owner_only`), and on the phone also who reviews and
+when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`). Tables (modules by role, Cockpit
+figures) and the integration pages stay on the Desk.
+
+**Code.** `custom_hr/admin_phone.py` (`users`, `set_role`, `set_enabled`, `settings`, `change_setting`,
+`site_change`), `custom_hr/api.py` (`admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`,
+`admin_setting_set`; `save_site` and `create_shifts` take the phone's path first), the setting in
+`custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+Tests: `tests/test_admin_phone_jobs.py`, `tests/test_presence_gates.py` (`WhereItIsChecked`).
+
+**Setup checklist.** (1) The owner checks `phone_admin_roles` (Phone App Settings). (2) The admin is enrolled on a
+phone key and checks in. (3) At least two enabled admins, so neither is the last.
 
 ## Sending while the phone is locked: the send-only token (owner, 6 December 2026)
 

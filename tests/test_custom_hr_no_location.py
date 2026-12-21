@@ -20,6 +20,7 @@ import json
 import sys
 import types
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -69,9 +70,14 @@ class Rule(More):
         self.assertIn('poor_gps_site', site['field_order'])
         self.assertEqual(site['track_changes'], 1, 'every change is logged')
         self.assertEqual([p['role'] for p in site['permissions'] if p.get('write')], ['System Manager'])
+        # Needs 10 on #225: the admin is checked on both paths (the key phone's in admin_phone.site_change) before the
+        # site is written (_save_site).
         save_site = source('api', 'save_site')
-        self.assertLess(save_site.index('require_manager()'), save_site.index("doc.poor_gps_site="))
-        self.assertIn("if 'poor_gps_site' in p:", save_site, 'a client that does not know it leaves it alone')
+        self.assertLess(save_site.index('admin_phone.site_change('), save_site.index('_save_site(payload)'))
+        self.assertLess(save_site.index('require_manager()'), save_site.rindex('_save_site(payload)'))
+        # Opus review of #362: the site is written in admin_phone.write_site (the phone's and the computer's path).
+        self.assertIn('admin_phone.write_site(', source('api', '_save_site'))
+        self.assertIn("if 'poor_gps_site' in p:", source('admin_phone', 'write_site'), 'a client that does not know it leaves it alone')
 
     def test_bootstrap_tells_the_app(self):
         boot = source('api', 'bootstrap')
@@ -472,6 +478,11 @@ class OldInboxItems(More):
         if hasattr(package, 'service'):
             delattr(package, 'service')
         from erpnext_drive_integrations.notifications import service as notifications  # noqa: F401
+        # P297: the phone app's home is dropped by the service; its own tests are in test_app_home.py.
+        home = types.SimpleNamespace(changed=lambda users=None: None, requesters=lambda doctype, name: [])
+        patcher = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.phone_app.home': home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         records, jobs = {'R9': Row(name='R9', open_key='decide|Field Attendance Entry|FAE-2|hrh@x')}, []
         entries = [
             Row(name='FAE-1', state='Approved', site='SITE-1', captured_by='pm@x', hr_confirmation_required=1,
@@ -506,7 +517,9 @@ class OldInboxItems(More):
         self.assertEqual(made, [('FAE-1', 'hr2@x', 'hr_confirm', 'Waiting for HR'),
                                 ('FAE-1', 'hrh@x', 'hr_confirm', 'Waiting for HR'),
                                 ('FAE-2', 'hr2@x', 'hr_confirm', 'Waiting for HR')])
-        self.assertEqual(len(jobs), 2, 'each sent like any new item (alert or mail), after the commit')
+        # P299: one job per record (its own job id), each after the commit
+        self.assertEqual(len(jobs), 3, 'each sent like any new item (alert or mail), after the commit')
+        self.assertTrue(all(job['enqueue_after_commit'] and len(job['records']) == 1 for job in jobs))
         before = dict(records)
         hr_confirm_waiting.execute()
         self.assertEqual(records, before, 'run again: nothing more')

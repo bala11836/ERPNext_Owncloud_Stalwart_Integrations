@@ -27,6 +27,12 @@ UtmpMode=user
 EnvironmentFile=-/etc/thinclient/kiosk.env
 # A virtual PC's test image only (boot.software_render): sway draws with the processor. Empty on every other image.
 EnvironmentFile=-/etc/thinclient/kiosk-test.env
+# P281: inside a desk VM only, the desk's screen settings (thinclient-desk env); absent on a PC.
+EnvironmentFile=-/run/thinclient/desk.env
+# P281: on a PC that is a host for desk VMs the kiosk runs only while the PC shows its own first-start or approval page
+# (owner, 17 December 2026: "The PC joins too"; labelled "This PC"); then the host screen takes the console (each desk
+# VM runs its own kiosk). The mode is decided before (thinclient-host-mode.service). Unknown mode: the kiosk runs.
+ExecCondition=/usr/local/sbin/thinclient-host kiosk-allowed
 # sway's IPC socket at a fixed place, for thinclient-web-ctl (root); the folder is the kiosk user's and goes with it.
 RuntimeDirectory=thinclient-sway
 RuntimeDirectoryMode=0700
@@ -35,6 +41,9 @@ Environment=SWAYSOCK=/run/thinclient-sway/ipc.sock
 # without the sign-out button deletes unsaved downloads), and the Desk gets a new token. As root ("+"); never blocks
 # the kiosk ("-").
 ExecStartPre=-+/usr/local/sbin/thinclient-web-ctl kiosk-start
+# P236: every kiosk start ends the Work or Personal session that was open (reason "restart" in the session log) and
+# wipes a personal session.
+ExecStartPre=-+/usr/local/sbin/thinclient-profile-ctl kiosk-start
 ExecStart=/usr/bin/sway --config /usr/share/thinclient/sway/config
 Restart=always
 RestartSec=2

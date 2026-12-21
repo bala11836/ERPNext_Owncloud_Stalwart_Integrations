@@ -76,6 +76,87 @@ def point(raw, maximum_accuracy):
     return lat, lon, acc
 
 
+DIRECTION_BY = ('compass', 'hand')  # P302: where a typed corner's direction came from
+
+
+def offset(raw):
+    """P302: a corner nobody can reach, as (offset_m, bearing, by) typed at the nearest reachable spot, or None for a
+    point stood on. All three or none: the distance at least 1 m, the bearing in degrees from true north, 0 to below 360,
+    and `by` the phone's `compass` or a direction picked by `hand`. The limits are `too_far`'s."""
+    distance, bearing, by = raw.get('offset_m'), raw.get('offset_bearing'), raw.get('offset_by')
+    if all(value in (None, '') for value in (distance, bearing, by)):
+        return None
+    try:
+        distance, bearing = float(distance), float(bearing)
+    except (TypeError, ValueError):
+        raise RuleError('A corner needs its distance, its direction and where the direction came from.',
+                        'offset_invalid')
+    if not math.isfinite(distance) or not math.isfinite(bearing):
+        raise RuleError('A corner needs its distance, its direction and where the direction came from.',
+                        'offset_invalid')
+    # Checked as kept (Opus review): 359.96 degrees would be kept as 360.0; at least 1 m, as the app takes.
+    distance, bearing = round(distance, 2), round(bearing, 1)
+    if distance < 1 or not 0 <= bearing < 360 or by not in DIRECTION_BY:
+        raise RuleError('A corner needs a distance of at least 1 m, a direction from 0 to below 360 degrees, and '
+                        'where the direction came from (compass or hand).', 'offset_invalid')
+    # #430 (the owner's agent): a direction picked by hand is one of the phone's eight (north, north-east, ...).
+    if by == 'hand' and bearing % 45:
+        raise RuleError('A direction picked by hand is one of the eight directions.', 'offset_invalid')
+    return distance, bearing, by
+
+
+def too_far(typed, maximum_m, hand_maximum_m):
+    """P302: why a typed corner is too long, or None. A direction picked by hand (eight directions, about 22 degrees
+    either way) is taken only up to `hand_maximum_m` (never above `maximum_m`)."""
+    distance, _, by = typed
+    if by == 'hand' and distance > min(hand_maximum_m, maximum_m):
+        return f'Without the compass, a corner may be at most {min(hand_maximum_m, maximum_m):.0f} m away.'
+    if distance > maximum_m:
+        return f'A corner may be at most {maximum_m:.0f} m from where one stands.'
+    return None
+
+
+CORNER_APART_M = 5.0  # #430: corners stood on count only this far from each other (the app's own tap rule)
+
+
+def metres(a, b):
+    """Metres between two (latitude, longitude) points, the great circle on the mean earth."""
+    p1, p2 = math.radians(a[0]), math.radians(b[0])
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+    return 2 * EARTH_M * math.asin(math.sqrt(min(1.0, max(0.0, h))))
+
+
+def stood_corners(points):
+    """#430: the corners stood on that count, in walking order: `points` are (latitude, longitude, typed); a stood
+    corner counts only when it is at least CORNER_APART_M from every one counted before it, so standing on one spot
+    again and again (typing corners from it) counts once."""
+    counted = []
+    for latitude, longitude, typed in points:
+        if not typed and all(metres((latitude, longitude), c) >= CORNER_APART_M for c in counted):
+            counted.append((latitude, longitude))
+    return len(counted)
+
+
+def too_few_stood(points, least):
+    """P302 (owner's agent and us, #430, 20 December 2026): why a corner walk may not finish yet, or None. `points`
+    are (latitude, longitude, typed); fewer than `least` corners stood on ([stood_corners]) are refused, so typed
+    corners always hang on corners someone stood on."""
+    if stood_corners(points) < least:
+        return f'Stand on at least {least} corners. Type a corner only when you cannot reach it.'
+    return None
+
+
+def corner(latitude, longitude, offset_m, bearing):
+    """P302: the point `offset_m` metres from (latitude, longitude) towards `bearing` (degrees from true north), on the
+    mean earth sphere (the forward great-circle formula); to 7 decimals, as the points are kept."""
+    lat1, lon1, theta, delta = (math.radians(latitude), math.radians(longitude), math.radians(bearing),
+                                offset_m / EARTH_M)
+    lat2 = math.asin(math.sin(lat1) * math.cos(delta) + math.cos(lat1) * math.sin(delta) * math.cos(theta))
+    lon2 = lon1 + math.atan2(math.sin(theta) * math.sin(delta) * math.cos(lat1),
+                             math.cos(delta) - math.sin(lat1) * math.sin(lat2))
+    return round(math.degrees(lat2), 7), round((math.degrees(lon2) + 540) % 360 - 180, 7)
+
+
 def _projector(points):
     lat0 = sum(p[0] for p in points) / len(points)
     lon0 = sum(p[1] for p in points) / len(points)
@@ -130,8 +211,12 @@ def self_intersects(points):
     return False
 
 
-def validate(raw_points, values):
-    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code."""
+CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
+
+
+def validate(raw_points, values, corners=False):
+    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code; [corners]: a
+    corner walk (P302), told in its own words when its sides cross."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
     points = [point(p, values['point_accuracy_m']) for p in raw_points]
@@ -147,8 +232,8 @@ def validate(raw_points, values):
     if len(kept) > values['max_points']:
         raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
     if self_intersects(kept):
-        raise RuleError('The boundary crosses itself. Walk the edge in one direction and record it again.',
-                        'boundary_crosses')
+        raise RuleError(CORNERS_CROSS if corners else
+                        'The boundary crosses itself. Walk the edge in one direction and record it again.', 'boundary_crosses')
     area = area_m2(kept)
     if area < values['min_area_m2']:
         raise RuleError('The boundary is too small: the points look taken in one place.', 'area_too_small')
@@ -198,7 +283,9 @@ def verify_recording(spki_b64, signed, signature):
 
 def matches_signed(payload, user, site, session, stored):
     """The signed list is exactly the stored points, in order (seq 1..n), for this person, site and session.
-    `stored`: [(latitude, longitude, accuracy_m, device_captured_at), ...]."""
+    `stored`: [(latitude, longitude, accuracy_m, device_captured_at), ...], with (offset_m, bearing, by) after them for
+    a P302 corner typed from where one stood: its signed row then carries those three too ([..., offset_m, bearing,
+    by])."""
     ok = payload.get('user') == user and payload.get('site') == site and payload.get('session') == session
     rows = payload.get('points') or []
     ok = ok and len(rows) == len(stored)
@@ -206,8 +293,13 @@ def matches_signed(payload, user, site, session, stored):
         if not ok:
             break
         try:
-            seq, lat, lon, acc, at = row
-            ok = int(seq) == i and abs(float(lat) - mine[0]) < 1e-7 and abs(float(lon) - mine[1]) < 1e-7 \
+            typed = len(mine) > 4 and mine[4] is not None
+            if typed:
+                seq, lat, lon, acc, at, distance, bearing, by = row
+                ok = abs(float(distance) - mine[4]) < 1e-3 and abs(float(bearing) - mine[5]) < 1e-3 and by == mine[6]
+            else:
+                seq, lat, lon, acc, at = row
+            ok = ok and int(seq) == i and abs(float(lat) - mine[0]) < 1e-7 and abs(float(lon) - mine[1]) < 1e-7 \
                 and abs(float(acc) - mine[2]) < 1e-3 and str(at) == str(mine[3])
         except (TypeError, ValueError):
             ok = False

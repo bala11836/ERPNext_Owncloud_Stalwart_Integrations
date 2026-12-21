@@ -434,6 +434,9 @@ class WhatItMayDo(SendToken):
             self.assertEqual(presence.request_device(), 'phone')
         self.assertIn('number_check_receive', send_token.call_names())
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_test')
+        # P297: the locked phone reads what waits (count and marks only, notifications/api.py), never the app home.
+        self.assertEqual(self.send(raw, 'notifications.api.waiting'), 'pm@x')
+        self.refused_send('send_only', raw, 'phone_app.api.app_home')
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_add')
         # Option A: the receiver phone's device key is registered with the full session only.
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_key_challenge')
@@ -560,6 +563,17 @@ class WhatEndsIt(SendToken):
     def test_a_new_phone_key(self):
         self.key = {'spki': 'KEY-TWO'}
         self.ended('rekeyed')
+
+    def test_the_persons_phone_nodes_go_with_a_suspension_a_deactivation_and_a_new_key(self):
+        # P241 (3d): the private network's phone nodes; a plain revoke or an expiry leaves them (the app leaves itself).
+        # Not the kill switch: it is pressed on the key phone, the only phone with a node (review of #360).
+        from erpnext_drive_integrations.private_network import phone
+        with mock.patch.object(phone, 'remove_nodes_later') as remove:
+            for why in ('sessions_ended', 'user_disabled', 'kill_switch', 'rekeyed', 'key_suspended', 'revoked',
+                        'expired', 'replaced'):
+                send_token.end('pm@x', why)
+        self.assertEqual([c.args for c in remove.call_args_list], [('pm@x', w) for w in (
+            'sessions_ended', 'user_disabled', 'rekeyed', 'key_suspended')])
 
     def test_a_sign_in_service_that_cannot_say_refuses_without_ending(self):
         with mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down')):

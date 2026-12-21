@@ -19,6 +19,9 @@ Fixed choices, set in `configure.py`:
   switching a room to it; the client discovery file (`/.well-known/matrix/client`) tells apps not to offer it
   (`io.element.e2ee.force_disable`). Matrix cannot switch encryption off in a room that already has it.
 - **The business system has a bot, `@erp`, and no admin right.** It signs in with its own token (an application service registration without a call-back address), creates the rooms, invites people and posts. Invitations from this server are accepted automatically (`auto_accept_invites`), so a person is in their site room, or in a one-to-one chat a colleague opened, without a tap. The bot cannot act as a person, and people cannot take its name.
+- **Every upload is checked for viruses** (P273, owner, 16 December 2026). The same rule module refuses an upload
+  the shared scanner finds infected, or could not check (`CI_CHAT_CONFIGURE_VIRUS_SCAN`, `on`; guide
+  [Virus scanning](../../docs/guides/virus-scanning.md)).
 - **The server name is permanent.** It is part of every address (`@name:chat.<domain>`) and Matrix does not allow renaming a server. Choose it before the first start.
 
 ## Contents
@@ -44,7 +47,7 @@ Services of the stack:
 
 Modules: `authentik-identity`.
 
-Two host names (`chat` and `chat-auth` in the profile's `hosts`), and an OAuth2/OpenID provider in the sign-in service for MAS: confidential client, redirect address `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope is a scope mapping that returns the person's `chat_name` attribute (`deployment/scope-mappings.example.json`).
+Two host names (`chat` and `chat-auth` in the profile's `hosts`), and an OAuth2/OpenID provider in the sign-in service for MAS: confidential client, redirect address `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope is a scope mapping that returns the person's `chat_name` attribute (`deployment/scope-mappings.example.json`); for the anonymous user the sign-in service uses when it lists claims at the discovery address it returns nothing, so that hourly request logs no error, while a signed-in person without a chat name is still refused.
 
 **The chat screen for browsers (optional name).** Give the profile a third host, `chat-web`, and the proxy serves Element Web there. It must be a name of its own, never the chat server's: files people upload are served from the server's name and must not share an origin with the screen. Its configuration (`element-config.json`) names only our chat server: no other server can be picked, no guests, no identity server, no integration manager, calls only through our own call server (below), no link previews, no location sharing, nothing sent to its makers. It signs in through the sign-in service for chat as one of the two clients the authentication service knows (CHAT-9) and goes there at once. It may not be shown inside another page. For the Desk menu, set the site setting `cloud_chat_web_url` to `https://<chat-web host>/`: a "Chat" entry then opens it in its own tab. Signing out of the Desk does not sign out of the chat screen; it has its own sign-out.
 
@@ -61,8 +64,12 @@ Settings are in `deployment/stacks/inputs.json` as `CI_CHAT_CONFIGURE_*`:
 - **`LOCALPART_TEMPLATE`:** how a person's chat name is made from what the sign-in service says about them. It must give a valid Matrix name (lower-case letters, digits and `._=-/+`) that never changes for that person. The default is the `chat_name` claim (owner, 27 November 2026: `firstname.initial`, with a number on a clash, made once at onboarding), because sign-in user names are mail addresses, which Matrix does not accept. A person without a chat name cannot sign in to chat.
 - **`CHAT_WEB_URL`:** the chat screen's own address (default: the `chat-web` host), the one place the Desk's
   chat screen may receive a sign-in.
-- **`APP_REDIRECT`:** the address of our phone app's own to which its chat sign-in returns (default
-  `in.unformat.erp:/chat`). Only these two clients may sign people in (owner, 29 November 2026, P18): the Desk's
+- **`APP_REDIRECT`:** where our phone app's chat sign-in returns: its verified https App Link
+  `https://<ERP host>/chat-signed-in` (P147; owner, 6 December 2026), the default once the renderer puts in the ERP
+  host. Only that path on an https host is accepted; a private scheme such as `in.unformat.erp:/chat` (accepted
+  until 6 December 2026) is refused, because any app on a phone can claim one. The ERP serves the App Link file
+  (`/.well-known/assetlinks.json`, from its `cloud_native_app` fingerprints, P134) and, for a browser, a static
+  "Open the app" page at that path (`www/chat_signed_in`), as it does for mail's `/mail-signed-in`. Only these two clients may sign people in (owner, 29 November 2026, P18): the Desk's
   chat screen (`01JDESKCHATWEB000000000000`) and the phone app (`01JAPPCHAT0000000000000000`). Other chat apps
   cannot register themselves (the proxy refuses the registration address) and the old-style login is not served.
 - **`FEDERATION`:** `off` (default) or `on`; see "Other Matrix servers" above. With `on`, Synapse also answers

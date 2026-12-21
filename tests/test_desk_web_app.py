@@ -21,7 +21,7 @@ PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(enc
 CODE = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
 DRIVE = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
 SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
-BLOCK = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app'):SCRIPT.index('/* P190: downloads on a thin client.')]
+BLOCK = SCRIPT[SCRIPT.index('/* P219 (owner, 10 December 2026): the Web app'):SCRIPT.index('/* P308 (owner, 20 December 2026')]  # P308's LocalSend block follows it
 MARK = SCRIPT[SCRIPT.index('const thinClient='):]
 MARK = MARK[:MARK.index('\n')]
 SETTINGS_DIR = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_web_settings'
@@ -142,7 +142,10 @@ class TheMark(unittest.TestCase):
 
     def test_nothing_calls_the_helper_without_the_mark(self):
         self.assertIn('if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){', BLOCK)
-        self.assertEqual(SCRIPT.count("'http://127.0.0.1:8768'"), 1)
+        # P236's block (Work and Personal, the session log) calls the same helper, also only with the mark.
+        self.assertEqual(SCRIPT.count("'http://127.0.0.1:8768'"), 2)
+        p236 = SCRIPT[SCRIPT.index('/* P236 (owner, 13 December 2026)'):SCRIPT.index('/* P219 (owner, 10 December 2026)')]
+        self.assertLess(p236.index('if(thinClient){'), p236.index("HELP='http://127.0.0.1:8768'"))
         self.assertEqual(re.findall(r"'http://[^']*'", BLOCK), ["'http://127.0.0.1:8768'"])
         self.assertLess(BLOCK.index('if(thinClient&&'), BLOCK.index("WEB='http://127.0.0.1:8768'"))
 
@@ -158,8 +161,8 @@ class TheHelper(unittest.TestCase):
 
     def test_only_the_agreed_calls(self):
         calls = set(re.findall(r"'(/web/[a-z-]+)", BLOCK))
-        self.assertEqual(calls, {'/web/status', '/web/show', '/web/handover', '/web/downloads', '/web/delete-unsaved',
-                                 '/web/end'})
+        self.assertEqual(calls, {'/web/status', '/web/show', '/web/hide', '/web/handover', '/web/downloads',
+                                 '/web/delete-unsaved', '/web/end'})
         self.assertIn("'/web/downloads/'+encodeURIComponent(f.id)+'/saved'", BLOCK)
         self.assertIn("helper('/web/handover?name='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:d.buffer})", BLOCK)
         self.assertNotIn('/web/desk', BLOCK)
@@ -175,6 +178,97 @@ class TheHelper(unittest.TestCase):
         self.assertIn(r"/^data:image\/(png|jpeg|gif|webp|svg\+xml)[;,]/.test(s.icon)", BLOCK)
         self.assertNotIn('innerHTML', BLOCK)
         self.assertIn('t.textContent=s.name.slice(0,80)', BLOCK)
+
+
+PROBE_STUBS = r"""
+const calls=[],listeners={},observers=[],pops=[{hidden:true}],dialogs=[];let dpr=1.25,bottom=45;
+const window={get devicePixelRatio(){return dpr;}};
+const $=id=>({getBoundingClientRect:()=>({bottom})});
+const document={querySelectorAll:()=>pops,querySelector:q=>dialogs.find(d=>d.open)||null,body:{}};
+const attrs={};const button={setAttribute:(k,v)=>{attrs[k]=v;},removeAttribute:k=>{delete attrs[k];},
+ addEventListener:(type,fn,capture)=>{listeners['button-'+type+(capture?'-capture':'')]=fn;}};
+const strip={querySelectorAll:()=>[]};const markStatus=()=>{};const closePops=()=>{pops[0].hidden=true;};
+const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return Promise.resolve({ok:true});};
+const say=()=>{};const state={open:false};const appShown=[];
+class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
+const addEventListener=(type,fn)=>{listeners[type]=fn;};
+let current=false,sent=false,openedAt=0,firstLook=true;
+"""
+
+PROBE_RUN = r"""
+const click=()=>{let stopped=false;listeners['button-click-capture']({stopImmediatePropagation:()=>{stopped=true;}});return stopped;};
+const tick=()=>{for(const o of observers)o();};
+(async()=>{
+const out={};
+out.firstClickStopsTheMenu=click();await null;
+out.afterWeb=calls.splice(0);out.marked=attrs['aria-current'];
+out.secondClickOpensTheMenu=!click();pops[0].hidden=false;tick();out.menuOpen=calls.splice(0);
+pops[0].hidden=true;tick();out.menuClosed=calls.splice(0);
+dialogs.push({open:true});tick();out.dialog=calls.splice(0);dialogs[0].open=false;tick();out.dialogClosed=calls.splice(0);
+tick();out.nothingChanged=calls.splice(0);
+dpr=2;listeners.resize();out.resized=calls.splice(0);
+appShown[0]('drive');out.otherApp=calls.splice(0);out.unmarked=attrs['aria-current']===undefined;
+pops[0].hidden=false;tick();pops[0].hidden=true;tick();out.menuWhileHidden=calls.splice(0);
+click();await null;out.webAgain=calls.splice(0);
+console.log(JSON.stringify(out));})();
+"""
+
+
+class WebBelowTheDeskBar(unittest.TestCase):
+    """P231 (owner, 12 December 2026): the web window opens below the Desk bar like any other app."""
+
+    def part(self):
+        return BLOCK[BLOCK.index('const barTop='):BLOCK.index("addEventListener('resize'")]
+
+    def test_the_button_shows_the_window_and_is_marked_as_the_app_in_front(self):
+        self.assertIn("button.addEventListener('click',e=>{if(!current){e.stopImmediatePropagation();void openWeb('');}},true);", BLOCK)
+        self.assertIn("button.setAttribute('aria-current','page')", BLOCK)
+        self.assertIn('#ph-top #ph-web[aria-current=page]{background:var(--ph-hover);box-shadow:inset 0 -2px 0 var(--ph-accent)}', PAGE)
+        self.assertNotIn('ph-web-open', PAGE)            # no "Open the web browser": the button itself opens it
+        self.assertIn("post('/web/show',Object.assign(site?{site}:{},{top:barTop()}))", BLOCK)
+
+    def test_every_other_app_hides_it(self):
+        self.assertIn('const appShown=[];\nfunction show(id,push=true){', SCRIPT)
+        self.assertIn("for(const h of appShown)try{h(id);}catch(_){}}", SCRIPT)
+        self.assertIn('appShown.push(()=>{if(!current)return;current=false;mark(false);place();});', BLOCK)
+
+    def test_the_bar_height_is_measured_in_screen_pixels(self):
+        self.assertIn("const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom)*(window.devicePixelRatio||1));", BLOCK)
+
+    def test_desk_menus_and_dialogs_are_never_under_the_web_window(self):
+        self.assertIn("const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');", BLOCK)
+        self.assertIn("new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});", BLOCK)
+
+    def test_the_web_window_ending_by_itself_brings_back_the_app_it_covered(self):
+        self.assertIn('if(current&&!state.open&&Date.now()-openedAt>5000){current=false;sent=false;mark(false);show(fromHash().id,false);}', BLOCK)
+        self.assertLess(BLOCK.index('let current=false,sent=false,openedAt=0,firstLook=true;'), BLOCK.index('async function look()'))
+        # a reload while the web window shows: taken as the app in front, at the first look only
+        self.assertIn('else if(first&&!current&&state.open&&s?.shown===true&&!covered()){current=true;sent=true;mark(true);}', BLOCK)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_calls_in_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'probe.js'
+            path.write_text(PROBE_STUBS + self.part() + "addEventListener('resize',()=>{if(sent)place(true);});" +
+                            PROBE_RUN, encoding='utf-8')
+            done = subprocess.run(['node', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:600])
+        out = json.loads(done.stdout)
+        show = lambda top: [['/web/show', {'top': top}]]  # noqa: E731
+        self.assertTrue(out['firstClickStopsTheMenu'])
+        self.assertEqual(out['afterWeb'], show(57))          # 45 CSS px x 1.25, rounded up
+        self.assertEqual(out['marked'], 'page')
+        self.assertTrue(out['secondClickOpensTheMenu'])
+        self.assertEqual(out['menuOpen'], [['/web/hide']])
+        self.assertEqual(out['menuClosed'], show(57))
+        self.assertEqual(out['dialog'], [['/web/hide']])
+        self.assertEqual(out['dialogClosed'], show(57))
+        self.assertEqual(out['nothingChanged'], [])
+        self.assertEqual(out['resized'], show(90))
+        self.assertEqual(out['otherApp'], [['/web/hide']])
+        self.assertTrue(out['unmarked'])
+        self.assertEqual(out['menuWhileHidden'], [])          # a Desk menu over another app: no call at all
+        self.assertEqual(out['webAgain'], show(90))
 
 
 class Downloads(unittest.TestCase):
@@ -199,7 +293,7 @@ class Downloads(unittest.TestCase):
         # a browser may slow the timers of the Desk while the web window is in front
         self.assertIn("addEventListener('focus',()=>void tick(true))", BLOCK)
         self.assertIn("document.addEventListener('visibilitychange',()=>{if(!document.hidden)void tick(true);})", BLOCK)
-        self.assertIn('timer=setTimeout(()=>void tick(),up?EVERY:30000)', BLOCK)
+        self.assertIn('timer=setTimeout(()=>void tick(),up?EVERY:(started||++misses>12?30000:5000))', BLOCK)
         self.assertIn('if(running)return running;', BLOCK)
 
     def test_the_interval_is_the_setting_within_its_range(self):
@@ -273,6 +367,60 @@ class SignOut(unittest.TestCase):
         self.assertIn('const leave=()=>{if(leaving)return;for(const h of signoutEnds)try{h();}catch(_){}leaving=new Set();', SCRIPT)
         self.assertIn('signoutEnds.push(()=>end(false));', BLOCK)
         self.assertIn("addEventListener('pagehide',()=>{if(window.__cloudSigningOut)end(true);});", BLOCK)
+
+
+TOKEN_PROBE = r"""
+const listeners={},timers=[],looks=[];const window={};
+const addEventListener=(t,f)=>{(listeners[t]=listeners[t]||[]).push(f);};
+const document={hidden:false,addEventListener(){}};
+const setTimeout=(f,ms)=>{timers.push([f,ms]);return timers.length;};const clearTimeout=()=>{};
+const look=async()=>{looks.push(window.thinclientWebToken||null);return !!window.thinclientWebToken;};
+const sweep=async()=>{};const manifest=new Map();const frameFor=()=>{};const EVERY=4000;
+const settle=async()=>{for(let i=0;i<20;i++)await null;};
+"""
+
+
+class WebButtonAtSignIn(unittest.TestCase):
+    """P263 (owner, 15 December 2026): the Web button shows at sign-in, not only after a click on the bar."""
+
+    def part(self):
+        start = BLOCK.index('let timer=0,running=null')
+        end = BLOCK.index("void tokenReady().then(()=>tick());") + len("void tokenReady().then(()=>tick());")
+        return BLOCK[start:end]
+
+    def run_probe(self, scenario):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'probe.js'
+            path.write_text(TOKEN_PROBE + self.part() + '\n(async()=>{' + scenario + '})();', encoding='utf-8')
+            done = subprocess.run(['node', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:600])
+        return json.loads(done.stdout)
+
+    def test_the_first_look_waits_for_the_token(self):
+        self.assertLess(BLOCK.index('const tokenReady='), BLOCK.index('void tokenReady().then(()=>tick());'))
+        self.assertNotIn('void tick();', BLOCK)          # no look before the token (the helper refuses it)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_token_s_arrival_looks_at_once_and_only_once(self):
+        out = self.run_probe(
+            "await settle();const before=looks.slice();"
+            "window.thinclientWebToken='t';for(const f of listeners['thinclient-web-token'])f();await settle();"
+            "console.log(JSON.stringify({before,looks,next:timers.map(t=>t[1])}));")
+        self.assertEqual(out['before'], [])              # nothing asked before the token
+        self.assertEqual(out['looks'], ['t'])            # one look, with the token
+        self.assertIn(4000, out['next'])                 # then the usual interval
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_without_a_token_it_looks_after_five_seconds_and_again_soon(self):
+        out = self.run_probe(
+            "await settle();timers.shift()[0]();await settle();"
+            "console.log(JSON.stringify({looks,next:timers.map(t=>t[1])}));")
+        self.assertEqual(out['looks'], [None])
+        self.assertEqual(out['next'], [5000])            # not 30 seconds: until the first answer, every five
+
+    def test_a_button_that_appears_later_gets_the_strip_s_arrows(self):
+        self.assertIn("new MutationObserver(edges).observe(strip,{subtree:true,childList:true,attributes:true,"
+                      "attributeFilter:['hidden']});edges();}", SCRIPT)
 
 
 class WholeScript(unittest.TestCase):

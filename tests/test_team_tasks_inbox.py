@@ -154,6 +154,9 @@ sessions = types.ModuleType('frappe.sessions')
 sessions.get_csrf_token = lambda: 'token-for-' + SITE.user
 frappe.sessions = sessions
 sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.sessions': sessions})
+# P297: notices marked read drop the person's phone app home; the home itself is tested in test_app_home.py.
+HOMES = []
+sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(changed=HOMES.append)
 
 from erpnext_drive_integrations.team_tasks import api, inbox, inbox_rules, rules  # noqa: E402
 
@@ -402,6 +405,10 @@ class Calls(unittest.TestCase):
         self.assertEqual(SITE.store['Notification Log']['N2']['read'], 0)
         self.assertEqual(inbox.home()['inform'], [])
         self.assertEqual(inbox.read('["log/N1"]')['marked'], 1, 'the keys may come as JSON text')
+        self.assertEqual(HOMES[-2:], [[MECH], [MECH]], 'the home counts unread notices: dropped at each read')
+        HOMES.clear()
+        self.assertEqual(inbox.read(['log/N2'])['marked'], 0)
+        self.assertEqual(HOMES, [], 'nothing marked: nothing dropped')
 
     def test_without_a_read_mark_on_the_services_records_only_the_notifications_clear(self):
         self.as_user(MECH)

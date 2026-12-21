@@ -46,6 +46,11 @@
   "location_max_age_minutes",
   "late_save_max_days",
   "face_approve_on_phone",
+  "exception_record_day_on_phone",
+  "hr_attendance_on_phone",
+  "leave_allocation_second_approver_days",
+  "hr_link_trusted_users",
+  "hr_link_stamp_since",
   "send_wake_after_minutes",
   "section_9",
   "latest_app_version",
@@ -70,7 +75,24 @@
   "pay_resend_after_rollback",
   "decision_web_view_unsigned",
   "late_signature_kinds",
-  "signout_on_unauthorized_client"
+  "phone_admin_roles",
+  "signout_on_unauthorized_client",
+  "section_12",
+  "private_network",
+  "private_network_roles",
+  "private_network_key_minutes",
+  "private_network_joins_per_day",
+  "section_thinclients",
+  "thinclient_waiting_minutes",
+  "section_fence",
+  "fence_times",
+  "fence_shift_margin_minutes",
+  "fence_keep_days",
+  "section_site_edges",
+  "boundary_corner_points",
+  "boundary_corner_offset_max_m",
+  "boundary_corner_offset_manual_max_m",
+  "boundary_corner_min_stood"
  ],
  "fields": [
   {
@@ -356,6 +378,48 @@
    "options": "yes\nno"
   },
   {
+   "fieldname": "exception_record_day_on_phone",
+   "label": "HR may record an exception's worked day on the key phone",
+   "fieldtype": "Select",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. While no, attendance_exception_record_day is refused (record_day_off) and HR records the day in its Attendance screen; the project manager links it in the review as before.",
+   "options": "yes\nno"
+  },
+  {
+   "fieldname": "hr_attendance_on_phone",
+   "label": "HR may mark and correct an employee's day on the key phone",
+   "fieldtype": "Select",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. While no, hr_attendance_mark and hr_attendance_correct are refused (hr_attendance_off) and the app offers neither; HR marks days in its Attendance screen.",
+   "options": "yes\nno"
+  },
+  {
+   "fieldname": "leave_allocation_second_approver_days",
+   "label": "Leave days above which a second HR manager approves an allocation",
+   "fieldtype": "Int",
+   "default": "0",
+   "description": "Default 0; allowed 0 to 366. Owner only. 0 is off; above it, a leave allocation made on the phone stays a draft until another HR Manager approves it with their own signed decision; its maker never approves it.",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "hr_link_trusted_users",
+   "label": "Accounts whose link of an Employee record to a user counts",
+   "fieldtype": "Small Text",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed user accounts. Owner only. Empty by default: only the Administrator; name the HR Head's account; a link set by anyone else, or by the person themselves, does not count for HR's requests (link_untrusted) until such an account sets it again; a disabled account never counts. One account per line."
+  },
+  {
+   "fieldname": "hr_link_stamp_since",
+   "label": "Staff records made before this time keep their old link reading",
+   "fieldtype": "Data",
+   "default": "",
+   "permlevel": 1,
+   "description": "Default empty; allowed a date and time, YYYY-MM-DD HH:MM:SS. Owner only. Set once when the link stamp was installed; records made before it are listed in the release report and linked again."
+  },
+  {
    "fieldname": "send_wake_after_minutes",
    "label": "Minutes a key phone may be silent before it is woken to send",
    "fieldtype": "Int",
@@ -497,7 +561,7 @@
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "yes",
-   "description": "Default yes; allowed yes or no. Every verify, approve and pay from the app carries the phone key's signature over that very request (one fingerprint). No is accepted only on a test site, while app builds roll out. Security setting (owner only).",
+   "description": "Default yes; allowed yes or no. Every verify, approve and pay from the app carries the phone key's signature over that very request (one fingerprint). No is the owner's exception until the app that signs ships: decisions are then accepted without the signature, and the admin alert inbox shows a standing notice while it is no. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -534,12 +598,129 @@
    "permlevel": 1
   },
   {
+   "fieldname": "phone_admin_roles",
+   "label": "Roles the admin may give or take on the key phone",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User",
+   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
+  },
+  {
    "fieldname": "signout_on_unauthorized_client",
    "label": "Sign out when the sign-in service no longer knows the app",
    "fieldtype": "Select",
    "default": "no",
    "description": "Default no; allowed yes or no. Yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the app applies it.",
    "options": "yes\nno"
+  },
+  {
+   "fieldname": "section_12",
+   "label": "Private network (phones)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "private_network",
+   "label": "Phones connect through the company's private network",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "description": "Default no; allowed yes or no. Yes: the app on the key phone asks for a join key (pn_join) and sends its own requests through the private network; also needs the phones' values in the site config. No: exactly as before. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "private_network_roles",
+   "label": "Roles whose key phones may join the private network",
+   "fieldtype": "Small Text",
+   "description": "Default empty; allowed roles that exist, one per line. Empty: every person with the app on their key phone."
+  },
+  {
+   "fieldname": "private_network_key_minutes",
+   "label": "Minutes a phone's join key stays valid",
+   "fieldtype": "Int",
+   "default": "10",
+   "description": "Default 10; allowed 1 to 60. Single use; the phone joins at once. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "private_network_joins_per_day",
+   "label": "Join keys a person may get in a day",
+   "fieldtype": "Int",
+   "default": "6",
+   "description": "Default 6; allowed 1 to 48. A phone asks again only when the control server removed its node; more is refused (too_many_joins)."
+  },
+  {
+   "fieldname": "section_thinclients",
+   "fieldtype": "Section Break",
+   "label": "Thin clients waiting for approval (P234)"
+  },
+  {
+   "fieldname": "thinclient_waiting_minutes",
+   "fieldtype": "Int",
+   "default": "30",
+   "label": "Minutes a waiting thin client stays on the admin's page",
+   "description": "Default 30; allowed 5 to 120. From its first message; after it the entry has expired (entry_expired) and the person restarts the thin client for a new code (P234)."
+  },
+  {
+   "fieldname": "section_fence",
+   "fieldtype": "Section Break",
+   "label": "Site entry and exit times for a missed check-in (P288)"
+  },
+  {
+   "fieldname": "fence_times",
+   "label": "Record site entry and exit times for a missed check-in",
+   "fieldtype": "Select",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Owner only. Yes only after the face and attendance agreement with the entry and exit line (version 6) is set: the key phones of people who check themselves in then record only when they enter or leave their own site's fence, in their shift; no: nothing is recorded or taken (fence_times_off).",
+   "options": "yes\nno"
+  },
+  {
+   "fieldname": "fence_shift_margin_minutes",
+   "label": "Minutes before and after a shift in which site entry and exit times are recorded",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 0 to 180. Outside the shift and this margin the phone records nothing and the server takes nothing (outside_shift)."
+  },
+  {
+   "fieldname": "fence_keep_days",
+   "label": "Days site entry and exit times are kept",
+   "fieldtype": "Int",
+   "default": "45",
+   "description": "Default 45; allowed 1 to 90. Then deleted by the daily job; a missed check-in can be claimed only within these days."
+  },
+  {
+   "fieldname": "section_site_edges",
+   "label": "Site edges (P302)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "boundary_corner_points",
+   "label": "Site edges may be recorded by tapping the corners",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. No: the app offers only the walk along the edge, and the server refuses the corner way (corner_points_off)."
+  },
+  {
+   "fieldname": "boundary_corner_offset_max_m",
+   "label": "Longest typed distance from where one stands to a corner (m)",
+   "fieldtype": "Int",
+   "default": "50",
+   "description": "Default 50; allowed 5 to 100. For a corner nobody can reach; a longer one is refused (offset_too_far); the compass error grows with the distance."
+  },
+  {
+   "fieldname": "boundary_corner_offset_manual_max_m",
+   "label": "Longest typed distance to a corner without the compass (m)",
+   "fieldtype": "Int",
+   "default": "15",
+   "description": "Default 15; allowed 5 to 30. With a direction picked by hand (eight directions, about 22 degrees either way); a longer one needs the compass (offset_too_far)."
+  },
+  {
+   "fieldname": "boundary_corner_min_stood",
+   "label": "Fewest corners stood on in a corner walk",
+   "fieldtype": "Int",
+   "default": "3",
+   "description": "Default 3; allowed 3 to 20. Corners tapped while standing on them; typed corners do not count; fewer are refused at finish (too_few_stood)."
   }
  ],
  "permissions": [

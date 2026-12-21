@@ -1215,9 +1215,10 @@ def review_many(names,decision,remarks=''):
                                                              fields=['name','employee'])}
     results={}
     for name in sorted(seen,key=lambda n:(employee.get(n) or '',n)):
+        revision=seen[name]
         frappe.db.savepoint('review_many')
         try:
-            results[name]=dict(review_entry(name,decision,remarks,seen[name],batch=True),ok=True,code='done')
+            results[name]=dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done')
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's

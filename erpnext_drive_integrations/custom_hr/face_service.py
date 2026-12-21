@@ -1224,16 +1224,23 @@ def server_match(site, user, attempt_id, employee, score=None):
                                 attempt_id=attempt_id, outcome='match', score=score)
 
 
-def session_failed_check(site, user, attempt_id, probe=None):
+def session_failed_check(site, user, attempt_id, probe=None, outcome=None, score=None):
     """One online face check that recognised nobody the caller records, (P155):
     a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
-    by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to."""
+    by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to. P354: with
+    why it failed (`failed_reason`) and the best remaining candidate's score, kept on the server only."""
     from erpnext_drive_integrations.custom_hr import face_attempts
     return face_attempts.record(None, face_offline.FAILED_CHECK, now_datetime(), False, 'Online', user, site=site,
-                                attempt_id=attempt_id, probe=probe)
+                                attempt_id=attempt_id, probe=probe, outcome=outcome, score=score)
 
 
 OTHER_TEAM = 'This face looks like a worker you do not record; send it as a team capture and the approvers decide.'
+FAILED_REASONS = {face.PHOTO_OF_A_PHOTO: 'photo_of_photo', face.NOT_SURE_LIVE: 'not_live', OTHER_TEAM: 'other_team'}
+
+
+def failed_reason(result):
+    """P354: why a check recognised nobody, from the engine's own note constants, else its decision (none/uncertain)."""
+    return FAILED_REASONS.get(result.get('note'), result['decision'])
 
 
 def trial_site():
@@ -1313,10 +1320,12 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         if not result['candidates'] and result['decision'] == 'uncertain' and 'note' not in result:
             result['decision'] = 'none'
     if not employee and attempt_id:
+        # P354: the score is the candidate's own entry, the number the app is shown; kept on the server only.
         if result['decision'] == 'match':
-            server_match(site, user, attempt_id, result['employee'], result.get('score'))
+            server_match(site, user, attempt_id, result['employee'], dict(result['candidates']).get(result['employee']))
         else:
-            session_failed_check(site, user, attempt_id, result.get('probe'))
+            best = result['candidates'][0][1] if result['candidates'] else None
+            session_failed_check(site, user, attempt_id, result.get('probe'), failed_reason(result), best)
     if not trial_site():
         result.pop('live', None)  # a score to aim at would help someone tune a photo of a screen
     names = dict(frappe.get_all('Employee', filters={'name': ['in', [e for e, _ in result['candidates']] or ['']]},

@@ -953,9 +953,13 @@ class ShortNumbers(unittest.TestCase):
     def test_the_list_of_published_updates(self):
         table = tcshort.load(MODULE / 'versions.txt')
         self.assertEqual(table[0], ('20261209-f6000dd', 'v1.1'))
-        self.assertEqual(table[-1], ('20261219-635a278', 'v1.12'))
+        self.assertEqual(table[11], ('20261219-635a278', 'v1.12'))
+        # owner, 21 December 2026 ("the version-name fix: in next build"): the published 20261220-02b4f65 is v1.13
+        self.assertEqual(table[12], ('20261220-02b4f65', 'v1.13'))
         self.assertEqual(tcshort.for_build('20261219-635a278', table), 'v1.12')
-        self.assertEqual(tcshort.for_build('20261220-ff8daed', table), 'v1.13 test', 'not published: a test build')
+        self.assertEqual(tcshort.for_build('20261220-02b4f65', table), 'v1.13')
+        self.assertEqual(tcshort.for_build('20261220-ff8daed', table), f'v1.{len(table) + 1} test',
+                         'not published: a test build')
         self.assertEqual(tcshort.listed('20261219-010e9b5', table), '', 'staged, never published')
         for bad in ('a v1.2\n', 'a v1.1\nb v1.3\n', 'a v1.1\na v1.2\n', 'a 1.1\n', 'a v2.1\n'):
             with self.assertRaises(tcshort.ListError, msg=bad):
@@ -1001,7 +1005,48 @@ class ShortNumbers(unittest.TestCase):
             for name in ('vmlinuz', 'initrd.img', 'filesystem.squashfs'):
                 (folder / version / name).write_bytes(b'x')
         self.assertEqual(stick_manifest.manifest(folder, '20261219-635a278')['short'], 'v1.12')
-        self.assertEqual(stick_manifest.manifest(folder, '20261220-ff8daed')['short'], 'v1.13 test')
+        test = tcshort.next_test(tcshort.load(MODULE / 'versions.txt'))
+        self.assertEqual(stick_manifest.manifest(folder, '20261220-ff8daed')['short'], test)
+
+    def test_a_release_list_carries_a_published_number_or_is_refused(self):
+        # Owner, 21 December 2026 ("the version-name fix: in next build"): 20261220-02b4f65's list was signed before its
+        # line was in versions.txt, so every PC showed "v1.13 test". The release step adds the line first (tcshort.py
+        # add), signs with --release, and checks the signed list with --check-short.
+        sys.path.insert(0, str(MODULE))
+        import stick_manifest
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        version = '20261299-abcdef0'
+        (folder / version).mkdir()
+        for name in ('vmlinuz', 'initrd.img', 'filesystem.squashfs'):
+            (folder / version / name).write_bytes(b'x')
+        versions = folder / 'versions.txt'
+        versions.write_text((MODULE / 'versions.txt').read_text(encoding='utf-8'), encoding='utf-8')
+        out = ['--out', str(folder), '--version', version, '--no-chunks', '--versions', str(versions)]
+        with contextlib.redirect_stderr(None), contextlib.redirect_stdout(None):
+            self.assertEqual(stick_manifest.main(out + ['--release']), 1, 'not in the list: refused')
+        self.assertFalse((folder / 'latest.json').exists(), 'nothing written')
+        with contextlib.redirect_stdout(None):
+            self.assertEqual(stick_manifest.main(out), 0)          # a test list: "v1.N test"
+        check = ['--out', str(folder), '--version', version, '--check-short', str(folder)]
+        with contextlib.redirect_stderr(None), contextlib.redirect_stdout(None):
+            self.assertEqual(stick_manifest.main(check), 1, 'a test number is refused')
+        short = tcshort.add(version, str(versions))
+        with contextlib.redirect_stdout(None):
+            self.assertEqual(stick_manifest.main(out + ['--release']), 0)
+        self.assertEqual(json.loads((folder / 'latest.json').read_text())['short'], short)
+        with contextlib.redirect_stdout(None):
+            self.assertEqual(stick_manifest.main(check), 0)
+            self.assertEqual(stick_manifest.main(check + ['--versions', str(versions)]), 0)
+        problems = stick_manifest.short_problems
+        self.assertEqual(problems({'version': version, 'short': short}, version), [])
+        self.assertTrue(problems({'version': version}, version), 'no "short" at all')
+        self.assertTrue(problems({'version': version, 'short': ''}, version))
+        self.assertTrue(problems({'version': version, 'short': short + ' test'}, version))
+        self.assertTrue(problems({'version': version, 'short': '20261299-abcdef0'}, version))
+        self.assertTrue(problems({'version': 'other', 'short': short}, version), 'a list for another version')
+        self.assertTrue(problems({'version': version, 'short': 'v1.1'}, version, str(versions)), 'not its number')
+        self.assertTrue(problems([], version))
 
     def test_the_agreed_lines_with_numbers(self):
         both = dict(installed=SETUP, state={'slot': 'A', 'staged_ok': '1'}, mine_short='v1.12', theirs_short='v1.10',
@@ -1050,7 +1095,7 @@ class ShortNumbers(unittest.TestCase):
         table = tcshort.load(MODULE / 'versions.txt')
         with mock.patch.object(self.mod, 'MEDIUM', str(root)), \
                 mock.patch.object(self.mod, 'cmdline', lambda: 'boot=live tc_slot=A'):
-            self.assertEqual(self.mod.own_short(table), 'v1.13 test', 'a stick running a test build')
+            self.assertEqual(self.mod.own_short(table), tcshort.next_test(table), 'a stick running a test build')
         with mock.patch.object(self.mod, 'MEDIUM', str(root)), \
                 mock.patch.object(self.mod, 'cmdline', lambda: 'tc_route=desktop tc_slot=B'):
             self.assertEqual(self.mod.own_short(table), 'v1.12', 'a desktop: its running slot folder')

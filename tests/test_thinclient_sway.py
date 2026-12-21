@@ -81,6 +81,14 @@ class Config(unittest.TestCase):
                      'input type:keyboard xkb_numlock enabled'):   # Num Lock on at the start (20 December 2026)
             self.assertIn(line, lines)
 
+    def test_pointer_speed_a_quarter_step_up_for_mice_and_touchpads(self):
+        # Owner, 21 December 2026: "increase the mouse speed by lets say 25%", mice and touchpads ("both"); no setting.
+        lines = config_lines()
+        self.assertIn('input type:pointer pointer_accel 0.25', lines)
+        self.assertIn('input type:touchpad pointer_accel 0.25', lines)
+        self.assertFalse([c for c in tcsettings.touchpad_commands(tcsettings.check({})) if 'pointer_accel' in c],
+                         'tctouchpad never overwrites the speed')
+
     def test_one_workspace_and_no_bar_of_its_own(self):
         # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close". P236
         # adds one bar, the personal profile's, hidden until a personal session shows it.

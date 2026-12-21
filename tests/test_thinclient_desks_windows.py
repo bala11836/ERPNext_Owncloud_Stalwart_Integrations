@@ -221,7 +221,7 @@ class WindowsInstaller(unittest.TestCase):
     def test_placeholders_marked_not_agreed(self):
         for name in ('$desksAskText', '$desksNoRoomText'):
             line = next(l for l in self.install.splitlines() if l.startswith(name + ' ='))
-            self.assertIn('PLACEHOLDER, not agreed', line)
+            self.assertIn('# agreed, 20 December 2026', line)
 
     def test_asked_before_windows_is_shrunk(self):
         ask = self.install.index('function Ask-Desks')

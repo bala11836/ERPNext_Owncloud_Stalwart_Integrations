@@ -82,6 +82,10 @@ DEFAULTS = {
     'boot_menu': {
         'seconds': 5,                # 0 (hidden until Space is held) to 30
         'default': 'thinclient',     # 'thinclient' or 'other'
+        # P313 (owner, 20 December 2026: "go with B, add it to this build"): a stick's start screen, "Starting the thin
+        # client… Press Space for the start menu", 0 (none: the start menu is then reached only from a stick started
+        # with another image) to 10 seconds; on the stick's start line as tc_keywait= (thinclient-stick).
+        'stick_seconds': 3,
     },
     # P219 (owner, 10 December 2026): the "Web" app, a second, sandboxed browser for a short list of outside sites
     # (government portals and their payment pages), opened from the Desk bar. Off while the list of sites is empty, so
@@ -198,6 +202,39 @@ DEFAULTS = {
         # sign-in before the host takes it back (tcbt.py). Sooner when the sign-in finishes.
         'bluetooth_hold_seconds': 120,
     },
+    # P308 (owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item"; "lets
+    # accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
+    # organization / both this will be an admin setting"). Files to and from ordinary LocalSend apps, while a person is
+    # signed in (thinclient-localsend, tclocalsend.py). The service reads /etc/thinclient/localsend.json every few
+    # seconds: nothing restarts. Left out of the signed file at its defaults, so images built before P308 still take it.
+    'localsend': {
+        'receive': True,                 # others may send to this thin client (the Desk asks Accept or Decline)
+        # the person may send files from Drive: any file they can open there (owner, 20 December 2026: not only
+        # from Downloads)
+        'send': True,
+        'max_mb': 10,                    # the largest file, and all files of one transfer together, either way
+        # the file types taken and sent (tclocalsend.TYPES); the owner, 20 December 2026, on a draft without a type
+        # limit: "i didn't say this"
+        'allowed_types': ['documents', 'images'],
+        'peers': 'all',                  # 'all': the office network and the private network; 'organization': the
+                                         # private network only
+    },
+    # P309 (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
+    # usb.sticks are specifically restricted", then "go, both into this build"): USB interfaces are allowed by class
+    # (tcusb.py, thinclient-usb). Mass storage and cameras (08, 06) are never allowed by a class setting: only the stick
+    # the system runs from and "Make a new stick" before sign-in use one. Vendor-specific (ff) is allowed only with a
+    # network or Bluetooth driver. Left out of the signed file at its defaults, so images built before P309 still take it.
+    'usb': {
+        'block_storage': True,       # the switch (owner only): false = every USB device works, as before P309
+        # The interface classes allowed besides those rules: 01 audio (headsets), 02 communications and 0a CDC data
+        # (network adapters, modems), 03 HID (keyboards, mice, FIDO keys, some signature tokens), 07 printer, 09 hub,
+        # 0b smart card / CCID (digital signature tokens; owner, 20 December 2026: "let digital signature keys (usb)
+        # work"), e0 wireless controller (Bluetooth, RNDIS). Two lower-case hex digits each; 03 and 09 must stay.
+        'allow_classes': ['01', '02', '03', '07', '09', '0a', '0b', 'e0'],
+        # USB devices ('vvvv:pppp', lower-case hex) whose vendor-specific (ff) interfaces are allowed: a signature
+        # token that has no class of its own. Their storage part (a driver CD) stays blocked. [] = none.
+        'allow_ids': [],
+    },
 }
 # Settings that were removed: a file (or a PC's kept copy) that still carries one passes, and the value is left out
 # without a word. host.desk_keys (P295): the desks' keys service was removed completely (owner, 19 December 2026:
@@ -207,7 +244,7 @@ LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
-    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30),
+    'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30), 'stick_seconds': (0, 10),
     'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
     'web.ports': (1, 10), 'web.port': (1, 65535),
@@ -221,9 +258,11 @@ LIMITS = {
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
     'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4),
+    'localsend.max_mb': (1, 100), 'localsend.allowed_types': (1, 5),
+    'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds', 'admin', 'host')
+          'builds', 'admin', 'host', 'localsend', 'usb')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
@@ -235,6 +274,14 @@ ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's Autho
 # command=): the lines are written as they are.
 ADMIN_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|'
                        r'sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa) [A-Za-z0-9+/]{40,1400}={0,3}( [\w.@:+-]{1,80})?$')
+LOCALSEND_FILE = '/etc/thinclient/localsend.json'   # P308: what thinclient-localsend reads every few seconds
+LOCALSEND_PEERS = ('all', 'organization')
+LOCALSEND_TYPES = ('documents', 'images', 'audio', 'video', 'archives')   # tclocalsend.TYPES; or ['any'] alone
+USB_FILE = '/etc/thinclient/usb.json'          # P309: what thinclient-usb reads (the udev rule and every apply)
+USB_CLASS = re.compile(r'^[0-9a-f]{2}$')
+USB_ID = re.compile(r'^[0-9a-f]{4}:[0-9a-f]{4}$')
+USB_REQUIRED = ('03', '09')                    # keyboards and mice, hubs: a PC without them cannot be used
+USB_NEVER = ('00', '06', '08', 'ff')           # never by a class: still image, storage; ff by its driver; 00 is no class
 HOST_FILE = '/etc/thinclient/host.json'        # P281: what a desk VM hands its host (thinclient-desk), and the host reads
 HOST_USB_PORT = re.compile(r'^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$')   # a USB port path: bus-port[.port...]
 HOST_OUTPUT = re.compile(r'^[A-Za-z][A-Za-z0-9-]{0,31}$')               # a monitor port, as the kernel names it
@@ -267,6 +314,7 @@ CONSENT_EXTENSION_DIR = '/usr/share/thinclient/consent-extension'
 # P219: the Web app. Its browser runs as the user tcweb in its own sandbox, which sees WEB_ETC in place of the kiosk's
 # policy folder; its pages and its extension are in the image.
 WEB_EXTENSION_ID = 'lhoaaknafkhmaobgejemdbnnmagkahfd'
+WEB_BT_HOST = 'in.unformat.thinclient_webbt'   # P310: the Web app's one native helper (thinclient-web-bt-host)
 WEB_EXTENSION_DIR = '/usr/share/thinclient/web-extension'
 WEB_PAGES_DIR = '/usr/share/thinclient/web'
 WEB_TILES = 'file://' + WEB_PAGES_DIR + '/tiles.html'
@@ -490,6 +538,7 @@ def check(raw, ignored=None):
     if ss['repeat'] not in ('alternate', 'once'):
         errors.append('start_screen.repeat: "alternate" or "once"')
     _int(errors, 'boot_menu.seconds', s['boot_menu']['seconds'], 'menu_seconds')
+    _int(errors, 'boot_menu.stick_seconds', s['boot_menu']['stick_seconds'], 'stick_seconds')
     if s['boot_menu']['default'] not in MENU_DEFAULTS:
         errors.append('boot_menu.default: "thinclient" or "other"')
     errors.extend(web_errors(s))
@@ -501,6 +550,8 @@ def check(raw, ignored=None):
     errors.extend(builds_errors(s))     # P279
     errors.extend(admin_errors(s))     # P287
     errors.extend(host_errors(s['host']))     # P281
+    errors.extend(localsend_errors(s))     # P308
+    errors.extend(usb_errors(s))     # P309
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -511,6 +562,22 @@ def check(raw, ignored=None):
     s['web']['sites'] = [dict(site, hosts=[h.lower() for h in site.get('hosts') or [urlsplit(site['url']).hostname]],
                               icon=site.get('icon', '')) for site in s['web']['sites']]
     return s
+
+
+def localsend_errors(s):
+    """P308: LocalSend's switches, the size limit, the file types and who may send."""
+    errors, ls = [], s['localsend']
+    for key in ('receive', 'send'):
+        if not isinstance(ls[key], bool):
+            errors.append(f'localsend.{key} must be true or false')
+    _int(errors, 'localsend.max_mb', ls['max_mb'])
+    types = ls['allowed_types']
+    if types != ['any'] and _list(errors, 'localsend.allowed_types', types):
+        if any(t not in LOCALSEND_TYPES for t in types) or len(set(types)) != len(types):
+            errors.append('localsend.allowed_types: ' + ', '.join(LOCALSEND_TYPES) + ', each once; or ["any"] alone')
+    if ls['peers'] not in LOCALSEND_PEERS:
+        errors.append('localsend.peers: "all" or "organization"')
+    return errors
 
 
 def builds_errors(s):
@@ -542,6 +609,34 @@ def admin_errors(s):
         blobs = [k.split()[1] for k in keys if isinstance(k, str) and len(k.split()) > 1]
         if len(set(blobs)) != len(blobs):
             errors.append('admin.ssh_keys: a key is listed twice')
+    return errors
+
+
+def usb_errors(s):
+    """P309: the USB block's switch and the classes it allows."""
+    errors, u = [], s['usb']
+    if not isinstance(u.get('block_storage'), bool):
+        errors.append('usb.block_storage must be true or false')
+    classes = u.get('allow_classes')
+    if _list(errors, 'usb.allow_classes', classes):
+        if not all(isinstance(c, str) and USB_CLASS.match(c) for c in classes):
+            errors.append('usb.allow_classes: USB interface classes, two lower-case hex digits each (such as "07")')
+        elif len(set(classes)) != len(classes):
+            errors.append('usb.allow_classes: a class is listed twice')
+        else:
+            never = sorted(set(classes) & set(USB_NEVER))
+            if never:
+                errors.append('usb.allow_classes: never ' + ', '.join(never) + ' (storage and cameras stay blocked; '
+                              'use usb.block_storage, owner only)')
+            missing = [c for c in USB_REQUIRED if c not in classes]
+            if missing:
+                errors.append('usb.allow_classes: must keep ' + ', '.join(missing) + ' (keyboards and mice, hubs)')
+    ids = u.get('allow_ids')
+    if _list(errors, 'usb.allow_ids', ids):
+        if not all(isinstance(i, str) and USB_ID.match(i) for i in ids):
+            errors.append('usb.allow_ids: USB IDs, "vvvv:pppp" in lower-case hex (such as "096e:0807")')
+        elif len(set(ids)) != len(ids):
+            errors.append('usb.allow_ids: an ID is listed twice')
     return errors
 
 
@@ -774,6 +869,10 @@ def chromium_policy(s, wifi=False, consent=True):
         # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
         # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
         'VideoCaptureAllowedUrls': [],
+        # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
+        # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
+        # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
+        'DefaultWebBluetoothGuardSetting': 2,
         'DownloadDirectory': '${home}/Downloads',
         'PromptForDownloadLocation': False,
     }
@@ -856,6 +955,8 @@ def web_policy(s):
         # 2026). No extension from outside the image; the Web Store and the extensions page are behind the URL filter.
         'BlockExternalExtensions': True,
         'ExtensionInstallAllowlist': [WEB_EXTENSION_ID],
+        # P310: one helper only, for a site's passkey prompt on a PC with several desks (the shared Bluetooth).
+        'NativeMessagingAllowlist': [WEB_BT_HOST],
         'NativeMessagingBlocklist': ['*'],
         'BrowserSignin': 0,
         'SyncDisabled': True,
@@ -886,6 +987,10 @@ def web_policy(s):
         'AudioCaptureAllowed': False,
         'VideoCaptureAllowed': False,
         'DefaultGeolocationSetting': 2,
+        # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
+        # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
+        # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
+        'DefaultWebBluetoothGuardSetting': 2,
         'DefaultNotificationsSetting': 2,
     }
 
@@ -981,7 +1086,8 @@ def files(s, build=None):
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
         CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url'])}) + '\n',
                                                          'kiosk'),
-        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv; nothing on a stick).
+        # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv); P313: a stick's start
+        # screen too (stick_seconds, on its start line as tc_keywait=).
         'etc/thinclient/boot-menu.json': (json.dumps(s['boot_menu'], indent=2) + '\n', 'bootmenu'),
         # P219: the Web app. Its browser reads these at its next start (an open Web window keeps its settings).
         WEB_ETC.lstrip('/') + '/flags': (' '.join(shlex.quote(f) for f in web_flags(s)) + '\n', 'web'),
@@ -1016,6 +1122,10 @@ def files(s, build=None):
         # P281: the host's settings. On a host, thinclient-host reads them every few seconds (pins at once, the number
         # of desks and their memory at the next start); a desk VM ignores them. Nothing restarts.
         HOST_FILE.lstrip('/'): (json.dumps(s['host'], indent=2) + '\n', 'host'),
+        # P308: LocalSend. thinclient-localsend reads it every few seconds (and opens or closes its port): nothing restarts.
+        LOCALSEND_FILE.lstrip('/'): (json.dumps(s['localsend'], indent=2) + '\n', 'localsend'),
+        # P309: the USB block. thinclient-settings runs thinclient-usb apply when it changes (nothing restarts).
+        USB_FILE.lstrip('/'): (json.dumps(s['usb'], indent=2) + '\n', 'usb'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(

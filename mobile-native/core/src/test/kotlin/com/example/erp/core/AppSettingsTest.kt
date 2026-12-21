@@ -446,6 +446,24 @@ class AppSettingsTest {
     @Test
     fun b78FenceKeepDays() = whole(AppSettings.FENCE_KEEP_DAYS, 30)
 
+    /** P302: the corner way is on by default; the longest typed distance 50 m. */
+    @Test
+    fun b79BoundaryCornerPoints() {
+        yesNo(AppSettings.BOUNDARY_CORNER_POINTS)
+        assertTrue(AppSettings.DEFAULTS.boundaryCornerPoints)
+    }
+
+    @Test
+    fun b80BoundaryCornerOffsetMaxM() = whole(AppSettings.BOUNDARY_CORNER_OFFSET_MAX_M, 30)
+
+    /** P302: a direction picked by hand only up to 15 m by default. */
+    @Test
+    fun b81BoundaryCornerOffsetManualMaxM() = whole(AppSettings.BOUNDARY_CORNER_OFFSET_MANUAL_MAX_M, 10)
+
+    /** P302 (#430): at least 3 corners stood on by default. */
+    @Test
+    fun b82BoundaryCornerMinStood() = whole(AppSettings.BOUNDARY_CORNER_MIN_STOOD, 5)
+
     @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 

@@ -21,11 +21,13 @@
       "readme": "integrations/monitoring/README.md",
       "paths": [
         "integrations/monitoring/**",
-        "tests/test_https_monitor.py"
+        "tests/test_https_monitor.py",
+        "tests/test_truenas_pool_probe.py"
       ],
       "depends_on": [],
       "tests": [
-        "tests/test_https_monitor.py"
+        "tests/test_https_monitor.py",
+        "tests/test_truenas_pool_probe.py"
       ],
       "upstream": [
         {

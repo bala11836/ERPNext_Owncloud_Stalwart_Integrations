@@ -1283,7 +1283,7 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   policy of either window turns passkeys off (tested). The
   phone and the PC meet through the phone maker's tunnel server over `wss` on 443, one of the Web app's ports. On a PC
   shared by several desks (P281) the desk has the PC's Bluetooth only while its own sign-in page borrows it; a site in
-  the Web app borrows it the same way since P310 (owner, 20 December 2026; see "The PC's Bluetooth, lent to one desk at
+  the Web app borrows it the same way since P328 (owner, 20 December 2026; see "The PC's Bluetooth, lent to one desk at
   a time"). Bitwarden is not in the image (P306's Bitwarden branch is not used).
 - Copy and paste works both ways (owner, 10 December 2026).
 - The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
@@ -2373,7 +2373,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
   A Bluetooth-only USB adapter on a desk's seat still goes to that desk whole. USB sound goes the same way. The PC's
   own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
-- **USB devices and the USB block (P309, section 19):** a desk is given a USB device whole (QEMU `usb-host`) only when
+- **USB devices and the USB block (P327, section 19):** a desk is given a USB device whole (QEMU `usb-host`) only when
   every interface of it is sound (01), HID (03), smart card (0b) or Bluetooth (e0), or vendor-specific for a device in
   `usb.allow_ids`, and none of its interfaces was blocked on the PC (`tcusb.desk_may_take`): a stick, a disk, a phone, a
   camera, or a headset or token with a storage part never reaches a desk. Signature tokens go to the desk of their seat
@@ -2402,7 +2402,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
     controller is on (usually within 2 seconds); when the prompt ends (signed in, cancelled or failed) the page says
     `{"bluetooth": "done"}` and the host takes it back. The host takes it back anyway after
     `host.bluetooth_hold_seconds` (120), and when the desk stops, sleeps or restarts.
-  - **Also a website's passkey, in the Desk and in the Web app** (P310; owner, 20 December 2026, "all go": lend the
+  - **Also a website's passkey, in the Desk and in the Web app** (P328; owner, 20 December 2026, "all go": lend the
     PC's Bluetooth to the desk whose website asks for a passkey, the same way as for our own sign-in, and give it back
     after the passkey step or after 2 minutes). Chromium decides whether "Use a phone or tablet" is offered when the
     request starts, so the page's own call waits until the desk has the Bluetooth, as for our sign-in:
@@ -2417,7 +2417,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
       `tcweb` group only) -> the host, as above;
     - the Desk's page and a Web app site of the same desk share one loan: the host hears "done" when both are done
       (or a page that went away without it has held it for `host.bluetooth_hold_seconds`).
-  - **Only a real passkey call asks, and the desks take turns** (P310 review, 20 December 2026):
+  - **Only a real passkey call asks, and the desks take turns** (P328 review, 20 December 2026):
     - `bluetooth-main.js` (the page's world) and `bluetooth.js` (the extension's world) meet on a private element
       (`thinclient-bt-link`) before any script of the page runs, and talk only by events on it; the page's own
       messages and events are not listened to, and an element still on the page is never obeyed. The wrapper asks
@@ -2509,7 +2509,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 - Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
   `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
   top centre), `background.js` (type `bluetooth`; a frame's text to the top frame, `bluetooth-show`); its helper
-  `thinclient-consent-host` (`bluetooth_answer`). P310: the Web app's extension (`web-extension/`) has the same
+  `thinclient-consent-host` (`bluetooth_answer`). P328: the Web app's extension (`web-extension/`) has the same
   `bluetooth-main.js` and `bluetooth.js`, its `background.js` (`askBluetooth`) and helper `thinclient-web-bt-host`
   (`answer`; `in.unformat.thinclient_webbt.json`, `tcsettings.WEB_BT_HOST`); `thinclient-desk`: `WEB_BT_SOCK`,
   `Bluetooth.ask(what, who)`; `thinclient-web.service` (`BindReadOnlyPaths` of the helpers' folder). Tests
@@ -2717,7 +2717,7 @@ Tests: `tests/test_thinclient_journal.py`.
 
 ### 15.2 The start menu (P296)
 
-**Replaced in part (P313, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
+**Replaced in part (P330, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
 GRUB's on a stick, are gone; see section 18.12.7. The menu's lines below are unchanged.
 
 Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
@@ -2862,7 +2862,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
 | `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
 | `build_stick.sh` (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service` | The BIOS loader reads the menu once, as the top menu, so a menu opened by a key stays; the boot files are written as soon as a start is marked good (`ExecStartPost`); tests `tests/test_thinclient_menu.py` (`test_on_an_old_bios_pc_a_menu_opened_by_a_key_stays_until_a_line_is_picked`), `tests/test_thinclient_boot_files.py` (`test_the_bios_loader_reads_the_menu_once`, `test_the_boot_files_follow_the_good_mark_at_once`) |
-| `templates/desktop-grub.cfg` | a desktop's GRUB: hidden (wait 0), the one line (`$tcstarted`) as a submenu on Space, the other systems after it; shown for a wait (P313), "Thin client (v1.N)", the other systems, "Reset this thin client", "Make a new stick" (section 18.12.7) |
+| `templates/desktop-grub.cfg` | a desktop's GRUB: hidden (wait 0), the one line (`$tcstarted`) as a submenu on Space, the other systems after it; shown for a wait (P330), "Thin client (v1.N)", the other systems, "Reset this thin client", "Make a new stick" (section 18.12.7) |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged_note`, `STAGED_OK`, in `good`), `thinclient-menu` (`can_finish`, in `lines` and `update_installed`) | the boot state's `staged_ok=1`: the update line only where the installed thin client can finish it |
@@ -3333,7 +3333,7 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
 
 ### 18.8 The 5-second start screen next to another system
 
-**Replaced in part (P313, 20 December 2026):** the list now shows on every PC's own disk, with or without another
+**Replaced in part (P330, 20 December 2026):** the list now shows on every PC's own disk, with or without another
 system, and holds "Reset this thin client" and "Make a new stick"; see section 18.12.7.
 
 - **Workflow:** a PC with the thin client next to Windows or Linux shows systemd-boot's screen for 5 seconds at every
@@ -3361,7 +3361,7 @@ system, and holds "Reset this thin client" and "Make a new stick"; see section 1
     is found (`menu_wait`). An admin's 0 is now written into the signed file: images from 20261214 on take 0 to 30; an
     image from before P249 (1 to 30) would refuse the file.
   - GRUB: a PC with the thin client next to Windows that still starts GRUB (UEFI, before its move to systemd-boot)
-    shows the same lines for the same wait (since P313 the whole list, section 18.12.7) (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
+    shows the same lines for the same wait (since P330 the whole list, section 18.12.7) (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
     have the thin client next to another system (the BIOS install takes the whole disk). Enter on GRUB's shown "Thin
     client" line starts the thin client at once (`templates/desktop-grub.cfg`, the `thinclient` submenu sets a wait of
     0 when the screen was shown): GRUB drops its wait at a key press, and the hidden submenu then waited for a key for
@@ -3525,7 +3525,7 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
 
 #### 18.12.4 "Thin client menu" on the 5-second screen next to another system
 
-**Replaced (P313, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
+**Replaced (P330, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
 
 - **Workflow:** on a PC with the thin client next to Windows or Linux, systemd-boot's screen shown for the wait (section
   18.8) now has three kinds of line: "Thin client" (the default, as before), "Windows" or "Linux", and last "Thin
@@ -3600,7 +3600,7 @@ Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change 
   `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
   (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
 
-#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P313)
+#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P330)
 
 Owner, 20 December 2026: "go, add it to this build" (the PC's own disk) and "go with B, add it to this build" (sticks).
 **Replaces**, for the PC's own disk, P296's one line on systemd-boot's screen ("Started from: this PC (installed thin
@@ -3638,7 +3638,7 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     no network), as the tool lines before P296 did. They carry `tc_check=<the good slot>` instead (20 December 2026):
     only the start-up image's check (`0031-thinclient-verify`) reads it, when there is no `tc_slot`, so a tool starts
     only a checked image and a refused one is handled as at a normal start (the other slot, else the PC turns off).
-    Before this a tool line started its image unchecked; before P313 the tools ran from a checked start (our menu).
+    Before this a tool line started its image unchecked; before P330 the tools ran from a checked start (our menu).
     The same holds for the BIOS list's tool lines (`templates/stick-grub.cfg`) and the desktop GRUB menu's "Remove"
     lines (`templates/desktop-grub.cfg`).
   - Windows' own line (`tc-ow-windows`) is written whenever `\EFI\Microsoft\Boot\bootmgfw.efi` is on the EFI
@@ -3648,7 +3648,7 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     (`thinclient-stick` `sd_sync`; `thinclient-stick menu` now also on a stick and the PC's own disk). A disk written
     by "Erase this PC and install the thin client only" or "Make a new stick" onto a fixed disk has the list from its
     first start (`thinclient-make-stick` `efi_files`).
-  - **The installers write the whole list too** (follow-up of 21 December 2026, under the owner's go for P313; found by
+  - **The installers write the whole list too** (follow-up of 21 December 2026, under the owner's go for P330; found by
     the test round on 20261220-dc49514: the first start after an install next to Windows showed only "Thin client"
     and "Windows"). Before, `linux/install-thinclient.sh` (also the stick's "Install on this PC") and
     `windows/install-thinclient.ps1` wrote only the thin client's line on TC_DATA, and an upgrade through them removed
@@ -3702,7 +3702,7 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
   `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
   `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
 
-## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P309)
+## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P327)
 
 The owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle. usb.sticks are
 specifically restricted", then "go, both into this build" for the agreed table; later the same day: "let digital
@@ -3799,11 +3799,11 @@ shows nothing to the person; it is noted in the PC's report for the administrato
   `thinclient-support-report` (section "USB devices (P309)"), `tc-diag` (section `usb`), `thinclient-settings`
   (`usb` group: `thinclient-usb apply`, nothing restarts).
 - **Settings** (signed file, `usb` group; `tcsettings.usb_errors`; left out of the signed file at its defaults, so
-  images built before P309 take it):
+  images built before P327 take it):
 
   | Setting | Default | Range | Who |
   |---|---|---|---|
-  | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P309 | owner only |
+  | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P327 | owner only |
   | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
   | `usb.allow_ids` | `[]` | 0 to 32 IDs `vvvv:pppp` (lower-case hex): their vendor-specific interfaces are allowed (storage stays blocked) | admin |
 
@@ -3813,7 +3813,7 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 
 ### Setup checklist
 
-1. Nothing to set: the block is on by default in every image from P309.
+1. Nothing to set: the block is on by default in every image from P327.
 2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
    a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.

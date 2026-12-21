@@ -438,6 +438,8 @@ object SignIn {
         "490ec160f0ec", "b1d0ba18307e",
         // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
         "72a591ce189d",
+        // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); both sides kept.
+        "cf96263c3e3f",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

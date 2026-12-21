@@ -12,17 +12,22 @@ report is sent after a crash or when the reader account asks a phone for one. Re
 - **People with the app:** see the "Reporting on" line in the app and are told when they join. They do nothing else.
 - **The agents:** use the one reader account to list reports, read a log or a screen, and ask a phone for a report.
 - **The owner:** creates the reader account and its API key, and alone switches the screen part off (or on).
-- **The owner's admin:** holds the reader account's API key (see section 3) and reads the read log by a bench command.
+- **The owner's admin:** holds the reader account's API key (see section 3) and reads the read log by a bench command, or on the desk
+  as a System Manager (`phone_app.test_report_reads.report_reads`, the log only, never a report).
   The admin does not browse reports: there is no desk screen for them.
 
 ## 2. What the server does
 
 - `phone_app.api.upload_test_report` (POST, the phone's normal sign-in): takes one report, every value text or null
   (fields: `phone_app/README.md`). It goes the way `report_crash` goes: the phone's bearer token through the existing
-  bearer route of the gateway; no route was added.
+  bearer route of the gateway, through its own router `cloud-native-phone-report-upload` (the same sign-in check)
+  whose `buffering` middleware refuses a body over 3 MB before Frappe reads it.
 - The reader's calls in `phone_app.test_reports`: `reports` (metadata only), `report_log`, `report_screen`,
   `send_now`. The code answers them only when all of these hold: the caller is the one account named in the site
-  config `phone_report_reader`; it holds `Phone Report Reader` and no other role, is a Website User and not
+  config `phone_report_reader`; the request's path is exactly the call's own
+  `/api/method/erpnext_drive_integrations.phone_app.test_reports.<call>` (Frappe's `cmd` form, which names the method
+  in the body under another path such as `/api/method/frappe.ping`, and the `/api/v1/` and `/api/v2/` forms are
+  refused); it holds `Phone Report Reader` and no other role, is a Website User and not
   Administrator; it signed in with its own API key (`Authorization: token ...`), with no cookie session and no
   impersonation; its address (as Frappe sees it) lies in a range of the site config `phone_report_reader_networks`;
   and the request carries none of the public sign-in service's `X-authentik-*` headers. Nothing configured: every
@@ -32,7 +37,8 @@ report is sent after a crash or when the reader account asks a phone for one. Re
 - The gateway refuses the reader calls on the public ERP host: the router `cloud-native-phone-report-reader-denied`
   (`deployment/config/proxy/cloud-native-clients.yaml`) catches `/api/method/`, `/api/v1/method/` and
   `/api/v2/method/erpnext_drive_integrations.phone_app.test_reports.` before every other route of the host, serves
-  nothing (no backend) and refuses every address. The upload is not under that prefix and still goes the bearer route.
+  nothing (no backend) and refuses every address. It sees only the path, so the `cmd` form passes it; the code's
+  own-path rule above refuses that form. The upload is not under that prefix and still goes the bearer route.
 - Until a private-network way in exists, the reader works on the server itself with bench (section 5).
 - Each report lives in its own folder under the site's `private/test-phone-report/`, as two parts encrypted with the
   site's key (log, screen) and a metadata file. Outside every served folder; not a doctype; not in file backups.
@@ -83,7 +89,8 @@ inside one, are not web calls, and log every read with the sign-in `bench` and t
 `bench_report_screen` prints the JPEG as base64 (`jpeg_base64`) to the command's output; it never writes a file.
 
 `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log` lists every reader call
-(who, which report, which part, how signed in, from where, when), newest first, for the last year.
+(who, which report, which part, how signed in, from where, when), newest first, for the last year. A System Manager
+reads the same on the desk: `GET /api/method/erpnext_drive_integrations.phone_app.test_report_reads.report_reads`.
 
 ## 6. Answers the phone acts on
 

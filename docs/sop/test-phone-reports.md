@@ -18,7 +18,8 @@ the screen in front after a crash or when asked, and that the line "Reporting on
 
 ## Checking who read what (the owner's admin)
 
-`bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`.
+`bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`, or as a System Manager:
+`/api/method/erpnext_drive_integrations.phone_app.test_report_reads.report_reads` (the read log only).
 
 ## Ending the screen part (the owner)
 

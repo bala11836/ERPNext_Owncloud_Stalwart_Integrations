@@ -100,6 +100,14 @@ class Db:
 
 fake.db = Db()
 fake.get_roles = lambda user: list(ROLES.get(user, ['Field Supervisor', 'All', 'Guest']))
+
+
+def only_for(role):
+    if role not in fake.get_roles(fake.session.user):
+        raise fake.PermissionError(role)
+
+
+fake.only_for = only_for
 utils = types.ModuleType('frappe.utils')
 utils.now_datetime = lambda: datetime(2026, 12, 21, 12, 0)
 utils.add_days = lambda value, days: value + timedelta(days=days)
@@ -121,12 +129,22 @@ sys.modules.update({'frappe': fake, 'frappe.utils': utils, 'frappe.utils.passwor
 
 from erpnext_drive_integrations.custom_hr import app_settings, contract  # noqa: E402
 from erpnext_drive_integrations.mobile_push import rules as push_rules, sender  # noqa: E402
-from erpnext_drive_integrations.phone_app import api, test_report_rules as rules, test_reports  # noqa: E402
+from erpnext_drive_integrations.phone_app import api, test_report_reads, test_report_rules as rules, test_reports  # noqa: E402,E501
 
 ROOT = Path(__file__).resolve().parents[1]
 JPG = b'\xff\xd8\xff\xe0' + b'\0' * 100
 DEFAULTS = {key: app_settings.BY_KEY[key].default for key in test_reports.SETTING_KEYS}
 STORE = os.path.join(SITE, *test_reports.FOLDER)
+
+
+def web(call, path=None):
+    """A reader call as Frappe dispatches it: at its own path, or at the `path` given."""
+    function = getattr(test_reports, call)
+
+    def run(*args, **kwargs):
+        fake.request.path = path or f'/api/method/{test_reports.MODULE}.{call}'
+        return function(*args, **kwargs)
+    return run
 
 
 def iso(moment=None):
@@ -155,7 +173,7 @@ class Base(unittest.TestCase):
         # a production site: no test-tier mark; the one reader and its private range named on the server
         fake.conf = {'phone_report_reader': READER, 'phone_report_reader_networks': ['100.64.0.0/10']}
         fake.request = types.SimpleNamespace(content_length=1000, headers={}, cookies={}, path='/api/method/x')
-        fake.local.request_ip = '100.100.0.7'
+        fake.local.request_ip = '100.64.0.7'
         fake.session.data = {}
         fake.form_dict = {}
         HEADERS.clear()
@@ -239,12 +257,24 @@ class Limits(Base):
         with mock.patch.object(test_reports, 'store_bytes', lambda: 100 * 1024 * 1024):
             self.refused('report_store_full', self.send, exc=fake.RateLimitExceededError)
 
+    # the owner's agent (21 December 2026, 12:33Z): the cap counts the bytes written (escaped, encrypted), not characters
+    def test_the_store_cap_counts_the_bytes_written(self):
+        log = 'ünïcödé ✓ ' * 300
+        name = self.send(log=log)['name']
+        written = sum(os.path.getsize(os.path.join(STORE, name, f)) for f in os.listdir(os.path.join(STORE, name)))
+        self.assertGreater(written, len(log) * 2, 'escaped and encrypted: more bytes than characters')
+        cap = DEFAULTS['test_report_store_mb'] * 1024 * 1024
+        with mock.patch.object(test_reports, 'store_bytes', lambda: cap - written + 1):
+            self.refused('report_store_full', self.send, exc=fake.RateLimitExceededError, log=log)
+        with mock.patch.object(test_reports, 'store_bytes', lambda: cap - written):
+            self.assertFalse(self.send(log=log)['repeated'])
+
     # plan test 10
     def test_only_the_newest_reports_of_a_phone_are_kept(self):
         names = [self.send()['name'] for _ in range(7)]
         self.assertEqual(sorted(os.listdir(STORE)), sorted(names[-5:]), 'the five newest, even within one second')
         self.as_reader()
-        self.assertEqual([r['name'] for r in test_reports.reports()['reports']], names[:-6:-1], 'newest first')
+        self.assertEqual([r['name'] for r in web('reports')()['reports']], names[:-6:-1], 'newest first')
 
 
 class Repeats(Base):
@@ -295,7 +325,7 @@ class Redaction(Base):
         exits = json.dumps([{'at': iso(), 'reason': 4, 'description': 'died with password=letmein1'}])
         name = self.send(log=log, exits=exits)['name']
         self.as_reader()
-        read = test_reports.report_log(name)
+        read = web('report_log')(name)
         for secret in ('abc123secret', 'abcdefghijklmnop', 'system_user=yes', 'hunter22', 'eyJhbGciOiJIUzI1NiJ9',
                        'itoken=zzz', '4/0AbCdEf'):
             self.assertNotIn(secret, read['log'])
@@ -315,40 +345,40 @@ class Reader(Base):
         name = self.send()['name']
         for who in ('tester@example.com', 'admin@example.com', 'Administrator'):
             fake.session.user = who
-            for call, args in ((test_reports.reports, ()), (test_reports.report_log, (name,)),
-                               (test_reports.report_screen, (name,)), (test_reports.send_now, ('tester@example.com',))):
+            for call, args in ((web('reports'), ()), (web('report_log'), (name,)),
+                               (web('report_screen'), (name,)), (web('send_now'), ('tester@example.com',))):
                 self.refused('not_allowed', call, *args, exc=fake.PermissionError)
         # the reader account with one more role, or as a desk account, is refused too
         self.as_reader()
         with mock.patch.dict(ROLES, {READER: ['Phone Report Reader', 'HR User', 'All', 'Guest']}):
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         with mock.patch.dict(TYPES, {READER: 'System User'}):
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
-        [listed] = test_reports.reports()['reports']
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
+        [listed] = web('reports')()['reports']
         self.assertEqual((listed['name'], listed['user']), (name, 'tester@example.com'))
         self.assertFalse({'log', 'exits', 'screenshot', 'content_hash'} & set(listed))
-        self.assertEqual(test_reports.report_log(name)['log'], 'line one\n')
+        self.assertEqual(web('report_log')(name)['log'], 'line one\n')
         with mock.patch.dict(sys.modules, {'werkzeug.wrappers': types.SimpleNamespace(Response=FakeResponse)}):
-            picture = test_reports.report_screen(name)
+            picture = web('report_screen')(name)
         self.assertEqual((picture.mimetype, picture.content), ('image/jpeg', JPG))
         self.assertEqual(picture.headers['X-Content-Type-Options'], 'nosniff')
         self.assertIn('no-store', picture.headers['Cache-Control'])
-        self.refused('not_found', test_reports.report_log, '../../etc', exc=fake.DoesNotExistError)
+        self.refused('not_found', web('report_log'), '../../etc', exc=fake.DoesNotExistError)
 
     # addition 3
     def test_every_read_is_logged_and_the_log_is_read_by_a_bench_command(self):
         name = self.send()['name']
         self.as_reader()
         self.assertEqual(test_reports.read_log(), [])
-        test_reports.reports()
-        test_reports.report_log(name)
+        web('reports')()
+        web('report_log')(name)
         with mock.patch.dict(sys.modules, {'werkzeug.wrappers': types.SimpleNamespace(Response=FakeResponse)}):
-            test_reports.report_screen(name)
+            web('report_screen')(name)
         found = test_reports.read_log()
         self.assertEqual(sorted(e['part'] for e in found), ['list', 'log', 'screen'])
         self.assertEqual({e['report'] for e in found}, {name, '-'})
         self.assertEqual({(e['reader'], e['sign_in'], e['address']) for e in found},
-                         {(READER, 'api_key', '100.100.0.7')})
+                         {(READER, 'api_key', '100.64.0.7')})
         self.assertTrue(all(e['at'].endswith('Z') for e in found))
         # a separate append-only file outside every report folder, with no report content
         reads = os.path.join(SITE, 'private', 'test-phone-report-reads.log')
@@ -373,50 +403,67 @@ class ReaderAccount(Base):
     def test_only_the_configured_account_by_its_own_api_key(self):
         self.send()
         self.as_reader('other@example.com', 'otherkey', 'othersecret')
-        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         self.as_reader()
-        self.assertEqual(len(test_reports.reports()['reports']), 1)
+        self.assertEqual(len(web('reports')()['reports']), 1)
         for change in ({'Authorization': None}, {'Authorization': 'token otherkey:othersecret'},
                        {'Authorization': 'token readerkey:wrong'}, {'Authorization': 'token readerkey:'},
                        {'Authorization': 'Bearer abc'}):
             with mock.patch.dict(HEADERS, change):
-                self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+                self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.request.cookies = {'sid': 'a-cookie-session'}
-        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.request.cookies = {}
         # a session ID in the form or the query string, with the right key and a wrong secret, or even the right one
         fake.form_dict = {'sid': 'a-session'}
         for secret in ('wrong', 'readersecret'):
             HEADERS['Authorization'] = f'token readerkey:{secret}'
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.form_dict = {}
         fake.request.args = {'sid': 'a-session'}
-        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.request.args = {}
         with mock.patch.dict(SECRETS, {READER: ''}):
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
-        self.assertEqual(len(test_reports.reports()['reports']), 1, 'the right key and secret pass')
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
+        self.assertEqual(len(web('reports')()['reports']), 1, 'the right key and secret pass')
         fake.session.data = {'impersonated_by': 'Administrator'}
-        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.session.data = {}
         fake.conf.pop('phone_report_reader')
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
+
+    # the owner's agent (21 December 2026, 12:33Z): Frappe runs a method named in the form's `cmd` under any path
+    # (`POST /api/method/frappe.ping`, cmd=...test_reports.reports), past the gateway's path-only deny router
+    def test_only_at_the_call_s_own_path_never_by_cmd(self):
+        self.send()
+        self.as_reader()
+        own = f'/api/method/{test_reports.MODULE}.reports'
+        self.assertEqual(len(web('reports')()['reports']), 1)
+        fake.form_dict = {'cmd': f'{test_reports.MODULE}.reports'}
+        for path in ('/api/method/frappe.ping', '/api/method/', '/', '/api/v1/method/' + own[12:],
+                     '/api/v2/method/' + own[12:], own + '/', own.upper(), f'/api/method/{test_reports.MODULE}.report_log'):
+            self.refused('not_allowed', web('reports', path), exc=fake.PermissionError)
+        fake.request.path = None
         self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        fake.request.path = own
+        for call, args in (('report_log', ('x',)), ('report_screen', ('x',)), ('send_now', ('tester@example.com',))):
+            self.refused('not_allowed', getattr(test_reports, call), *args, exc=fake.PermissionError)
 
     # blocking 2: the private network, in code
     def test_only_from_a_listed_private_range_without_public_sign_in_headers(self):
         self.as_reader()
-        self.assertEqual(test_reports.reports(), {'reports': []})
+        self.assertEqual(web('reports')(), {'reports': []})
         for address in ('203.0.113.9', '', 'not an address'):
             fake.local.request_ip = address
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
-        fake.local.request_ip = '::ffff:100.100.0.7'
-        self.assertEqual(test_reports.reports(), {'reports': []})
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
+        fake.local.request_ip = '::ffff:100.64.0.7'
+        self.assertEqual(web('reports')(), {'reports': []})
         fake.request.headers = {'X-Authentik-Username': 'someone'}
-        self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+        self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
         fake.request.headers = {}
         for networks in (None, [], 'not a list', ['nonsense']):
             fake.conf['phone_report_reader_networks'] = networks
-            self.refused('not_allowed', test_reports.reports, exc=fake.PermissionError)
+            self.refused('not_allowed', web('reports'), exc=fake.PermissionError)
 
 
 class Bench(Base):
@@ -447,6 +494,29 @@ class Bench(Base):
         for call in ('bench_reports', 'bench_report_log', 'bench_report_screen', 'bench_send_now'):
             self.assertNotIn(f'whitelist(methods=[\'GET\'])\ndef {call}', source)
             self.assertNotIn(f"])\ndef {call}(", source)
+
+
+class ReadLogForAdmin(Base):
+    # the owner's agent (21 December 2026, 12:33Z): the agreed read of the read log for the owner's admin
+    def test_a_system_manager_reads_the_read_log_and_never_a_report(self):
+        name = self.send(log='secret line\n')['name']
+        self.as_reader()
+        web('report_log')(name)
+        HEADERS.clear()
+        for user in ('tester@example.com', READER, 'other@example.com', 'Guest'):
+            fake.session.user = user
+            with self.assertRaises(fake.PermissionError):
+                test_report_reads.report_reads()
+        fake.session.user = 'admin@example.com'
+        [read] = test_report_reads.report_reads()['reads']
+        self.assertEqual((read['reader'], read['report'], read['part']), (READER, name, 'log'))
+        self.assertNotIn('secret line', json.dumps(test_report_reads.report_reads()))
+        # outside the reader calls' prefix (the desk reaches it), and its answers are no-store too
+        self.assertFalse(f'{test_report_reads.__name__}.report_reads'.startswith(test_reports.PATHS[0]))
+        response = FakeResponse(b'{}')
+        test_reports.after_request(response, types.SimpleNamespace(
+            path=f'/api/method/{test_report_reads.__name__}.report_reads'))
+        self.assertIn('no-store', response.headers['Cache-Control'])
 
 
 class Row:
@@ -548,8 +618,8 @@ class ScreensOff(Base):
         self.assertEqual(sorted(os.listdir(os.path.join(STORE, before))), ['log.enc', 'report.json'],
                          'the stored screen went at the next upload')
         self.as_reader()
-        self.refused('screens_off', test_reports.report_screen, before, exc=fake.PermissionError)
-        self.assertEqual(test_reports.report_log(before)['log'], 'line one\n')
+        self.refused('screens_off', web('report_screen'), before, exc=fake.PermissionError)
+        self.assertEqual(web('report_log')(before)['log'], 'line one\n')
 
 
 class OwnerSwitch(unittest.TestCase):
@@ -591,8 +661,8 @@ class CleanUp(Base):
         self.assertEqual(sorted(os.listdir(STORE)), [new], 'the upload expired the old one itself')
         self._age(new, 15)
         self.as_reader()
-        self.assertEqual(test_reports.reports()['reports'], [], 'a reader call expires too')
-        self.refused('not_found', test_reports.report_log, new, exc=fake.DoesNotExistError)
+        self.assertEqual(web('reports')()['reports'], [], 'a reader call expires too')
+        self.refused('not_found', web('report_log'), new, exc=fake.DoesNotExistError)
         fake.session.user = 'tester@example.com'
         kept = self.send()['name']
         self._age(kept, 13)
@@ -609,10 +679,10 @@ class SendNow(Base):
     def test_one_content_free_normal_message_reader_only_once_a_minute(self):
         self.as_reader()
         with mock.patch.object(sender, 'configured', lambda: True), mock.patch.object(sender, 'send') as send:
-            self.assertEqual(test_reports.send_now('tester@example.com'), {'ok': True, 'phones': 1})
+            self.assertEqual(web('send_now')('tester@example.com'), {'ok': True, 'phones': 1})
             send.assert_called_once_with(['tester@example.com'], 'test_report', include_actor=True)
-            self.refused('too_soon', test_reports.send_now, 'tester@example.com')
-            self.refused('no_phone', test_reports.send_now, 'admin@example.com')
+            self.refused('too_soon', web('send_now'), 'tester@example.com')
+            self.refused('no_phone', web('send_now'), 'admin@example.com')
             self.assertEqual(send.call_count, 1)
         message = push_rules.message('t' * 120, push_rules.TEST_REPORT)['message']
         self.assertEqual(message['data'], {'v': '2', 'kind': 'test_report'})
@@ -634,8 +704,9 @@ class ContractAndSettings(unittest.TestCase):
         self.assertLessEqual(app_settings.BY_KEY['test_reports_kept_per_phone'].high, rules.KEPT_CEILING)
         self.assertLessEqual(app_settings.BY_KEY['test_report_store_mb'].high, rules.STORE_CEILING_MB)
 
-    # addition 4 and the owner's agent's deny rule (21 December 2026): the reader calls are refused on the public ERP
-    # host in every form Frappe accepts; the upload still goes the bearer route; the rule opens nothing.
+    # addition 4 and the owner's agent's deny rule (21 December 2026): the reader calls' paths (/api/method/, v1, v2)
+    # are refused on the public ERP host (the `cmd` form is refused in the code: ReaderAccount); the rule opens
+    # nothing. The upload goes the bearer route with a body cap at the gateway (owner's agent, 12:33Z).
     def test_the_public_host_denies_the_reader_calls_and_keeps_the_upload(self):
         import re
 
@@ -648,8 +719,17 @@ class ContractAndSettings(unittest.TestCase):
                     found.append((path.name, name, router, http.get('middlewares') or {}))
         mine = [(f, n, r, m) for f, n, r, m in found if 'test_reports' in r['rule'] or 'upload_test_report' in r['rule']]
         self.assertEqual([(f, n) for f, n, _, _ in mine],
-                         [('cloud-native-clients.yaml', 'cloud-native-phone-report-reader-denied')])
+                         [('cloud-native-clients.yaml', 'cloud-native-phone-report-reader-denied'),
+                          ('cloud-native-clients.yaml', 'cloud-native-phone-report-upload')])
         _, _, deny, middlewares = mine[0]
+        _, _, upload_route, _ = mine[1]
+        self.assertEqual(middlewares['cloud-native-report-upload-size'], {'buffering': {'maxRequestBodyBytes': 3145728}})
+        self.assertLess(rules.BODY_MAX, 3145728)
+        self.assertEqual(upload_route['middlewares'],
+                         ['cloud-native-report-upload-size', 'cloud-native-clean-headers', 'cloud-native-auth'])
+        self.assertEqual(re.findall(r'Path\(`([^`]+)`\)', upload_route['rule']),
+                         [f'/api/{v}method/{test_reports.UPLOAD}' for v in ('', 'v1/', 'v2/')])
+        self.assertIn('HeaderRegexp(`Authorization`, `(?i)^Bearer', upload_route['rule'])
         self.assertEqual(deny['service'], 'noop@internal', 'no backend: nothing is served')
         self.assertEqual(deny['middlewares'], ['cloud-native-refused'])
         self.assertEqual(middlewares['cloud-native-refused'], {'ipAllowList': {'sourceRange': ['127.0.0.1/32']}})
@@ -670,6 +750,8 @@ class ContractAndSettings(unittest.TestCase):
         bearer = next(r for f, n, r, m in found if n == 'cloud-native-bearer')
         self.assertIn('PathPrefix(`/api/`)', bearer['rule'])
         self.assertGreater(deny['priority'], bearer['priority'])
+        self.assertGreater(upload_route['priority'], bearer['priority'], 'the capped route is taken first')
+        self.assertEqual(upload_route['service'], bearer['service'])
 
     def test_every_answer_of_these_calls_is_no_store_and_nosniff(self):
         for path in ('/api/method/erpnext_drive_integrations.phone_app.api.upload_test_report',

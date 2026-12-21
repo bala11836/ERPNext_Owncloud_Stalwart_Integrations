@@ -6,12 +6,14 @@ Who: the phone app's own people send (`phone_app.api.upload_test_report`, the sa
 `report_crash`). Only one account reads: the one named in the server's private site config `phone_report_reader`
 (none named: nobody reads). It holds the role `Phone Report Reader` and nothing else, is a Website User (no desk), is
 not Administrator, and signs in only with its API key (`Authorization: token ...`): no cookie session, no
-impersonation. Its calls (`reports`, `report_log`, `report_screen`, `send_now`) answer only to an address inside the
+impersonation. Its calls (`reports`, `report_log`, `report_screen`, `send_now`) answer only at their own
+`/api/method/<dotted path>` (never through Frappe's `cmd` form), only to an address inside the
 site config's `phone_report_reader_networks` (none listed: none answers), and never to a request that carries the
 public sign-in service's `X-authentik-*` headers. Only an owner (`custom_hr_owners`) may give or take the role or
 change the keys of an account that holds it (`guard_reader_account`); every such change is told to the owners. No
 admin, System Manager or desk screen reads a report. Every call of the reader (a list, a log, a screen) is written to
-the read log (`read_log`, by a bench command): a separate append-only file, kept one year, with no report content.
+the read log (`read_log`: a bench command, or `test_report_reads.report_reads` for a System Manager): a separate
+append-only file, kept one year, with no report content.
 
 Where a report lives: a folder of its own under the site's `private/test-phone-report/` (`tr-<32 hex>`, mode 0700,
 files 0600). That folder is outside `/files/` and `/private/files/`, no route serves it, it is no Frappe File and no
@@ -53,10 +55,12 @@ NETWORKS_KEY = 'phone_report_reader_networks'  # site config: the private addres
 TOKEN = re.compile(r'(?i)token\s+([^:\s]+):(\S+)')
 METHOD_PATH = re.compile(r'/api/(?:v[12]/)?method/([^/]+)')
 UPLOAD = 'erpnext_drive_integrations.phone_app.api.upload_test_report'
+MODULE = 'erpnext_drive_integrations.phone_app.test_reports'
 UNFINISHED = '.tmp-'
 READER_ROLE = 'Phone Report Reader'
 AUTOMATIC_ROLES = {'All', 'Guest'}
-PATHS = ('erpnext_drive_integrations.phone_app.test_reports.', 'erpnext_drive_integrations.phone_app.api.upload_test_report')
+PATHS = ('erpnext_drive_integrations.phone_app.test_reports.', 'erpnext_drive_integrations.phone_app.api.upload_test_report',
+         'erpnext_drive_integrations.phone_app.test_report_reads.')
 SETTING_KEYS = ('test_reports_per_hour', 'test_reports_per_day', 'test_reports_kept_per_phone', 'test_report_store_mb',
                 'phone_report_screens')
 HOUR, DAY = 3700, 25 * 3600  # a count outlives its hour (day) a little
@@ -141,17 +145,26 @@ def refuse_reader_session(login_manager=None):
         crash.refuse('This account signs in only with its API key.', 'not_allowed', frappe.AuthenticationError)
 
 
-def require_reader():
+def _own_path(call):
+    """The request's path is exactly this call's own `/api/method/<dotted path>`. Frappe also runs a method named in
+    the form's `cmd` under any other path (`POST /api/method/frappe.ping` with `cmd=...test_reports.reports`), and
+    the gateway's deny router sees only the path, so every other form is refused here."""
+    path = getattr(getattr(frappe, 'request', None), 'path', None)
+    return isinstance(path, str) and path == f'/api/method/{MODULE}.{call}'
+
+
+def require_reader(call):
     """The one reader account named in the site config, holding `Phone Report Reader` and no other role, a Website
-    User, signed in by its API key, calling from a listed private address without the public sign-in service's
-    headers. Anything else, or nothing configured: refused (`not_allowed`)."""
+    User, signed in by its API key, calling `call` at its own path from a listed private address without the public
+    sign-in service's headers. Anything else, or nothing configured: refused (`not_allowed`)."""
     user = crash.require_user()
     reader = frappe.conf.get(READER_KEY)
     roles = set(frappe.get_roles(user))
     if (not isinstance(reader, str) or not reader or user != reader or user == 'Administrator'
             or READER_ROLE not in roles or roles - AUTOMATIC_ROLES - {READER_ROLE}
             or frappe.db.get_value('User', user, 'user_type') != 'Website User'
-            or not from_private_network() or _public_sign_in_headers() or not _token_sign_in(user)):
+            or not _own_path(call) or not from_private_network() or _public_sign_in_headers()
+            or not _token_sign_in(user)):
         crash.refuse('Only the report reader account can do this.', 'not_allowed', frappe.PermissionError)
     return user
 
@@ -308,19 +321,27 @@ def store_bytes():
     return total
 
 
-def store(name, record, log_blob, screenshot):
-    """Write one report: into an unfinished folder first, then renamed into place, so a reader never sees half a
-    report. Each part is encrypted with the site's key."""
+def sealed(record, log_blob, screenshot):
+    """The bytes of one report's files as they are written: the log and the screen encrypted with the site's key, the
+    metadata as JSON."""
     from frappe.utils.password import encrypt
+    parts = {LOG_FILE: encrypt(log_blob).encode()}
+    if screenshot:
+        parts[SCREEN_FILE] = encrypt(screenshot).encode()
+    parts[META_FILE] = json.dumps(record, sort_keys=True).encode('utf-8')
+    return parts
+
+
+def store(name, parts):
+    """Write one report's files (`sealed`): into an unfinished folder first, then renamed into place, so a reader never
+    sees half a report."""
     base = folder()
     os.makedirs(base, mode=0o700, exist_ok=True)
     work = os.path.join(base, f'{UNFINISHED}{name}-{secrets.token_hex(4)}')
     os.mkdir(work, 0o700)
     try:
-        _write(os.path.join(work, LOG_FILE), encrypt(log_blob).encode())
-        if screenshot:
-            _write(os.path.join(work, SCREEN_FILE), encrypt(screenshot).encode())
-        _write(os.path.join(work, META_FILE), json.dumps(record, sort_keys=True).encode('utf-8'))
+        for file_name, raw in parts.items():
+            _write(os.path.join(work, file_name), raw)
         os.rename(work, os.path.join(base, name))
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
@@ -415,10 +436,6 @@ def receive(fields):
     repeated = _repeat(name, digest)
     if repeated:
         return repeated
-    cap = min(values['test_report_store_mb'], rules.STORE_CEILING_MB) * 1024 * 1024
-    if store_bytes() + (len(log) + len(screenshot or '')) * 4 // 3 > cap:
-        crash.refuse('The report store is full for now. The report waits on the phone.', 'report_store_full',
-                     frappe.RateLimitExceededError)
     screens_on = values['phone_report_screens'] == 'yes'
     keep_screen = screenshot if screens_on else None
     log, redacted = rules.redact(log)
@@ -428,8 +445,13 @@ def receive(fields):
                   screen_kept=bool(keep_screen), content_hash=digest)
     if screenshot and not screens_on:
         record['screen_note'] = rules.SERVER_OFF
+    parts = sealed(record, json.dumps({'log': log, 'exits': exits}), keep_screen)
+    cap = min(values['test_report_store_mb'], rules.STORE_CEILING_MB) * 1024 * 1024
+    if store_bytes() + sum(len(raw) for raw in parts.values()) > cap:  # the bytes written, escaped and encrypted
+        crash.refuse('The report store is full for now. The report waits on the phone.', 'report_store_full',
+                     frappe.RateLimitExceededError)
     try:
-        store(name, record, json.dumps({'log': log, 'exits': exits}), keep_screen)
+        store(name, parts)
     except OSError:
         # The same report at the same moment: the first one is kept, and this one is its repeat (or a mismatch).
         repeated = _repeat(name, digest)
@@ -454,7 +476,8 @@ def _note_read(reader, name, part, sign_in):
 
 def read_log():
     """Who read which report's which part, how and from where, and when, newest first: for the owner's admin, by
-    `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`. Kept one year."""
+    `bench --site <site> execute erpnext_drive_integrations.phone_app.test_reports.read_log`, or on the desk by a
+    System Manager through `test_report_reads.report_reads`. Kept one year."""
     path = frappe.get_site_path(*READS)
     if not os.path.isfile(path):
         return []
@@ -530,19 +553,19 @@ def _ask(user):
 @frappe.whitelist(methods=['GET'])
 def reports(user=None):
     """The kept reports, newest first, metadata only (no log, no picture); `user` narrows them to one person."""
-    return _list(require_reader(), 'api_key', user)
+    return _list(require_reader('reports'), 'api_key', user)
 
 
 @frappe.whitelist(methods=['GET'])
 def report_log(name=None):
     """One report's metadata, its redacted log as text and its exit records. The read is logged."""
-    return _log(require_reader(), 'api_key', name)
+    return _log(require_reader('report_log'), 'api_key', name)
 
 
 @frappe.whitelist(methods=['GET'])
 def report_screen(name=None):
     """One report's screen picture (image/jpeg), never stored by a cache, never sniffed. The read is logged."""
-    content = _screen(require_reader(), 'api_key', name)
+    content = _screen(require_reader('report_screen'), 'api_key', name)
     from werkzeug.wrappers import Response
     response = Response(content, status=200, mimetype='image/jpeg')
     response.headers['Content-Disposition'] = 'inline; filename="screen.jpg"'
@@ -559,7 +582,7 @@ def send_now(user=None):
     priority (it shows nothing). The phone answers with one read-only report through `upload_test_report` (kind
     `request`). No other command exists. At most one a minute per phone (`too_soon`). Refusals: not_allowed,
     not_found (no such person), no_phone (no phone registered for alerts), push_off, too_soon."""
-    require_reader()
+    require_reader('send_now')
     return _ask(user)
 
 

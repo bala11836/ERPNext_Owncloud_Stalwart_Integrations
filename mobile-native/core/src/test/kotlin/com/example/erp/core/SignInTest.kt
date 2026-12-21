@@ -439,6 +439,23 @@ class SignInTest {
         assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
     }
 
+    /** S32b: test builds (`1.0.0-test.<erpVersionCode>`, owner 21 Dec 2026) are told apart by their number. */
+    @Test
+    fun s32bATestBuildSeesTheLineOnlyForAHigherTestNumber() {
+        val person = (SignIn.start(p142, "0.1.0", null) as Start.Go).person.copy(latestAppVersion = "1.0.0-test.100000200")
+        assertNull("the same test build: no line", SignIn.updateNotice("1.0.0-test.100000200", person, server))
+        assertNull("a newer test build: no line", SignIn.updateNotice("1.0.0-test.100000300", person, server))
+        assertEquals("A newer version of the app is ready (1.0.0-test.100000200). Download it in the phone's browser from $download", SignIn.updateNotice("1.0.0-test.100000100", person, server))
+        assertTrue(SignIn.newerRelease("1.0.0-test.100000100+ab12", "1.0.0-test.100000200"))
+        assertTrue("a higher release still wins", SignIn.newerRelease("1.0.0-test.900000000", "1.0.1"))
+        assertFalse("an older release under a newer test number", SignIn.newerRelease("1.0.1-test.100000100", "1.0.0-test.100000200"))
+        // A test build is never offered to a release, a release never to a test build of the same version.
+        assertFalse(SignIn.newerRelease("1.0.0", "1.0.0-test.100000200"))
+        assertFalse(SignIn.newerRelease("1.0.0-test.100000200", "1.0.0"))
+        assertFalse("today's unnumbered test build", SignIn.newerRelease("1.0.0-test", "1.0.0-test.100000200"))
+        assertFalse("not a test number", SignIn.newerRelease("1.0.0-test.1", "1.0.0-test.2x"))
+    }
+
     @Test
     fun whatTheServerSaysAboutThePersonIsReadAndNothingIsGuessed() {
         val full = answer + mapOf("manager" to true, "roles" to listOf("Field Supervisor", 7, "HR User"), "sites" to listOf(mapOf("label" to "Site A"), mapOf("name" to "no label"), "odd"), "full_name" to " ")

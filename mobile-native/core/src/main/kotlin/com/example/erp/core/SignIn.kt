@@ -126,7 +126,7 @@ enum class SignInFailure(val sentence: String) {
     /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
     TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect to the internet. The app tries again by itself."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -266,8 +266,13 @@ sealed interface Door {
 
     data class Update(val have: String, val need: String) : Door
 
-    /** Signed in, but the app cannot go on. */
-    data class Stuck(val sentence: String, val retry: Boolean) : Door
+    /**
+     * Signed in, but the app cannot go on. [noAnswer] (b133): the server gave no answer at all (no connection, or the call's
+     * time limit). [quick] (P308): the start's own quick tries apply (`StartWait`): no answer or a server failure (5xx),
+     * also past the offline hours; any other stuck start (a gateway's 403, a refused safe connection, a paused app) keeps
+     * Recovery's pace.
+     */
+    data class Stuck(val sentence: String, val retry: Boolean, val noAnswer: Boolean = false, val quick: Boolean = false) : Door
 }
 
 object SignIn {
@@ -430,6 +435,10 @@ object SignIn {
         "274a0b14753c",
         // 20 Dec 2026 (additive): 3318ed07602a, P310 merged with the owner's main 399fd2dd (020a21ee72f5); both sides kept.
         "3318ed07602a",
+        // 20 Dec 2026 (additive): cd5d3d2ab7ee, P316: `review` / `review_many` take an optional `cause` with Reject, and `attendance_exception_review` a tapped `action_choice` (it replaced the unreleased 431c959f3c90).
+        "cd5d3d2ab7ee",
+        // 20 Dec 2026 (additive): 8e95269e8bd6, P316 merged with the owner's main 08b55513; both sides kept.
+        "8e95269e8bd6",
         // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
         "2d87382645f9",
         // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
@@ -438,6 +447,8 @@ object SignIn {
         "1311a1388d16",
         // 21 Dec 2026 (additive): 1c7fd88a7909, P310 merged with the owner's main e72aa193 (1311a1388d16); both sides kept.
         "1c7fd88a7909",
+        // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
+        "6798e23f5201",
         // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
         // 21 Dec 2026 (additive): b1d0ba18307e, P313 on the owner's main 08b55513; both sides kept.
         "490ec160f0ec", "b1d0ba18307e",
@@ -445,6 +456,10 @@ object SignIn {
         "72a591ce189d",
         // 21 Dec 2026 (additive): bfb2db5c9d8d, P310 merged with the owner's main 8bcfa2bb (72a591ce189d); both sides kept.
         "bfb2db5c9d8d",
+        // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
+        "b931936690b6",
+        // 21 Dec 2026 (additive): dc89fc661a31, P310 merged with the owner's main 6e64c2fc (b931936690b6); both sides kept.
+        "dc89fc661a31",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

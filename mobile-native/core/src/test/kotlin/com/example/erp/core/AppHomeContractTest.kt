@@ -6,8 +6,8 @@ import org.junit.Test
 /** P297 (#426) on the owner's main reports 0a9857c26983, merged with #418 fd05fb30087d, P310 45c1662f4a50 (additive) and P310 merged with the owner's mains 6fb98e0d2abf, 274a0b14753c and 3318ed07602a: every feature treats them as known, and so do P313's 490ec160f0ec, b1d0ba18307e and 72a591ce189d (additive). */
 class AppHomeContractTest {
     @Test fun theAppHomeContractIsKnownEverywhere() {
-        // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; a merge that drops one from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d")) {
+        // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; 6798e23f5201 and b931936690b6, P316 merged with the owner's mains 02b4f654 and 8bcfa2bb; a merge that drops one from a set fails here.
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -29,5 +29,17 @@ class AppHomeContractTest {
         assertTrue("bfb2db5c9d8d" in BoundaryWalk.CORNER_CONTRACTS) // P310 merged with the owner's main 8bcfa2bb
         assertTrue(NewFaces.server("bfb2db5c9d8d") && FenceTimes.server("bfb2db5c9d8d") && HrRequests.server("bfb2db5c9d8d"))
         assertTrue("bfb2db5c9d8d" in NewFaces.CONTRACTS && "bfb2db5c9d8d" in FenceTimes.CONTRACTS && "bfb2db5c9d8d" in HrRequests.CONTRACTS)
+        assertTrue("6798e23f5201" in BoundaryWalk.CORNER_CONTRACTS)
+        assertTrue("b931936690b6" in BoundaryWalk.CORNER_CONTRACTS)
+        assertTrue("6798e23f5201" in Exceptions.CAUSE_CONTRACTS)
+        assertTrue("b931936690b6" in Exceptions.CAUSE_CONTRACTS)
+        assertTrue("dc89fc661a31" in BoundaryWalk.CORNER_CONTRACTS && "dc89fc661a31" in Exceptions.CAUSE_CONTRACTS) // P310 merged with the owner's main 6e64c2fc
+        assertTrue(NewFaces.server("dc89fc661a31") && FenceTimes.server("dc89fc661a31") && HrRequests.server("dc89fc661a31"))
+        // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since.
+        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "dc89fc661a31")) {
+            assertTrue(c in NewFaces.CONTRACTS)
+            assertTrue(c in FenceTimes.CONTRACTS)
+            assertTrue(c in HrRequests.CONTRACTS)
+        }
     }
 }

@@ -158,11 +158,9 @@ object TeamDecisions {
     /** T7: why a remark cannot go; null when it can. */
     fun remarkProblem(remark: String): String? = if (remark.trim().length > Attendance.MAX_REMARKS) "At most 2,000 characters." else null
 
-    private const val REMARK_SHOWN = 60
-
     /** T5: exactly what the fingerprint signs. */
     fun question(approve: Boolean, r: PendingTeamRequest, siteLabel: String?, remark: String): String {
-        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+        val said = Approvals.shownRemark(remark)
         return (if (approve) "Approve " else "Reject ") + (if (r.change) "team change: " else "first team: ") +
             listOfNotNull(Inbox.short(r.employeeName), siteLabel?.let(Inbox::short), r.newLead?.let { "new team lead " + Inbox.short(it) }).joinToString(", ") +
             (if (said.isNotEmpty()) ". Remark: $said" else "")

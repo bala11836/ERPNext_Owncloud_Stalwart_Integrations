@@ -139,6 +139,12 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 **Approval and exceptions**
 - **A rejection is final** (owner, 30 November 2026), **needs no reason** (owner, 1 December 2026; ~~a reason on every
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
+- **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
+  exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
+  follow-up: the exception opens **Closed** at once and nobody is told. The other three open it **Under review** until
+  the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
+  `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
+  decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.
 - **No sending back** anywhere (owner, 1 December 2026; ~~the site setting `return_for_correction`~~); the engineer
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.

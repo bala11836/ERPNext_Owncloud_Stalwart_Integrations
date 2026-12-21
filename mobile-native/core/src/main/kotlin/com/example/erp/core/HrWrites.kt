@@ -109,7 +109,7 @@ object HrWrites {
      * `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec): P299 (alert retries, 17 Dec 2026) on the owner's main with #383; the same calls.
      * P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026); the same calls.
      */
-    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d")
+    val CONTRACTS = setOf("ca1b57b0b8a3", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "cd5d3d2ab7ee", "8e95269e8bd6", "6798e23f5201", "b931936690b6", "dc89fc661a31")
 
     /** HW1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS
@@ -142,10 +142,11 @@ object HrWrites {
     const val OWN = "This is your own record. Use My HR for your own."
     const val OWNER = "This is the owner's record. HR does not change it."
     const val RAISED_BY_YOU = "You asked for this leave for them, so someone else decides it."
+    const val PAYROLL_DONE = "Payroll for these days is done, so they cannot be changed here. Ask the owner."
     const val WAITS_SECOND = "Another HR manager approves them before they count."
     const val ALLOCATION_RAISED = "You asked for these leave days, so another HR manager approves them."
     const val NOT_VERIFIED = "The new mobile number is not verified yet: ask them to open More, Verify my number, on their phone."
-    const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance exceptions."
+    const val FIELD_WORKERS = "Field workers' days come from the site's marking; a wrong one is put right through Attendance problems."
 
     // ---------- leave ----------
 
@@ -403,7 +404,7 @@ object HrWrites {
         "not_allowed", "refused" -> null
         "own_record" -> OWN
         "not_found" -> "This is not found any more. Read the person again."
-        "field_managed" -> "This worker's attendance comes from the site's marking. Use Attendance exceptions."
+        "field_managed" -> "This worker's attendance comes from the site's marking. Use Attendance problems."
         "attendance_exists" -> "This day already has an attendance record. Correct that day instead."
         "not_submitted" -> "Only a submitted day can be corrected."
         "nothing_to_do" -> "Nothing changed: it is already so."
@@ -433,7 +434,7 @@ object HrWrites {
         "too_long" -> "One of the values is too long."
         "reason_needed" -> Presence.REASON_SHORT
         "reason_too_long" -> "Keep the reason under 1,000 characters."
-        "payroll_done" -> "Payroll for these days is done, so they cannot be changed here. Ask the owner."
+        "payroll_done" -> PAYROLL_DONE
         "status_changed" -> "The company system would save this day with another status, so nothing was changed. Read the person again."
         "hr_invalid" -> "The company system could not read this. Nothing was changed. Update the app."
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)

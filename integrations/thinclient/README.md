@@ -292,6 +292,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `host.desks_max` | `2` | 1 to 4 (owner, 16 December 2026: default 2, up to 4): desks on one PC, capped by the monitors its graphics can drive at once. Applies at the next start. |
 | `host.desk_memory_mb` | `0` | 0, or 1024 to 16384: each desk VM's memory. 0: the PC's memory less what it already holds (its shared memory at the start, such as the running system copied into memory next to Windows, and there the desks' system copy) and less 1 GB, shared out between the desks, 1536 to 4096 MB each (21 December 2026: the split counts what the PC really uses). A desk gives memory it does not use back to the PC. |
 | `host.seats` | `[]` | 0 to 32 pins: `{"desk": 1-4, "usb": "1-2.3"}` (a USB port path, as the support report's "Desks" section lists it; every device on that port or behind a hub there) or `{"desk": 1-4, "output": "HDMI-A-2"}` (a monitor port). Empty: monitors in port order; keyboards bound by a key press on the screen that asks ("Desk N: press any key on the keyboard for this screen."; desk 1 binds by itself when only one keyboard group is plugged in), the mouse and the rest following their keyboard's hub or receiver. A pin wins over a key press. Applies within seconds for devices, at the next start for monitors. |
+| `host.localsend_port` | `53318` | 1025 to 65532 (P326 with P281; owner, 21 December 2026: "i dont see v15 on my windows localsend"): on a host, the PC's port forwarded to desk 1's LocalSend; desk N uses this + N − 1. The four ports must not include 53317 (LocalSend), 22220 (the build VM's SSH forward) or 8765 to 8770 (the local APIs). The PC opens a desk's port to the office network only while that desk is announced (see "LocalSend"). Applies at the next start. |
 | `host.bluetooth_hold_seconds` | `120` | 30 to 600 (owner, 18 December 2026: "after 2 minutes"): on a host, the longest one desk holds the PC's Bluetooth for a phone sign-in before the host takes it back; sooner when the sign-in finishes. Another desk asking meanwhile shows "Phone sign-in is in use on another desk. It will be free in a moment." Applies within seconds. |
 | `usb.block_storage` | `true` | true or false (P309, in the signed file; owner only): USB ports work only for keyboards, mice, printers, sound, network and Bluetooth adapters and signature tokens; sticks, disks, phones as storage and cameras are blocked, in the session and on every desk (the system's own stick and "Make a new stick" before sign-in excepted). `false`: every USB device works, as before P309. Applies at once. See the guide, section 19. |
 | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 USB interface classes, two lower-case hex digits (P309): audio, communications, HID, printer, hub, CDC data, smart card, wireless controller. Must keep 03 and 09; never 00, 06, 08 or ff (vendor-specific is allowed only with a network or Bluetooth driver, or by `usb.allow_ids`). Applies at once. |
@@ -1127,6 +1128,18 @@ open protocol, version 2 (no LocalSend code is copied): `thinclient-localsend` (
 - **Firewall:** the table `inet thinclient_localsend` accepts 53317 (TCP while receiving, UDP for discovery) on `en*`,
   `eth*`, `wl*` and `tailscale0` (`peers: organization`: `tailscale0` only) and drops it elsewhere; closed whenever
   nobody is signed in or the service is stopped (`ExecStopPost`).
+- **Desks** (P326 with P281; owner, 21 December 2026: "i dont see v15 on my windows localsend. why?"): a desk is behind
+  the PC on QEMU's user network, which carries no multicast and no incoming connections. So each desk's QEMU forwards
+  one port of the PC (`host.localsend_port` + desk − 1; default 53318 and 53319) to the desk's own 53317 (`hostfwd`,
+  `tchost.qemu_command`; `thinclient-host` writes the ports into `mode.json` as `localsend_ports`). The PC's own
+  `thinclient-localsend` asks each desk through its port every 10 s (`GET /info`, which a desk answers only while
+  someone is signed in there and its settings take files from the office network) and announces each desk that
+  answers under the desk's own name and fingerprint, with that port; its firewall opens the port to `en*`, `eth*`,
+  `wl*` only then (always to the PC itself, never from `tailscale0`), and opens UDP 53317 on the office network so it
+  can answer other devices' announcements for the desks (a multicast reply, `announce: false`). The transfer is
+  between the other device and the desk itself (TLS end to end; the desk sees the device's own address). A desk does
+  not announce itself (`tc_desk=` on its kernel line). Between thin clients over the private network nothing changes:
+  each desk is its own node there. Not covered by the tests: a real office network, Wi-Fi and real LocalSend apps.
 - **Limits:** one incoming transfer at a time, 20 requests a minute per address, 16 office-network requests at once,
   at most 2 x `max_mb` waiting for the Desk, held files dropped after 10 minutes and at sign-out; root with only
   `CAP_NET_ADMIN` and `CAP_DAC_READ_SEARCH`, a read-only system, `MemoryMax=400M`.

@@ -153,6 +153,10 @@ DESK_ASKS = ('enrol', 'pcname')
 DESK_JOINED_MARK = 'desk{n}-joined'   # on TC_DESKS: desk N has joined its private network (removed with its disk)
 PC_NAME_FILE = os.environ.get('THINCLIENT_NODE_NAME', '/run/thinclient/node-name')   # thinclient-tailnet, after a join
 TABLE = 'thinclient_host'
+# LocalSend for desks (P326 with P281; owner, 21 December 2026): one port of the PC forwarded to each desk's own
+# LocalSend port, host.localsend_port + desk - 1; the PC's thinclient-localsend announces the desk and opens the port
+# to the office network only while someone is signed in there (tclocalsend.DeskRelay).
+LOCALSEND_GUEST_PORT = 53317      # tclocalsend.PORT
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
 TEXT_STARTING = 'Desk {n} is starting…'
@@ -821,12 +825,20 @@ def gl_available(dev_dri=DEV_DRI, test=False):
         return False
 
 
+def localsend_ports(cfg, desks):
+    """{"N": port} for desks 1..desks: the PC's port forwarded to desk N's LocalSend (mode.json's localsend_ports,
+    which thinclient-localsend reads)."""
+    return {str(d): cfg['localsend_port'] + d - 1 for d in range(1, desks + 1)}
+
+
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 bt='', qemu=QEMU, console_log='', system_cache='none', touchpads=()):
+                 bt='', qemu=QEMU, console_log='', system_cache='none', touchpads=(), localsend_port=0):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
-    runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services); a USB
+    runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services; with
+    localsend_port, that one port of the PC forwarded to the desk's LocalSend, which thinclient-localsend's firewall
+    opens to the office network only while the desk is announced); a USB
     controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
     host (virtio-serial, agent), its Bluetooth channel (bt: the PC's controller while the host lends it to this desk,
     tcbt.py) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
@@ -851,7 +863,9 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
            '-device', 'virtio-vga-gl' if gl else 'virtio-vga',
            '-display', display,
            '-device', 'virtio-keyboard-pci', '-device', 'virtio-mouse-pci',
-           '-netdev', 'user,id=net0,ipv6=off', '-device', f"virtio-net-pci,netdev=net0,mac={ids['mac']}",
+           '-netdev', 'user,id=net0,ipv6=off' + (
+               f',hostfwd=tcp:0.0.0.0:{int(localsend_port)}-:{LOCALSEND_GUEST_PORT}' if localsend_port else ''),
+           '-device', f"virtio-net-pci,netdev=net0,mac={ids['mac']}",
            '-device', 'virtio-balloon-pci,free-page-reporting=on,deflate-on-oom=on',
            '-device', 'qemu-xhci,id=usb',
            '-chardev', f'socket,id=agent,path={agent},server=on,wait=off',

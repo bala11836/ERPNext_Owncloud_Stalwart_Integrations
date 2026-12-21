@@ -258,6 +258,8 @@ def cmd_mode():
                     desk_memory_mb=tchost.desk_memory(
                         cfg, f['mem_mb'], desks,
                         f['shared_mb'] + (tchost.DESK_SYSTEM_RESERVE_MB if f['desktop'] else 0)),
+                    # LocalSend for desks (P326 with P281): the PC's port for each desk, read by thinclient-localsend
+                    localsend_ports=tchost.localsend_ports(cfg, desks),
                     desktop=f['desktop'], threads=tchost.threads(),
                     # the PC's own approval was done at an earlier start (its node joined): the host screen starts at
                     # once; otherwise monitor 1 shows the PC's own page first ("This PC")
@@ -408,7 +410,9 @@ def cmd_desk(desk):
         audio=desk == 1 and os.path.isdir('/dev/snd'),
         # a virtual PC's test image only: the desk's console in a file (root only), for the test round's checks
         console_log=os.path.join(RUN, f'desk{desk}-console.log') if test_image() else '',
-        touchpads=touchpads)
+        touchpads=touchpads,
+        # LocalSend for desks (P326 with P281): the PC's port for this desk, as mode.json gives it
+        localsend_port=int((info.get('localsend_ports') or {}).get(str(desk)) or 0))
     with open('/proc/self/oom_score_adj', 'w') as handle:
         handle.write(str(tchost.DESK_OOM[desk]))
     tchost.write_json(os.path.join(RUN, f'desk{desk}.run.json'), {'gl': gl, 'started': time.time()})

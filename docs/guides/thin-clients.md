@@ -3818,4 +3818,85 @@ shows nothing to the person; it is noted in the PC's report for the administrato
    a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
 
+
+## 20. The PC's clock next to Windows, and the time from our server
+
+Found 21 December 2026 on a laptop with the thin client installed next to Windows: its report lines were stamped about
+5.5 hours ahead (IST is UTC+5:30). The owner, 21 December 2026: "detect and correct time to local in next update"; the
+approach was agreed with the owner on 22 December 2026 (below). No screen and no text: nothing a person sees changes,
+except that the time is right.
+
+### Workflow
+
+- **Day one (the company's administrator):** nothing to do. The default wait for the internet time (30 seconds) suits
+  an office whose network lets the internet time through. Where it is blocked, a shorter wait can go into the company's
+  settings profile (`"clock": {"server_wait_seconds": 10}`, 5 to 600) and be signed with `sign_settings.py` as any
+  other setting.
+- **Every start (nobody does anything):** before the network comes up, the thin client looks at the PC's own disks.
+  With Windows on them it reads the PC's hardware clock as local time, as Windows keeps it; without Windows it reads it
+  as UTC, as before. Once the network is up, the usual internet time corrects the clock; if it has not arrived within
+  `clock.server_wait_seconds`, the clock is taken from our own server.
+- **Back in Windows:** Windows finds its clock as it left it. The thin client never writes the hardware clock on a PC
+  with Windows.
+- **Exceptions:** no internet time and no answer from our servers for about five minutes: the clock stays as the
+  hardware clock gave it, and the support report says so.
+
+### Logic
+
+- **Windows present: the hardware clock is local time, read and never written** (agreed 22 December 2026). Windows
+  keeps the hardware clock in local time and changes it at its own time sync; a thin client that wrote UTC into it
+  (the kernel's 11-minute copy, which systemd-timesyncd turns on when it is in UTC mode) would leave Windows' clock off
+  by the zone's offset. "Windows present" means a partition on one of the PC's own disks (not removable, not USB) that
+  is a Microsoft reserved or Windows recovery partition, or holds NTFS or BitLocker. It is checked at every start,
+  so a stick started on a Windows PC is covered as well as an install next to Windows.
+- **The thin client only: UTC, as before** (agreed 22 December 2026). Such a PC keeps the hardware clock in UTC, and
+  the internet time keeps it right as before.
+- **The local zone is the image's time zone** (the build profile's `timezone`). A Windows set to another zone, or a
+  Windows told to keep the hardware clock in UTC, starts the thin client off by the difference until the network
+  corrects it.
+- **Then the network at every start** (agreed 22 December 2026): the usual internet time (systemd-timesyncd, Debian's
+  pool or the profile's `ntp_servers`); when it is blocked, the time our own server gives over its normal secure
+  connection: the Date of an HTTPS answer from the settings file's address, the Desk's or the updates' (https only, the
+  certificate checked as for any request). The clock is moved only when it is off by more than 3 seconds. A PC whose
+  clock is so far off that our server's certificate is not yet or no longer valid cannot use this step; the internet
+  time still corrects it.
+- **One setting:**
+
+  | Setting | Default | Range | Who may change it |
+  |:--|:--|:--|:--|
+  | `clock.server_wait_seconds` | 30 | 5 to 600 | the company's administrator, in the signed settings |
+
+  Thirty seconds lets the internet time arrive on a slow start (Wi-Fi, DHCP) before our server is asked.
+- **Older images:** the setting stays out of the signed file at its default, so images built before it take the file.
+- **What it replaced:** before, every PC read the hardware clock as UTC (no `/etc/adjtime`), and when the internet time
+  was blocked nothing corrected it.
+
+### Code
+
+| Where | What it does |
+|:--|:--|
+| `rootfs/usr/local/lib/thinclient/tcclock.py` | Windows present or not (`windows_present`, `is_windows_part`), the hardware clock read as local time (`rtc_as_local`), `/etc/adjtime`'s two texts, our server's Date (`http_date`, `server_time`, `needs_step`, `server_urls`) |
+| `rootfs/usr/local/sbin/thinclient-clock` (`rtc`, `net`, `status`) | The two start steps; `status` prints Windows found or not, the mode and whether the internet time is in use |
+| `rootfs/etc/systemd/system/thinclient-clock-rtc.service` | Early in every start, before `systemd-timesyncd.service` and `time-set.target` |
+| `rootfs/etc/systemd/system/thinclient-clock-net.service` | After the start; nothing waits for it |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py` (`DEFAULTS['clock']`, `LIMITS['clock.server_wait_seconds']`, `check`, `files`), `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`), `thinclient-settings` (`RESTART['clock']`) | The setting, its range and `/etc/thinclient/clock.json` (group `clock`: nothing restarts) |
+| `customize.sh` | Enables both units; the image has no `/etc/adjtime` of its own |
+| `thinclient-support-report` | Carries both units' lines |
+
+The log lines ("Windows found (...): the hardware clock is local time (...) and is never written; the clock moved by
+... s", "no Windows on this PC: the hardware clock is read as UTC", "the internet time is in use", "no internet time:
+the clock was set from our server (...), moved by ... s") are in the support report. What systemd must keep doing is in
+the register, `docs/upstream-customizations.md`, THINCLIENT-18. Tests: `tests/test_thinclient_clock.py`.
+
+### Setup checklist
+
+1. Nothing for the defaults. Where the office network blocks the internet time, check that the thin client reaches
+   the settings file's address over HTTPS (it must anyway).
+2. **On a real PC next to Windows** (not covered by the tests): start the thin client, check `thinclient-clock status`
+   (over the admins' SSH) shows `"mode": "LOCAL"` and the clock matches a phone; start Windows and check its clock is
+   still right; back in the thin client after more than 11 minutes, check again.
+3. **On a PC with the thin client only:** `"mode": "UTC"`, the clock right.
+4. **With the internet time blocked** (a test network that drops port 123): the support report says "set from our
+   server" and the clock is right.
+
 Written with AI assistance (Claude Code).

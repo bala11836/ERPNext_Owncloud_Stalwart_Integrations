@@ -4175,6 +4175,29 @@ read from the trial server that day).
 - **Tests:** `tests/test_thinclient_approval.py` (a fake Headscale with these shapes), the thin client's
   `tests/test_thinclient_waiting.py`.
 
+### THINCLIENT-18 The hardware clock next to Windows relies on systemd's /etc/adjtime and timesyncd's 11-minute rule
+
+- **What and why (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
+  22 December 2026):** Windows keeps the PC's hardware clock in local time; a thin client next to it read it as UTC
+  (report times about 5.5 hours ahead). Where Windows is present, `thinclient-clock rtc` writes `/etc/adjtime` with
+  `LOCAL` before systemd-timesyncd starts and sets the clock itself. We rely on systemd-timesyncd (Debian 13, systemd
+  257) reading `/etc/adjtime` at its start (`clock_is_localtime`, `src/timesync/timesyncd.c`) and then keeping the
+  kernel's `STA_UNSYNC` set ("In case the RTC runs in local time, never touch the RTC", `manager_adjust_clock` in
+  `src/timesync/timesyncd-manager.c`, checked at tag v257 on 22 December 2026), so the kernel's 11-minute copy of the
+  system time into the hardware clock never runs and Windows' clock is not changed. We also rely on the kernel's
+  `/sys/class/rtc/rtc0/since_epoch` reading the hardware clock's fields as UTC, and on util-linux's `blkid -p`
+  giving `PART_ENTRY_TYPE` and `TYPE` without udev's database. No file of systemd is changed; the image has no
+  `/etc/adjtime` of its own.
+- **How:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
+  `thinclient-clock-rtc.service` (before `systemd-timesyncd.service`), `thinclient-clock-net.service`, `customize.sh`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes systemd: timesyncd still logs "All system
+  time to RTC updates are disabled" with `LOCAL`, and still sets `STA_UNSYNC` for it. **Silent** if it stops: the
+  kernel would write UTC into the hardware clock every 11 minutes and Windows would start with its clock off by the
+  zone's offset until it corrects itself.
+- **Retire:** none.
+- **Tests:** `tests/test_thinclient_clock.py`; on a real PC next to Windows, see the guide `docs/guides/thin-clients.md`,
+  section 20.
+
 ## FusionPBX and FreeSWITCH (office phone system)
 
 ### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)

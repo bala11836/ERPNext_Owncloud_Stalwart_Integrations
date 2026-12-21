@@ -112,6 +112,12 @@ in_root systemctl enable thinclient-buildvm-fetch.timer
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
 echo "$TC_TIMEZONE" > "$root/etc/timezone"
+# The hardware clock where Windows is present, and the time from our server when the internet time does not answer
+# (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed 22 December 2026). No
+# /etc/adjtime in the image: thinclient-clock writes it at every start (LOCAL with Windows, UTC without).
+rm -f "$root/etc/adjtime"
+chmod 755 "$root/usr/local/sbin/thinclient-clock"
+in_root systemctl enable thinclient-clock-rtc.service thinclient-clock-net.service
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
 echo "== services"

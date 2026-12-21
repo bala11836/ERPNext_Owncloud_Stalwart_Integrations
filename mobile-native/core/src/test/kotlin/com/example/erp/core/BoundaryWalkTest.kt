@@ -486,4 +486,11 @@ class BoundaryWalkTest {
         assertEquals(Next.MoreCorners("FSBS-1", 5), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
         assertEquals(4, BoundaryWalk.cornerWay(BoundaryWalk.CORNER_CONTRACTS.first(), AppSettings.parse(mapOf("boundary_corner_min_stood" to 4)).settings)?.minStood)
     }
+
+    @Test
+    fun `W35 a corner walk whose corners cross is told in its own words, an edge walk as before`() {
+        assertEquals(Next.Stop("The corners cross over each other. Tap them in order around the site."),
+            BoundaryWalk.afterClose(refused("boundary_crosses"), "FSBS-1", corners = true))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("boundary_crosses")), BoundaryWalk.afterClose(refused("boundary_crosses"), "FSBS-1"))
+    }
 }

@@ -500,7 +500,7 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
         if _typed(p):
             typed[(round(lat, 7), round(lon, 7))] = _typed(p)
     try:
-        kept, area = site_boundary.validate(raw, values())
+        kept, area = site_boundary.validate(raw, values(), corners=doc.get('way') == 'Corners')
         # The boundary's and the zone's points say which corners were computed from a typed distance.
         kept = [k + (typed.get((round(k[0], 7), round(k[1], 7))) or ()) for k in kept]
     except RuleError as error:

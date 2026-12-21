@@ -211,8 +211,12 @@ def self_intersects(points):
     return False
 
 
-def validate(raw_points, values):
-    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code."""
+CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
+
+
+def validate(raw_points, values, corners=False):
+    """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code; [corners]: a
+    corner walk (P302), told in its own words when its sides cross."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
     points = [point(p, values['point_accuracy_m']) for p in raw_points]
@@ -228,8 +232,8 @@ def validate(raw_points, values):
     if len(kept) > values['max_points']:
         raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
     if self_intersects(kept):
-        raise RuleError('The boundary crosses itself. Walk the edge in one direction and record it again.',
-                        'boundary_crosses')
+        raise RuleError(CORNERS_CROSS if corners else
+                        'The boundary crosses itself. Walk the edge in one direction and record it again.', 'boundary_crosses')
     area = area_m2(kept)
     if area < values['min_area_m2']:
         raise RuleError('The boundary is too small: the points look taken in one place.', 'area_too_small')

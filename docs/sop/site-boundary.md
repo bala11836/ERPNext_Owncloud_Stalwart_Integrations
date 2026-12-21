@@ -35,6 +35,8 @@ boundary changes.
 5. If the app says a corner is now too far or could not be read, record that corner again; the others are kept.
 6. When every corner is in, tap "All corners are done" and save with your fingerprint, as for a walk. Stand on at
    least 3 corners (the admin may ask for more); typed corners do not count towards that.
+7. If the app says "The corners cross over each other. Tap them in order around the site.", the corners were not
+   tapped in order round the edge. That walk is not kept: start "Tap the corners" again and go round the site one way.
 
 ## Checking it (the project manager)
 - Look at the boundary on the map in the app or the website. If it is wrong, tell the admin.

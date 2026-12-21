@@ -426,6 +426,8 @@ object SignIn {
         "2d87382645f9",
         // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
         "fe2180b24980",
+        // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
+        "1311a1388d16",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

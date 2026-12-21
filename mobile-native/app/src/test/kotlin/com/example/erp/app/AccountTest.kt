@@ -3397,6 +3397,6 @@ class AccountTest {
         next.join(5_000)
         server.gate = null
         // Whatever follows, the earlier person is never paired with the new number.
-        account.signedInAs()?.let { assertEquals("b@example.com", it.second) }
+        assertTrue(account.signedInAs()?.second in setOf(null, "b@example.com"))
     }
 }

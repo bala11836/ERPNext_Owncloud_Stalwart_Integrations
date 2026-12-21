@@ -58,6 +58,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Cameras](cameras.md) | Recording and watching through the business system |
 | [Insights and the front page](insights-and-website.md) | Reports and the company front page |
 | [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
+| [Sharing files with LocalSend on thin clients](thin-client-localsend.md) | Thin clients send and take files with ordinary LocalSend apps on the office and private network (P326) |
 | [The Web app on thin clients](thin-client-web.md) | Government sites in a separate window beside the Desk; files from Drive; downloads saved to Drive (P219) |
 | [The "thin client only" group](thin-client-only.md) | Members sign in only on our thin clients, through the sign-in gate (P193) |
 | [Work and Personal on thin clients](thin-client-personal.md) | A sealed personal browser next to Work; the role, site switch, restricted hours and short sessions; the session log of both (P236) |

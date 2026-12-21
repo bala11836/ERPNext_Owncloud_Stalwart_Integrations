@@ -19,6 +19,10 @@ lacks, as byte ranges of the full image. Images before P240 ignore "chunks" and 
 Publish DIR/latest.json, DIR/latest.json.sig and DIR/VERSION/ at the stick's update address (update_url). The
 private key never enters this repository; the matching public keyring is the profile's update_keyring_b64.
 
+The list also carries the version's short number under "short" (P296 follow-up, owner 20 December 2026: the start
+menu shows v1.N): v1.N when VERSION is in versions.txt (the release step adds it first: tcshort.py add), else
+"v1.N test". Covered by the signature; images from before ignore it.
+
 --check LISTDIR (P250, owner 14 December 2026): compare DIR/VERSION's files with a signed list already made
 (LISTDIR/latest.json) and fail when one differs: the version, each of the three system files, install.tar and boot.tar
 (each must be named by the list), and the piece index when the list names it. build_stick.sh --signed-list runs it
@@ -34,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'rootfs/usr/local/lib/thinclient'))
 import tcchunks  # noqa: E402  (P240: the same cut the thin client makes)
+import tcshort  # noqa: E402  (P296 follow-up: the short number, v1.N)
 
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
 INSTALL = 'install.tar'
@@ -48,7 +53,7 @@ def described(path):
     return {'size': path.stat().st_size, 'sha256': digest.hexdigest()}
 
 
-def manifest(folder, version):
+def manifest(folder, version, versions=None):
     files = {name: described(Path(folder) / version / name) for name in FILES}
     out = {'version': version, 'files': files}
     bundle = Path(folder) / version / INSTALL
@@ -60,6 +65,7 @@ def manifest(folder, version):
     index = Path(folder) / version / tcchunks.INDEX_NAME
     if index.is_file() and index_matches(index, files['filesystem.squashfs']):
         out['chunks'] = {'name': tcchunks.INDEX_NAME} | described(index)   # no "version" key here: tc-verify-slot
+    out[tcshort.KEY] = tcshort.for_build(version, tcshort.load(versions or tcshort.REPOSITORY))
     return out
 
 
@@ -141,6 +147,7 @@ def main(argv=None):
     ap.add_argument('--version', required=True)
     ap.add_argument('--gpg-key')
     ap.add_argument('--no-chunks', action='store_true', help='do not write the piece index (P240): full updates only')
+    ap.add_argument('--versions', help='the list of published updates (default: versions.txt beside this script)')
     ap.add_argument('--check', metavar='LISTDIR', help='compare the build with this signed list; write nothing (P250)')
     a = ap.parse_args(argv)
     out = Path(a.out)
@@ -149,7 +156,7 @@ def main(argv=None):
     if not a.no_chunks and not write_index(out, a.version):
         print('no piece index: the system image is not compressed with zstd or xz; updates fetch the full image')
     target = out / 'latest.json'
-    target.write_text(json.dumps(manifest(out, a.version), indent=2) + '\n', encoding='utf-8', newline='\n')
+    target.write_text(json.dumps(manifest(out, a.version, a.versions), indent=2) + '\n', encoding='utf-8', newline='\n')
     if a.gpg_key:
         sig = out / 'latest.json.sig'
         sig.unlink(missing_ok=True)

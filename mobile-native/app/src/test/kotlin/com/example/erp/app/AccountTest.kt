@@ -181,7 +181,7 @@ class AccountTest {
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
-                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
+                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
                     revoked++
                     valid -= request.form["token"].orEmpty() // that token only, as the server does
@@ -338,6 +338,7 @@ class AccountTest {
         forgetHrDraft()
         forgetTaskDraft()
         Account.afterWipeStep = {}
+        Account.wipeStepFault = {}
     }
 
     /**
@@ -382,6 +383,41 @@ class AccountTest {
         box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
         assertEquals("carried out once", 2, server.requests.count { it.path.endsWith(method) })
         box.forget()
+        Unit
+    }
+
+    /** P311 (SD15): a kind with 0 hours (payments) is never kept; a lost answer and `signature_expired` say so in the phone's own words. */
+    @Test
+    fun sd15_aPaymentThatNeedsSignalIsNotKeptAndSaysSo() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("payments" to 0, "purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Payment Entry" to "payments", "Purchase Order" to "purchases"), "by_document" to "by_document",
+        ))
+        try {
+            armedNow()
+            val args = mapOf("doctype" to "Payment Entry", "name" to "PE-1", "action" to "Approve", "request_id" to callId)
+            server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+            val lost = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
+            assertFalse("never kept", lost.kept)
+            assertEquals(com.example.erp.core.SignedDecision.NOT_KEPT, lost.sentence)
+            assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
+            armedNow()
+            server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_expired"}"""))
+            val late = Saver(Tracer(), account.transport).save("req_0123456789abcde2", "Decide approval", method, args + ("request_id" to "req_0123456789abcde2"))
+            assertEquals(com.example.erp.core.SignedDecision.SIGNAL_ONLY, late.sentence)
+            // A purchase (4 hours) is kept as before.
+            armedNow()
+            server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+            val purchase = Saver(Tracer(), account.transport).save("req_0123456789abcde3", "Decide approval", method, mapOf("doctype" to "Purchase Order", "name" to "PO-1", "action" to "Approve", "request_id" to "req_0123456789abcde3"))
+            assertTrue(purchase.kept)
+            assertEquals(4 * 3_600_000L, OutboxStore.of(app).waiting.single().limitMs)
+            OutboxStore.of(app).forget()
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
         Unit
     }
 
@@ -1379,7 +1415,7 @@ class AccountTest {
         val account = signedInAndOpen(server, tracer)
         Safe(app).put("test-note", "a note")
         app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("deciding", setOf("mark-1")).commit()
-        app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).commit()
+        app.getSharedPreferences("display", Context.MODE_PRIVATE).edit().putBoolean("outdoor-forced", true).putString(TEXT_SIZE_KEY, TextSize.LARGER.name).commit()
         SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.REMIND_HOURS, 9)!!
         val leave = StandInDraft.requestId
         val task = StandInTaskDraft.requestId
@@ -1415,7 +1451,7 @@ class AccountTest {
         assertNotEquals("the next task action is a new request", taskAction, TaskIds.of("TASK-1|3|start"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
-        assertEquals("the phone's own Outdoor switch stays", mapOf("outdoor-forced" to true), plain("display"))
+        assertEquals("the phone's own Outdoor switch and text size (P317) stay", mapOf("outdoor-forced" to true, TEXT_SIZE_KEY to "LARGER"), plain("display"))
         assertEquals(Welcome.NeedsSignIn(Account.SIGNED_OUT), screen(KeyState.NONE, false, account))
 
         tellServer()
@@ -2659,7 +2695,7 @@ class AccountTest {
         val account = account(server)
         server.bootstrapStatus = 500
         signIn(account, server)
-        assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), account.door)
+        assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true, quick = true), account.door)
         assertNull(account.user)
         assertEquals(nothing, plain(Account.FILE))
         assertFalse("S34: no use for a sign-in nobody confirmed", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
@@ -3082,7 +3118,7 @@ class AccountTest {
         wall += 2 * 86_400_000L
         assertTrue(open(account))
         account.start()
-        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true), account.door)
+        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, quick = true), account.door)
         server.bootstrapStatus = 200
         account.retry()
         assertTrue("2 days on the server's clock: in", account.door is Door.In)
@@ -3190,7 +3226,61 @@ class AccountTest {
         return account
     }
 
-    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, quick = true)
+
+    /** P308: at the B46 gate a try without any answer says so (noAnswer); a 5xx is an answer. Both get the quick tries. */
+    @Test
+    fun b46TheGateTellsNoAnswerFromAServerFailure() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 3 * 3_600_000L + 1
+        assertTrue(open(account))
+        account.start()
+        assertEquals("a 503: answered", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = false, quick = true), account.door)
+        server.close()
+        account.retry()
+        assertEquals("no connection: no answer", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = true, quick = true), account.door)
+    }
+
+    /** P308 (Opus re-review): at the B46 gate a paused app, a refused safe connection and a gateway's 403 keep Recovery's pace. */
+    @Test
+    fun b46TheGateIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 3 * 3_600_000L + 1
+        assertTrue(open(account))
+        val slow = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = false, quick = false)
+        server.bootstrapCode = SignIn.CLIENT_REVOKED
+        account.start()
+        assertEquals("a paused app", slow, account.door)
+        server.bootstrapCode = null
+        server.bootstrapStatus = 403
+        account.retry()
+        assertEquals("a gateway's 403", slow, account.door)
+        try {
+            callUnsafe = { method, _ -> method == SignIn.BOOTSTRAP }
+            account.retry()
+            assertEquals("a refused safe connection", slow, account.door)
+        } finally {
+            callUnsafe = { _, _ -> false }
+        }
+        server.bootstrapStatus = 503
+        account.retry()
+        assertEquals("a 5xx: quick", offlineStuck, account.door)
+    }
+
+    /** P308: outside the B46 gate only no answer or a 5xx gets the quick tries; a gateway's 403 keeps Recovery's pace. */
+    @Test
+    fun aStuckStartIsQuickOnlyForNoAnswerOrAServerFailure() = Pretend().use { server ->
+        val account = account(server)
+        server.bootstrapStatus = 500
+        signIn(account, server)
+        assertEquals("a 5xx: quick", Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true, noAnswer = false, quick = true), account.door)
+        server.bootstrapStatus = 403
+        account.retry()
+        assertEquals("a gateway's 403: Recovery's pace", Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true, noAnswer = false, quick = false), account.door)
+        server.close()
+        account.retry()
+        assertEquals("no connection: quick, no answer", Door.Stuck(SignInFailure.NO_CONNECTION.sentence, retry = true, noAnswer = true, quick = true), account.door)
+    }
 
     @Test
     fun b46TheSameStartPastTheOfflineHoursShowsNothingKept() = Pretend().use { server ->
@@ -3378,6 +3468,39 @@ class AccountTest {
             assertNull("the send-only token is gone", SendBox.token(app))
         } finally {
             one.set(null, before)
+        }
+    }
+
+    /** P323 (round-2 audit R2-2): a step that throws, played by this exception from inside the step. */
+    private class Broken : RuntimeException()
+
+    /**
+     * P323 (round-2 audit R2-2, proposal H): a step that throws, at a sign-out and again at every start, never stops the
+     * app nor the other steps; the note stays, so the wipe runs again at the next start and finishes once the step works.
+     */
+    @Test
+    fun p323_aThrowingStepNeverCrashesTheStartAndTheOtherStepsStillRun() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        for (bad in 0 until steps) {
+            val account = signedInAndOpen(server)
+            SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            val ran = mutableListOf<Int>()
+            Account.afterWipeStep = { ran += it }
+            Account.wipeStepFault = { if (it == bad) throw Broken() }
+            account.signOut(null) // does not throw
+            assertEquals("step $bad broken at the sign-out: every step ran", (0 until steps).toList(), ran)
+            assertTrue("step $bad broken at the sign-out: the note stays", Account.wipeDue(app))
+            // The next start, with the step still broken: no crash, every step runs again, the note stays.
+            Session.lock()
+            ran.clear()
+            account(server)
+            assertEquals("step $bad broken at the start: every step ran", (0 until steps).toList(), ran)
+            assertTrue("step $bad broken at the start: the note stays", Account.wipeDue(app))
+            // The start after, with the step working again: the wipe is finished.
+            Account.afterWipeStep = {}
+            Account.wipeStepFault = {}
+            Session.lock()
+            assertWiped(account(server), "step $bad broken, then working")
         }
     }
 }

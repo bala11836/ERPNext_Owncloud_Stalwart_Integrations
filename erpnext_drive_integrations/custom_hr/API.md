@@ -277,6 +277,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`), and since P159 the sites where they do HR's work: every enabled site for the HR Head, their project's for an HR Exec |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
 | `settings` | P141: one flat object of the app's operational settings, then the face numbers of Field Face Settings under their own names (`match_line`, `days_without_sync_stop`, ...). A key the server has no value for is left out, so the app uses its own default. Keys, defaults and ranges: README, "Phone app settings". `modules` is already resolved for the person (their roles' rows, else the company-wide list); `chat_announcement_posters` holds only roles that exist on the site |
+| `decision_windows` | P311 (owner and MD, 20 December 2026): how late each kind of signed decision may arrive, so the app keeps a decision no longer than its kind allows and says "Needs signal" before the fingerprint: `hours` (each kind of `attendance`, `team_marks`, `leave`, `tasks`, `machinery_hours`, `petty_cash`, `purchases`, `expenses`, `store_issues`, `payments`, and `other` for a call of no kind: whole numbers, the settings `decision_resend_hours_<kind>` and `decision_resend_hours`; 0: only with signal; and `signal_only`, always 0, no setting: a call that always needs signal, `hr_employee_relink`), `signal_seconds` (`decision_signature_seconds`), `methods` (every signed call, by its full path, to its kind, or to `by_document`: the kind of the document it decides), `documents` (document type to kind), `pay_kind` (`payments`: every pay), the words `other`, `by_document` and `unknown`, and `may_pay` (document types whose approval may pay at once, a Purchase Invoice paid at once: the app takes the fewest hours for them and says "Needs signal", since it cannot tell before). A call of a fixed kind that names a document type of a known kind takes the fewer hours of the two. A call or document type in neither table is `unknown`: the fewest hours of any kind (fail closed); the app does the same, and with no `decision_windows` at all keeps nothing. The server decides again at arrival |
 | `settings_version` | P141: the number of the settings in force (0 until the first one is recorded). `phone_state` answers it too; a different number tells the app to read `bootstrap` again. A capture is judged by the settings in force when it was taken, never by an older number the phone sends |
 | `employee_name` | P142: the Employee's name; without an Employee record the user's full name, and without that the user ID |
 | `roles` | P142: the person's roles, as `frappe.get_roles`, sorted. A hint for the app's screens; every call checks the roles itself |
@@ -352,6 +353,17 @@ each key by its type and never falls back to its own default for a value it mere
 | `late_signature_kinds` | list of texts | each one of `"correction"`, `"check_out"`, `"tasks"`; never empty (P217, S10: the saves the app may send on their late signature alone; one left out waits for the open app) | `["correction", "check_out", "tasks"]` |
 | `decision_signature_seconds` | whole number | 30 to 600 | `120` |
 | `decision_resend_hours` | whole number | 1 to 72 (P217, S10: how long after the fingerprint the app may still send a signed decision again by itself, after a lost answer or no signal; the app reads it from here and never assumes 24) | `24` |
+| `decision_resend_hours_attendance` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on attendance may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_team_marks` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on team marks may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_leave` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on leave may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_tasks` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on tasks may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_machinery_hours` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on machinery hours may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_petty_cash` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on petty cash may arrive; 0: only with signal) | `4` |
+| `decision_resend_hours_purchases` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on purchases may arrive; 0: only with signal) | `4` |
+| `decision_resend_hours_expenses` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on expenses may arrive; 0: only with signal) | `4` |
+| `decision_resend_hours_store_issues` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on store issues may arrive; 0: only with signal) | `4` |
+| `decision_resend_hours_payments` | whole number | 0 to 4 (P311: how long after the fingerprint a signed decision on payments (bank transfers and payouts) may arrive; 0: only with signal) | `0` |
+| `send_key_idle_days` | whole number | 1 to 30 (P311: the send-only token rests after this many days without opening the app) | `3` |
 | `chat_one_to_one` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `chat_announcement_posters` | list of texts | role names that exist on the site; may be empty | `["HR User"]` |
 | `chat_pin_announcements` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
@@ -382,6 +394,10 @@ each key by its type and never falls back to its own default for a value it mere
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `boundary_corner_points` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P302: no: the walk page offers only the walk; `site_boundary_service.start` with `way=corners` is refused `corner_points_off`) | `"yes"` |
+| `boundary_corner_offset_max_m` | whole number | 5 to 100 (P302: the longest typed distance to a corner nobody can reach; longer: `offset_too_far`) | `50` |
+| `boundary_corner_offset_manual_max_m` | whole number | 5 to 30 (P302: the longest typed distance with a direction picked by hand; longer needs the compass: `offset_too_far`) | `15` |
+| `boundary_corner_min_stood` | whole number | 3 to 20 (P302, #430: the fewest corners stood on, not typed, in a corner walk; fewer: `close` is refused `too_few_stood`) | `3` |
 | `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
@@ -893,19 +909,30 @@ Answers the entries ready for approval, oldest first, at most 200: `name`, `site
 `responsible_supervisor_name`, `responsible_supervisor_role_word`) (to flag them as a hand mark is), and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified). A project manager's check-in that needs HR's
 confirmation is not listed here (see `hr_confirm`). Each row also carries `captured_by_name` (3.5; as `entry`).
+Since P313 (owner, 20 December 2026) each row also carries `checkout_outside_fence` (see `self_check_out`), with
+`location_missing`, `outside_fence` and `outside_zones` the last of the warning fields the entry page reads, so the
+app knows every warning of a row and can offer "Approve all" for the rows without one.
 
 ### `review` and `review_many` (POST)
 
 `review` takes `name`, `decision` (`Approve` or `Reject`), `remarks` (optional, also for `Reject`; at most 2,000
-characters), and optionally `revision` and `request_id`. It answers `name`, `state` (`Approved` or `Rejected`),
+characters), and optionally `revision`, `request_id` and `cause` (P316, below). It answers `name`, `state` (`Approved` or `Rejected`),
 `attendance` (the HR Attendance made by the approval; `null` for a rejection), `revision` (the new one), and for
-`Reject` also `exception` (the name of the attendance exception the rejection opened).
+`Reject` also `exception` (the name of the attendance exception the rejection opened) and `exception_state` (its state
+now, also on a repeat, which keeps the first answer: #460 review).
 
 - **`Reject` is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be captured or
   corrected again, and the person who recorded it is told that the day is not counted. **It needs no reason**
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
+  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
+  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+  someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
+  is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
+  decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.
+  The cause is part of what was sent for `request_id` only when given.
 - **`Return`** is refused at every site (owner, 1 December 2026), with the code `return_off` (417), the code
   older apps already know from a site that did not allow it. The Field Site setting `return_for_correction` is gone;
   `save_site` ignores it when sent.
@@ -928,6 +955,10 @@ one refusal does not stop the rest. It answers a list, one per entry:
   - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
     `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
     older app reads it as before.
+
+  - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
+    outside every zone of its site (P215) or with `checkout_outside_fence` (P313). Nothing of it changes; it is
+    approved with `review` on its own.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 
@@ -1238,7 +1269,9 @@ the exception's site, as `entry`'s `captured_by_role_word`).
 
 ### `attendance_exception_detail` (GET)
 
-Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order) and `entry_details`, the
+Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order), `follow_up_causes`
+(P316: the causes that need the action taken before closing), `action_choices` (P316: by cause, the tap choices of
+what was done; `Other` has none) and `entry_details`, the
 rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`, `work_mode`, `asset`,
 `captured_at`, `check_in_time`, `remarks`, `review_remarks`, `latitude`, `longitude`, `accuracy_m`,
 `location_missing`, `captured_offline`, `face_chosen_by`, `face_score`, `face_registration_unconfirmed`,
@@ -1273,7 +1306,9 @@ records the day in its own Attendance screen as before). A rejected **face captu
 characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
-only to the site's HR Exec or the HR Head while the rejection's exception is open), or `attendance_record` to link
+only to the site's HR Exec or the HR Head while the rejection's exception is open, or was closed at the Reject itself
+with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
+confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
 once make one record: the second is answered `already_linked` or `attendance_exists`. On MariaDB 11.8 with snapshot
 isolation the second of two calls at the same moment may first get a deadlock error (Frappe's `QueryDeadlockError`);
@@ -1309,6 +1344,14 @@ the person opened), `request_id` (as on the other saves: a repeat answers the fi
 `repeated: true`), and for a rejection `attendance_record` (an HR Attendance) with `correction_reason` (at most 500
 characters). A value that is not sent keeps what is there; an empty one clears it.
 
+**`action_choice`** (P316; owner, 20 December 2026), optional: one of `action_choices` for the cause the review ends
+with (refused otherwise: `action_choice_unknown`). It is stored apart from the typed note, in `action_choice`, with
+`action_choice_by` and `action_choice_at` (who tapped it and when), so a report tells a choice from a typed note.
+With no `action_taken` typed, the choice's words are also the action taken (closing still needs one). The Desk form
+never changes these three fields. The exception's rows carry them (`action_choice_by` with `_name` and `_role_word`).
+A later review that changes the cause clears them (#460 review). A note of only spaces or zero-width characters is no
+note (`action_needed` where one is needed).
+
 **A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
 attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
 for the employee and date of an open rejection exception), and links it here. This call creates no attendance. The
@@ -1327,8 +1370,9 @@ Refusals (417 unless said otherwise), with `code` at the top of the answer:
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now: refresh before saving |
 | `exception_closed` | the exception is closed; a closed exception is final |
-| `cause_needed`, `action_needed` | closing needs a cause and the action taken |
+| `cause_needed`, `action_needed` | closing needs a cause, and the action taken unless the cause needs no follow-up (`Supervisor`; P316) |
 | `cause_unknown` | the cause is not one of `causes` |
+| `action_choice_unknown` | the tapped choice is not one of `action_choices` for the cause (P316) |
 | `state_unknown` | the state is not `Under review` or `Closed` (nobody moves one back to `Open`) |
 | `action_too_long` | the action taken is over 2,000 characters |
 | `correction_reason_needed`, `correction_reason_too_long` | an attendance record needs a reason, at most 500 characters |
@@ -2983,17 +3027,36 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 |---|---|---|---|
 | `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app; while the person has an open, unexpired invitation for the site: `token_already_open` (409) with that one's `name` and `expires_at`, never its token (P215: a resend after a lost answer makes no second invitation) |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`; the boundary's lock does not apply) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
-| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order; `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
-| `close` (POST) | who started it | `session`, `signed`, `signature`; `zone` optional (a new name for a zone walk whose name was taken, P215); `reason` optional (a zone walk's approval at once needs it, the key-phone rule; see "Site zones") | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first). A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is; an accepted zone walk uses its invitation up, as a boundary walk does |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`; the boundary's lock does not apply); `way` optional (P302): `walk` (the default) or `corners`, refused `corner_points_off` while the admin's `boundary_corner_points` is `no` (checked after the person's own open session is found, so a corner walk started before the switch went off can still be resumed or cancelled), and `way_invalid` for anything else | `{ok, session, way, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), `way` (`walk` or `corners`, P302), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
+| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order (P302, a `corners` recording only: a corner nobody can reach adds `offset_m`, `offset_bearing` and `offset_by`, where the latitude and longitude are the spot the person stood on; see below); `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
+| `close` (POST) | who started it | `session`, `signed`, `signature`; `zone` optional (a new name for a zone walk whose name was taken, P215); `reason` optional (a zone walk's approval at once needs it, the key-phone rule; see "Site zones") | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first). A `corners` recording (P302, #430) with fewer corners stood on (not typed; one counts only 5 m or more from every one counted before it, #430) than the admin's `boundary_corner_min_stood` (default 3) is refused `too_few_stood` with `least` (that number) and the message "Stand on at least N corners. Type a corner only when you cannot reach it."; the session stays open to tap more corners, and nothing is verified first. A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is; an accepted zone walk uses its invitation up, as a boundary walk does |
 | `cancel` (POST) | who started it; since 10 December 2026 also the admin and the HR Head, for anyone's open session (NP-2) | `session` | `{ok}`; a closed one `session_closed`; the session keeps `cancelled_by` |
 | `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
 
 - The app may record points by tap at corners or automatically as the person walks; send them in the order walked,
   in batches. The closing side is implied; sending the first point again at the end is fine.
+- **Corner points (P302; owner and MD, 19 December 2026).** `start` with `way=corners`: the app sends a point only
+  where the person tapped "This is a corner". For a corner nobody can reach, the person stands at the nearest
+  reachable spot and the point carries that spot (latitude, longitude, accuracy as for any point, so
+  `point_accuracy_m` applies to it) with `offset_m` (metres, above 0 and at most the admin's
+  `boundary_corner_offset_max_m`, default 50), `offset_bearing` (degrees from true north, 0 to below 360) and
+  `offset_by` (`compass`, or `hand` for one of eight directions picked by the person, 0, 45, ... 315 only (another bearing is `offset_invalid`, #430), taken only up to
+  `boundary_corner_offset_manual_max_m`, default 15). All three or none. A batch with such corners that cannot be read
+  (one missing, not a number, out of range, or in a `walk` recording) is refused `offset_invalid`, and one with
+  corners too long `offset_too_far`; a typed corner sent into a `walk` session is refused `way_mismatch` (nothing kept); either answer carries `count` (the points kept) and `bad`, the walking-order
+  numbers of only those corners (after `count`; the ones that cannot be read are named first). Nothing of the batch is
+  kept: the app takes those corners off the phone, records each again in its place, and sends from `count` + 1. A
+  corner already kept is never checked again against a limit lowered later. The session
+  keeps the point as sent (the audit); at `close` the server computes the corner itself (the forward great-circle
+  formula on the mean earth), runs the same shape checks, margin and approval on the corners, and keeps the computed
+  corner in the boundary (or the zone) with the same `offset_m`, `offset_bearing` and `offset_by`, which mark it as typed. With
+  `seq`, a point sent again with another distance or direction is `seq_mismatch`.
 - **One signature per recording, at close (N16)**, by the key phone's key (one fingerprint, not one per point):
   - `signed` = base64url of UTF-8 JSON `{user, site, session, points: [[seq, latitude, longitude, accuracy_m,
-    device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`;
+    device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`; a
+    typed corner's row (P302) is `[seq, latitude, longitude, accuracy_m, device_captured_at, offset_m, offset_bearing,
+    offset_by]` (the spot stood on, then the distance and direction as the server kept them: metres to 2 decimals,
+    degrees to 1, then `compass` or `hand`);
   - `signature` = ECDSA P-256 / SHA-256, base64url, DER or r‖s, over `unformat-boundary-v1` + "
 " + the **decoded**
     bytes of `signed` (the UTF-8 JSON, not the ASCII of its base64url text);
@@ -3163,7 +3226,7 @@ decision and payment through the Desk or REST), and of every submit:
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
-| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to `decision_resend_hours` (24, owner only, 1-72) after it (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no`, the owner's exception of 14 December 2026 until the app that signs ships, accepts these decisions unsigned on any site, with a standing notice in the admin alert inbox; `test_site_only` is retired) and `decision_web_view_unsigned` (O3, the owner: `no`: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production). An Apple-exception sign-in cannot sign: its decisions pass unsigned only while the owner's `apple_signin_approvals` is on (O2, the owner), each recorded for the owner's daily summary; otherwise `signature_needed` |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to its kind's hours after it (P311: `decision_resend_hours_<kind>`, owner only, see `bootstrap`'s `decision_windows`; `decision_resend_hours`, 24, 1-72, for a call of no kind; a document of no kind: the fewest hours of any kind; a call of a fixed kind deciding a document of a known kind: the fewer hours of the two; a later guard of the same request, a bulk call or a hook that pays, is checked against its own kind with the same age; with 0 hours, payments by default, the refusal says the decision needs signal; signed ahead of the server's clock, it says the phone's clock is ahead and the answer carries `reason`: `clock_ahead` beside the code, so the app tells the two apart without reading the sentence) (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no`, the owner's exception of 14 December 2026 until the app that signs ships, accepts these decisions unsigned on any site, with a standing notice in the admin alert inbox; `test_site_only` is retired) and `decision_web_view_unsigned` (O3, the owner: `no`: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production). An Apple-exception sign-in cannot sign: its decisions pass unsigned only while the owner's `apple_signin_approvals` is on (O2, the owner), each recorded for the owner's daily summary; otherwise `signature_needed` |
 
 #### Late resends of signed decisions
 
@@ -3343,6 +3406,11 @@ longer Active (`user_disabled`), a suspended key (`key_suspended`), every sessio
 an away-today incident, the admin's `person_block` (`sessions_ended`), the kill switch `end_other_sessions`
 (`kill_switch`), a new phone key: a re-key or a replacement enrolled, or another key enrolled than at its issue
 (`rekeyed`), and its time (`expired`).
+
+**Resting** (P311; owner and MD, 20 December 2026): after `send_key_idle_days` (3, owner only, 1-30) without opening
+the app with the fingerprint (a request of the key phone's normal app sign-in, which keeps its `last_seen` at most once a
+minute; a request under this token never counts), the token is refused `send_token_invalid` but not ended; the app
+deletes it and asks for a new one at the next opening.
 
 #### `send_token_revoke` (POST)
 

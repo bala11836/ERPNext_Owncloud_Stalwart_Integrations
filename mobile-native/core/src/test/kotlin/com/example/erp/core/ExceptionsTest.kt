@@ -78,9 +78,9 @@ class ExceptionsTest {
 
     @Test
     fun x3TheState() {
-        assertEquals("Open", one(rejection()).state.word)
-        assertEquals("Being reviewed", one(rejection("state" to "Under review")).state.word)
-        assertEquals("Closed", one(rejection("state" to "Closed")).state.word)
+        assertEquals("Needs your answer", one(rejection()).state.word)
+        assertEquals("Waiting for a fix", one(rejection("state" to "Under review")).state.word)
+        assertEquals("Done", one(rejection("state" to "Closed")).state.word)
         assertEquals(Tone.WAITING, ExceptionState.UNDER_REVIEW.tone)
         assertNull(Exceptions.list(listOf(rejection("state" to "Reopened"))))
     }
@@ -123,12 +123,15 @@ class ExceptionsTest {
                 "Reason for rejecting: Not on site", "The engineer flagged it: Photo unclear"),
             read.details,
         )
+        // P316 (X2): what the server flags as wrong, by its fields, comes first on the page.
+        assertEquals(listOf("Recorded without a location", "Reason for rejecting: Not on site", "The engineer flagged it: Photo unclear"), read.warnings)
         assertTrue(read.hasPhoto)
         // Never a user ID or a place as numbers.
         assertFalse(read.details.any { "@" in it || "12.9" in it })
         val capture = mapOf("state" to "Rejected", "shift" to "Night", "captured_at" to "2026-12-02 22:00:00", "captured_offline" to true, "note" to "Two faces", "has_photo" to false)
         val fromCapture = page(rejection("entry" to null, "face_capture" to "FFC-3"), "capture_details" to capture)
         assertEquals(listOf("Shift: Night", "Recorded: 2 Dec 2026, 22:00", "Recorded without signal, sent later", "Note: Two faces"), fromCapture.details)
+        assertEquals(listOf("Recorded without signal, sent later"), fromCapture.warnings)
         assertFalse(fromCapture.hasPhoto)
         assertEquals(emptyList<String>(), page(supervisor()).details)
         // The detail's numbers and yes/no come as text; read the same.
@@ -279,5 +282,92 @@ class ExceptionsTest {
         }
         assertTrue(SignedDecision.signs(Exceptions.RECORD_DAY))
         assertFalse(Exceptions.LINK_NOT_YET.contains("computer"))
+    }
+
+    /** X17 (P316): a cause without follow-up closes with no note; a follow-up cause closes only with one; an older server: every cause needs one. */
+    @Test
+    fun x17OneTap() {
+        val now = page(rejection(), "follow_up_causes" to listOf("Process", "Technical", "Other"))
+        assertEquals(listOf("Process", "Technical", "Other"), now.followUpCauses)
+        assertEquals(Review.CLOSE, Exceptions.reviewFor(now, "Supervisor", ""))
+        assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(now, "Technical", " "))
+        assertEquals(Review.CLOSE, Exceptions.reviewFor(now, "Technical", "Phone replaced"))
+        assertEquals(Review.CLOSE, Exceptions.reviewFor(now, null, ""))
+        assertEquals(mapOf("name" to "FAX-1", "state" to "Closed", "cause" to "Supervisor", "action_taken" to "", "revision" to "1", "request_id" to "R1"),
+            Exceptions.args(now, Review.CLOSE, "Supervisor", "", "R1"))
+        assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(now, Review.CLOSE, "Other", ""))
+        assertEquals(Exceptions.CAUSE_NEEDED, Exceptions.problem(now, Review.CLOSE, null, ""))
+        // An older server names no list: every cause needs what was done, as it did.
+        val old = page()
+        assertEquals(old.causes, old.followUpCauses)
+        assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(old, "Supervisor", ""))
+        assertNull("damaged list", Exceptions.page(detail(rejection(), "follow_up_causes" to "Process")))
+        assertEquals(listOf("The supervisor's mistake", "How we do things on site", "Phone or app problem", "Something else", "Weather"),
+            listOf("Supervisor", "Process", "Technical", "Other", "Weather").map(Exceptions::causeWord))
+        assertEquals("Already answered by Meena at 10:00.", Exceptions.answeredBy(one(rejection("reviewed_by_name" to "Meena", "reviewed_at" to "2026-12-04 10:00:00"))))
+        assertEquals("Already answered by someone else.", Exceptions.answeredBy(one(rejection())))
+        assertEquals("Worker One's day was rejected, 2 Dec 2026", Exceptions.title(one(rejection())))
+        assertEquals("Site A - open 4 days", Exceptions.rowLine(one(rejection())))
+    }
+
+    /** X19 (P316): what was done, tapped: only the chosen follow-up cause's choices; sent apart from the typed note. */
+    @Test
+    fun x19TappedChoices() {
+        val choices = mapOf("Technical" to listOf("Phone replaced", "App updated"), "Process" to listOf("Supervisor told"))
+        val now = page(rejection(), "follow_up_causes" to listOf("Process", "Technical", "Other"), "action_choices" to choices)
+        assertEquals(choices, now.actionChoices)
+        assertEquals(listOf("Phone replaced", "App updated"), Exceptions.choices(now, "Technical"))
+        assertEquals(emptyList<String>(), Exceptions.choices(now, "Other"))
+        assertEquals(emptyList<String>(), Exceptions.choices(now, "Supervisor"))
+        assertNull("another cause's choice", Exceptions.choice(now, "Technical", "Supervisor told"))
+        assertEquals(Review.CLOSE, Exceptions.reviewFor(now, "Technical", "", "Phone replaced"))
+        assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(now, "Technical", "", "Supervisor told"))
+        assertEquals("Phone replaced", Exceptions.args(now, Review.CLOSE, "Technical", "", "R1", "Phone replaced")!!["action_choice"])
+        assertFalse("action_choice" in Exceptions.args(now, Review.CLOSE, "Technical", "New phone", "R1", "Supervisor told")!!)
+        assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(now, Review.CLOSE, "Technical", "", "Supervisor told"))
+        assertTrue(Exceptions.idKey(now.exception, Review.CLOSE, "Technical", "", "Phone replaced") != Exceptions.idKey(now.exception, Review.CLOSE, "Technical", "", "App updated"))
+        assertEquals(emptyMap<String, List<String>>(), page().actionChoices)
+        assertNull("damaged", Exceptions.page(detail(rejection(), "action_choices" to mapOf("Technical" to "Phone replaced"))))
+        assertEquals("Phone replaced", one(rejection("action_choice" to "Phone replaced")).actionChoice)
+        assertTrue(Exceptions.refusal("action_choice_unknown")!!.isNotBlank())
+    }
+
+    /** #460 review: a note of only spaces or zero-width characters is no note: it neither closes nor goes. */
+    @Test
+    fun anInvisibleNote_isBlank() {
+        val open = page(rejection())
+        // The same rule as the server's exception_rules.visible: private-use characters or combining marks alone are no note.
+        for (note in listOf("\u200B", "\u200B\u200C\u200D", " \u2060 ", "\uFEFF", "\uE000\uF8FF", "\u0301\u0302")) {
+            assertTrue(note, Exceptions.blank(note))
+            assertEquals(Review.KEEP_OPEN, Exceptions.reviewFor(open, "Technical", note))
+            assertEquals(Exceptions.ACTION_NEEDED, Exceptions.problem(open, Review.CLOSE, "Technical", note))
+        }
+        assertFalse(Exceptions.blank("\u200BOk"))
+        assertFalse(Exceptions.blank("e\u0301"))
+        assertFalse(Exceptions.blank("\uD83D\uDE00"))
+        // #460 review: a paid day is said in HR's own words.
+        assertEquals(HrWrites.PAYROLL_DONE, Exceptions.dayRefusal("payroll_done"))
+        assertEquals("", Exceptions.args(open, Review.KEEP_OPEN, "Technical", "\u200B", "r")!!["action_taken"])
+    }
+
+    /** X18 (P316): the Why at Reject goes only to a server that takes it; the answer says closed or open. */
+    @Test
+    fun x18WhyAtReject() {
+        assertTrue(Exceptions.takesCause("cd5d3d2ab7ee"))
+        assertFalse(Exceptions.takesCause("d594da4ad1f9"))
+        assertFalse(Exceptions.takesCause(null))
+        // #460 review: like every contract set, a newer server the app does not know yet keeps the Why (a renewal never drops it).
+        assertTrue(Exceptions.takesCause("0123456789ab"))
+        assertTrue(Exceptions.CAUSE_CONTRACTS.all { it in SignIn.KNOWN_CONTRACTS })
+        // The answer follows the problem's state the server sends, also on a repeat that kept the first answer.
+        assertEquals("Rejected. The problem is closed.", Exceptions.rejectedSaid("Closed", "Technical"))
+        assertEquals("Rejected. The problem stays open until someone writes what was done.", Exceptions.rejectedSaid("Under review", "Supervisor"))
+        assertNull(Exceptions.rejectedSaid("Open", "Supervisor"))
+        assertEquals("Rejected. The problem is closed.", Exceptions.rejectedSaid(null, "Supervisor"))
+        assertNull(Exceptions.rejectedSaid(null, null))
+        assertTrue("every app contract set knows it", "cd5d3d2ab7ee" in SignIn.KNOWN_CONTRACTS)
+        assertEquals("Rejected. The problem is closed.", Exceptions.rejectedWith("Supervisor"))
+        assertEquals("Rejected. The problem stays open until someone writes what was done.", Exceptions.rejectedWith("Technical"))
+        assertEquals("A reason goes only with Reject. Nothing was changed.", Exceptions.refusal("cause_not_for_approve"))
     }
 }

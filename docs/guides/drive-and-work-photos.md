@@ -46,7 +46,7 @@ first, each with its name and time (the hour today, else the day). A click opens
 file tab of the Desk, on a PC in a new browser tab. With none yet it says "No recent files yet."; if Drive cannot be
 asked, "Recent files could not be loaded." (reopen Drive).
 
-**Sending a file with LocalSend** (P308, thin clients only): on a thin client whose LocalSend service is on, Drive's
+**Sending a file with LocalSend** (P326, thin clients only): on a thin client whose LocalSend service is on, Drive's
 right-click menu (and a file's own ⋮ menu) on a file of an allowed type (`localsend.allowed_types`: documents and
 images by default) has **Send to…**, in any folder the person can open. It opens the Desk's search box; see
 [The Desk](desk-portal.md), "Sending and taking files with LocalSend".
@@ -130,9 +130,9 @@ after Drive's virus scan. On a PC the menu item never appears.
 | Native client registrations | `deployment/drive-clients.example.json`, `tools/prepare_native_drive_clients.py` |
 | Photo store | `erpnext_drive_integrations/drive_store/` (`api.py`), doctypes **Drive Project Space**, **Drive Photo** |
 | Recent files in the left pane (P268) | `integrations/drive/workspace.js`, block "P268" |
-| "Send to…" and saving files received (P308) | `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`); `saveDownload` (Downloads) and `scanned` |
+| "Send to…" and saving files received (P326) | `integrations/drive/workspace.js`, block "P308" (`look`, `paint`, `bytes`, `lsTypeOk`); `saveDownload` (Downloads) and `scanned` |
 | Tests | `tests/test_drive_store.py`, `tests/test_rebuild_templates.py`, `tests/test_drive_recent.py`, `tests/test_desk_localsend.py` |
-| Upstream register | DRIVE-1 to DRIVE-10 in `docs/upstream-customizations.md` (P308: DRIVE-1 "LocalSend" and DRIVE-7f) |
+| Upstream register | DRIVE-1 to DRIVE-10 in `docs/upstream-customizations.md` (P326: DRIVE-1 "LocalSend" and DRIVE-7f) |
 
 **Calls** (`erpnext_drive_integrations.drive_store.api`):
 
@@ -154,8 +154,8 @@ after Drive's virus scan. On a PC the menu item never appears.
 | Token renewal | when it ends within 5 days | fixed in code | — |
 | Photo size limit | 3 MB | fixed in code | — |
 | Recent files in the left pane (P268) | 10, asked again at most once a minute | fixed in code | — |
-| "Send to…" (P308): file types and size | the thin client's `localsend.allowed_types` (documents, images) and `localsend.max_mb` (10) | see [LocalSend on thin clients](thin-client-localsend.md) | operator, in the thin clients' signed settings |
-| Virus-scan wait for a file received (P308) | asked every 2 s for 30 s | fixed in code | — |
+| "Send to…" (P326): file types and size | the thin client's `localsend.allowed_types` (documents, images) and `localsend.max_mb` (10) | see [LocalSend on thin clients](thin-client-localsend.md) | operator, in the thin clients' signed settings |
+| Virus-scan wait for a file received (P326) | asked every 2 s for 30 s | fixed in code | — |
 | `CI_DRIVE_OCIS_THUMBNAILS_RESOLUTIONS` | upstream list plus `256x256` | — | the stack settings |
 
 ## 6. SOPs and related guides

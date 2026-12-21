@@ -190,11 +190,13 @@ class SystemdBootMenu(unittest.TestCase):
             self.assertEqual(self.titles(entries), ['Started from: USB stick'], kwargs)
             self.assertEqual(sorted(entries), ['tc-z1-good-A'])
 
-    def test_the_pcs_own_disk_says_so(self):
-        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk')
-        self.assertEqual(self.titles(entries), ['Started from: this PC (installed thin client)'])
+    def test_the_pcs_own_disk_shows_the_whole_list(self):
+        # P313 (owner, 20 December 2026: "go, add it to this build"); replaces P296's one line for the PC's own disk.
+        # The other systems' lines come from other_entries (the EFI partition), between these.
+        entries = SD.stick_entries({'slot': 'A'}, {}, SD.BOOT_NAME, case='disk', shorts={'A': 'v1.13'})
+        self.assertEqual(self.titles(entries), ['Thin client (v1.13)', 'Reset this thin client', 'Make a new stick'])
         desk = SD.desktop_entries({'slot': 'A'}, {}, SD.BOOT_NAME, 'ABCD-1234', None, [('Windows', WIN)])
-        self.assertEqual(self.titles(desk), ['Started from: this PC (installed thin client)'])
+        self.assertEqual(self.titles(desk), ['Thin client', 'Reset this thin client', 'Make a new stick'])
 
     def test_while_a_version_is_on_trial_its_way_back_shows_with_the_same_words(self):
         entries = SD.stick_entries({'slot': 'A', 'trial': 'B'}, {}, SD.BOOT_NAME, {'A': 'v1', 'B': 'v2'},
@@ -203,14 +205,19 @@ class SystemdBootMenu(unittest.TestCase):
             self.assertIn('\ntitle Started from: USB stick\n', entries[name][1], name)
         self.assertIn('version v2', entries['tc-z2-trial-B'][1], 'systemd-boot tells the two apart by version')
         boot = SD.desktop_entries({'slot': 'A', 'boot_trial': '1'}, {}, SD.BOOT_NAME, 'ABCD-1234', {'A': 'v1'})
-        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', boot['tc-z3-boot-A'][1])
+        self.assertIn('\ntitle Thin client\n', boot['tc-z3-boot-A'][1], 'P313: the list\'s words')
         self.assertNotIn('version v1', boot['tc-z3-boot-A'][1], 'the good line beside it shows its version')
 
     def test_no_tool_line_and_no_old_words_are_left(self):
         text = ''.join(t for _, t in SD.stick_entries({'slot': 'A', 'trial': 'B', 'boot_trial': '1'}, {}, 'x').values())
-        text += ''.join(t for _, t in SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234').values())
         for old in ('Erase this PC', 'Install on this PC', 'Make a new stick', 'Reset this', 'Remove', 'Check PC',
                     'tc_mode='):
+            self.assertNotIn(old, text)
+        # P313: the PC's own disk has "Reset this thin client" and "Make a new stick" again, nothing else of the old
+        text = ''.join(t for _, t in SD.desktop_entries({'slot': 'A'}, {}, 'x', 'ABCD-1234').values())
+        text += ''.join(t for _, t in SD.stick_entries({'slot': 'A'}, {}, 'x', case='disk').values())
+        for old in ('Erase this PC', 'Install on this PC', 'Remove', 'Check PC', 'Thin client menu', 'tc_menu=',
+                    'tc_mode=install', 'tc_mode=erase', 'tc_mode=remove', 'tc_mode=check'):
             self.assertNotIn(old, text)
         for gone in ('stick_tools', 'desktop_tools', 'once_entry', 'efi_once', 'ONCE_ID'):
             self.assertFalse(hasattr(SD, gone), gone)
@@ -270,9 +277,13 @@ class RunningSystem(unittest.TestCase):
             mod.grub_menu_files()
             state = mod.read_state(str(self.root / 'TC_EFI/EFI/debian/grubenv'))
             self.assertEqual(state.get('tc_case'), 'disk')
-            _slots, entries, _ = mod.sd_wanted(state, 'stick')
-        self.assertEqual(sorted(entries), ['tc-z1-good-A'])
-        self.assertIn('\ntitle Started from: this PC (installed thin client)\n', entries['tc-z1-good-A'][1])
+            _slots, entries, _ = mod.sd_wanted(state, 'stick', wait=5)
+            conf = mod.sd_conf(state, 'stick', {})
+        # P313: the PC's own disk with the thin client only shows the whole list for the admin's wait
+        self.assertEqual(sorted(entries), ['tc-m0-makestick', 'tc-m1-reset', 'tc-z1-good-A'])
+        self.assertIn('\ntitle Thin client', entries['tc-z1-good-A'][1])
+        self.assertIn(' tc_list=1 tc_wait=5', entries['tc-z1-good-A'][1])
+        self.assertIn('\ntimeout 5\ndefault tc-z*\n', conf)
 
     def lsblk(self, tran):
         def run(cmd, check=True):
@@ -387,17 +398,48 @@ class DesktopGrubMenu(unittest.TestCase):
         self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
 
     def test_the_shift_menu_order(self):
-        others = self.cfg.split('function tc_others {')[1].split('\n}\nif ')[0]
+        others = self.cfg.split('function tc_others {')[1].split('\nfunction tc_tools {')[0]
         positions = [others.index(s) for s in ('menuentry "Windows"', 'menuentry "$tctitle"',
                                                'source ($tcroot)/menu-extra.cfg')]
         self.assertEqual(positions, sorted(positions))
         self.assertNotIn('menuentry "Make a new stick"', others, 'P296: our own menu\'s line')
         self.assertNotIn('menuentry "Reset this thin client"', others, 'P296: our own menu\'s line')
 
+    def test_the_screen_shown_for_a_wait_lists_the_agreed_lines(self):
+        """P313 (owner, 20 December 2026): "Thin client (v1.N)" (the default), Windows (or the other system), "Reset this
+        thin client", "Make a new stick"; the same words as systemd-boot's list; no hotkey; the hidden screen as before."""
+        code = '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
+        hidden, shown = code.split('if [ -n "$tchidden" ]; then\nsubmenu ')[1].split('\nelse\n')
+        self.assertIn('"$tcstarted" --hotkey " " --id thinclient {', hidden, 'wait 0: Space opens our menu, unchanged')
+        self.assertIn('    set tcmenu=tc_menu=1', hidden)
+        self.assertNotIn('tc_tools', hidden)
+        self.assertEqual(shown.strip(), 'set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi')
+        self.assertIn('if [ -z "$tchidden" ]; then\n  if [ -n "$tcshort" ]; then set tcstarted="Thin client ($tcshort)"; '
+                      'else set tcstarted="Thin client"; fi\nfi', code)
+        self.assertNotIn('--hotkey', code.replace('submenu "$tcstarted" --hotkey " "', ''), 'only the hidden submenu')
+        self.assertIn('set default=0', code)
+        tools = code.split('function tc_tools {')[1].split('\n}\n')[0]
+        titles = re.findall(r'menuentry "([^"]+)"', tools)
+        self.assertEqual(titles, [SD.TITLE_RESET, SD.TITLE_MAKESTICK], 'the words of systemd-boot\'s list')
+        self.assertEqual(SD.shown_title(''), 'Thin client')
+        self.assertEqual(SD.shown_title('v1.13'), 'Thin client (v1.13)')
+        for mode in ('reset', 'makestick'):
+            line = next(l for l in tools.splitlines() if f'tc_mode={mode} ' in l)
+            self.assertIn('linux /$tcgood/vmlinuz @CMDLINE@ toram live-media=/dev/disk/by-uuid/@DATA_UUID@ '
+                          'live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ '
+                          f'tc_mode={mode} tc_check=$tccheck systemd.unit=thinclient-install.target '
+                          'vt.global_cursor_default=1; then', line)
+            self.assertNotIn('tc_slot', line)
+        # the same arguments as systemd-boot's tool lines on a desktop (tcsdboot.desktop_entries)
+        sd = SD.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, 'x', 'ABCD-1234')[SD.RESET_ID][1]
+        self.assertIn('toram live-media=/dev/disk/by-uuid/ABCD-1234 live-media-path=/live tc_route=desktop '
+                      'tc_data=ABCD-1234 tc_mode=reset tc_check=A systemd.unit=thinclient-install.target '
+                      'vt.global_cursor_default=1', sd)
+
     def test_the_remove_lines_start_the_good_slot_in_remove_mode(self):
         self.assertIn('menuentry "Remove the thin client from this PC" --id tc-removetc', self.cfg)
         body = self.cfg.split('function tc_remove_os {')[1].split('\n}\n')[0]
-        self.assertIn('tc_mode=remove tc_os=$2 systemd.unit=thinclient-install.target', body)
+        self.assertIn('tc_mode=remove tc_os=$2 tc_check=$tccheck systemd.unit=thinclient-install.target', body)
         self.assertIn('live-media-path=/$tcgood', body, 'from the good slot, never a trial')
         self.assertNotIn('tc_slot', body)
 

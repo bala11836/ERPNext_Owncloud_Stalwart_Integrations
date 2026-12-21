@@ -103,6 +103,10 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** F5 (P316): the contract `bootstrap` names; null: none (the Why at Reject is not offered). */
+    @Volatile
+    private var bootContract: String? = null
+
     /** P184: a number check the project manager verifies in person waits in `waiting` (PNC-7). */
     @Volatile
     private var numberWaits = false
@@ -162,7 +166,7 @@ class ServerInboxTest {
                 "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
                 else -> Reply.Answer(404)
             }
-            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites, "contract" to bootContract))
             // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
             com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
                 "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
@@ -806,6 +810,38 @@ class ServerInboxTest {
         assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Reason: Not on site today", signed.last())
     }
 
+    /** F5 (P316): to a server that takes it, Reject first shows the optional Why; the chosen cause goes with the rejection. */
+    @Test
+    fun f5_theOptionalWhyAtRejectGoesWithTheRejection() {
+        bootContract = com.example.erp.core.Exceptions.CAUSE_CONTRACTS.first()
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject")
+        waitFor(com.example.erp.core.Exceptions.WHY_OPTIONAL)
+        assertTrue("nothing sent before the fingerprint", sent.isEmpty())
+        tap("The supervisor's mistake")
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Rejected. The problem is closed.")
+        assertEquals(listOf(Approvals.REVIEW, "Reject", "Supervisor"), listOf(sent[0].method, sent[0].args["decision"], sent[0].args["cause"]))
+        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Why: The supervisor's mistake", signed.last())
+    }
+
+    /** F5 (P316): an older server never gets a cause; Reject asks the fingerprint at once, as before. */
+    @Test
+    fun f5_anOlderServerGetsNoWhy() {
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        assertNull(sent[0].args["cause"])
+        absent(com.example.erp.core.Exceptions.WHY_OPTIONAL)
+    }
+
     /** A11 (N26): `review` is guarded like every approval; each refusal says the approval pages' own sentence. */
     @Test
     fun a11_n26_theKeyPhoneAndCheckInRefusalsSayTheirSentences() {
@@ -963,17 +999,17 @@ class ServerInboxTest {
         show(exceptions = true)
         tapAlert(exception, null)
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
-        shown("Save, keep open with your fingerprint")
+        shown(com.example.erp.core.Exceptions.CAUSE_NEEDED.removeSuffix("."))
         absent("Open it on the web")
         // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        waitFor("No exceptions here.")
+        waitFor(com.example.erp.core.Exceptions.EMPTY)
         goTo = Place.INBOX
-        waitFor("Attendance exception to review")
-        tap("Attendance exception to review")
+        waitFor("Attendance problem to answer")
+        tap("Attendance problem to answer")
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
         phoneBack()
-        waitFor("No exceptions here.")
+        waitFor(com.example.erp.core.Exceptions.EMPTY)
         assertTrue(opened.isEmpty())
     }
 
@@ -983,9 +1019,9 @@ class ServerInboxTest {
         exceptionWaits = true
         show()
         goTo = Place.INBOX
-        waitFor("Attendance exception to review")
-        tap("Attendance exception to review")
-        waitFor("An attendance exception cannot be decided in the app yet. It stays in your list")
+        waitFor("Attendance problem to answer")
+        tap("Attendance problem to answer")
+        waitFor("An attendance problem cannot be decided in the app yet. It stays in your list")
         absent("web")
     }
 

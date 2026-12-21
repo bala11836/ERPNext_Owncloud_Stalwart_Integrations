@@ -387,11 +387,15 @@ class Account(
             if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer) else answer
+        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer)
+        else SignedDecision.onlyWithSignal(answer, SettingsInUse.windows.hours(method, args))
     }
 
     /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */
     private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply): Reply {
+        // P311 (SD15): a kind with 0 hours is never kept; said so in the phone's own words.
+        val hours = SettingsInUse.windows.hours(method, args)
+        if (hours == 0) return SignedDecision.onlyWithSignal(reply, hours)
         if (!outbox.keepDecision(method, args, requestId, header)) return reply
         return when (reply) {
             is Reply.NoConnection -> reply.copy(kept = true)
@@ -790,13 +794,16 @@ class Account(
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
             else -> {
+                // P308: StartWait's quick tries only for no answer or a server failure (5xx), read before the gateway-403
+                // mapping above; a gateway's 403, a refused safe connection and a paused app keep Recovery's pace.
+                val quick = !result.unsafe && !result.paused && (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
-                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true))
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION, quick = quick))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
@@ -947,6 +954,7 @@ class Account(
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).
                 PrivateLink.keep(app, start.settings.settings.let { it.privateNetwork && !it.privateNetworkFallback })
+                SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(answer["decision_windows"]) // P311, SD14
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
                 if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
@@ -1098,7 +1106,7 @@ class Account(
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
  *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
-     * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
     @Synchronized
@@ -1107,6 +1115,7 @@ class Account(
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
         wiping(app).edit(commit = true) { putBoolean(WIPE_STARTED, true) }
+        var failed = false
         listOf(
             {
                 generation++
@@ -1138,9 +1147,23 @@ class Account(
             { forgetServerFiles(app) }, // the files opened from Drive and the request IDs of links (DF14)
             { Crashes.forget(app) },
             { KeptCopies.wipe(app) },
-            { SettingsInUse.now = AppSettings.parse(base).settings },
-        ).forEachIndexed { step, run -> run(); afterWipeStep(step) }
-        wiping(app).edit(commit = true) { remove(WIPE_STARTED) }
+            {
+                SettingsInUse.now = AppSettings.parse(base).settings
+                SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
+            },
+        ).forEachIndexed { step, run ->
+            // P323 (round-2 audit R2-2, proposal H): a step that throws never stops the others nor the app's start; the note
+            // stays, so the whole wipe runs again at the next start. Only the step's number is logged (nothing of the person).
+            try {
+                wipeStepFault(step)
+                run()
+            } catch (e: Throwable) {
+                failed = true
+                android.util.Log.w("Account", "wipe step $step failed")
+            }
+            afterWipeStep(step)
+        }
+        if (!failed) wiping(app).edit(commit = true) { remove(WIPE_STARTED) }
     }
 
     // P323 (owner's condition 2): a wipe stopped half-way is finished here, before this account is handed to anyone: no
@@ -1204,6 +1227,9 @@ class Account(
 
         /** Runs after each step of a wipe, by its number. Replaced in tests, to play the app stopped after a step. */
         internal var afterWipeStep: (Int) -> Unit = {}
+
+        /** Runs inside each step of a wipe, before it, by its number. Replaced in tests, to play a step that throws. */
+        internal var wipeStepFault: (Int) -> Unit = {}
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"
@@ -1273,7 +1299,7 @@ class Account(
                 try {
                     when {
                         value == null -> null
-                        name == "settings" -> settingsMap(JSONObject(value))
+                        name == "settings" || name == "decision_windows" -> settingsMap(JSONObject(value)) // P311: an object too
                         // The lists of `bootstrap` (API.md; P142 `role_words`, M3 `mailboxes`): kept as text, read as lists.
                         name in LISTS -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
                         // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158), `hr_head` (P159) and `has_mailbox`.

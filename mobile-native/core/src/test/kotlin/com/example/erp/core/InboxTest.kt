@@ -177,13 +177,13 @@ class ApprovalsTest {
         }
         val stays = " cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
         assertEquals("A payment approval$stays", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
-        assertEquals("An attendance exception$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("An attendance problem$stays", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
         assertEquals("This kind of approval$stays", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
         // R9: an entry returned before 1 Dec (old test data): nothing asked of the person; no record name.
         assertEquals("Returned before 1 December", Approvals.heading(item("returned")))
         assertEquals(Approvals.RETURNED_OLD, Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
-        assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
+        assertEquals("Attendance problem to answer", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
         // An away-day incident promises a decision only to who has the tool for it.
         assertEquals("Away-day incident", Approvals.heading(item(doctype = Approvals.PRESENCE, about = null)))
@@ -293,6 +293,37 @@ class ApprovalsTest {
         assertTrue(Approvals.idKey(Verdict.FLAG, page, "a") != Approvals.idKey(Verdict.FLAG, page, "b"))
         assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.REJECT, page, ""))
         assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.APPROVE, page.copy(revision = 4), ""))
+    }
+
+    /** F5 (P316): the optional Why goes only with Reject, as a server value; it is in the question and the request ID. */
+    @Test
+    fun f5_theWhyAtReject() {
+        assertEquals("Supervisor", Approvals.args(Verdict.REJECT, page, "", "r", "Supervisor")["cause"])
+        assertFalse("cause" in Approvals.args(Verdict.APPROVE, page, "", "r", "Supervisor"))
+        assertFalse("cause" in Approvals.args(Verdict.HR_REJECT, page, "", "r", "Supervisor"))
+        assertFalse("cause" in Approvals.args(Verdict.REJECT, page, "", "r", "Weather"))
+        assertTrue(Approvals.idKey(Verdict.REJECT, page, "", "Supervisor") != Approvals.idKey(Verdict.REJECT, page, "", "Other"))
+        assertTrue(Approvals.idKey(Verdict.REJECT, page, "", "Supervisor") != Approvals.idKey(Verdict.REJECT, page, ""))
+        assertTrue(Approvals.question(Verdict.REJECT, page, cause = "Technical").endsWith(". Why: Phone or app problem"))
+        val saved = SaveResult(Outcome.SAVED, "Saved.", Trace("t", "a", 0L, emptyList()))
+        assertEquals("Rejected. The problem is closed.", Approvals.said(Verdict.REJECT, saved, null, "Supervisor").sentence)
+        assertEquals(Approvals.REJECTED, Approvals.said(Verdict.REJECT, saved, null).sentence)
+        // #460 review: a repeat Reject keeps the first answer; the sentence follows the server's `exception_state`.
+        val kept = saved.copy(fields = mapOf("exception_state" to "Closed"))
+        assertEquals("Rejected. The problem is closed.", Approvals.said(Verdict.REJECT, kept, null, "Technical").sentence)
+        assertEquals(Approvals.REJECTED, Approvals.said(Verdict.REJECT, saved.copy(fields = mapOf("exception_state" to "Open")), null, "Supervisor").sentence)
+        assertFalse(Approvals.said(Verdict.REJECT, SaveResult(Outcome.REFUSED, "No.", Trace("t", "a", 0L, emptyList())), "cause_not_for_approve").done)
+    }
+
+    /** #460 review: the fingerprint question's remark is cut at a whole character, never inside an emoji. */
+    @Test
+    fun aShownRemarkIsCutAtAWholeCharacter() {
+        val cut = Approvals.shownRemark("a".repeat(59) + "\uD83D\uDE00" + "bbb")
+        assertEquals("a".repeat(59) + "...", cut)
+        assertFalse(cut.any { Character.isSurrogate(it) })
+        // A cut right after a joiner leaves no joiner at the end.
+        assertEquals("a".repeat(57) + "\uD83D\uDC69...", Approvals.shownRemark("a".repeat(57) + "\uD83D\uDC69\u200D\uD83D\uDC67" + "bb"))
+        assertEquals("short", Approvals.shownRemark("short"))
     }
 
     @Test

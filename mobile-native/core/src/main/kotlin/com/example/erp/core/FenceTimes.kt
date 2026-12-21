@@ -54,7 +54,7 @@ object FenceTimes {
     const val CLAIM = HR + "fence_claim"
 
     /** F1: the contracts with these calls: P288's (renewed 18 Dec 2026 on the owner's main 28cdbc4b; 8ae66ec98b64 on his main b75b0c49 3e67820e6eab on d24a8c70, 19 Dec 2026; 272004e00d84 on b3d1db70, 20 Dec 2026). */
-    val CONTRACTS = setOf("db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "16a549d1e82a", "020a21ee72f5")
+    val CONTRACTS = setOf("db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "16a549d1e82a", "020a21ee72f5", "8e95269e8bd6", "fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6")
 
     fun server(contract: String?): Boolean = contract != null && contract in CONTRACTS
 

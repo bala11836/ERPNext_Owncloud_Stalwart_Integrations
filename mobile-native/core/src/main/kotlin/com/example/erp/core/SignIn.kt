@@ -428,6 +428,8 @@ object SignIn {
         "fe2180b24980",
         // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
         "1311a1388d16",
+        // 21 Dec 2026, P331 (additive): cf96263c3e3f, the phone reports' receiving call (upload_test_report) on the server part.
+        "cf96263c3e3f",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -440,7 +440,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
             if (record.state == SignupState.PENDING_IDENTITY && code != null) {
                 Small("Show this code to your project manager", centre = true)
                 Text(
-                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
+                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
                     style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
                 )
             }

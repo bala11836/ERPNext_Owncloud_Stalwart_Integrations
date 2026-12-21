@@ -417,6 +417,49 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('private val invitations: Boolean = TestParts.invitations,', main['SignUp.kt'])
         self.assertIn('":app:checkReleaseContents"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
 
+    def test_phone_reports_are_two_parts_and_the_screen_part_goes_alone(self):
+        """P331 (#225, 21 Dec 2026, the owner's change at 10:30Z, the MD's "what sir told follow that"): phone reports in
+        the production app, as a log part (PhoneReports.kt) and a screen part (ScreenCapture.kt). The screen part goes
+        after the first 3 months by a recorded exception: its file and the two marked lines, nothing else uses it."""
+        main = {p.name: p.read_text(encoding='utf-8') for p in (APP / 'kotlin').rglob('*.kt')}
+        reports, screens = main['PhoneReports.kt'], main['ScreenCapture.kt']
+        self.assertIn('const val METHOD = "erpnext_drive_integrations.phone_app.api.upload_test_report"', reports)
+        self.assertIn('const val KIND = "test_report"', reports)
+        code = lambda text: '\n'.join(l for l in text.splitlines() if not l.strip().startswith(('*', '/')))
+        users = [name for name, text in main.items() if 'ScreenCapture' in code(text) and name != 'ScreenCapture.kt']
+        self.assertEqual(users, ['PhoneReports.kt'])
+        self.assertEqual([line.strip() for line in reports.splitlines() if 'ScreenCapture' in line and not line.strip().startswith(('*', '/'))],
+                         ['private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part',
+                          'internal var screenNow: () -> Shot = ScreenCapture::capture // screen part'])
+        # Drawn from our own views only: never a recording, never PixelCopy, and the secure flag is never touched.
+        self.assertNotRegex(screens, r'MediaProjection|PixelCopy|FLAG_SECURE|setFlags|addFlags|clearFlags')
+        self.assertNotRegex(reports, r'MediaProjection|PixelCopy|FLAG_SECURE')
+        self.assertEqual(sum(text.count('FLAG_SECURE') for text in main.values()), 7)  # as on main 02b4f654: unchanged
+        # One fixed, read-only action: the push's kind only.
+        self.assertEqual(re.findall(r'data\[("\w+")\]', reports), ['"kind"'])
+        alerts = main['AlertCenter.kt']
+        self.assertIn('if (PhoneReports.onPush(this, message.data)) return', alerts)
+        self.assertIn('PhoneReports.install(this)', alerts)
+        self.assertIn('if (door is Door.In) PhoneReports.afterStart(app, transport)', main['Account.kt'])
+        self.assertIn('PhoneReports.ReportingNote()', main['AppFrame.kt'])
+        # The owner, 10:38Z: the parts that work as keys are blanked, always, no switch; marked by the screens themselves.
+        self.assertIn('for (key in KeyFields.now()) canvas.drawRect(', screens)
+        self.assertNotRegex(screens + reports, r'blankKeys|keyScreen')
+        every = {p: p.read_text(encoding='utf-8') for p in list((APP / 'kotlin').rglob('*.kt')) + list((APP.parent / 'debug').rglob('*.kt'))}
+        for path, text in every.items():
+            for m in re.finditer(r'PasswordVisualTransformation\(\)|KeyboardType\.(Number)?Password\b', text):
+                if text[:m.start()].rstrip().endswith('import androidx.compose.ui.text.input.'):
+                    continue
+                field = text[text.rfind('TextField(', 0, m.start()):m.start()]
+                self.assertIn('.keyField()', field, f'{path.name}: a hidden field without keyField()')
+        self.assertIn('AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(1f).keyField())', main['QrReader.kt'])
+        self.assertIn('code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField()', main['WelcomeScreen.kt'])
+        # The per-phone limits.
+        self.assertIn('const val MAX_BYTES = 2_621_440', reports)
+        self.assertIn('const val LOG_BYTES = 2_097_152', reports)
+        self.assertIn('const val PICTURE_BYTES = 1_572_864', reports)
+        self.assertIn('const val KEEP = 5', reports)
+
     def test_stand_ins_never_reach_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).

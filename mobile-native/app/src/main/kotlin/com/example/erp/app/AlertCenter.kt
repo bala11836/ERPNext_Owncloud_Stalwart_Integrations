@@ -622,6 +622,8 @@ class ErpApp : Application() {
         super.onCreate()
         // First: a crash anywhere after this is written down for the next start (P150, `Crashes`).
         Crashes.install(this)
+        // P331: phone reports (the screen part needs to know which screen is in front).
+        PhoneReports.install(this)
         // ponytail: until 31 Jan 2027 only: a photo the camera-app path of the #212 build may have left behind
         // (the app ended while the camera app was open). The in-app camera writes no file (cleanup list).
         java.io.File(cacheDir, "photos").deleteRecursively()
@@ -641,6 +643,8 @@ class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
         if (message.data["kind"] == "test") return
+        // P331: a request for a phone report (one fixed, read-only action; nothing else in it is read).
+        if (PhoneReports.onPush(this, message.data)) return
         // S7 (BG-S9): a wake-up shows nothing and is not an alert; `send_wake` only runs the sending (this app has no
         // receiver module, so `receiver_wake` is dropped).
         if (message.data["kind"] in AlertCenter.WAKE_KINDS) {

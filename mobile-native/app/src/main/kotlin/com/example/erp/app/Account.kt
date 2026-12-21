@@ -760,6 +760,8 @@ class Account(
                 // P288: the site circles of the key phone (its token), from this start answer; none: nothing is watched.
                 user?.let { me -> (door as? Door.In)?.let { d -> com.example.erp.app.fence.FenceWatch.update(app, me, d.contract, keptStart(), SettingsInUse.now, outbox.clockOffsetS) } }
                 if (door is Door.In) Crashes.send(app, transport, tracer)
+                // P331: phone reports, the same way: an end of the app since the last start, then the kept reports.
+                if (door is Door.In) PhoneReports.afterStart(app, transport)
             }
             Outcome.NOT_ALLOWED -> {
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its

@@ -217,15 +217,20 @@ def check_upload_size():
     size = getattr(request, 'content_length', None)
     if size is None:
         crash.refuse('A report must say its length.', 'length_required')
-    if _body_size(request) > rules.BODY_MAX:
+    if size > rules.BODY_MAX or _body_size(request) > rules.BODY_MAX:
         crash.refuse('A report may be at most 2.5 MB.', 'report_too_large')
 
 
 def _body_size(request):
-    """The larger of the stated length and the bytes of the body itself (Frappe has read and kept the whole body
-    before any hook or call runs), so a missing or wrong Content-Length passes no cap."""
+    """The stated length, or the kept body's bytes when they are more. The cap that always holds is Content-Length:
+    the upload must send it and werkzeug reads no more than it says. The body's own bytes are an extra check only
+    where werkzeug still holds them (a JSON body); once a form or multipart body is parsed, `get_data` answers b''.
+    A stated length already over the cap is answered at once, so that body is not read again just to be refused."""
+    stated = getattr(request, 'content_length', None) or 0
     read = getattr(request, 'get_data', None)
-    return max(getattr(request, 'content_length', None) or 0, len(read(cache=True)) if read else 0)
+    if stated > rules.BODY_MAX or not read:
+        return stated
+    return max(stated, len(read(cache=True)))
 
 
 def ensure_role():

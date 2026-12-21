@@ -608,26 +608,50 @@ class UploadLength(Base):
         fake.request = types.SimpleNamespace(path='/api/method/frappe.ping', content_length=None)
         test_reports.check_upload_size()
 
-    # the owner's agent (21 December 2026, 19:15Z): the `cmd` form under another path skips the gateway's cap, and a
-    # missing or wrong length must not skip the server's: the body's own bytes are counted
-    def test_cmd_form_elsewhere_and_a_body_longer_than_its_length_are_refused(self):
-        with mock.patch.object(test_reports, 'count_phone', lambda *a: None):
-            self.assertFalse(self.send()['repeated'])
-            for path in ('/api/method/frappe.ping', '/api/v2/method/' + test_reports.UPLOAD):
-                fake.request.path = path
-                self.refused('not_allowed', api.upload_test_report, exc=fake.PermissionError, **body())
-            big = b'x' * (rules.BODY_MAX + 1)
-            fake.request = types.SimpleNamespace(path='/api/method/' + test_reports.UPLOAD, content_length=None,
-                                                 headers={}, cookies={}, get_data=lambda cache=True: big)
-            self.refused('report_too_large', api.upload_test_report, **body())
-            self.refused('length_required', test_reports.check_upload_size)
-            fake.request.content_length = 1000
-            self.refused('report_too_large', test_reports.check_upload_size)
-            self.refused('report_too_large', api.upload_test_report, **body())
-            fake.request.get_data = lambda cache=True: b'{}'
-            test_reports.check_upload_size()
-            self.assertFalse(api.upload_test_report(**body())['repeated'])
 
+class UploadPathAndBody(Base):
+    """The owner's agent (21 December 2026, 19:15Z): the `cmd` form under another path skips the gateway's cap, and a
+    missing or wrong length must not skip the server's: the stated length is capped, and a kept body's own bytes too."""
+    URL = '/api/method/' + test_reports.UPLOAD
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(test_reports, 'count_phone', lambda *a: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def at(self, content_length, data):
+        fake.request = types.SimpleNamespace(path=self.URL, content_length=content_length, headers={}, cookies={},
+                                             get_data=lambda cache=True: data)
+
+    def test_the_normal_upload_at_its_own_path_is_taken(self):
+        self.at(1000, b'{}')
+        test_reports.check_upload_size()
+        self.assertFalse(api.upload_test_report(**body())['repeated'])
+
+    def test_every_other_path_is_refused(self):
+        for path in ('/api/method/frappe.ping', self.URL + '/', self.URL + '/extra',
+                     '/api/v1/method/' + test_reports.UPLOAD, '/api/v2/method/' + test_reports.UPLOAD):
+            fake.request.path = path
+            self.refused('not_allowed', api.upload_test_report, exc=fake.PermissionError, **body())
+
+    def test_no_length_and_an_oversize_body_is_refused(self):
+        self.at(None, b'x' * (rules.BODY_MAX + 1))
+        self.refused('length_required', test_reports.check_upload_size)
+        self.refused('report_too_large', api.upload_test_report, **body())
+
+    def test_a_body_longer_than_its_stated_length_is_refused(self):
+        self.at(1000, b'x' * (rules.BODY_MAX + 1))
+        self.refused('report_too_large', test_reports.check_upload_size)
+        self.refused('report_too_large', api.upload_test_report, **body())
+
+    def test_a_stated_length_over_the_cap_is_refused_without_reading_the_body(self):
+        read = mock.Mock(return_value=b'')
+        fake.request = types.SimpleNamespace(path=self.URL, content_length=rules.BODY_MAX + 1, headers={},
+                                             cookies={}, get_data=read)
+        self.refused('report_too_large', test_reports.check_upload_size)
+        self.refused('report_too_large', api.upload_test_report, **body())
+        read.assert_not_called()
 
 class ScreensOff(Base):
     # plan test 8

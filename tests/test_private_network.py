@@ -136,8 +136,9 @@ class Codes(unittest.TestCase):
         self.assertTrue(row['weak_fingerprint'])
         self.assertNotIn('secret', json.dumps(row))
         self.assertFalse(rules.device(node(4, 'thinclient-1a2b3c'))['weak_fingerprint'])
-        joined = dict(node(5, 'phone'), preAuthKey={'id': '17', 'key': 'secret-join-key'})
-        self.assertEqual(rules.device(joined)['key_id'], '17')
+        joined = dict(node(5, 'phone'), preAuthKey={'id': '17', 'key': 'secret-join-key',
+                                                    'createdAt': '2026-12-13T09:59:00.5Z'})
+        self.assertEqual((rules.device(joined)['key_id'], rules.device(joined)['key_created']), ('17', '2026-12-13T09:59:00Z'))
         self.assertNotIn('secret', json.dumps(rules.device(joined)))
         listed = rules.devices([node(1, 'b', online=False), node(2, 'a'), 'junk'])
         self.assertEqual([d['name'] for d in listed], ['a', 'b'])
@@ -239,7 +240,7 @@ class Client(unittest.TestCase):
 class KeyService(unittest.TestCase):
     """P241: a phone's join key is made only by the narrow key service (P234's), never with the admin key."""
 
-    SERVICE = {'url': 'http://100.64.0.10:8087', 'token': 't' * 40}
+    SERVICE = {'url': 'http://100.64.0.10:8087', 'token': 't' * 40, 'phone_token': 'p' * 40}
 
     def call(self, status, body):
         seen = []
@@ -251,25 +252,45 @@ class KeyService(unittest.TestCase):
             return FakeAnswer(body)
         return thinclient_approval.Service(self.SERVICE, opener=opener), seen
 
-    def test_the_key_and_its_id(self):
-        service, seen = self.call(200, {'ok': True, 'key': 'one-time-key-value', 'id': 17})
-        self.assertEqual(service.phone_key('tag:phone', 600, True), ('one-time-key-value', '17'))
-        self.assertEqual(seen, [('http://100.64.0.10:8087/phone-key', 'Bearer ' + 't' * 40,
+    def test_the_key_its_id_and_its_time_with_the_phone_token(self):
+        service, seen = self.call(200, {'ok': True, 'key': 'one-time-key-value', 'id': 17, 'created': '2026-12-13T09:59:00Z'})
+        self.assertEqual(service.phone_key('tag:phone', 600, True), ('one-time-key-value', '17', '2026-12-13T09:59:00Z'))
+        self.assertEqual(seen, [('http://100.64.0.10:8087/phone-key', 'Bearer ' + 'p' * 40,
                                  {'tag': 'tag:phone', 'seconds': 600, 'ephemeral': True})])
-        service.expire_phone_key('17', 'one-time-key-value')
-        self.assertEqual(seen[-1][2], {'id': '17'}, 'by its id: the key is not sent again')
-        service.expire_phone_key('', 'one-time-key-value')
-        self.assertEqual(seen[-1][2], {'key': 'one-time-key-value'})
+        service.ack_phone_key('17')
+        self.assertEqual(seen[-1][::2], ('http://100.64.0.10:8087/phone-key-ack', {'id': '17'}))
+        service.expire_phone_key('17')
+        self.assertEqual(seen[-1][2], {'id': '17'}, 'by its id: the key is never sent back')
+        self.assertTrue(all(auth == 'Bearer ' + 'p' * 40 for _, auth, _ in seen), 'never the thin-client token')
+
+    def test_removal_sends_ids_with_their_times(self):
+        service, seen = self.call(200, {'ok': True, 'removed': ['5', 'x'], 'failed': 1})
+        self.assertEqual(service.remove_phone_nodes([('17', '2026-12-13T09:59:00Z')]), (['5'], 1))
+        self.assertEqual(seen[-1][::2], ('http://100.64.0.10:8087/phone-nodes-remove',
+                                         {'keys': [{'id': '17', 'created': '2026-12-13T09:59:00Z'}]}))
+
+    def test_no_phone_token_no_phone_call(self):
+        service = thinclient_approval.Service({'url': 'http://100.64.0.10:8087', 'token': 't' * 40},
+                                              opener=lambda *a, **k: (_ for _ in ()).throw(AssertionError('sent')))
+        with self.assertRaises(thinclient_approval.RuleError):
+            service.phone_key('tag:phone', 600, True)
+        self.assertEqual(thinclient_approval.service_config({'url': 'http://100.64.0.10:8087', 'token': 't' * 40,
+                                                             'phone_token': 'p' * 40})['phone_token'], 'p' * 40)
+        for bad in ('short', 't' * 40, 7):
+            with self.assertRaises(thinclient_approval.RuleError, msg=bad):
+                thinclient_approval.service_config({'url': 'http://100.64.0.10:8087', 'token': 't' * 40,
+                                                    'phone_token': bad})
 
     def test_errors_carry_a_code_never_the_services_text(self):
         service, _ = self.call(500, {'code': 'x', 'message': 'one-time-key-value'})
         with self.assertRaises(thinclient_approval.RuleError) as caught:
-            service.expire_phone_key('', 'one-time-key-value')
+            service.expire_phone_key('17')
         self.assertEqual(caught.exception.code, 'approval_service_error')
         self.assertNotIn('one-time-key-value', str(caught.exception))
-        service, _ = self.call(200, {'ok': True})
-        with self.assertRaises(thinclient_approval.RuleError):
-            service.phone_key('tag:phone', 600, True)
+        for answer in ({'ok': True}, {'ok': True, 'key': 'k', 'id': 17}, {'ok': True, 'key': 'k', 'created': '2026-12-13T09:59:00Z'}):
+            service, _ = self.call(200, answer)
+            with self.assertRaises(thinclient_approval.RuleError, msg=answer):
+                service.phone_key('tag:phone', 600, True)
 
 
 class Refused(Exception):
@@ -293,8 +314,11 @@ def fake_frappe(conf, roles, user='admin@example.com'):
 
     def get_all(doctype, filters=None, fields=None, **_):
         assert doctype == 'Activity Log'
-        wanted = set(filters['subject'][1])
-        return [dict(row) for row in frappe.activity if row['subject'] in wanted]
+        op, value = filters['subject']
+        rows = [r for r in frappe.activity if r['user'] == filters['user']] if 'user' in filters else frappe.activity
+        if op == 'like':
+            return [dict(r) for r in reversed(rows) if r['subject'].startswith(value.rstrip('%'))]
+        return [dict(r) for r in rows if r['subject'] in set(value)]
     frappe.get_all = get_all
     return frappe
 
@@ -392,14 +416,22 @@ class Page(unittest.TestCase):
 
     def test_a_phone_node_names_the_person_its_key_was_made_for(self):
         api = self.load()
-        self.server.nodes['2']['preAuthKey'] = {'id': '17', 'key': 'secret-join-key'}
-        self.server.nodes['1']['preAuthKey'] = {'id': '18'}
-        self.frappe.activity += [{'subject': 'private-network: phone key 17', 'user': 'worker@example.com'},
-                                 {'subject': 'private-network: phone key 18', 'user': 'other@example.com'}]
+        self.server.nodes['2']['preAuthKey'] = {'id': '17', 'key': 'secret-join-key', 'createdAt': '2026-12-13T09:59:00Z'}
+        self.server.nodes['1']['preAuthKey'] = {'id': '18', 'createdAt': '2026-12-13T09:59:00Z'}
+        self.frappe.activity += [
+            {'subject': 'private-network: phone key 17 2026-12-13T09:59:00Z', 'user': 'worker@example.com'},
+            {'subject': 'private-network: phone key 18 2026-12-13T09:59:00Z', 'user': 'other@example.com'}]
         rows = {d['id']: d for d in api.devices()['devices']}
         self.assertEqual(rows['2']['person'], 'worker@example.com')
         self.assertEqual(rows['1']['person'], '', 'only a phone node is named')
         self.assertNotIn('secret', json.dumps(rows))
+
+    def test_a_rebuilt_control_server_never_names_the_wrong_person_blocker_3(self):
+        api = self.load()
+        self.server.nodes['2']['preAuthKey'] = {'id': '17', 'createdAt': '2026-12-20T08:00:00Z'}  # id 17 again
+        self.frappe.activity.append({'subject': 'private-network: phone key 17 2026-12-13T09:59:00Z',
+                                     'user': 'worker@example.com'})
+        self.assertEqual({d['id']: d['person'] for d in api.devices()['devices']}['2'], '')
 
     def test_approve_needs_the_code_twice_and_gives_the_thin_client_tag_and_the_expiry(self):
         api = self.load(conf=dict(RAW, thinclient_expiry_days=30))
@@ -453,21 +485,34 @@ class FakeMaker:
     """The narrow key service's two phone calls (`thinclient_approval.Service`)."""
 
     def __init__(self):
-        self.made, self.expired, self.key_id, self.fail, self.expire_fails = [], [], '17', None, False
+        self.made, self.expired, self.acked, self.removals = [], [], [], []
+        self.key_id, self.created, self.fail, self.expire_fails, self.ack_fails = '17', '2026-12-13T09:59:00Z', None, False, False
+        self.remove_answer, self.remove_fails = None, False
 
     def phone_key(self, tag, seconds, ephemeral):
         if self.fail:
             raise thinclient_approval.RuleError('The approval service refused the request.', self.fail)
         self.made.append((tag, seconds, ephemeral))
-        return 'one-time-key-value', self.key_id
+        return 'one-time-key-value', self.key_id, self.created
 
-    def expire_phone_key(self, key_id, key):
+    def ack_phone_key(self, key_id):
+        if self.ack_fails:
+            raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error')
+        self.acked.append(key_id)
+
+    def expire_phone_key(self, key_id):
         if self.expire_fails:
             raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error')
-        self.expired.append((key_id, key))
+        self.expired.append(key_id)
+
+    def remove_phone_nodes(self, keys):
+        if self.remove_fails:
+            raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error')
+        self.removals.append(list(keys))
+        return self.remove_answer or ([str(i) for i, _ in keys], 0)
 
 
-SERVICE = {'url': 'http://100.64.0.10:8087', 'token': 't' * 40}
+SERVICE = {'url': 'http://100.64.0.10:8087', 'token': 't' * 40, 'phone_token': 'p' * 40}
 
 
 class Join(unittest.TestCase):
@@ -567,9 +612,11 @@ class Join(unittest.TestCase):
         package.__dict__.pop('phone', None)
         phone = importlib.import_module('erpnext_drive_integrations.private_network.phone')
         self.server = FakeServer()
-        phone._client = lambda config: headscale.Headscale(config, opener=self.server)
         self.maker = FakeMaker()
         phone._maker = lambda config: self.maker
+        phone.thinclient_approval = types.SimpleNamespace(**{
+            k: getattr(thinclient_approval, k) for k in ('RuleError', 'KEY_ID', 'created_at', 'service_config')},
+            Service=lambda config: self.maker)
         return phone
 
     def made(self):
@@ -589,8 +636,9 @@ class Join(unittest.TestCase):
         self.assertEqual(self.made(), [('tag:phone', 600, True)])
         self.assertEqual(self.server.calls, [], 'never with the control server\'s admin key')
         self.assertEqual(self.state['signed'], [('approve', True)], 'signed by the phone key, strictly once')
-        self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17')
+        self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17 2026-12-13T09:59:00Z')
         self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
+        self.assertEqual(self.maker.acked, ['17'], 'acknowledged after the record, before the answer')
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged, default=str))
 
     def test_off_by_default(self):
@@ -604,8 +652,8 @@ class Join(unittest.TestCase):
         self.assertTrue(self.load().ready())
 
     def test_never_without_the_narrow_key_service_blocking_2(self):
-        for service in (None, {'enabled': False, **SERVICE}, {'url': 'http://8.8.8.8', 'token': 't' * 40},
-                        {'url': SERVICE['url'], 'token': 'short'}):
+        for service in ({'url': SERVICE['url'], 'token': 't' * 40}, None, {'enabled': False, **SERVICE},
+                        {'url': 'http://8.8.8.8', 'token': 't' * 40}, {'url': SERVICE['url'], 'token': 'short'}):
             phone = self.load(service=service)
             self.assertFalse(phone.ready(), service)
             self.refused(phone, 'private_network_off')
@@ -654,29 +702,40 @@ class Join(unittest.TestCase):
         self.refused(phone, 'too_many_joins')
         self.assertEqual(self.counters['site|p241:pn_join:worker@example.com:2026-12-13'], 3, 'every ask counts')
 
-    def test_a_key_without_its_id_is_expired_and_refused(self):
+    def test_a_key_without_its_id_or_time_is_refused_and_never_acknowledged(self):
+        for change in ({'key_id': ''}, {'created': ''}):
+            phone = self.load()
+            self.maker.__dict__.update(change)
+            with self.assertRaises(Refused):
+                phone.join()
+            self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
+            self.assertEqual(self.maker.acked, [], 'the service expires it, unacknowledged, within 2 minutes')
+        self.assertEqual(self.maker.expired, ['17'], 'one with an id is expired at once')
+
+    def test_a_failed_acknowledgement_expires_the_key_and_refuses(self):
         phone = self.load()
-        self.maker.key_id = ''
+        self.maker.ack_fails = True
         with self.assertRaises(Refused):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
-        self.assertEqual(self.maker.expired, [('', 'one-time-key-value')])
+        self.assertEqual(self.maker.expired, ['17'])
+        self.assertNotIn('one-time-key-value', json.dumps(self.frappe.logged))
 
     def test_any_error_between_making_and_returning_expires_the_key_item_5(self):
         phone = self.load()
         self.set_value_fails = True
         with self.assertRaises(RuntimeError):
             phone.join()
-        self.assertEqual(self.maker.expired, [('17', 'one-time-key-value')])
+        self.assertEqual(self.maker.expired, ['17'])
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.logged))
 
     def test_an_expire_that_fails_logs_only_the_status_item_5(self):
         phone = self.load()
-        self.maker.key_id, self.maker.expire_fails = '', True
+        self.maker.ack_fails, self.maker.expire_fails = True, True
         with self.assertRaises(Refused):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
-        self.assertIn(('private-network: phone key not expired', 'key id -: approval_service_error'), self.frappe.logged)
+        self.assertIn(('private-network: phone key not expired', 'key id 17: approval_service_error'), self.frappe.logged)
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.logged))
 
     def test_the_record_goes_with_the_refusal_after_control_unavailable(self):
@@ -704,50 +763,53 @@ class Join(unittest.TestCase):
             phone.join()
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
 
-    def test_a_leavers_phone_nodes_are_removed_and_only_theirs(self):
+    def record(self, key_id, user, created='2026-12-13T09:59:00Z'):
+        self.frappe.activity.append({'subject': f'private-network: phone key {key_id} {created}', 'user': user})
+
+    def test_a_leavers_phone_nodes_are_removed_through_the_key_service_and_only_theirs(self):
         phone = self.load()
-        self.server.nodes['2']['preAuthKey'] = {'id': '17'}
-        self.server.nodes['3'] = dict(node(3, 'phone-cccccc', ('tag:phone',)), preAuthKey={'id': '18'})
-        self.server.nodes['1']['preAuthKey'] = {'id': '17'}  # a thin client: never removed here
-        self.frappe.activity += [{'subject': 'private-network: phone key 17', 'user': 'worker@example.com'},
-                                 {'subject': 'private-network: phone key 18', 'user': 'other@example.com'}]
+        self.record('17', 'worker@example.com')
+        self.record('18', 'other@example.com')
+        self.record('19', 'worker@example.com', '2026-12-13T10:30:00Z')
+        self.frappe.activity.append({'subject': 'private-network: phone key new', 'user': 'worker@example.com'})
         phone.remove_nodes_later('worker@example.com', 'sessions_ended')
         self.assertEqual(self.frappe.enqueued, [(phone.JOB, {'queue': 'short', 'enqueue_after_commit': False,
                                                               'user': 'worker@example.com', 'why': 'sessions_ended'})])
-        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'sessions_ended'), 1)
-        self.assertEqual(sorted(self.server.nodes), ['1', '3'])
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'sessions_ended'), 2)
+        self.assertEqual(self.maker.removals, [[('19', '2026-12-13T10:30:00Z'), ('17', '2026-12-13T09:59:00Z')]],
+                         'the person\'s keys, newest first, each with its time')
+        self.assertEqual(self.server.calls, [], 'never the Devices page\'s admin key')
         self.assertTrue(self.frappe.activity[-1]['subject'].startswith('private-network: phone nodes removed'))
 
-    def test_a_delete_that_fails_part_way_removes_the_others_and_names_the_failed(self):
+    def test_a_removal_that_fails_part_way_is_logged(self):
         phone = self.load()
-        for ident in ('2', '3', '4'):
-            self.server.nodes[ident] = dict(node(int(ident), f'phone-{ident}', ('tag:phone',)), preAuthKey={'id': ident})
-            self.frappe.activity.append({'subject': f'private-network: phone key {ident}', 'user': 'worker@example.com'})
-        self.server.fail_delete = {'3'}
-        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 2)
-        self.assertEqual(sorted(self.server.nodes), ['1', '3'])
-        self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
-                                               'user_disabled: node 3: The control server answered 500.')])
-        self.assertIn('2, 4', self.frappe.activity[-1]['content'])
+        self.record('17', 'worker@example.com')
+        self.maker.remove_answer = (['5'], 2)
+        self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 1)
+        self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed', 'user_disabled: 2 failed')])
+        self.assertIn('5', self.frappe.activity[-1]['content'])
 
-    def test_removal_needs_only_the_devices_settings(self):
-        phone = self.load(conf=RAW)  # phones switched off (no phones' values): their nodes still go
-        self.server.nodes['2']['preAuthKey'] = {'id': '17'}
-        self.frappe.activity.append({'subject': 'private-network: phone key 17', 'user': 'worker@example.com'})
+    def test_removal_needs_only_the_key_services_phone_token(self):
+        phone = self.load(conf={})  # phones switched off since (no private-network settings): their nodes still go
+        self.record('17', 'worker@example.com')
         phone.remove_nodes_later('worker@example.com', 'user_disabled')
         self.assertEqual(len(self.frappe.enqueued), 1)
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'user_disabled'), 1)
 
-    def test_removal_is_off_without_a_private_network_and_never_fails_the_caller(self):
-        phone = self.load(conf={})
+    def test_removal_is_off_without_the_phone_token_and_never_fails_the_caller(self):
+        phone = self.load(service={'url': SERVICE['url'], 'token': 't' * 40})
+        self.record('17', 'worker@example.com')
         phone.remove_nodes_later('worker@example.com', 'kill_switch')
         self.assertEqual(self.frappe.enqueued, [])
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
-        self.assertEqual(self.server.calls, [])
+        self.assertEqual(self.maker.removals, [])
         phone = self.load()
-        self.server.fail = 503
+        self.assertEqual(phone.remove_nodes_job('nobody@example.com', 'kill_switch'), 0, 'no keys, no call')
+        self.record('17', 'worker@example.com')
+        self.maker.remove_fails = True
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
-        self.assertTrue(self.frappe.logged)
+        self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
+                                               'kill_switch: approval_service_error')])
 
 if __name__ == '__main__':
     unittest.main()

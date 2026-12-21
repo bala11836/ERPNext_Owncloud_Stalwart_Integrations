@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phones' join keys from the key service, for the test site — P241 (owner's go for test, 21 December 2026)
+
+- **Owner (21 December 2026, 12:20Z):** "go" for phones on the private network on the **test** site only. Plan in #225
+  (7911990094), agreed by the owner's agent with changes (7912164769).
+- **Decision:**
+  - The key service (P234's, on the control server's host) makes, acknowledges, expires and removes phones' keys and
+    nodes: `/phone-key`, `/phone-key-ack`, `/phone-key-expire`, `/phone-nodes-remove`. The ERP never uses the
+    Devices page's admin key for phones, not even for removal.
+  - **Its own token** (`phone_token`, credential `erp-phone-token-sha256` through a drop-in) opens only the phone
+    paths; the thin clients' token opens only `/approve` and `/reject`. No drop-in, no phone paths: production's unit
+    is unchanged.
+  - **A dedicated Headscale user** for the keys (`PHONE_KEY_USER`, default `phone-keys`), outside `group:admins`;
+    the service refuses `admin`, a person's name and the thin clients' user (review blocker 1).
+  - **Key id plus `createdAt`** names a key, in the Activity Log row, the Devices list and the removal (review
+    blocker 3).
+  - Keys not acknowledged within 120 seconds are expired; expiry is by id only (the key never travels back).
+  - The own relay and the phones' idle time are profile values (`relay`, `ephemeral_idle`); without them the rendered
+    config is byte for byte as before (a test pins it).
+  - **Waiting for the owner (not built):** the public relay list as test's fallback when UDP 3478 is closed (3b);
+    whether P201 blocks production only (B5); the key-record doctype now (B3); the app's status log line (B6.3); the
+    texts of the two phone settings B73 and B74 (Part E), so those two settings are not built yet.
+- **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
+  other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
+- **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
+  `integrations/headscale/thinclient_approval.py`, `.service.d/phones.conf`, `render.py`, `compose.relay.yml`;
+  `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`); tests
+  `tests/test_thinclient_approval.py`, `tests/test_private_network.py`, `tests/test_headscale_module.py`.
+  AI-assisted by Claude Code.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

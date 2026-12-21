@@ -37,6 +37,26 @@ Settings (environment, `/etc/headscale-thinclient-approval.env`; the unit `syste
 Secrets come as systemd credentials (`LoadCredential=`), never in the environment: `headscale-api-key` (the Headscale
 API key) and `erp-token-sha256` (64 hex digits). Logs carry the time, the result, the node id and name, never a code,
 a key or the token. Standard library only.
+
+Phones' join keys (P241; owner, 14 December 2026: only this narrow service makes them; #225 plan 7911990094, reviewed
+in 7912164769). On only when the credential `erp-phone-token-sha256` is given (the drop-in
+`systemd/headscale-thinclient-approval.service.d/phones.conf`); without it the four paths answer 404. They take only
+that second token, and `/approve` and `/reject` only the first, so a leaked token of one kind opens nothing of the other:
+
+  POST /phone-key          {"tag": "tag:phone", "seconds": 60..3600, "ephemeral": true}: one single-use, ephemeral
+                           `tag:phone` key under `PHONE_KEY_USER`; answers {"ok", "key", "id", "created"}
+  POST /phone-key-ack      {"id"}: the ERP recorded the key's person; a key not acknowledged within 120 s is expired
+  POST /phone-key-expire   {"id"}: only a key this service made (never a thin client's or a hand-made one)
+  POST /phone-nodes-remove {"keys": [{"id", "created"}, ...]}: deletes the nodes tagged exactly `tag:phone` that joined
+                           with one of these keys, matched on the key's id **and** its `createdAt` (a rebuilt Headscale
+                           restarts its ids)
+
+  PHONE_KEY_USER          phone-keys: a dedicated Headscale user outside group:admins (never `admin`, never a person's
+                          sign-in name), so a node that ever came up untagged has no rights
+  PHONE_KEYS_PER_DAY_MAX  100 (1 to 1000): every key made counts, in its own counter file
+
+The pending file in the state folder holds each key's id, `createdAt`, expiry and whether it was acknowledged; never a
+key.
 """
 import datetime
 import hashlib
@@ -46,6 +66,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,6 +82,16 @@ TIMEOUT = 15
 PER_DAY = (1, 100, 100)
 EXPIRY_DAYS = (1, 365, 30)
 PORT = (1024, 65535, 8087)
+PHONE_TAG = 'tag:phone'                     # the only tag a phone's key ever carries
+PHONE_SECONDS = (60, 3600)
+PHONE_PER_DAY = (1, 1000, 100)
+PHONE_ACK_SECONDS = 120                     # fixed: longer than the ERP's 20-second timeout
+PHONE_REMOVE_MAX = 200
+PHONE_BODY_MAX = 16384                      # 200 key ids with their times
+PHONE_PATHS = ('/phone-key', '/phone-key-ack', '/phone-key-expire', '/phone-nodes-remove')
+KEY_ID = re.compile(r'[0-9]{1,12}')
+CREATED = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d{1,9})?Z')
+USER = re.compile(r'[A-Za-z0-9._@-]{1,64}')
 
 
 class SettingsError(ValueError):
@@ -118,13 +149,21 @@ def settings(env, credentials):
     if not allow:
         raise SettingsError('APPROVAL_ALLOW_FROM: at least one address (the ERP)')
     user = env.get('HEADSCALE_USER') or 'thinclient-approvals'
-    if not re.fullmatch(r'[A-Za-z0-9._@-]{1,64}', user):
+    if not USER.fullmatch(user):
         raise SettingsError('HEADSCALE_USER must be a Headscale user name')
+    # Review 7912164769, blocker 1: never the Devices page's `admin` (in group:admins, which reaches every node) nor a
+    # person's sign-in name; a node that ever came up without its tag must have no rights.
+    phone_user = env.get('PHONE_KEY_USER') or 'phone-keys'
+    if not USER.fullmatch(phone_user) or '@' in phone_user or phone_user in ('admin', user):
+        raise SettingsError('PHONE_KEY_USER must be its own Headscale user, outside group:admins (not admin, not a '
+                            'person, not HEADSCALE_USER)')
     prefix = env.get('THINCLIENT_NAME_PREFIX') or 'thinclient'
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,30}', prefix):
         raise SettingsError('THINCLIENT_NAME_PREFIX must be the thin clients\' hostname_prefix')
 
-    def secret(name):
+    def secret(name, optional=False):
+        if optional and not os.path.exists(os.path.join(credentials or '', name)):
+            return None
         try:
             with open(os.path.join(credentials or '', name), encoding='utf-8') as handle:
                 return handle.read().strip()
@@ -136,11 +175,17 @@ def settings(env, credentials):
     token_sha256 = secret('erp-token-sha256').lower()
     if not re.fullmatch(r'[0-9a-f]{64}', token_sha256):
         raise SettingsError('the credential erp-token-sha256 must be 64 hexadecimal digits')
+    phone_sha256 = secret('erp-phone-token-sha256', optional=True)
+    if phone_sha256 is not None:
+        phone_sha256 = phone_sha256.lower()
+        if not re.fullmatch(r'[0-9a-f]{64}', phone_sha256) or phone_sha256 == token_sha256:
+            raise SettingsError('the credential erp-phone-token-sha256 must be 64 hexadecimal digits, of its own token')
     return {'bind': str(bind), 'port': _number(env, 'APPROVAL_PORT', PORT), 'allow': allow,
             'headscale': headscale_url(env.get('HEADSCALE_URL')), 'user': user, 'prefix': prefix,
             'per_day': _number(env, 'APPROVALS_PER_DAY_MAX', PER_DAY),
             'expiry_days': _number(env, 'HEADSCALE_THINCLIENT_EXPIRY_DAYS', EXPIRY_DAYS),
-            'api_key': api_key, 'token_sha256': token_sha256}
+            'api_key': api_key, 'token_sha256': token_sha256, 'phone_token_sha256': phone_sha256,
+            'phone_user': phone_user, 'phone_per_day': _number(env, 'PHONE_KEYS_PER_DAY_MAX', PHONE_PER_DAY)}
 
 
 def thin_client_name(name, prefix):
@@ -286,11 +331,194 @@ def reject(client, code):
     return {'ok': True}
 
 
+def _json(body):
+    try:
+        data = json.loads(body.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused(400, 'bad_request', 'not JSON')
+    if not isinstance(data, dict):
+        raise Refused(400, 'bad_request', 'not an object')
+    return data
+
+
+def created_at(value):
+    """Headscale's `createdAt`, to the second, as `YYYY-MM-DDTHH:MM:SSZ`; '' when it is not in that form."""
+    match = CREATED.fullmatch(value) if isinstance(value, str) else None
+    return match.group(1) + 'Z' if match else ''
+
+
+def _key_id(value):
+    value = str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else ''
+    if not KEY_ID.fullmatch(value):
+        raise Refused(400, 'bad_request', 'a key id is a number')
+    return value
+
+
+def phone_key_fields(body):
+    """Exactly {"tag": "tag:phone", "seconds": 60..3600, "ephemeral": true}; anything else is refused."""
+    data = _json(body)
+    seconds = data.get('seconds')
+    if set(data) != {'tag', 'seconds', 'ephemeral'} or data['tag'] != PHONE_TAG or data['ephemeral'] is not True \
+            or isinstance(seconds, bool) or not isinstance(seconds, int) or not PHONE_SECONDS[0] <= seconds <= PHONE_SECONDS[1]:
+        raise Refused(400, 'bad_request', 'exactly tag:phone, 60 to 3600 seconds and ephemeral')
+    return seconds
+
+
+def id_fields(body):
+    data = _json(body)
+    if set(data) != {'id'}:
+        raise Refused(400, 'bad_request', 'exactly id')
+    return _key_id(data['id'])
+
+
+def remove_fields(body):
+    """{"keys": [{"id", "created"}, ...]}, 1 to 200 of them: the set of (id, createdAt) pairs."""
+    data = _json(body)
+    keys = data.get('keys')
+    if set(data) != {'keys'} or not isinstance(keys, list) or not 1 <= len(keys) <= PHONE_REMOVE_MAX:
+        raise Refused(400, 'bad_request', 'exactly keys, 1 to 200 of them')
+    out = set()
+    for item in keys:
+        if not isinstance(item, dict) or set(item) != {'id', 'created'} or not created_at(item['created']):
+            raise Refused(400, 'bad_request', 'each key is an id and its createdAt')
+        out.add((_key_id(item['id']), created_at(item['created'])))
+    return out
+
+
+class Pending:
+    """The phone keys this service made, in a small file in the state folder: id, createdAt, expiry, made, acknowledged.
+    Never a key."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def load(self):
+        try:
+            with open(self.path, encoding='utf-8') as handle:
+                data = json.load(handle)
+            return [e for e in data if isinstance(e, dict) and KEY_ID.fullmatch(str(e.get('id')))] \
+                if isinstance(data, list) else []
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def save(self, entries):
+        tmp = self.path + '.new'
+        with open(tmp, 'w', encoding='utf-8') as handle:
+            json.dump(entries, handle)
+        os.replace(tmp, self.path)
+
+
+def _expire_key(client, key_id):
+    # OWNER-AGENT: 3a (#225) - Headscale 0.29.8's body for `preauthkey/expire` (field check C6(c)); by id here.
+    client.call('POST', 'preauthkey/expire', {'id': int(key_id)})
+
+
+def _phone_user_id(client, name):
+    for user in client.call('GET', 'user', query={'name': name}).get('users') or []:
+        if isinstance(user, dict) and user.get('name') == name and KEY_ID.fullmatch(str(user.get('id'))):
+            return int(user['id'])
+    raise Refused(502, 'headscale_unreachable', 'the phone key user is not on Headscale')
+
+
+def phone_key(config, client, counter, pending, seconds, now=None):
+    """One single-use, ephemeral `tag:phone` key under PHONE_KEY_USER, checked as Headscale answered it."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    if counter.today(now)[1] >= config['phone_per_day']:
+        raise Refused(429, 'daily_limit', 'the service\'s own daily limit of phone keys is reached')
+    user_id = _phone_user_id(client, config['phone_user'])
+    count = counter.add(now)   # every key made counts, also one refused below
+    until = now + datetime.timedelta(seconds=seconds)
+    made = client.call('POST', 'preauthkey', {
+        'user': user_id, 'reusable': False, 'ephemeral': True, 'expiration': until.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'aclTags': [PHONE_TAG]}).get('preAuthKey')
+    made = made if isinstance(made, dict) else {}
+    key, key_id, created = made.get('key'), str(made.get('id') or ''), created_at(made.get('createdAt'))
+    if not (isinstance(key, str) and key and KEY_ID.fullmatch(key_id) and created
+            and made.get('aclTags') == [PHONE_TAG] and made.get('reusable') in (None, False)
+            and made.get('ephemeral') is True):
+        if KEY_ID.fullmatch(key_id):
+            try:
+                _expire_key(client, key_id)
+            except Refused:
+                pass
+        log(f'refused phone key {key_id or "-"}: Headscale\'s answer is not a single-use ephemeral tag:phone key')
+        raise Refused(502, 'headscale_unreachable', 'Headscale did not make the key asked for')
+    entries = pending.load()
+    entries.append({'id': key_id, 'created': created, 'expires': until.timestamp(), 'made': now.timestamp(),
+                    'acked': False})
+    pending.save(entries)
+    log(f'phone key {key_id} made, {seconds} s; {count} today')
+    return {'ok': True, 'key': key, 'id': key_id, 'created': created}
+
+
+def _held(pending, key_id):
+    entries = pending.load()
+    entry = next((e for e in entries if str(e['id']) == key_id), None)
+    if entry is None:
+        raise Refused(404, 'unknown_key', 'this service made no such key, or no longer holds it')
+    return entries, entry
+
+
+def phone_key_ack(pending, key_id):
+    entries, entry = _held(pending, key_id)
+    entry['acked'] = True
+    pending.save(entries)
+    log(f'phone key {key_id} acknowledged')
+    return {'ok': True}
+
+
+def phone_key_expire(client, pending, key_id):
+    entries, _ = _held(pending, key_id)
+    _expire_key(client, key_id)
+    pending.save([e for e in entries if str(e['id']) != key_id])
+    log(f'phone key {key_id} expired')
+    return {'ok': True}
+
+
+def sweep(client, pending, now=None):
+    """Expire every key not acknowledged within PHONE_ACK_SECONDS; forget keys past their own expiry."""
+    now = (now or datetime.datetime.now(datetime.timezone.utc)).timestamp()
+    entries = pending.load()
+    keep = []
+    for entry in entries:
+        if not entry.get('acked') and now - float(entry.get('made') or 0) > PHONE_ACK_SECONDS \
+                and now < float(entry.get('expires') or 0):
+            try:
+                _expire_key(client, str(entry['id']))
+                log(f'phone key {entry["id"]} expired: not acknowledged')
+                continue
+            except Refused as error:
+                log(f'phone key {entry["id"]} not expired: {error.code}')
+        if now < float(entry.get('expires') or 0):
+            keep.append(entry)
+    if keep != entries:
+        pending.save(keep)
+
+
+def remove_phone_nodes(client, keys):
+    """Delete each node tagged exactly `tag:phone` whose join key's (id, createdAt) is in `keys`; nothing else."""
+    removed, failed = [], 0
+    for node in client.call('GET', 'node').get('nodes') or []:
+        if not isinstance(node, dict) or node.get('tags') != [PHONE_TAG]:   # never a node with any other tag
+            continue
+        made = node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}
+        node_id = str(node.get('id') or '')
+        if (str(made.get('id') or ''), created_at(made.get('createdAt'))) not in keys or not KEY_ID.fullmatch(node_id):
+            continue
+        try:
+            client.call('DELETE', f'node/{node_id}')
+            removed.append(node_id)
+        except Refused:
+            failed += 1
+    log(f'phone nodes removed: {len(removed)}, failed: {failed}')
+    return {'ok': True, 'removed': removed, 'failed': failed}
+
+
 def log(text):
     print(f'{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {text}', flush=True)
 
 
-def authorised(config, address, header):
+def authorised(config, address, header, digest='token_sha256'):
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
@@ -300,10 +528,10 @@ def authorised(config, address, header):
     if not isinstance(header, str) or not header.startswith('Bearer '):
         return 'unauthorised'
     given = hashlib.sha256(header[len('Bearer '):].strip().encode()).hexdigest()
-    return None if hmac.compare_digest(given, config['token_sha256']) else 'unauthorised'
+    return None if hmac.compare_digest(given, config[digest]) else 'unauthorised'
 
 
-def handler(config, client, counter):
+def handler(config, client, counter, phone_counter=None, pending=None):
     class Approval(BaseHTTPRequestHandler):
         timeout = 10
         server_version = 'thinclient-approval'
@@ -327,9 +555,11 @@ def handler(config, client, counter):
             self.answer(404, {'ok': False, 'code': 'not_found'})
 
         def do_POST(self):
-            if self.path not in ('/approve', '/reject'):
+            phones = self.path in PHONE_PATHS
+            if not (self.path in ('/approve', '/reject') or (phones and config.get('phone_token_sha256'))):
                 return self.answer(404, {'ok': False, 'code': 'not_found'})
-            problem = authorised(config, self.client_address[0], self.headers.get('Authorization'))
+            problem = authorised(config, self.client_address[0], self.headers.get('Authorization'),
+                                 'phone_token_sha256' if phones else 'token_sha256')
             if problem:
                 log(f'refused {problem} from {self.client_address[0]}')
                 return self.answer(403 if problem == 'not_allowed_from' else 401, {'ok': False, 'code': problem})
@@ -337,16 +567,24 @@ def handler(config, client, counter):
                 length = int(self.headers.get('Content-Length') or 0)
             except ValueError:
                 length = -1
-            if not 0 < length <= BODY_MAX:
+            if not 0 < length <= (PHONE_BODY_MAX if phones else BODY_MAX):
                 return self.answer(400, {'ok': False, 'code': 'bad_request'})
             try:
                 body = self.rfile.read(length)
+                if self.path == '/phone-key':
+                    return self.answer(200, phone_key(config, client, phone_counter, pending, phone_key_fields(body)))
+                if self.path == '/phone-key-ack':
+                    return self.answer(200, phone_key_ack(pending, id_fields(body)))
+                if self.path == '/phone-key-expire':
+                    return self.answer(200, phone_key_expire(client, pending, id_fields(body)))
+                if self.path == '/phone-nodes-remove':
+                    return self.answer(200, remove_phone_nodes(client, remove_fields(body)))
                 if self.path == '/reject':
                     return self.answer(200, reject(client, reject_fields(body)))
                 code, key, name = request_fields(body)
                 return self.answer(200, approve(config, client, counter, code, key, name))
             except Refused as error:
-                if error.code in ('bad_request', 'daily_limit', 'unknown_code', 'headscale_unreachable',
+                if error.code in ('bad_request', 'daily_limit', 'unknown_code', 'unknown_key', 'headscale_unreachable',
                                   'headscale_refused'):
                     log(f'refused {error.code}')
                 return self.answer(error.status, {'ok': False, 'code': error.code})
@@ -366,10 +604,27 @@ def main():
         return 2
     state = os.environ.get('STATE_DIRECTORY') or '/var/lib/headscale-thinclient-approval'
     client = Headscale(config['headscale'], config['api_key'])
-    counter = Counter(os.path.join(state.split(':')[0], 'approvals-per-day.json'))
-    server = HTTPServer((config['bind'], config['port']), handler(config, client, counter))   # one request at a time
+    folder = state.split(':')[0]
+    counter = Counter(os.path.join(folder, 'approvals-per-day.json'))
+    phone_counter = Counter(os.path.join(folder, 'phone-keys-per-day.json'))
+    pending = Pending(os.path.join(folder, 'phone-keys-pending.json'))
+
+    class Server(HTTPServer):
+        last = 0.0
+
+        def service_actions(self):   # between requests (stdlib): the unacknowledged phone keys
+            if not config['phone_token_sha256'] or time.monotonic() - self.last < 10:
+                return
+            self.last = time.monotonic()
+            try:
+                sweep(client, pending)
+            except Exception as error:  # noqa: BLE001 - the service keeps serving; the next pass tries again
+                log(f'phone key sweep failed: {type(error).__name__}')
+    server = Server((config['bind'], config['port']),
+                    handler(config, client, counter, phone_counter, pending))   # one request at a time
     log(f'listening on {config["bind"]}:{config["port"]} for {len(config["allow"])} address(es); '
-        f'at most {config["per_day"]} approvals a day')
+        f'at most {config["per_day"]} approvals a day; phone keys '
+        + (f'on, at most {config["phone_per_day"]} a day' if config['phone_token_sha256'] else 'off'))
     server.serve_forever()
     return 0
 

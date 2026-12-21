@@ -155,7 +155,8 @@ class ServiceApproves(unittest.TestCase):
         self.assertEqual(given, [['tag:thinclient']])
         self.assertEqual(svc.TAG, 'tag:thinclient')
         source = SERVICE_FILE.read_text(encoding='utf-8')
-        self.assertEqual(source.count("'tag:"), 1, 'one tag in the whole service')
+        self.assertEqual(source.count("'tag:"), 2, 'two tags in the whole service: TAG and PHONE_TAG')
+        self.assertEqual(svc.PHONE_TAG, 'tag:phone')
 
     def test_another_device_behind_the_code_is_removed(self):
         hs = FakeHeadscale(node={'id': '24', 'machineKey': 'mkey:' + 'f' * 64, 'name': 'tc-a1b2c3', 'tags': []})
@@ -258,6 +259,239 @@ class ServiceOverHttp(unittest.TestCase):
         status, body = self.post({'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'})
         self.assertEqual((status, body['code']), (403, 'not_allowed_from'))
         self.assertEqual(self.hs.calls, [])
+
+
+PHONE_SECRET = 'ph_' + 'c' * 44
+CREATED = '2026-12-13T06:00:00.123456789Z'
+JOIN_KEY = 'hskey-auth-' + 'j' * 40
+
+
+def phone_config(**extra):
+    config, folder = service_config(**extra)
+    (folder / 'erp-phone-token-sha256').write_text(hashlib.sha256(PHONE_SECRET.encode()).hexdigest(),
+                                                   encoding='utf-8')
+    env = {'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9, 172.18.0.4',
+           'HEADSCALE_URL': 'http://100.64.0.5:8085', 'THINCLIENT_NAME_PREFIX': 'tc'}
+    env.update(extra)
+    return svc.settings(env, str(folder))
+
+
+class FakePhoneHeadscale:
+    """Headscale's REST API for phone keys: users, preauthkey (with its answer as 0.29.8 gives it), expire, nodes."""
+
+    def __init__(self, answer=None, nodes=None, fail=()):
+        self.answer = answer if answer is not None else {
+            'id': '41', 'key': JOIN_KEY, 'reusable': False, 'ephemeral': True, 'used': False,
+            'createdAt': CREATED, 'aclTags': ['tag:phone'], 'user': {'id': '7', 'name': 'phone-keys'}}
+        self.nodes, self.fail, self.calls = nodes or [], set(fail), []
+
+    def call(self, method, path, body=None, query=None):
+        self.calls.append((method, path, body, query))
+        if path in self.fail:
+            raise svc.Refused(500, 'headscale_refused', 'Headscale answered 500')
+        if path == 'user':
+            return {'users': [{'id': '7', 'name': 'phone-keys'}, {'id': '1', 'name': 'admin'}]}
+        if path == 'preauthkey':
+            return {'preAuthKey': dict(self.answer)}
+        if path == 'node':
+            return {'nodes': self.nodes}
+        return {}
+
+
+def phone_node(ident, key_id, created=CREATED, tags=('tag:phone',)):
+    return {'id': ident, 'name': f'phone-{ident}', 'tags': list(tags),
+            'preAuthKey': {'id': key_id, 'createdAt': created, 'key': JOIN_KEY}}
+
+
+class ServicePhoneKeys(unittest.TestCase):
+    """P241 (#225 plan B1, review 7912164769): the phone paths, their own token, a dedicated user, ids never keys."""
+
+    def setUp(self):
+        self.config = phone_config()
+        self.log = mock.patch.object(svc, 'log').start()
+        self.addCleanup(mock.patch.stopall)
+        self.pending = svc.Pending(str(Path(tempfile.mkdtemp()) / 'pending.json'))
+
+    def logged(self):
+        return ' '.join(str(c) for c in self.log.call_args_list)
+
+    def test_settings_a_dedicated_user_and_a_token_of_its_own(self):
+        self.assertEqual((self.config['phone_user'], self.config['phone_per_day']), ('phone-keys', 100))
+        self.assertEqual(self.config['phone_token_sha256'], hashlib.sha256(PHONE_SECRET.encode()).hexdigest())
+        self.assertIsNone(service_config()[0]['phone_token_sha256'], 'no credential, no phone paths')
+        for bad in ({'PHONE_KEY_USER': 'admin'}, {'PHONE_KEY_USER': 'person@example.com'},
+                    {'PHONE_KEY_USER': 'thinclient-approvals'}, {'PHONE_KEY_USER': 'a b'},
+                    {'PHONE_KEYS_PER_DAY_MAX': '0'}, {'PHONE_KEYS_PER_DAY_MAX': '1001'}):
+            with self.assertRaises(svc.SettingsError, msg=bad):
+                phone_config(**bad)
+        _, folder = service_config()
+        (folder / 'erp-phone-token-sha256').write_text((folder / 'erp-token-sha256').read_text(), encoding='utf-8')
+        with self.assertRaises(svc.SettingsError):
+            svc.settings({'APPROVAL_BIND': '100.64.0.5', 'APPROVAL_ALLOW_FROM': '100.64.0.9',
+                          'HEADSCALE_URL': 'http://100.64.0.5:8085'}, str(folder))
+
+    def test_the_key_is_single_use_ephemeral_tag_phone_under_the_dedicated_user(self):
+        hs = FakePhoneHeadscale()
+        out = svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        self.assertEqual(out, {'ok': True, 'key': JOIN_KEY, 'id': '41', 'created': '2026-12-13T06:00:00Z'})
+        self.assertEqual(hs.calls[0], ('GET', 'user', None, {'name': 'phone-keys'}))
+        self.assertEqual(hs.calls[1], ('POST', 'preauthkey', {'user': 7, 'reusable': False, 'ephemeral': True,
+                                                              'expiration': '2026-12-13T06:10:00Z',
+                                                              'aclTags': ['tag:phone']}, None))
+        self.assertEqual(self.pending.load(), [{'id': '41', 'created': '2026-12-13T06:00:00Z',
+                                                'expires': (NOW + datetime.timedelta(minutes=10)).timestamp(),
+                                                'made': NOW.timestamp(), 'acked': False}])
+        self.assertNotIn(JOIN_KEY, Path(self.pending.path).read_text())
+        self.assertNotIn(JOIN_KEY, self.logged())
+
+    def test_the_request_is_exactly_tag_phone_60_to_3600_seconds_ephemeral(self):
+        self.assertEqual(svc.phone_key_fields(json.dumps({'tag': 'tag:phone', 'seconds': 3600,
+                                                          'ephemeral': True}).encode()), 3600)
+        for body in ({'tag': 'tag:admin', 'seconds': 600, 'ephemeral': True},
+                     {'tag': 'tag:phone', 'seconds': 59, 'ephemeral': True},
+                     {'tag': 'tag:phone', 'seconds': 3601, 'ephemeral': True},
+                     {'tag': 'tag:phone', 'seconds': True, 'ephemeral': True},
+                     {'tag': 'tag:phone', 'seconds': 600, 'ephemeral': False},
+                     {'tag': 'tag:phone', 'seconds': 600, 'ephemeral': True, 'reusable': True}, ['x']):
+            with self.assertRaises(svc.Refused, msg=body):
+                svc.phone_key_fields(json.dumps(body).encode())
+
+    def test_a_wrong_answer_from_headscale_expires_the_key_and_refuses(self):
+        good = FakePhoneHeadscale().answer
+        for change in ({'aclTags': ['tag:phone', 'tag:server']}, {'aclTags': []}, {'reusable': True},
+                       {'ephemeral': False}, {'createdAt': ''}, {'key': ''}):
+            hs = FakePhoneHeadscale(answer=dict(good, **change))
+            with self.assertRaises(svc.Refused, msg=change) as refused:
+                svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+            self.assertEqual(refused.exception.code, 'headscale_unreachable')
+            self.assertEqual(hs.calls[-1][:3], ('POST', 'preauthkey/expire', {'id': 41}), change)
+        hs = FakePhoneHeadscale(answer=dict(good, id=''))
+        with self.assertRaises(svc.Refused):
+            svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        self.assertEqual(self.pending.load(), [])
+        self.assertNotIn(JOIN_KEY, self.logged())
+
+    def test_the_services_own_daily_limit_counts_every_key_made(self):
+        hs = FakePhoneHeadscale()
+        with self.assertRaises(svc.Refused) as refused:
+            svc.phone_key(self.config, hs, Counter(100), self.pending, 600, NOW)
+        self.assertEqual((refused.exception.code, hs.calls), ('daily_limit', []))
+        counter = Counter()
+        with self.assertRaises(svc.Refused):
+            svc.phone_key(self.config, FakePhoneHeadscale(answer={}), counter, self.pending, 600, NOW)
+        self.assertEqual(counter.count, 1, 'a refused key still counts')
+        with self.assertRaises(svc.Refused):   # the user is not on Headscale: no key, nothing counted
+            svc.phone_key(dict(self.config, phone_user='nobody'), FakePhoneHeadscale(), counter, self.pending, 600,
+                          NOW)
+        self.assertEqual(counter.count, 1)
+
+    def test_ack_and_expire_only_for_keys_this_service_made(self):
+        hs = FakePhoneHeadscale()
+        svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        for call in (lambda: svc.phone_key_ack(self.pending, '42'), lambda: svc.phone_key_expire(hs, self.pending, '9')):
+            with self.assertRaises(svc.Refused) as refused:
+                call()
+            self.assertEqual(refused.exception.code, 'unknown_key')
+        self.assertEqual(svc.phone_key_ack(self.pending, '41'), {'ok': True})
+        self.assertTrue(self.pending.load()[0]['acked'])
+        self.assertEqual(svc.phone_key_expire(hs, self.pending, '41'), {'ok': True})
+        self.assertEqual(hs.calls[-1][:3], ('POST', 'preauthkey/expire', {'id': 41}))
+        self.assertEqual(self.pending.load(), [])
+        for body in ({'key': JOIN_KEY}, {'id': 'x'}, {'id': '41', 'key': JOIN_KEY}, {'id': True}):
+            with self.assertRaises(svc.Refused, msg=body):
+                svc.id_fields(json.dumps(body).encode())
+
+    def test_an_unacknowledged_key_is_expired_after_120_seconds(self):
+        hs = FakePhoneHeadscale()
+        svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        hs.answer = dict(hs.answer, id='42')
+        svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        svc.phone_key_ack(self.pending, '42')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=120))
+        self.assertFalse([c for c in hs.calls if c[1] == 'preauthkey/expire'], 'not before 120 s')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=121))
+        self.assertEqual([c[2] for c in hs.calls if c[1] == 'preauthkey/expire'], [{'id': 41}])
+        self.assertEqual([e['id'] for e in self.pending.load()], ['42'], 'the acknowledged key is kept')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(minutes=11))
+        self.assertEqual(self.pending.load(), [], 'forgotten once its own expiry has passed')
+
+    def test_a_failed_expire_is_tried_again_at_the_next_pass(self):
+        hs = FakePhoneHeadscale()
+        svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        hs.fail.add('preauthkey/expire')
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=200))
+        self.assertEqual(len(self.pending.load()), 1)
+        hs.fail.clear()
+        svc.sweep(hs, self.pending, NOW + datetime.timedelta(seconds=210))
+        self.assertEqual(self.pending.load(), [])
+
+    def test_removal_deletes_only_nodes_tagged_exactly_tag_phone_with_a_listed_key_id_and_time(self):
+        nodes = [phone_node('1', '41'),                                     # listed: removed
+                 phone_node('2', '41', created='2026-01-01T00:00:00Z'),      # same id, other time (a rebuilt server)
+                 phone_node('3', '41', tags=('tag:phone', 'tag:server')),    # another tag as well
+                 phone_node('4', '41', tags=('tag:thinclient',)),            # a thin client
+                 phone_node('5', '43')]                                      # another key
+        hs = FakePhoneHeadscale(nodes=nodes)
+        keys = svc.remove_fields(json.dumps({'keys': [{'id': '41', 'created': '2026-12-13T06:00:00Z'}]}).encode())
+        self.assertEqual(svc.remove_phone_nodes(hs, keys), {'ok': True, 'removed': ['1'], 'failed': 0})
+        self.assertEqual([c[:2] for c in hs.calls if c[0] == 'DELETE'], [('DELETE', 'node/1')])
+        hs = FakePhoneHeadscale(nodes=nodes[:1], fail={'node/1'})
+        self.assertEqual(svc.remove_phone_nodes(hs, keys)['failed'], 1)
+        for body in ({'keys': []}, {'keys': [{'id': '41'}]}, {'keys': [{'id': '41', 'created': 'x'}]},
+                     {'keys': [{'id': '41', 'created': CREATED}] * 201}, {'keys': 'x'}):
+            with self.assertRaises(svc.Refused):
+                svc.remove_fields(json.dumps(body).encode())
+
+    def test_the_drop_in_holds_the_phone_credential_and_the_unit_stays_as_it_was(self):
+        drop_in = (UNIT.parent / 'headscale-thinclient-approval.service.d' / 'phones.conf').read_text(encoding='utf-8')
+        self.assertIn('LoadCredential=erp-phone-token-sha256:/etc/headscale-thinclient-approval/', drop_in)
+        self.assertNotIn('erp-phone-token', UNIT.read_text(encoding='utf-8'), 'no phones: the unit is unchanged')
+
+
+class ServicePhoneOverHttp(unittest.TestCase):
+    """The phone paths over HTTP: only with the phone token, and only where the phone credential is given."""
+
+    post = ServiceOverHttp.post
+
+    def start(self, allow, phones=True):
+        config = phone_config(APPROVAL_BIND='127.0.0.1', APPROVAL_ALLOW_FROM=allow)
+        if not phones:
+            config['phone_token_sha256'] = None
+        self.hs = FakePhoneHeadscale(nodes=[phone_node('1', '41')])
+        mock.patch.object(svc, 'log').start()
+        self.addCleanup(mock.patch.stopall)
+        pending = svc.Pending(str(Path(tempfile.mkdtemp()) / 'pending.json'))
+        from http.server import HTTPServer
+        server = HTTPServer(('127.0.0.1', 0), svc.handler(config, self.hs, Counter(), Counter(), pending))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = f'http://127.0.0.1:{server.server_address[1]}'
+
+    def test_each_token_opens_only_its_own_paths(self):
+        self.start('127.0.0.1')
+        ask = {'tag': 'tag:phone', 'seconds': 600, 'ephemeral': True}
+        self.assertEqual(self.post(ask, path='/phone-key')[0], 401, 'the thin-client token opens no phone path')
+        self.assertEqual(self.post({'code': CODE}, secret=PHONE_SECRET, path='/reject')[0], 401)
+        status, body = self.post(ask, secret=PHONE_SECRET, path='/phone-key')
+        self.assertEqual((status, body['id'], body['key']), (200, '41', JOIN_KEY))
+        self.assertEqual(self.post({'id': '41'}, secret=PHONE_SECRET, path='/phone-key-ack'), (200, {'ok': True}))
+        self.assertEqual(self.post({'id': '9'}, secret=PHONE_SECRET, path='/phone-key-expire'),
+                         (404, {'ok': False, 'code': 'unknown_key'}))
+        status, body = self.post({'keys': [{'id': '41', 'created': CREATED}]}, secret=PHONE_SECRET,
+                                 path='/phone-nodes-remove')
+        self.assertEqual((status, body['removed']), (200, ['1']))
+
+    def test_no_phone_credential_no_phone_paths(self):
+        self.start('127.0.0.1', phones=False)
+        self.assertEqual(self.post({'tag': 'tag:phone', 'seconds': 600, 'ephemeral': True}, secret=PHONE_SECRET,
+                                   path='/phone-key')[0], 404)
+        self.assertEqual(self.hs.calls, [])
+
+    def test_the_phone_paths_only_from_the_erps_address(self):
+        self.start('100.64.0.9')
+        status, body = self.post({'id': '41'}, secret=PHONE_SECRET, path='/phone-key-ack')
+        self.assertEqual((status, body['code']), (403, 'not_allowed_from'))
 
 
 def entry(**change):

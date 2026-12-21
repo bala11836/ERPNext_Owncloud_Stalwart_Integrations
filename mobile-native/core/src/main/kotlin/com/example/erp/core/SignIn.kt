@@ -452,6 +452,8 @@ object SignIn {
         "21970997e75f",
         // 21 Dec 2026 (additive): 3140ae79b584, P298 merged with the owner's main 6e7fe5b7 (b931936690b6); both sides kept.
         "3140ae79b584",
+        // 21 Dec 2026 (additive): 18bc581c5304, then `site_map_file` answers with no-store and nosniff.
+        "18bc581c5304",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

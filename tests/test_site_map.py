@@ -121,12 +121,22 @@ def fake_frappe():
     return f, utils
 
 
+class Response:
+    """werkzeug's Response, as far as the download uses it."""
+    def __init__(self, body, status=200, mimetype=None):
+        self.body, self.status, self.mimetype, self.headers = body, status, mimetype, {}
+
+
 class SiteMap(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.saved = {k: sys.modules.get(k) for k in ('frappe', 'frappe.utils')}
+        cls.saved = {k: sys.modules.get(k) for k in ('frappe', 'frappe.utils', 'werkzeug', 'werkzeug.wrappers')}
         cls.frappe, utils = fake_frappe()
-        sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils})
+        werkzeug, wrappers = types.ModuleType('werkzeug'), types.ModuleType('werkzeug.wrappers')
+        wrappers.Response = Response
+        werkzeug.wrappers = wrappers
+        sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils, 'werkzeug': werkzeug,
+                            'werkzeug.wrappers': wrappers})
         sys.modules.pop('erpnext_drive_integrations.custom_hr.site_map', None)
         cls.m = importlib.import_module('erpnext_drive_integrations.custom_hr.site_map')
 
@@ -232,13 +242,29 @@ class SiteMap(unittest.TestCase):
             self.assertEqual((answer['map']['version'], answer['map']['sha256']),
                              (1, hashlib.sha256(World.body).hexdigest()))
             self.assertIn('site_map.site_map_file?site=S1', answer['map']['url'])
-            self.assertIsNone(self.m.site_map_file('S1'))
-            self.assertEqual((self.frappe.local.response.filecontent, self.frappe.local.response.type),
-                             (World.body, 'download'))
+            got = self.m.site_map_file('S1')
+            self.assertEqual((got.body, got.status, got.mimetype), (World.body, 200, 'application/octet-stream'))
+            # The audit of 21 December 2026: no-store and nosniff, as every other private download.
+            self.assertEqual(got.headers, {'Content-Disposition': 'attachment; filename="site-map-1.pmtiles"',
+                                           'Cache-Control': 'no-store, private', 'Pragma': 'no-cache',
+                                           'X-Content-Type-Options': 'nosniff'})
         self.as_user(ADMIN)
         self.assertEqual(self.m.site_map('S2'), {'ok': True, 'site': 'S2', 'map': None}, 'no map yet: walk the edge')
         self.refused(self.m.site_map_file('S2'), 'map_missing')
         self.refused(self.m.site_map('NOPE'), 'site_unknown')
+
+    def test_no_gateway_route_opens_the_upload(self):
+        # The audit of 21 December 2026 (proposal I): the upload goes only to the ERP's own address on the private side;
+        # on the public address the sign-in gateway stops it (the map-maker never follows its redirect). A route that
+        # lets it through is the owner's decision: this fails until it is made on purpose.
+        import yaml
+        rules = []
+        for path in sorted((ROOT / 'deployment').rglob('*.y*ml')):
+            for doc in yaml.safe_load_all(path.read_text(encoding='utf-8')):
+                http = (doc or {}).get('http') if isinstance(doc, dict) else None
+                rules += [str(r.get('rule')) for r in ((http or {}).get('routers') or {}).values() if isinstance(r, dict)]
+        self.assertTrue(rules)
+        self.assertEqual([r for r in rules if 'site_map' in r or 'X-Site-Map-Token' in r], [])
 
     def test_no_public_file_and_no_guest_read(self):
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/site_map.py').read_text(encoding='utf-8')

@@ -267,15 +267,61 @@ class Upload(unittest.TestCase):
             sent.append(request)
             return Answer(json.dumps({'message': {'ok': True, 'site': 'S', 'version': 4, 'sha256': 'ab',
                                                   'size_bytes': 7}}).encode())
-        with mock.patch.object(m.urllib.request, 'urlopen', urlopen):
+        with mock.patch.object(m.OPENER, 'open', urlopen):
             self.assertEqual(m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)['version'], 4)
         self.assertEqual(len(sent), 1)
         error = m.urllib.error.HTTPError('u', 403, 'Forbidden', {}, io.BytesIO(
             json.dumps({'ok': False, 'code': 'not_allowed', 'message': 'no'}).encode()))
-        with mock.patch.object(m.urllib.request, 'urlopen', side_effect=error):
+        with mock.patch.object(m.OPENER, 'open', side_effect=error):
             with self.assertRaises(m.Refused) as caught:
                 m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
         self.assertIn('not_allowed', str(caught.exception))
+
+    def test_a_redirect_is_never_followed_so_the_token_stays_here(self):
+        # The audit of 21 December 2026: on the public address the sign-in gateway answers the upload with a redirect
+        # to its sign-in page; urllib would follow it with the token header. Real local servers, no mocks.
+        import http.server
+        import threading
+        seen = []
+
+        class Gate(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                self.send_response(302)
+                self.send_header('Location', f'http://127.0.0.1:{login.server_port}/sign-in')
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        class Login(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                seen.append(self.headers.get('X-Site-Map-Token'))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'<html>sign in</html>')
+            do_POST = do_GET
+
+            def log_message(self, *_):
+                pass
+        gate, login = http.server.HTTPServer(('127.0.0.1', 0), Gate), http.server.HTTPServer(('127.0.0.1', 0), Login)
+        for server in (gate, login):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with self.assertRaises(m.Refused) as caught:
+                m.upload(f'http://127.0.0.1:{gate.server_port}', 'S', b'PMTiles', TOKEN)
+            self.assertIn('302', str(caught.exception))
+            self.assertIn('private network', str(caught.exception))
+            self.assertEqual(seen, [], 'the sign-in page never got the token')
+            # A sign-in page answered in place of the ERP is said as such, not a crash.
+            with self.assertRaises(m.Refused) as caught:
+                m.upload(f'http://127.0.0.1:{login.server_port}', 'S', b'PMTiles', TOKEN)
+            self.assertIn('not an answer of the ERP', str(caught.exception))
+        finally:
+            for server in (gate, login):
+                server.shutdown()
+                server.server_close()
 
     def test_the_token_comes_from_the_environment_or_a_private_file(self):
         with mock.patch.dict(os.environ, {'SITE_MAP_TOKEN': TOKEN}):

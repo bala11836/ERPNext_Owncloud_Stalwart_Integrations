@@ -197,7 +197,8 @@ def site_map(site):
 
 @frappe.whitelist(methods=['GET'])
 def site_map_file(site):
-    """The current map file's bytes (application/octet-stream) for the same people as `site_map`."""
+    """The current map file's bytes (application/octet-stream) for the same people as `site_map`; never cached, never
+    sniffed, as every other private download (face_queue, attendance_exception)."""
     try:
         row = _current(site)
     except RuleError as error:
@@ -207,6 +208,10 @@ def site_map_file(site):
     if not row.get('site_map_file') or not frappe.db.exists('File', row['site_map_file']):
         return refuse(RuleError('This site has no map yet.', 'map_missing'))
     content = frappe.get_doc('File', row['site_map_file']).get_content()
-    frappe.local.response.filename = f'site-map-{row.get("site_map_version")}.pmtiles'
-    frappe.local.response.filecontent = content
-    frappe.local.response.type = 'download'
+    from werkzeug.wrappers import Response
+    response = Response(content, status=200, mimetype='application/octet-stream')
+    response.headers['Content-Disposition'] = f'attachment; filename="site-map-{int(row.get("site_map_version") or 0)}.pmtiles"'
+    response.headers['Cache-Control'] = 'no-store, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response

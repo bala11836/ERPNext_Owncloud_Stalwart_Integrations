@@ -3153,7 +3153,7 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 | Call | Who | Takes | Answers |
 |---|---|---|---|
 | `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show `credit` on the map at all times; `site_unknown`, `not_allowed` (403) |
-| `site_map_file` (GET) | as `site_map` | `site` | the file's bytes (`application/octet-stream`, a download named `site-map-<version>.pmtiles`); check it against `sha256`; `map_missing`, `site_unknown`, `not_allowed` (403) |
+| `site_map_file` (GET) | as `site_map` | `site` | the file's bytes (`application/octet-stream`, a download named `site-map-<version>.pmtiles`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`); check it against `sha256`; `map_missing`, `site_unknown`, `not_allowed` (403) |
 | `upload` (POST) | the map-maker only: header `X-Site-Map-Token` | `site` (query); the whole PMTiles file as the request body (`application/octet-stream`) | `{ok, site, version, sha256, size_bytes}`; the version goes up by one and the previous file is removed; `not_allowed` (403; also when no token hash is set), `map_too_large` (413), `site_unknown`, `map_invalid` (not PMTiles v3, unreadable metadata, bad bounds or zooms), `map_credit_missing` (the metadata's `attribution` must hold "Contains modified Copernicus Sentinel data"), `map_wrong_place` (the bounds do not hold the site's point) |
 
 - The file's metadata (gzip JSON) carries `attribution` (the full credit), `scene_id`, `scene_date`, `cloud_cover`,
@@ -3161,7 +3161,9 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
   keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file taken. The
-  map-maker reaches the ERP directly on the server's private side; no gateway exception is needed.
+  map-maker reaches the ERP directly on the server's private side; no gateway route opens `upload` (a test holds
+  that), so on the public address the sign-in gateway stops it, and the map-maker never follows the gateway's
+  redirect (the token would go with it) and says to use the private address.
 - No map file is public: it is private, attached to nothing and owned by Administrator, so no file rule gives it to
   anyone; the app reads it through `site_map_file` only, after the site check.
 

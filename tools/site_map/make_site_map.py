@@ -469,16 +469,33 @@ def upload_request(server, site, data, token, allow_http=False):
                                            'Accept': 'application/json'})
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is never followed: urllib would send the token header on to the new address (the sign-in page)."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+GATEWAY = ('the upload was sent elsewhere ({code}): the sign-in gateway stops it on the public address. Send to the '
+           "ERP's own address on the server or private network (--allow-http there); see tools/site_map/README.md")
+
+
 def upload(server, site, data, token, allow_http=False):
     request = upload_request(server, site, data, token, allow_http)
     try:
-        with urllib.request.urlopen(request, timeout=300) as answer:
+        with OPENER.open(request, timeout=300) as answer:
             body = json.load(answer)
     except urllib.error.HTTPError as error:
+        if 300 <= error.code < 400:
+            raise Refused(GATEWAY.format(code=error.code))
         try:
             body = json.load(error)
         except ValueError:
             body = {'ok': False, 'code': f'http_{error.code}', 'message': error.reason}
+    except ValueError:  # a page, not the server's answer (a sign-in page shown in its place)
+        raise Refused(GATEWAY.format(code='not an answer of the ERP'))
+    if not isinstance(body, dict):
+        raise Refused(GATEWAY.format(code='not an answer of the ERP'))
     body = body.get('message', body) if isinstance(body.get('message'), dict) else body  # Frappe wraps answers
     if not body.get('ok'):
         raise Refused(f'the server refused the map: {body.get("code")}: {body.get("message")}')

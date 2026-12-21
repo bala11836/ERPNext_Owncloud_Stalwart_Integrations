@@ -35,7 +35,8 @@ The tool sends the file with a token that can do only this. The ERP keeps only i
    variable `SITE_MAP_TOKEN`. Never on the command line: it would show in the process list and the shell history.
 
 Send to the ERP's own address on the server or private network (`--allow-http` only there); the upload call is not
-published through the sign-in gateway.
+published through the sign-in gateway: on the public address it is stopped, and the tool says so (it never follows
+the gateway's redirect, which would carry the token to the sign-in page).
 
 ## Use
 

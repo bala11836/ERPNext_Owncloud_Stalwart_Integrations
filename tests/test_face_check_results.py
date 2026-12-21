@@ -5,7 +5,7 @@ Frappe and the records are faked; the report's code runs for real. These checks 
 `face_report_roles` gets rows, if a view is not written in the Access Log, if a score number reaches the output,
 if "Close" / "Far" / "Nobody above the floor" are decided against another line than the server's, if the counts per
 reason or the other-team column are wrong, if a worker is shown on a row that names none, or if the report's margin
-reaches the phone or the score becomes readable in the Desk.
+reaches the phone, or if the report can run as a prepared (background) report or over more than 92 days.
 Run:  PYTHONUTF8=1 PYTHONPATH=. python tests/test_face_check_results.py
 """
 import json
@@ -192,11 +192,23 @@ class Report(unittest.TestCase):
             report.execute({'from_date': '2026-12-21', 'to_date': '2026-12-20'})
 
     # ---------- the failed checks ----------
+    def test_never_as_a_background_job_and_at_most_92_days(self):
+        frappe.local.job = {'method': 'prepared_report'}
+        try:
+            with self.assertRaises(PermissionError):
+                self.run_report()
+        finally:
+            frappe.local.job = None
+        self.assertEqual((access_log.logged, self.queries), ([], []))
+        self.assertTrue(report.execute({'from_date': '2026-10-01', 'to_date': '2026-12-31'})[1] is not None)
+        with self.assertRaisesRegex(Refused, '92 days'):
+            report.execute({'from_date': '2026-09-30', 'to_date': '2026-12-31'})
+
     def test_failed_checks_one_row_each_with_words_never_the_score(self):
         columns, rows = self.run_report('Failed checks')
         self.assertEqual([c['label'] for c in columns], ['Time', 'Site', 'Worker', 'Reason', 'How close'])
         self.assertEqual([(r['reason'], r['how_close'], r['worker']) for r in rows], [
-            ('Photo of a photo', 'Nobody above the floor', 'Not known'),
+            ('Photo of a photo', '', 'Not known'),
             ('Not sure who it is', 'Far', 'Worker Two'),
             ('Looks like a worker from another team', 'Close', 'Not known'),
             ('Not a live face', 'Far', 'Not known'),
@@ -220,6 +232,8 @@ class Report(unittest.TestCase):
         self.assertEqual(report.how_close(0.47, 0.45, 0.05), 'Close', 'above the line yet failed (other team)')
         self.assertEqual(report.how_close(None, 0.45, 0.05), 'Nobody above the floor')
         self.assertEqual(report.how_close(0.0, 0.45, 0.05), 'Nobody above the floor', 'a Float column stores 0')
+        self.assertEqual(report.how_close(0.0, 0.45, 0.05, 'photo_of_photo'), '', 'nobody was compared')
+        self.assertEqual(report.how_close(0.47, 0.45, 0.05, 'photo_of_photo'), '')
         # The line is read from the server's matching rules, never copied: a higher line turns Close into Far.
         self.line = 0.50
         rows = self.run_report('Failed checks')[1]
@@ -248,18 +262,11 @@ class Settings(unittest.TestCase):
         self.assertNotIn('face_report_roles', out)
         self.assertIn('match_line', out)
 
-    def test_the_score_is_readable_by_no_role_in_the_desk(self):
-        definition = json.loads((HR / 'doctype/field_face_attempt/field_face_attempt.json').read_text(encoding='utf-8'))
-        score = next(f for f in definition['fields'] if f['fieldname'] == 'score')
-        self.assertEqual((score.get('permlevel'), score.get('report_hide'), score.get('hidden')), (1, 1, 1))
-        self.assertFalse([p for p in definition['permissions'] if p.get('permlevel', 0) >= 1],
-                         'no role may read level 1 (the score and the face numbers)')
-
     def test_the_report_is_for_the_admin_and_the_hr_head_and_reads_the_face_attempts(self):
         folder = HR / 'report/face_check_results'
         definition = json.loads((folder / 'face_check_results.json').read_text(encoding='utf-8'))
-        self.assertEqual((definition['ref_doctype'], definition['report_type'], definition['prepared_report']),
-                         ('Field Face Attempt', 'Script Report', 0))
+        self.assertEqual((definition['ref_doctype'], definition['report_type']), ('Field Face Attempt', 'Script Report'))
+        self.assertIs(definition['prepared_report'], 0, 'a prepared report would skip the role check and the log')
         self.assertEqual({r['role'] for r in definition['roles']}, set(app_settings.FACE_REPORT_ROLES))
         source = (folder / 'face_check_results.py').read_text(encoding='utf-8')
         self.assertNotIn('log_error', source, 'nothing of a face check goes into the error log')

@@ -61,7 +61,8 @@ the online face checks went, by day and site or one failed check at a time:
    enough, Not sure who it is, Not a live face, Photo of a photo, Looks like a worker from another team.
 3. **Failed checks** gives each failed check: the time, the site, the worker only when a later mark named one
    (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "Nobody
-   above the floor". The score number is never shown; a close call is judged by the words.
+   above the floor" (empty for a photo of a photo: nobody was compared). The score number is never shown; a close
+   call is judged by the words. At most 92 days at a time.
 4. Anyone else is refused by the server. Every view and export is written in the Access Log (who, which view and
    filters, when). There is no phone screen for it yet.
 

@@ -3,8 +3,11 @@ Field Face Attempt), for the admin and the HR Head. Read only.
 
 * **Counts:** one row per day and site: all checks, matched, and each of the five reasons a check failed.
 * **Failed checks:** one row each: time, site, the worker only when the row already names one, the reason, and how
-  close it came in words ("Close", "Far", "Nobody above the floor"). The score itself is never shown, exported,
-  answered or logged.
+  close it came in words ("Close", "Far", "Nobody above the floor"; empty for a photo of a photo, where nobody was
+  compared). The score itself is never shown, exported, answered or logged.
+
+Never a prepared report (a background run with stored results would skip the role check and the log):
+`prepared_report` stays 0, a run as a background job is refused, and a period is at most MAX_DAYS, so a run stays short.
 
 Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
 else (`not_allowed`). Every view, an export too, is written in Frappe's Access Log (who, this report and its filters,
@@ -24,6 +27,8 @@ REASONS = (('none', 'No one close enough'), ('uncertain', 'Not sure who it is'),
            ('photo_of_photo', 'Photo of a photo'), ('other_team', 'Looks like a worker from another team'))
 WORDS = dict(REASONS)
 CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'Nobody above the floor', 'Not known'
+PHOTO_OF_PHOTO = 'photo_of_photo'
+MAX_DAYS = 92  # about a quarter
 
 COUNT_COLUMNS = [
     {'fieldname': 'day', 'label': 'Day', 'fieldtype': 'Date', 'width': 110},
@@ -63,9 +68,11 @@ def counts(rows):
     return [found[k] for k in sorted(found, key=lambda k: (k[0], k[1] or ''), reverse=True)]
 
 
-def how_close(score, line, margin):
-    """Words, never the number. A Float column is stored as 0 when P354 kept none (nobody above the floor, or a photo
-    of a photo), and a real best score is never 0 (the engine keeps candidates above its floor)."""
+def how_close(score, line, margin, reason=None):
+    """Words, never the number; empty for a photo of a photo (nobody was compared). A Float column is stored as 0 when
+    P354 kept none, and a real best score is never 0 (the engine keeps candidates above its floor)."""
+    if reason == PHOTO_OF_PHOTO:
+        return ''
     if not score:
         return NO_SCORE
     return CLOSE if score >= line - margin else FAR
@@ -73,7 +80,7 @@ def how_close(score, line, margin):
 
 def failed(rows, line, margin, names):
     """One row per failed check, newest first. The worker only when the row already names one."""
-    out = [dict(at=r['at'], site=r.get('site'), reason=WORDS[r['outcome']], how_close=how_close(r.get('score'), line, margin),
+    out = [dict(at=r['at'], site=r.get('site'), reason=WORDS[r['outcome']], how_close=how_close(r.get('score'), line, margin, r['outcome']),
                 worker=names.get(r['employee'], r['employee']) if r.get('employee') else NOT_KNOWN)
            for r in face_checks(rows) if r['kind'] == FAILED_CHECK]
     return sorted(out, key=lambda r: str(r['at']), reverse=True)
@@ -85,9 +92,15 @@ def execute(filters=None):
     if not allowed(user):
         frappe.local.response['code'] = 'not_allowed'
         raise frappe.PermissionError('Only the admin and the HR Head can open the face check report.')
+    if getattr(frappe.local, 'job', None):
+        # Frappe's prepared report runs this in a background job and stores the result: never for this report.
+        frappe.local.response['code'] = 'not_allowed'
+        raise frappe.PermissionError('The face check report is never run in the background.')
     start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))
     if start > end:
         frappe.throw('"From" must not be after "To".')
+    if (end - start).days + 1 > MAX_DAYS:
+        frappe.throw(f'Choose at most {MAX_DAYS} days at a time.')
     view = FAILED if filters.get('view') == FAILED else COUNTS
     # Every view is logged before anything is read (who, this report, its filters, when); no log, no report.
     from frappe.core.doctype.access_log.access_log import make_access_log

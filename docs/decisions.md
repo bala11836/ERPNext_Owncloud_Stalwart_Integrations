@@ -15,9 +15,10 @@ discussion that led to a decision is not repeated here.
   - **Failed checks**, one row each: Time, Site, Worker (only on a row that already names one, otherwise "Not
     known"), Reason (the words above), How close: "Close" when the best score lies within `report_close_margin` under
     the match line, "Far" below that, "Nobody above the floor" when the row kept no score.
-- **Never the score:** the number is not in the report, its export, any call or any log. The score field of Field
-  Face Attempt is now readable by no role (permission level 1, as the encrypted face numbers), so the Desk list, the
-  API and an export of the record do not show it either; the server still writes and reads it.
+- **Never the score:** the number is not in the report, its export, any call of the report or any log it writes.
+  "How close" is empty for a photo of a photo (nobody was compared).
+- **Never prepared:** the report is never a prepared (background, stored) report, whose run would skip the role check
+  and the log: `prepared_report` stays 0, a run as a background job is refused, and the period is at most 92 days.
 - **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
   Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
   refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.
@@ -33,7 +34,7 @@ discussion that led to a decision is not repeated here.
   a failed check from before P354 (it has no reason).
 - **Where:** guide `docs/guides/field-attendance.md` ("The face check report"); `custom_hr/report/face_check_results/`,
   `custom_hr/app_settings.py` (`face_report_roles`), `custom_hr/face_settings.py` (`report_close_margin`,
-  `SERVER_ONLY`), the doctypes Field Face Attempt, Field Face Settings and Phone App Settings, `custom_hr/README.md`;
+  `SERVER_ONLY`), the doctypes Field Face Settings and Phone App Settings, `custom_hr/README.md`;
   tests `tests/test_face_check_results.py`. No contract change: no mobile-facing call or record changed.
   AI-assisted by Claude Code.
 

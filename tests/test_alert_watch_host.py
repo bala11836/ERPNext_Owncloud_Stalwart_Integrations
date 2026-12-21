@@ -50,9 +50,9 @@ class HostTests(unittest.TestCase):
         docker = Docker(out='Traceback\n  site erp.example.com on host-7\nRuntimeError: mail', code=1)
         code, printed = run(docker)
         self.assertEqual((code, printed), (1, 'ERROR the phone alert watch could not run (exit 1)'))
-        self.assertEqual(docker.calls[-1], ('exec', 'backend-r1-abc', 'timeout', '70', 'bench', '--site', SITE, 'execute',
+        self.assertEqual(docker.calls[-1], ('exec', 'backend-r1-abc', 'timeout', '65', 'bench', '--site', SITE, 'execute',
                                             host.METHOD))   # bench itself ends in the container too
-        self.assertLess(5 + 5 + host.INNER + 5, 90)            # ps + inspect + exec inside the unit's timeout 90
+        self.assertLess(8 + 8 + host.INNER + 5, 90)            # ps + inspect + exec inside the unit's timeout 90
         self.assertEqual(run(Docker(out=TimeoutError)), (1, 'ERROR docker did not answer in time'))
 
     def test_only_the_stacks_own_backend_service_and_exactly_one(self):

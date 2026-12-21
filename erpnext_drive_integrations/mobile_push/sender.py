@@ -369,12 +369,13 @@ def _watch_state(now):
     moment this watchdog came back after a gap of its own (a reboot, a deploy, a stopped scheduler, a cache flush), so
     a server that was off for an hour does not report a stopped watch the minute it is back."""
     last_dog = _read(DOG_LAST)
-    if not last_dog or now - last_dog > datetime.timedelta(minutes=10):
+    if not last_dog or now - last_dog > datetime.timedelta(minutes=10) or not _read(DOG_RESUMED):
+        # back after a gap, or the mark expired (a week without a gap) or was flushed: count from now
         _stamp(DOG_RESUMED, now)
     _stamp(DOG_LAST, now)
     if not frappe.db.get_global(WATCH_INSTALLED):
         return ''
-    since = max(t for t in (_read(WATCH_LAST_RUN), _read(DOG_RESUMED)) if t is not None)
+    since = max((t for t in (_read(WATCH_LAST_RUN), _read(DOG_RESUMED)) if t is not None), default=now)
     return 'running' if since >= now - datetime.timedelta(minutes=WATCH_STALE_MINUTES) else 'stopped'
 
 

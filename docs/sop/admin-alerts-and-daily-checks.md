@@ -107,7 +107,9 @@ timer again brings it back by itself.
   alert mail not sent: then the ERP Error Log has "Phone alerts are stuck" with "the alert mail did not go out", and
   the next run mails again). Fix and run it by hand.
 - **"The phone alert check has stopped"** (from the ERP's own 5-minute watchdog): the watch ran here before and has
-  not checked in for 30 minutes: the timer is stopped or broken, or the backend has stayed unhealthy. `systemctl status
+  not checked in for 30 minutes: the timer is stopped or broken, or the backend has stayed unhealthy. The 30 minutes
+  count again from each time the ERP's own scheduler comes back after a stop of more than 10 minutes, so a scheduler
+  that keeps stopping that long, together with a stopped timer, delays this alert. `systemctl status
   alert-watch.timer alert-watch.service`.
 
 ## When it goes wrong

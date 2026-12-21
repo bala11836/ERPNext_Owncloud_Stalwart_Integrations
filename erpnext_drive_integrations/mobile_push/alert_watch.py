@@ -93,8 +93,9 @@ def paused():
 
 
 def stamp():
-    """The run's check-in for the P299 watchdog: in the cache, so no site cache is cleared every 5 minutes; the
-    one-time DB marker is written only when it is missing (a global default clears the site cache when it changes)."""
+    """The run's check-in for the P299 watchdog: in the cache, so no site cache is cleared every 5 minutes. The DB
+    marker is written only when it is missing: writing a new value to a global default clears the whole site cache
+    (Frappe's `set_default`), while writing the same value again returns before touching anything."""
     sender._stamp(LAST_RUN, frappe.utils.now_datetime())
     if not frappe.db.get_global(INSTALLED):
         frappe.db.set_global(INSTALLED, '1')

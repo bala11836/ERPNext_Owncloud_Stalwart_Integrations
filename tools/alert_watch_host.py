@@ -22,8 +22,8 @@ import sys
 
 SETTLE = 600   # ponytail: seconds a backend must be up before it is judged; a setting if a host needs another
 GONE = 900     # a backend missing this long (not a compose recreate) is an error, not `starting`
-# Time budget under the unit's `timeout 90`: ps 5 + inspect 5 + exec 75 (bench itself ends at 70, in the container).
-INNER = 70
+# Time budget under the unit's `timeout 90`: ps 8 + inspect 8 + exec 70 (bench itself ends at 65, in the container).
+INNER = 65
 STATE = os.environ.get('STATE_DIRECTORY', '/var/lib/alert-watch')   # systemd's StateDirectory=alert-watch
 METHOD = 'erpnext_drive_integrations.mobile_push.alert_watch.check'
 WORDS = {'ok', 'stuck', 'off', 'paused'}
@@ -32,7 +32,7 @@ SITE = re.compile(r'[A-Za-z0-9][A-Za-z0-9.-]*')
 STARTED = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)')
 
 
-def docker(*args, timeout=5):
+def docker(*args, timeout=8):   # a busy host (a build) can take seconds to answer
     return subprocess.run(['docker', *args], capture_output=True, text=True, timeout=timeout)
 
 

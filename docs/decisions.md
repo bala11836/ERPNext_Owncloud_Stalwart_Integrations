@@ -44,7 +44,7 @@ discussion that led to a decision is not repeated here.
   a deploy, a cache flush), so a reboot or deploy never raises it. P299's backlog alert is quiet (a warning) only while
   the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
   works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is
-  `starting`; bench runs under `timeout 70` inside the container. `alert_watch.retire` forgets the watch on a site
+  `starting`; bench runs under `timeout 65` inside the container. `alert_watch.retire` forgets the watch on a site
   that no longer runs it (a restored copy). No names, hosts or counts in the texts. On the test site only
   the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
 - **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),

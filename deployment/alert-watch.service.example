@@ -15,7 +15,7 @@ Type=oneshot
 # The alert sender (erpnext_drive_integrations/admin_alerts/README.md, "Installing the sender") reports a run that
 # fails (no backend for 15 minutes, no database, a hang, the alert mail not sent) on its own key. It is required here
 # (no --if-configured): a watch that cannot report must not run quietly. `timeout 90` ends a hung run well before
-# systemd would, so the sender still reports it; inside the container bench runs under `timeout 70`. A stopped timer
+# systemd would, so the sender still reports it; inside the container bench runs under `timeout 65`. A stopped timer
 # is caught by the ERP side: each run checks in, and the P299 watchdog raises "The phone alert check has stopped"
 # when it has not for 30 minutes. Only one word or one fixed ERROR line is printed: bench's output can name the site.
 ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --key alert-watch-run --title "Phone alert watch could not run" --severity critical -- /usr/bin/timeout 90 /usr/bin/python3 /opt/cloud-alerts/alert_watch_host.py PROJECT SITE

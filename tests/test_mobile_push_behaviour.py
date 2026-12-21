@@ -60,7 +60,7 @@ class Site:
 
     def __init__(self):
         self.rows, self.sends, self.deleted, self.logged, self.cache, self.lines, self.jobs = {}, {}, [], [], {}, [], []
-        self.locked, self.globals = [], {}
+        self.locked, self.globals, self.expiry = [], {}, {}
 
     def table(self, doctype):
         return self.sends if doctype == SEND else self.rows
@@ -136,8 +136,21 @@ fake.get_all, fake.delete_doc, fake.get_doc, fake.log_error = site.get_all, site
 fake.new_doc = site.new_doc
 fake.db = types.SimpleNamespace(set_value=site.set_value, get_value=site.get_value, exists=site.exists,
                                 count=site.count, delete=site.delete, get_global=lambda key: site.globals.get(key))
-fake.cache = types.SimpleNamespace(get_value=lambda k: site.cache.get(k),
-                                   set_value=lambda k, v, expires_in_sec=None: site.cache.__setitem__(k, v))
+def cache_get(key):
+    """The fake Redis honours expiry (set_value's expires_in_sec, against the test clock)."""
+    if key in site.expiry and site.expiry[key] <= NOW[0]:
+        site.cache.pop(key, None)
+        site.expiry.pop(key)
+    return site.cache.get(key)
+
+
+def cache_set(key, value, expires_in_sec=None):
+    site.cache[key] = value
+    if expires_in_sec:
+        site.expiry[key] = NOW[0] + datetime.timedelta(seconds=expires_in_sec)
+
+
+fake.cache = types.SimpleNamespace(get_value=cache_get, set_value=cache_set)
 fake.enqueue = site.enqueue
 fake.logger = lambda name=None: types.SimpleNamespace(info=site.lines.append)
 
@@ -524,6 +537,26 @@ class Retrying(unittest.TestCase):
         later(minutes=minutes)
         sender.watchdog()
         return self.watch_calls(alert)['alert-watch-stopped'][2] != ''
+
+    def test_both_marks_expired_is_a_stopped_watch_counted_from_a_known_point_never_an_error(self):
+        """Recheck of #470: a week without a gap lets the watchdog's own mark expire; with the watch's stamp also gone
+        (a timer stopped and ignored for a week, a restored site with the marker) nothing may raise and silence P299."""
+        with mock.patch.object(sender, '_alert') as alert:
+            site.globals[sender.WATCH_INSTALLED] = '1'
+            fake.cache.set_value(sender.WATCH_LAST_RUN, str(NOW[0]), expires_in_sec=sender.STAMP_LIFE)
+            for _ in range(7 * 24 * 12 + 10):       # a week of runs every 5 minutes, no check-in: both marks expire
+                later(minutes=5)
+                sender.watchdog()
+            self.assertIsNone(fake.cache.get_value(sender.WATCH_LAST_RUN))
+            alert.reset_mock()
+            later(minutes=5)
+            self.assertEqual(sender.watchdog(), [])  # no exception: P299 goes on
+            self.assertTrue(self.watch_calls(alert)['alert-watch-stopped'][2])
+            site.cache.clear()                       # both gone at once (a flush): counted from now, then raised
+            site.expiry.clear()
+            for _ in range(7):                       # seen missing, then 30 minutes from there
+                self.assertFalse(self.run_dog(alert, 5))
+            self.assertTrue(self.run_dog(alert, 5))
 
     def test_a_reboot_and_a_deploy_never_report_a_stopped_watch_and_a_real_stop_does(self):
         """P351 (recheck of #470), timelines. Reboot: the server is off an hour; the scheduler is back at +2, the

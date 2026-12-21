@@ -95,6 +95,9 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   10 minutes. **A deploy or migrate that keeps the scheduler or workers down for more than 3 minutes may raise it
   once** (and "going out again" after), and so may a long job holding the `default` queue (the sweep waits behind
   it) or a long job on `short` while pushes still use `short` (a face sync), without anything being stopped.
+  "The phone alert check has stopped" (the watch's own check-in missing for 30 minutes) counts again from each time
+  the scheduler comes back after more than 10 minutes, so a scheduler that loses that much in every 30 minutes,
+  together with a stopped timer, delays it.
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
   `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".

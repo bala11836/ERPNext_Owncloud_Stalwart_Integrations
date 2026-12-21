@@ -3160,11 +3160,13 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
-  keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file taken. The
+  keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file `upload` keeps.
+  Frappe reads the whole body before `upload` runs, so the real limits are also Frappe's `max_file_size` (default
+  25 MB) and the frontend's body limit (nginx `client_max_body_size`): set both to at least `max_mb`. The
   map-maker reaches the ERP directly on the server's private side (MD, 21 December 2026). `upload` refuses a caller
   who is signed in or whose request passed the sign-in gateway (`X-authentik-username`), and the gateway's bearer
-  route excludes it (`!PathRegexp(site_map\.upload)`); a test evaluates every gateway route against its paths. The
-  declared length is checked before the body is read. The map-maker never follows a redirect (the token would go
+  route excludes it in every path form and the cmd form (`!PathRegexp(site_map\.upload)`, `!QueryRegexp(cmd)`); a
+  test evaluates every gateway route against them. The map-maker never follows a redirect (the token would go
   with it) and says to use the private address.
 - No map file is public: it is private, attached to nothing and owned by Administrator, so no file rule gives it to
   anyone; the app reads it through `site_map_file` only, after the site check.

@@ -99,8 +99,8 @@ def check_map(site, info):
 
 
 def _body(cap):
-    """The request body, or None when it says (or turns out) larger than `cap`: the declared length is checked before
-    the body is read (the Opus review of 21 December 2026)."""
+    """The request body, or None when it says (or turns out) larger than `cap`. Frappe has already read the body
+    (its own `max_file_size` and the frontend's body limit come first); this keeps `max_mb` the largest file kept."""
     request = getattr(frappe, 'request', None)
     if request is None:
         return b''

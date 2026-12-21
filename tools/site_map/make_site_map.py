@@ -480,6 +480,16 @@ GATEWAY = ('the ERP itself did not answer the upload ({code}): the sign-in gatew
            "ERP's own address on the server or private network (--allow-http there); see tools/site_map/README.md")
 
 
+def page_refusal(code):
+    """What to say for an error page that is not the ERP's answer: the sign-in gateway's (401, 403) means the public
+    address; 413 a body limit in front of the ERP (Frappe's max_file_size or the frontend's); anything else as is."""
+    if code in (401, 403):
+        return GATEWAY.format(code=code)
+    if code == 413:
+        return "The map is too large for the server's limit."
+    return f'The ERP did not answer (code {code}).'
+
+
 def upload(server, site, data, token, allow_http=False):
     request = upload_request(server, site, data, token, allow_http)
     try:
@@ -490,8 +500,8 @@ def upload(server, site, data, token, allow_http=False):
             raise Refused(GATEWAY.format(code=error.code))
         try:
             body = json.load(error)
-        except ValueError:  # a page (the sign-in gateway's 401/403), not the ERP's answer
-            raise Refused(GATEWAY.format(code=error.code))
+        except ValueError:  # a page, not the ERP's own answer
+            raise Refused(page_refusal(error.code))
     except ValueError:  # a page, not the server's answer (a sign-in page shown in its place)
         raise Refused(GATEWAY.format(code='not an answer of the ERP'))
     if not isinstance(body, dict):

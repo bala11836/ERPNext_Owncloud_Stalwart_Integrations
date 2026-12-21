@@ -276,13 +276,18 @@ class Upload(unittest.TestCase):
             with self.assertRaises(m.Refused) as caught:
                 m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
         self.assertIn('not_allowed', str(caught.exception))
-        for status in (401, 403, 502):  # a page instead of the ERP's answer: the gateway, said as such
-            page = m.urllib.error.HTTPError('u', status, 'No', {}, io.BytesIO(b'<html>sign in</html>'))
+        # A page instead of the ERP's answer: the sign-in gateway (401, 403) says "use the private address"; 413 is
+        # a body limit in front of the ERP; anything else is said as it is.
+        for status, words in ((401, 'private network'), (403, 'private network'),
+                              (413, "The map is too large for the server's limit."),
+                              (502, 'The ERP did not answer (code 502).')):
+            page = m.urllib.error.HTTPError('u', status, 'No', {}, io.BytesIO(b'<html>a page</html>'))
             with mock.patch.object(m.OPENER, 'open', side_effect=page):
                 with self.assertRaises(m.Refused) as caught:
                     m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
-            self.assertIn(f'({status})', str(caught.exception))
-            self.assertIn('private network', str(caught.exception))
+            self.assertIn(words, str(caught.exception))
+            if status in (413, 502):
+                self.assertNotIn('private network', str(caught.exception))
 
     def test_a_redirect_is_never_followed_so_the_token_stays_here(self):
         # The audit of 21 December 2026: on the public address the sign-in gateway answers the upload with a redirect

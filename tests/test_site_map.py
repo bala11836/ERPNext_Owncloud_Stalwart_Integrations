@@ -396,11 +396,14 @@ class SiteMap(unittest.TestCase):
         paths = [f'/api/{v}method/{method}' for v in ('', 'v1/', 'v2/')] + [f'/api/method/{method.upper()}']
         headers = {'authorization': 'Bearer abc.DEF-123', 'x-site-map-token': TOKEN,
                    'content-type': 'application/octet-stream'}
+        # The cmd form: Frappe also runs ?cmd=<method> on another path (Opus recheck, 21 December 2026).
+        requests = [(path, {'site': 'S1'}) for path in paths] + [
+            (path, {'cmd': method, 'site': 'S1'}) for path in ('/api/', '/api/method/frappe.ping', '/private/files/x')]
         for host in ('erp.example.com', 'test.example.com'):
-            for path in paths:
+            for path, query in requests:
                 taken = [(f, n) for f, n, rule, names in routers
-                         if not gate(names) and gateway_match(rule, host, path, 'POST', headers, {'site': 'S1'})]
-                self.assertEqual(taken, [], (host, path))
+                         if not gate(names) and gateway_match(rule, host, path, 'POST', headers, query)]
+                self.assertEqual(taken, [], (host, path, query))
         # The evaluator itself: the phone's normal calls still take the bearer route.
         bearer = next(rule for _, n, rule, _ in routers if n == 'cloud-native-bearer')
         self.assertTrue(gateway_match(bearer, 'erp.example.com', '/api/method/' + method.replace('upload', 'site_map'),

@@ -1701,6 +1701,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (left > 0) task.get(left, TimeUnit.MILLISECONDS)', net)
         self.assertIn('started.await(queueMs(ms), TimeUnit.MILLISECONDS)', net)
         self.assertIn('ENDS.execute { connection.disconnect() }', net)
+        # A call that gave up waiting for its turn never runs later: exactly one of the two compare-and-sets wins.
+        self.assertIn('if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)', net)
+        self.assertIn('turn.compareAndSet(WAITING, GAVE_UP)', net)
         self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
         # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
         self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 3)

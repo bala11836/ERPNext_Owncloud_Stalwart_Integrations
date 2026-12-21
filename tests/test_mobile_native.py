@@ -2230,6 +2230,31 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(text, r'transport\s*=\s*\{', path.name)
 
 
+    def test_a_test_build_takes_its_number_from_erpVersionCode_and_a_release_never(self):
+        """Owner, 21 Dec 2026: debug builds take -PerpVersionCode (digits, > 10000) and the name 1.0.0-test.<code>;
+        without it 10000 and 1.0.0-test; the release keeps MAJOR*10000 + MINOR*100 + PATCH, untouched."""
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        # The property is read once, checked (digits only, above 10000, Android's ceiling) and used only for debug.
+        self.assertEqual(build.count('erpVersionCode"'), 1)
+        self.assertIn('val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->', build)
+        self.assertIn('require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000)', build)
+        uses = [line.strip() for line in build.splitlines() if 'testVersionCode' in line and 'val testVersionCode' not in line]
+        self.assertEqual(uses, [
+            'versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"',
+            'onVariants(selector().withBuildType("debug")) { variant -> testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }',
+        ])
+        debug = build.split('        debug {\n')[1].split('\n        }\n')[0]
+        self.assertIn('testVersionCode', debug)
+        self.assertIn('require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name))', debug)
+        # The release block and the fixed default do not change; checkReleaseContents keeps the formula check.
+        release = build.split('        release {\n')[1].split('\n        }\n')[0]
+        self.assertNotIn('testVersionCode', release)
+        self.assertNotIn('versionCode', release)
+        self.assertIn('versionCode = 10000\n        versionName = "1.0.0"\n', build)
+        self.assertIn('check(versionCode.get() == parts[0] * 10000 + parts[1] * 100 + parts[2])', build)
+        # The name pattern holds for the largest number allowed.
+        self.assertRegex('1.0.0-test.2100000000', r'^[0-9A-Za-z.+-]{1,40}$')
+
     def test_the_release_is_unsigned_shrunk_numbered_and_guarded(self):
         """Release plan (6 Dec 2026): RC1, RC2, RC4, RC5, RC6, RC8, RC9, RC13 and the version rule of section 1."""
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
@@ -2282,7 +2307,7 @@ class MobileNativeTests(unittest.TestCase):
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
         self.assertEqual(code, major * 10000 + minor * 100 + patch)
         self.assertIn('if (!production) versionNameSuffix = "-test"', release)
-        self.assertIn('debug { versionNameSuffix = "-test" }', build)
+        self.assertIn('debug {\n            versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"', build)
         # RC5: a production release refuses empty private values, the test site's host and the face models; the
         # messages name settings, never values, and the switch and the test site's address are never in the repository.
         guard = build.split('fun productionProblem(')[1].split('\n}\n')[0]

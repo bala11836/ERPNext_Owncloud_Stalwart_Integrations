@@ -3819,3 +3819,90 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
 
 Written with AI assistance (Claude Code).
+
+## 20. Speaker, microphone and camera; the Desk bar's clock, volume and calculator (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small calendar /
+make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give speaker icon to
+left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker / bring it in
+Alt+tab rotation along with other apps". The Desk page's half (the bar, the calendar, the calculator) is in
+`docs/guides/desk-portal.md`, "The Desk bar's clock, volume and calculator"; this section is the thin client's half.
+
+### Workflow
+
+1. The PC starts. `thinclient-sound` sets the level kept for this PC (or 70 the first time) on its sound card, turns the
+   other playback controls (PCM, Speaker, Headphone, Front) on at 0 dB and the microphone (Capture) on, and does it
+   again whenever a sound card comes or goes (a USB headset plugged in, a USB sound device the PC lends a desk).
+2. The person signs in. The Desk page shows the calculator, the speaker (only when the thin client says it has a sound
+   card) and the date and time before the person's icon.
+3. The person moves the volume slider. The page asks the consent extension, the extension its helper
+   (`thinclient-consent-host`, `{"type": "volume", "level": N}`), the helper `thinclient-sound` over
+   `/run/thinclient/sound.sock`. The level applies at once and is kept on `TC_DATA` (`sound.json`), so the PC starts
+   with it next time. 0 switches the card's playback off (mute).
+4. A call in the Desk's chat (Matrix, in a later version) uses the camera and the microphone without Chromium's question,
+   because the Desk's host and the allowed hosts are in `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls`.
+
+### Logic
+
+- **Where the sound goes.** No sound server runs: Chromium plays to and records from ALSA's "default" card itself, so
+  the kiosk user is in the `audio` group (and, as before, `video` for `/dev/video*`).
+  - On a PC without desks: the PC's own card.
+  - In a desk VM: the desk's own card. Desk 1 has the PC's own sound as an emulated Intel HD Audio card (QEMU's
+    `-audiodev alsa` with `hda-duplex`: speaker and microphone); QEMU scales the desk's sound by the desk's own level
+    before it reaches the PC's card (its mixing engine; its ALSA output has no volume of its own), so each desk sets its
+    own level on its own card. Desks 2 and up have sound only from a USB headset or speaker on their seat, which the PC
+    lends them whole (as before, P281); the level then applies on that device inside the desk.
+  - The PC under its desks keeps its card at its own stored level (70 until set; nobody sets it from a page there).
+- **The level is kept per PC**, across restarts. On `TC_DATA` when the data partition is mounted; otherwise in memory until the next start. A desk keeps its
+  own on its own data disk.
+- **Drivers.** Before 22 December 2026 the default profile left out all of `kernel/sound` and
+  `kernel/drivers/media/usb`, so no PC and no desk had a speaker, a microphone or a webcam driver (and `thinclient-host`
+  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the system-on-chip sound drivers
+  (`sound/soc`, which need DSP firmware the image does not carry) and the USB TV tuners are left out; the PCs' own sound
+  (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that sets
+  `drop_module_dirs` itself must leave them out of its list too.
+- **The camera stays blocked at the USB port by default.** The owner's USB table of 20 December 2026 (section 19)
+  blocks cameras (video class `0e`); the webcam's microphone (audio class `01`) works. This section does not change
+  that: a company that wants webcams adds `0e` to `usb.allow_classes`. A desk never gets a webcam: a desk takes a USB
+  device only whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a
+  webcam has a video interface. Whether to change either is the owner's decision.
+- **Chromium.** The Desk's browser: `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list the Desk's host and
+  the allowed hosts (`https://[*.]host`, the same list as Local Network Access). Any other page that can open at all
+  still asks the person. This replaces "no page gets the camera without the person's yes" (P235, until 15 December
+  2026 for the enrolment page's QR code). The Web window (government sites) and Personal are unchanged: no camera, no
+  microphone (`AudioCaptureAllowed`/`VideoCaptureAllowed` false in the Web window).
+- **No package is added.** ALSA's library (`libasound.so.2`, already there for Chromium and QEMU) is called through
+  `ctypes`; `alsa-utils` (amixer, alsactl) is not in the image.
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsound.py` (the level, the mixer, the store, the watch),
+  `rootfs/usr/local/sbin/thinclient-sound` (`serve`, `apply`), `rootfs/etc/systemd/system/thinclient-sound.service`
+  (enabled in `customize.sh`; the kiosk user joins `audio` there).
+- `thinclient-consent-host` (`volume_answer`), the consent extension's `background.js` (`volumeWaiters`, the Desk's
+  origin only) and `content.js` (`thinclient-volume-ask` / `thinclient-volume` with the page).
+- `tcsettings.chromium_policy` (`VideoCaptureAllowedUrls`, `AudioCaptureAllowedUrls`); `thinclient.py`
+  `DEFAULTS['drop_module_dirs']`, `MODULE_DIR` (a `kernel/sound/...` folder may be named).
+- Settings: none new. `DEFAULT_LEVEL` (70) and the microphone's level (80) are constants in `tcsound.py` for now.
+- Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
+  extension's check, the drivers, the policy); `tests/test_thinclient.py` (the module check with the new default).
+
+### What only a real PC shows (not checked)
+
+- That the PC's own card plays and records at the levels set (the card's control names vary: the volume is the first of
+  Master, PCM, Speaker, Headphone, Headset).
+- Newer Intel laptops whose sound needs the SOF DSP driver (`sound/soc`): they stay silent, as before.
+- A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
+- Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
+- A webcam with `0e` added to `usb.allow_classes`, on a PC without desks, in a Desk call.
+- Whether Chromium in the kiosk shows its own question for a page outside the list.
+
+### Setup checklist
+
+1. Nothing to set for the speaker and the microphone: every image from this change carries the drivers, the service and
+   the policy.
+2. For webcams: add `0e` to `usb.allow_classes` in the signed settings (section 19).
+3. After a new image, on a real PC: play a sound on the Desk, move the slider to 0 and back, restart and check that the
+   level stayed; on a PC with desks, the same in desk 1 and with a USB headset on desk 2.
+
+Written with AI assistance (Claude).

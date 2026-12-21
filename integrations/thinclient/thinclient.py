@@ -91,7 +91,15 @@ DEFAULTS = {
     'compression': 'zstd',
     # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
-    'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
+    # Sound and USB cameras stay (owner, 22 December 2026: "make sure cam, mic, speaker work. we might use matrix voice
+    # calls and video conference in future"): before, all of kernel/sound and kernel/drivers/media/usb were left out,
+    # so no PC and no desk had a speaker, a microphone or a webcam driver. Left out now: the system-on-chip sound
+    # drivers (sound/soc, which need DSP firmware the image does not carry) and the USB TV-tuner drivers; kept: the PCs'
+    # own sound (HDA), USB headsets (sound/usb) and USB webcams (media/usb/uvc, gspca).
+    'drop_module_dirs': ['kernel/sound/soc', 'kernel/drivers/media/usb/dvb-usb', 'kernel/drivers/media/usb/dvb-usb-v2',
+                         'kernel/drivers/media/usb/em28xx', 'kernel/drivers/media/usb/cx231xx',
+                         'kernel/drivers/media/usb/pvrusb2', 'kernel/drivers/media/usb/au0828',
+                         'kernel/drivers/media/pci',
                          'kernel/drivers/media/dvb-frontends', 'kernel/drivers/media/tuners',
                          'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
                          'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
@@ -267,7 +275,7 @@ LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
-MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
+MODULE_DIR = re.compile(r'^kernel/(sound(/[a-z0-9_/-]+)?|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 # Network boot was retired on 7 December 2026 (see the decision log): a profile may still carry these old keys, and they are ignored.
 RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 'dnsmasq_tftp', 'interface', 'allowed_macs',
@@ -446,7 +454,7 @@ def check_profile(profile):
     if _count(errors, 'drop_module_dirs', s['drop_module_dirs']):
         for d in s['drop_module_dirs']:
             if not isinstance(d, str) or not MODULE_DIR.match(d) or '..' in d:
-                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound, kernel/drivers/... or kernel/net/...')
+                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound(/...), kernel/drivers/... or kernel/net/...')
             elif any(d == k or d.startswith(k + '/') or k.startswith(d + '/') for k in KEEP_MODULE_DIRS):
                 errors.append(f'drop_module_dirs: {d} holds drivers the thin client needs (network, screen, '
                               'keyboard, USB, Bluetooth)')

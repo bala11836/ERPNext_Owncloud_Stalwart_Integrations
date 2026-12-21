@@ -865,10 +865,14 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
-        # No page gets the camera without the person's yes (the Desk's own camera use, if any, still asks). P235's
-        # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
-        # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
-        'VideoCaptureAllowedUrls': [],
+        # The camera and the microphone for our own sites only (owner, 22 December 2026: "make sure cam, mic, speaker
+        # work. we might use matrix voice calls and video conference in future"): the Desk's host and the allowed hosts
+        # (with their subdomains, as the Local Network Access list above) use them without a question, so a call in
+        # the Desk's chat (its frame has allow="camera; microphone") works on a kiosk that may not show Chromium's
+        # question. Any other page that can open at all still asks the person. Before this, no page had the camera
+        # without the person's yes (P235's enrolment page had it for its QR code until 15 December 2026).
+        'VideoCaptureAllowedUrls': list(local_network),
+        'AudioCaptureAllowedUrls': list(local_network),
         # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
         # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
         # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.

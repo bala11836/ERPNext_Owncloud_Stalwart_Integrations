@@ -176,7 +176,7 @@ class FacesInInboxTest {
                     AppFrame(
                         FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
                             attendance = attendance, inbox = inboxServer, faceChecks = faceChecks),
-                        { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
+                        { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {}, inboxChanged = changed,
                     )
                 }
             }
@@ -231,7 +231,7 @@ class FacesInInboxTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
                         attendance = attendance, inbox = inboxServer, faceChecks = faceChecks),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {}, inboxChanged = changed,
                 )
             }
         }
@@ -288,7 +288,7 @@ class FacesInInboxTest {
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
                         attendance = ServerAttendance(headReader, none, Tracer()), inbox = ServerInbox(headReader, none, Tracer()) { null },
                         faceChecks = if (com.example.erp.core.Access.faceChecks(head)) ServerFaceChecks(headReader, none, Tracer()) else null),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
                     goTo = Place.INBOX, goItem = InboxJump("fedcba9876543210fedcba9876543210", about = About.FACE),
                 )
             }

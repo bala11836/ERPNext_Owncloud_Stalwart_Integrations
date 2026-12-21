@@ -1505,7 +1505,7 @@ class ScreensTest {
         var phoneFree = false
         var reads = 0
         var view by mutableStateOf(AlertsView(connected = true, maker = com.example.erp.core.Maker.SAMSUNG, batteryFree = false))
-        val actions = AlertActions({}, {}, {}, {}, {}, {}, reread = { reads++; view = view.copy(batteryFree = phoneFree) })
+        val actions = AlertActions({}, {}, {}, {}, { false }, {}, reread = { reads++; view = view.copy(batteryFree = phoneFree) })
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
                 ErpTheme(Palettes.LIGHT) { AlertsScreen(view, testBuild = false, actions = actions) }

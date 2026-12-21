@@ -47,8 +47,12 @@ DEFAULTS = {
     # name comes from its private profile only.
     'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
-    'language': 'en-US',
-    'timezone': 'UTC',
+    # The locale (owner, 22 December 2026: "build 'locale' as configurable item with default set to india"): india or
+    # uk (tcsettings.LOCALES); it gives the browsers' language and the time zone. language and timezone, when set, win;
+    # '' = the locale's. Before 22 December 2026 the defaults were en-US and UTC.
+    'locale': 'india',
+    'language': '',
+    'timezone': '',
     'keyboard_layout': 'us',
     'ntp_servers': [],              # empty: Debian's pool
     'display_scale': 1.0,
@@ -91,7 +95,15 @@ DEFAULTS = {
     'compression': 'zstd',
     # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
-    'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
+    # Sound and USB cameras stay (owner, 22 December 2026: "make sure cam, mic, speaker work. we might use matrix voice
+    # calls and video conference in future"): before, all of kernel/sound and kernel/drivers/media/usb were left out,
+    # so no PC and no desk had a speaker, a microphone or a webcam driver. Left out now: the system-on-chip sound
+    # drivers (sound/soc, which need DSP firmware the image does not carry) and the USB TV-tuner drivers; kept: the PCs'
+    # own sound (HDA), USB headsets (sound/usb) and USB webcams (media/usb/uvc, gspca).
+    'drop_module_dirs': ['kernel/sound/soc', 'kernel/drivers/media/usb/dvb-usb', 'kernel/drivers/media/usb/dvb-usb-v2',
+                         'kernel/drivers/media/usb/em28xx', 'kernel/drivers/media/usb/cx231xx',
+                         'kernel/drivers/media/usb/pvrusb2', 'kernel/drivers/media/usb/au0828',
+                         'kernel/drivers/media/pci',
                          'kernel/drivers/media/dvb-frontends', 'kernel/drivers/media/tuners',
                          'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
                          'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
@@ -270,7 +282,7 @@ LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
-MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
+MODULE_DIR = re.compile(r'^kernel/(sound(/[a-z0-9_/-]+)?|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 # Network boot was retired on 7 December 2026 (see the decision log): a profile may still carry these old keys, and they are ignored.
 RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 'dnsmasq_tftp', 'interface', 'allowed_macs',
@@ -372,10 +384,12 @@ def check_profile(profile):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
     if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
         errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
-    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
-        errors.append('language must look like en-US')
-    if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
-        errors.append('timezone must be UTC or Area/City')
+    if s['locale'] not in tcsettings.LOCALES:
+        errors.append('locale must be one of ' + ', '.join(sorted(tcsettings.LOCALES)))
+    if not isinstance(s['language'], str) or (s['language'] and not LANGUAGE.match(s['language'])):
+        errors.append('language must look like en-IN, or be "" (the locale\'s)')
+    if not isinstance(s['timezone'], str) or (s['timezone'] and not TIMEZONE.match(s['timezone'])):
+        errors.append('timezone must be UTC or Area/City, or "" (the locale\'s)')
     if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
         errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
     if _count(errors, 'ntp_servers', s['ntp_servers']):
@@ -449,7 +463,7 @@ def check_profile(profile):
     if _count(errors, 'drop_module_dirs', s['drop_module_dirs']):
         for d in s['drop_module_dirs']:
             if not isinstance(d, str) or not MODULE_DIR.match(d) or '..' in d:
-                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound, kernel/drivers/... or kernel/net/...')
+                errors.append(f'drop_module_dirs: {d!r} must be kernel/sound(/...), kernel/drivers/... or kernel/net/...')
             elif any(d == k or d.startswith(k + '/') or k.startswith(d + '/') for k in KEEP_MODULE_DIRS):
                 errors.append(f'drop_module_dirs: {d} holds drivers the thin client needs (network, screen, '
                               'keyboard, USB, Bluetooth)')
@@ -582,7 +596,8 @@ def keyring_with_spare(main, spare):
 def operational(s):
     """The operational part of a profile: what the signed settings file carries (P194)."""
     return {
-        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'language': s['language'],
+        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'locale': s['locale'],
+        'language': s['language'], 'timezone': s['timezone'],
         'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
         'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
         'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
@@ -657,12 +672,12 @@ def build_env(s, version):
         'TC_PACKAGES': ','.join(packages(s)),
         'TC_SQUASHFS_OPTIONS': COMPRESSION[s['compression']],
         'TC_DROP_MODULE_DIRS': ' '.join(s['drop_module_dirs']),
-        'TC_TIMEZONE': s['timezone'],
+        'TC_TIMEZONE': tcsettings.timezone(s),
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
         'TC_UPDATE_KEYRING_B64': keyring_with_spare(s['update_keyring_b64'], s['update_spare_keyring_b64']),
         'TC_SETTINGS_KEYRING_B64': keyring_with_spare(s['settings']['keyring_b64'], s['settings']['spare_keyring_b64']),
-        'TC_LANGUAGE': s['language'],
+        'TC_LANGUAGE': tcsettings.language(s),
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
         'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
@@ -720,6 +735,15 @@ def leave_out_defaults(out):
     hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
     logo)."""
     out = dict(out)
+    # The locale (22 December 2026): images built before it refuse a language of "" and do not know locale or
+    # timezone. The file carries the language the locale gives (the same on a newer image), and leaves out the locale
+    # at its default and an empty timezone.
+    if out.get('language') == '':
+        out['language'] = tcsettings.language(out)
+    if out.get('timezone') == '':
+        del out['timezone']
+    if out.get('locale') == tcsettings.DEFAULTS['locale']:
+        del out['locale']
     # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
     # logo still reaches them (sign_settings.py adds it with a logo).
     if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:

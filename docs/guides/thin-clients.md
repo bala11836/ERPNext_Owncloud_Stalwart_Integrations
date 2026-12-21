@@ -1067,12 +1067,13 @@ client](../sop/thin-client-approval.md).
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
-`language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
+`locale` (section 24), `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
 `printers`, `default_printer`, `printer_retry_seconds` (60, 15 to 3600), `time_wait_seconds` (15, 0 to 120),
 `debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`, `tailnet.login_server`
 ("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
-**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
+**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `locale`, `language`, `timezone`,
+`keyboard_layout`,
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
 `support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report),
@@ -4282,3 +4283,156 @@ the register, `docs/upstream-customizations.md`, THINCLIENT-18. Tests: `tests/te
    server" and the clock is right.
 
 Written with AI assistance (Claude Code).
+
+## 23. Speaker, microphone and camera; the Desk bar's clock, volume and calculator (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small calendar /
+make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give speaker icon to
+left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker / bring it in
+Alt+tab rotation along with other apps". The Desk page's half (the bar, the calendar, the calculator) is in
+`docs/guides/desk-portal.md`, "The Desk bar's clock, volume and calculator"; this section is the thin client's half.
+
+### Workflow
+
+1. The PC starts. `thinclient-sound` sets the level kept for this PC (or 70 the first time) on its sound card, turns the
+   other playback controls (PCM, Speaker, Headphone, Front) on at 0 dB and the microphone (Capture) on, and does it
+   again whenever a sound card comes or goes (a USB headset plugged in, a USB sound device the PC lends a desk).
+2. The person signs in. The Desk page shows the calculator, the speaker (only when the thin client says it has a sound
+   card) and the date and time before the person's icon.
+3. The person moves the volume slider. The page asks the consent extension, the extension its helper
+   (`thinclient-consent-host`, `{"type": "volume", "level": N}`), the helper `thinclient-sound` over
+   `/run/thinclient/sound.sock`. The level applies at once and is kept on `TC_DATA` (`sound.json`), so the PC starts
+   with it next time. 0 switches the card's playback off (mute).
+4. A call in the Desk's chat (Matrix, in a later version) uses the camera and the microphone without Chromium's question,
+   because the Desk's host and the allowed hosts are in `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls`.
+
+### Logic
+
+- **Where the sound goes.** No sound server runs: Chromium plays to and records from ALSA's "default" card itself, so
+  the kiosk user is in the `audio` group (and, as before, `video` for `/dev/video*`).
+  - On a PC without desks: the PC's own card.
+  - In a desk VM: the desk's own card. Desk 1 has the PC's own sound as an emulated Intel HD Audio card (QEMU's
+    `-audiodev alsa` with `hda-duplex`: speaker and microphone); QEMU scales the desk's sound by the desk's own level
+    before it reaches the PC's card (its mixing engine; its ALSA output has no volume of its own), so each desk sets its
+    own level on its own card. Desks 2 and up have sound only from a USB headset or speaker on their seat, which the PC
+    lends them whole (as before, P281); the level then applies on that device inside the desk.
+  - The PC under its desks keeps its card at its own stored level (70 until set; nobody sets it from a page there).
+- **The level is kept per PC**, across restarts. On `TC_DATA` when the data partition is mounted; otherwise in memory until the next start. A desk keeps its
+  own on its own data disk.
+- **Drivers.** Before 22 December 2026 the default profile left out all of `kernel/sound` and
+  `kernel/drivers/media/usb`, so no PC and no desk had a speaker, a microphone or a webcam driver (and `thinclient-host`
+  gave desk 1 no sound card at all: it does so only when `/dev/snd` exists). Now only the system-on-chip sound drivers
+  (`sound/soc`, which need DSP firmware the image does not carry) and the USB TV tuners are left out; the PCs' own sound
+  (HDA), USB headsets (`sound/usb`) and USB webcams (`media/usb/uvc`, `gspca`) stay. A profile that sets
+  `drop_module_dirs` itself must leave them out of its list too.
+- **The camera stays blocked at the USB port by default.** The owner's USB table of 20 December 2026 (section 19)
+  blocks cameras (video class `0e`); the webcam's microphone (audio class `01`) works. This section does not change
+  that: a company that wants webcams adds `0e` to `usb.allow_classes`. A desk never gets a webcam: a desk takes a USB
+  device only whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a
+  webcam has a video interface. Whether to change either is the owner's decision.
+- **Chromium.** The Desk's browser: `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list the Desk's host and
+  the allowed hosts (`https://[*.]host`, the same list as Local Network Access). Any other page that can open at all
+  still asks the person. This replaces "no page gets the camera without the person's yes" (P235, until 15 December
+  2026 for the enrolment page's QR code). The Web window (government sites) and Personal are unchanged: no camera, no
+  microphone (`AudioCaptureAllowed`/`VideoCaptureAllowed` false in the Web window).
+- **No package is added.** ALSA's library (`libasound.so.2`, already there for Chromium and QEMU) is called through
+  `ctypes`; `alsa-utils` (amixer, alsactl) is not in the image.
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsound.py` (the level, the mixer, the store, the watch),
+  `rootfs/usr/local/sbin/thinclient-sound` (`serve`, `apply`), `rootfs/etc/systemd/system/thinclient-sound.service`
+  (enabled in `customize.sh`; the kiosk user joins `audio` there).
+- `thinclient-consent-host` (`volume_answer`), the consent extension's `background.js` (`volumeWaiters`, the Desk's
+  origin only) and `content.js` (`thinclient-volume-ask` / `thinclient-volume` with the page).
+- `tcsettings.chromium_policy` (`VideoCaptureAllowedUrls`, `AudioCaptureAllowedUrls`); `thinclient.py`
+  `DEFAULTS['drop_module_dirs']`, `MODULE_DIR` (a `kernel/sound/...` folder may be named).
+- Settings: none new. `DEFAULT_LEVEL` (70) and the microphone's level (80) are constants in `tcsound.py` for now.
+- Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
+  extension's check, the drivers, the policy); `tests/test_thinclient.py` (the module check with the new default).
+
+### What only a real PC shows (not checked)
+
+- That the PC's own card plays and records at the levels set (the card's control names vary: the volume is the first of
+  Master, PCM, Speaker, Headphone, Headset).
+- Newer Intel laptops whose sound needs the SOF DSP driver (`sound/soc`): they stay silent, as before.
+- A USB headset on a desk 2 seat: the level inside the desk, and the microphone.
+- Desk 1: the PC's microphone through QEMU, and that QEMU's level follows the desk's.
+- A webcam with `0e` added to `usb.allow_classes`, on a PC without desks, in a Desk call.
+- Whether Chromium in the kiosk shows its own question for a page outside the list.
+
+### Setup checklist
+
+1. Nothing to set for the speaker and the microphone: every image from this change carries the drivers, the service and
+   the policy.
+2. For webcams: add `0e` to `usb.allow_classes` in the signed settings (section 19).
+3. After a new image, on a real PC: play a sound on the Desk, move the slider to 0 and back, restart and check that the
+   level stayed; on a PC with desks, the same in desk 1 and with a USB headset on desk 2.
+
+Written with AI assistance (Claude).
+
+## 24. The locale: India by default; dates as dd-MMM-yy (owner, 22 December 2026)
+
+The owner's words, 22 December 2026: "build 'locale' as configurable item with default set to india / force date format
+in dd-mmm-yy format as far as possible".
+
+### Workflow
+
+1. Nothing to set for India: every image from this change starts in English (India) and the time zone Asia/Kolkata.
+2. Another company sets `locale` in its profile (for the image) or in the signed settings (for PCs already out). The
+   time zone changes at once; the browsers' language at the kiosk's next start.
+3. Where one value must differ (a branch in another time zone), `timezone` or `language` is set and wins over the
+   locale.
+
+### Logic
+
+- **Two locales for now, checked in code** (`tcsettings.LOCALES`): `india` = `en-IN` and `Asia/Kolkata` (the default);
+  `uk` = `en-GB` and `Europe/London`. A new one is a line there and a test. Before 22 December 2026 the defaults were
+  `en-US` and `UTC`.
+- **What it sets:** Chromium's `--lang` for the Desk, the Web window and Personal (Chromium shows its own screens in
+  British English for en-IN; its en-GB language pack is kept in every image); the PC's time zone (`/etc/localtime`,
+  `/etc/timezone`), which the Desk bar's clock, the ERP's restricted hours (`tcsession.timezone`) and the logs use.
+- **Not the system's own locale.** The system stays on `C.UTF-8`: the image has no locale data (Debian's `locales`
+  package would be a new package, the owner's tool choice) and nothing on the thin client prints dates through it.
+- **Dates as dd-MMM-yy, as far as possible.** Every date the thin client itself shows people is in that form: today
+  only the Desk bar's second line ("22-Dec-26"). A search of the image found no other date shown to people; the logs,
+  the support report and the file names keep ISO dates (2026-12-22) because they are for machines and sorting.
+  Pages (the ERP, the Drive, government sites) format their own dates: Chromium's en-IN gives them 22/12/2026, and no
+  browser setting forces dd-MMM-yy on a page. The ERP's own date format is the ERP's system setting, outside the thin
+  client.
+- **PCs with older images.** The signed file carries the language the locale gives (`en-IN`), and leaves out `locale`
+  at its default and an empty `timezone` (`thinclient.leave_out_defaults`), so images built before this change still
+  take it. A signed file made before this change carries `language: en-US`, which wins until the file is signed again.
+- **The build cache.** `TC_LANGUAGE` is part of the base layer's key (it chooses the language packs), so the first
+  image after this change builds the base again once; the packs it keeps are the same (en-US, en-GB).
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcsettings.py`: `LOCALES`, `DEFAULTS['locale']`, `language()`, `timezone()`,
+  `point_localtime()`, `files()` (`etc/timezone`, group `locale`), the checks; `thinclient-settings` (`RESTART['locale']`:
+  nothing restarts); `thinclient.py` (`DEFAULTS`, `check_profile`, `operational`, `build_env`); `thinclient-profile-ctl`
+  (`kiosk_look`).
+- Settings:
+
+  | Setting | Default | Range | Who |
+  |---|---|---|---|
+  | `locale` | `india` | `india`, `uk` | admin |
+  | `language` | `""` (the locale's) | `""` or a tag such as `en-IN` | admin |
+  | `timezone` | `""` (the locale's) | `""`, `UTC` or `Area/City` | admin |
+
+- Refusals: "locale must be one of india, uk", "language must look like en-IN, or be "" (the locale's)",
+  "timezone must be UTC or Area/City, or "" (the locale's)".
+- Tests: `tests/test_thinclient_locale.py`.
+
+### What only a real PC shows (not checked)
+
+- That Chromium already running follows a new time zone from the signed settings without a restart.
+- Pointing `/etc/localtime` is tested only where the test machine makes symbolic links (Linux).
+
+### Setup checklist
+
+1. India: nothing to set.
+2. Elsewhere: `locale` in the profile or the signed settings; `timezone` or `language` only for an exception.
+3. After a new image: the Desk bar shows the local time, and Chromium's own screens are in English.
+
+Written with AI assistance (Claude).

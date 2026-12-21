@@ -66,6 +66,10 @@ RESTART = {                # what each group of changed files needs
     'localsend': [],
     # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
     'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
+    # The locale's time zone (22 December 2026): /etc/timezone and /etc/localtime are set by tcsettings.apply itself;
+    # Chromium and the services read /etc/localtime, so nothing restarts. A new language changes the browser's flags
+    # (the kiosk group above).
+    'locale': [],
 }
 
 

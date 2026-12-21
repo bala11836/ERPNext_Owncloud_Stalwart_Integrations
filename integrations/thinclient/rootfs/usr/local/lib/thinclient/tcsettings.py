@@ -23,11 +23,26 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
+# What each locale sets (owner, 22 December 2026, default india). A short list on purpose: each one is checked here.
+#   india: the browsers in English (India), en-IN (Chromium shows its own screens in British English, en-GB), and the
+#          time zone Asia/Kolkata;
+#   uk:    English (United Kingdom), en-GB, and Europe/London.
+# The system's own locale stays C.UTF-8 (built into the C library): the image has no locale data (Debian's "locales"
+# package) and nothing on it prints dates through it; Chromium carries its own.
+LOCALES = {
+    'india': {'language': 'en-IN', 'timezone': 'Asia/Kolkata'},
+    'uk': {'language': 'en-GB', 'timezone': 'Europe/London'},
+}
 DEFAULTS = {
     'serial': 0,                     # raised by the signing tool at every signature; an older file is never applied
     'desk_url': '',                  # the Desk, https://; '' = no Desk yet (the kiosk shows a waiting page)
     'allowed_hosts': [],             # empty: the Desk's domain and its subdomains
-    'language': 'en-US',
+    # The locale (owner, 22 December 2026: "build 'locale' as configurable item with default set to india"): it gives
+    # the browsers' language and the PC's time zone (LOCALES below). language and timezone, when set, win over it; ''
+    # (the default) = the locale's.
+    'locale': 'india',
+    'language': '',
+    'timezone': '',
     'keyboard_layout': 'us',
     'display_scale': 1.0,
     'silent_printing': False,
@@ -352,6 +367,20 @@ HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
 LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
+TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
+ZONEINFO = '/usr/share/zoneinfo'
+
+
+def language(s):
+    """The browsers' language: the language setting, or the locale's (22 December 2026)."""
+    return s.get('language') or LOCALES.get(s.get('locale'), LOCALES[DEFAULTS['locale']])['language']
+
+
+def timezone(s):
+    """The PC's time zone: the timezone setting, or the locale's (22 December 2026)."""
+    return s.get('timezone') or LOCALES.get(s.get('locale'), LOCALES[DEFAULTS['locale']])['timezone']
+
+
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 UNSAFE = set(' "\'\\<>`$')
@@ -509,8 +538,12 @@ def check(raw, ignored=None):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
-    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
-        errors.append('language must look like en-US')
+    if s['locale'] not in LOCALES:
+        errors.append('locale must be one of ' + ', '.join(sorted(LOCALES)))
+    if not isinstance(s['language'], str) or (s['language'] and not LANGUAGE.match(s['language'])):
+        errors.append('language must look like en-IN, or be "" (the locale\'s)')
+    if not isinstance(s['timezone'], str) or (s['timezone'] and not TIMEZONE.match(s['timezone'])):
+        errors.append('timezone must be UTC or Area/City, or "" (the locale\'s)')
     if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
         errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
     scale = s['display_scale']
@@ -861,7 +894,7 @@ def chromium_flags(s, consent=True):
     flags = ['--kiosk', '--no-first-run', '--no-default-browser-check', '--noerrdialogs',
              '--disable-session-crashed-bubble', '--disable-features=Translate,MediaRouter',
              '--ozone-platform=wayland', '--password-store=basic',
-             f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}"]
+             f"--lang={language(s)}", f"--force-device-scale-factor={s['display_scale']}"]
     if s['silent_printing']:
         flags.append('--kiosk-printing')
     if consent:   # the support-screen consent prompt and banner (P194): our own extension, loaded from the image
@@ -926,10 +959,14 @@ def chromium_policy(s, wifi=False, consent=True):
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
-        # No page gets the camera without the person's yes (the Desk's own camera use, if any, still asks). P235's
-        # enrolment page had it for the QR code; the first-start page asks for the server address only since the one
-        # code (P235 follow-up, owner, 15 December 2026), so it has no camera either.
-        'VideoCaptureAllowedUrls': [],
+        # The camera and the microphone for our own sites only (owner, 22 December 2026: "make sure cam, mic, speaker
+        # work. we might use matrix voice calls and video conference in future"): the Desk's host and the allowed hosts
+        # (with their subdomains, as the Local Network Access list above) use them without a question, so a call in
+        # the Desk's chat (its frame has allow="camera; microphone") works on a kiosk that may not show Chromium's
+        # question. Any other page that can open at all still asks the person. Before this, no page had the camera
+        # without the person's yes (P235's enrolment page had it for its QR code until 15 December 2026).
+        'VideoCaptureAllowedUrls': list(local_network),
+        'AudioCaptureAllowedUrls': list(local_network),
         # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
         # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
         # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
@@ -973,7 +1010,7 @@ def web_flags(s):
     return ['--class=thinclient-web', '--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check',
             '--noerrdialogs', '--disable-session-crashed-bubble', '--password-store=basic',
             '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
-            f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}",
+            f"--lang={language(s)}", f"--force-device-scale-factor={s['display_scale']}",
             '--load-extension=' + WEB_EXTENSION_DIR]
 
 
@@ -1189,11 +1226,33 @@ def files(s, build=None):
         LOCALSEND_FILE.lstrip('/'): (json.dumps(s['localsend'], indent=2) + '\n', 'localsend'),
         # P309: the USB block. thinclient-settings runs thinclient-usb apply when it changes (nothing restarts).
         USB_FILE.lstrip('/'): (json.dumps(s['usb'], indent=2) + '\n', 'usb'),
+        # The locale's time zone (22 December 2026): Debian's name file here, /etc/localtime pointed at it by apply().
+        'etc/timezone': (timezone(s) + '\n', 'locale'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(
             {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n', 'update')
     return out
+
+
+def point_localtime(root, zone):
+    """/etc/localtime to the zone's file (the system clock's time zone; Chromium and the services read it). True when
+    it changed; nothing when the zone's file is not in the image."""
+    target = ZONEINFO + '/' + zone
+    if not TIMEZONE.match(zone) or not os.path.isfile(os.path.join(root, target.lstrip('/'))):
+        return False
+    link = os.path.join(root, 'etc/localtime')
+    try:
+        if os.path.islink(link) and os.readlink(link) == target:
+            return False
+        tmp = link + '.settings-new'
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        os.symlink(target, tmp)
+        os.replace(tmp, link)
+        return True
+    except OSError:
+        return False
 
 
 def apply(s, root='/', build=None, previous=None):
@@ -1216,6 +1275,8 @@ def apply(s, root='/', build=None, previous=None):
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)
         changed.add(group)
+    if point_localtime(root, timezone(s)):
+        changed.add('locale')
     if previous is not None:
         for rel, (_text, group) in files(previous, build).items():
             if rel not in wanted:

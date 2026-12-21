@@ -52,7 +52,9 @@ chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"
 mkdir -p "$root/etc/network" "$root/etc/resolvconf/resolv.conf.d"
 
 echo "== the kiosk user (no password, no shell) and a locked root"
-groups=video,render,input
+# audio (owner, 22 December 2026: "make sure cam, mic, speaker work"): the Desk plays and records through ALSA itself
+# (no sound server), so the kiosk user opens /dev/snd; video already opens the camera (/dev/video*).
+groups=video,render,input,audio
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
 # root: no password ever (locked) and no console login (no getty); its shell is bash only for the admins' SSH by key
@@ -138,6 +140,10 @@ in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
 in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
 in_root systemctl enable thinclient-start-key.service   # P313: a stick's "Press Space for the start menu"
+# The sound level (owner, 22 December 2026): the stored level and the microphone on at every start, and the Desk bar's
+# speaker (thinclient-consent-host "volume" asks it over its socket)
+chmod 755 "$root/usr/local/sbin/thinclient-sound"
+in_root systemctl enable thinclient-sound.service
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

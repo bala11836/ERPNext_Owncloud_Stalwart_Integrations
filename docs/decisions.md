@@ -4,6 +4,53 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The Desk bar's clock, volume and calculator; speaker, microphone and camera on thin clients (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "1st line: Thu, 14:05 / 2nd line: 12-Dec-26 / clicking will open small
+  calendar / make sure cam, mic, speaker work. we might use matrix voice calls and video conference in future / give
+  speaker icon to left of time / with dropdown volume ctrl with zero as mute / give calculator to the left of speaker /
+  bring it in Alt+tab rotation along with other apps". On thin clients the Desk bar shows, before the person's icon,
+  the calculator, the speaker and the date and time; the thin client gets its sound drivers back, a sound-level service,
+  and the camera and microphone for our own sites.
+- **Why each choice:**
+  - The calculator is the Desk's own window (a dialog in the page), listed in the Desk's Alt+Tab (P277) like the Web
+    window, not a second kiosk window: the Desk already owns Alt+Tab on thin clients, a second Chromium window would
+    need sway rules and focus handling in the thin client (sway gives no window the focus by itself), and no package
+    is needed. It is our own small calculator (no new tool to choose).
+  - The volume goes page → consent extension → its native helper → a new root service, `thinclient-sound`, which owns
+    the card and keeps the level on `TC_DATA` (the kiosk user cannot write there). ALSA is called through its library
+    with `ctypes`: `alsa-utils` would be a new package. In a desk the level is the desk's own card's; QEMU scales the
+    desk's sound by it.
+  - The default profile left out all of `kernel/sound` and `kernel/drivers/media/usb`, so no thin client had sound or a
+    webcam driver. Now only `sound/soc` (needs DSP firmware we do not ship) and the USB TV tuners are left out.
+  - `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list our own hosts, so a call works without Chromium's
+    question on a kiosk. This replaces "no page gets the camera without the person's yes" (P235). The Web window and
+    Personal still have neither.
+  - The camera stays blocked at the USB port by default (the owner's USB table of 20 December 2026); `0e` in
+    `usb.allow_classes` turns webcams on, and desks never get a webcam (a desk takes a device whole only when every
+    interface is sound, HID, smart card or Bluetooth). Changing either is left to the owner.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (`trayModel`, `#ph-tray`, `dialog#ph-calc`,
+  `calcForSwitch`); `integrations/thinclient`: `tcsound.py`, `thinclient-sound` and its unit, `thinclient-consent-host`,
+  the consent extension, `tcsettings.chromium_policy`, `thinclient.py` (`drop_module_dirs`), `customize.sh` (the kiosk
+  user in `audio`). Guides: `docs/guides/desk-portal.md` ("The Desk bar's clock, volume and calculator"),
+  `docs/guides/thin-clients.md` (section 23). Tests: `tests/test_desk_tray.py`, `tests/test_thinclient_sound.py`.
+- **Not checked (needs a real PC):** sound out and in on a PC's card and in desk 1, a USB headset in desk 2, a webcam
+  with `0e` allowed, newer Intel laptops that need the SOF driver.
+
+### The thin client's locale, India by default; dates as dd-MMM-yy (22 December 2026)
+
+- **Decision (owner, 22 December 2026):** "build 'locale' as configurable item with default set to india / force date
+  format in dd-mmm-yy format as far as possible". A new setting `locale` (`india`, the default: en-IN and Asia/Kolkata;
+  or `uk`: en-GB and Europe/London) gives the browsers' language and the PC's time zone; `language` and `timezone` now
+  default to "" (the locale's) and win when set. Replaces the defaults en-US and UTC.
+- **Why:** one switch per company instead of two values that must agree; a short list checked in code so a setting
+  cannot break the PC. The system locale stays C.UTF-8: locale data would be a new package and nothing on the thin
+  client prints dates through it. The only date the thin client shows people (the Desk bar) is dd-MMM-yy; logs stay
+  ISO. Pages format their own dates; no browser setting forces dd-MMM-yy there.
+- **Where:** `tcsettings.py` (`LOCALES`, `language`, `timezone`, `point_localtime`), `thinclient.py`,
+  `thinclient-settings`, `thinclient-profile-ctl`; guide: `docs/guides/thin-clients.md` section 24; tests:
+  `tests/test_thinclient_locale.py`.
+
 ### Stalwart 1.3.2: security upgrade, prepared and tested on the test site (P361, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "go" for "Mail server security upgrade (Stalwart 1.3.2): prepare and test it on

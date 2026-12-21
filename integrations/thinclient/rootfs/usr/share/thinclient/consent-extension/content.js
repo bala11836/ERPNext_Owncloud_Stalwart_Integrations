@@ -68,3 +68,20 @@ chrome.runtime.sendMessage({type: 'tc-info'}, (reply) => {
     window.postMessage({type: 'thinclient-info', tc_desk: reply.tc_desk, tc_version: reply.tc_version}, location.origin);
   }
 });
+
+// 22 December 2026 (owner: "give speaker icon to left of time / with dropdown volume ctrl with zero as mute"): the Desk
+// page asks for the sound level, or sets it, with window.postMessage({type: 'thinclient-volume-ask', id, level?}); the
+// answer comes back the same way as {type: 'thinclient-volume', id, ok, available, level}. Only messages the page posts
+// to itself are taken, and the background answers the Desk's own origin only (as the token).
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (e.source !== window || !d || d.type !== 'thinclient-volume-ask' || typeof d.id !== 'string' || d.id.length > 64) return;
+  const ask = Number.isInteger(d.level) && d.level >= 0 && d.level <= 100 ? {type: 'volume', level: d.level} : {type: 'volume'};
+  chrome.runtime.sendMessage(ask, (reply) => {
+    void chrome.runtime.lastError;
+    const ok = !!(reply && reply.ok === true);
+    const level = ok && Number.isInteger(reply.level) ? reply.level : 0;
+    window.postMessage({type: 'thinclient-volume', id: d.id, ok, available: ok && reply.available === true, level},
+                       location.origin);
+  });
+});

@@ -34,6 +34,9 @@ reads, with mail for what is serious.
    dashboard behind private HTTPS only, its admin password in a root-only file.
 7. **Every other check** (drift check, upstream watch, upstream copies, editor file safety) wrapped by the sender in
    its unit.
+7b. **The phone alert watch** (P351) on the test server and production: `deployment/alert-watch.*`, installed as in
+   `docs/production-moves.md` ("The phone alert watch"). It runs `bench execute` in the ERP container, so it needs no
+   sender, scheduler or worker, and mails its serious alert at once.
 8. **Check at the end:** `send_alert.py send --key test --severity info ...` shows up in `/admin-alerts`; a reboot
    of a test host produces a clean boot check.
 
@@ -123,7 +126,7 @@ reads, with mail for what is serious.
 
 **Keys and severities:** `boot-check`, `restart-watch`, `https-probe`, `backup`, `editor-check` critical;
 `restore-drill` warning; `erp-mail:outgoing` (the ERP's mail check) critical; `drift` critical, drift itself a warning; `editor-safety` critical; `upstream-watch` warning,
-"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `storage-pool` warning, a pool at the critical line
+"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `mobile_push:alert-watch` (P351, host timer) critical; `storage-pool` warning, a pool at the critical line
 critical.
 
 **Settings:**

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the phone alert watch every 5 minutes (P351)
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=alert-watch.service
+
+[Install]
+WantedBy=timers.target

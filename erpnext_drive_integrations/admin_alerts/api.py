@@ -120,10 +120,12 @@ def report():
     return upsert(source, validate(body))
 
 
-def upsert(source, alert):
+def upsert(source, alert, mail_now=False):
     """One row per source and key. Returns {"ok", "name", "status"}. Mails when a critical alert opens or reopens
     (at most once an hour per alert), at once when an open alert turns critical, and when a critical alert the admin
-    was told about is resolved; never on a plain repeat."""
+    was told about is resolved (with the resolve's detail, if it has one); never on a plain repeat. `mail_now` (P351)
+    sends the mail at once instead of through the mail queue, for a caller that must reach the admin while the
+    scheduler and workers are stopped."""
     alert_key = f"{source}:{alert['key']}"
     now = now_datetime()
     row = frappe.db.get_value(DOCTYPE, {"alert_key": alert_key}, ["name", "status"], as_dict=True, for_update=True)
@@ -144,7 +146,7 @@ def upsert(source, alert):
             doc.mailed_state, doc.last_mailed = "resolved", now
         doc.save(ignore_permissions=True)
         if told:
-            notify(doc, resolved=True)
+            notify(doc, resolved=True, now=mail_now, note=alert["detail"])
         return {"ok": True, "name": doc.name, "status": doc.status}
     if not row:
         doc = frappe.get_doc({"doctype": DOCTYPE, "alert_key": alert_key, "source": source, "status": "Open",
@@ -168,7 +170,7 @@ def upsert(source, alert):
         if opened:  # shows as unread again for everyone
             frappe.db.set_value(DOCTYPE, doc.name, "_seen", None, update_modified=False)
     if mail:
-        notify(doc)
+        notify(doc, now=mail_now)
     return {"ok": True, "name": doc.name, "status": doc.status}
 
 
@@ -197,7 +199,7 @@ def _when(value):
     return str(value or "")[:16]
 
 
-def notify(doc, resolved=False):
+def notify(doc, resolved=False, now=False, note=""):
     if settings().get("mail", True) is False:
         return
     to = recipients()
@@ -207,12 +209,14 @@ def notify(doc, resolved=False):
     rows = [("Source", doc.source), ("Host", doc.host), ("Severity", doc.severity),
             ("Resolved" if resolved else "Since", _when(doc.resolved_at if resolved else doc.first_seen))]
     body = "".join(f"<p><b>{label}:</b> {e(str(value or '-'))}</p>" for label, value in rows)
-    if doc.detail and not resolved:
-        body += f"<pre>{e(doc.detail)}</pre>"
+    detail = note if resolved else doc.detail
+    if detail:
+        body += f"<pre>{e(detail)}</pre>"
     if doc.link:
         body += f"<p><b>Where to act:</b> {e(doc.link)}</p>"
     body += f'<p><a href="{e(get_url("/admin-alerts"))}">Open the alert inbox</a></p>'
-    frappe.sendmail(recipients=to, subject=("[Resolved] " if resolved else "[Alert] ") + doc.title, message=body)
+    frappe.sendmail(recipients=to, subject=("[Resolved] " if resolved else "[Alert] ") + doc.title, message=body,
+                    **({"now": True} if now else {}))   # P351: past the mail queue, which needs the scheduler
 
 
 def daily_digest():

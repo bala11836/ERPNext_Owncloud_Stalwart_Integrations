@@ -211,6 +211,16 @@ then `systemctl enable --now drift-check.timer`. The unit reports to the admin's
 (P72 stage 2: key `drift`, drift a warning, a check that could not run critical); install
 the alert sender in `/opt/cloud-alerts` and the `cloud-alerts` group (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender") first.
 
+**The phone alert watch (P351), on the test server and on production.** Copy
+`deployment/alert-watch.service.example` and `deployment/alert-watch.timer.example` to `/etc/systemd/system/`
+(without `.example`); in the service set the ERP backend container's name prefix (`backend-`) and `SITE` (on the
+test server the test container and test site); `systemctl daemon-reload && systemctl enable --now alert-watch.timer`.
+Check: `systemctl start alert-watch.service` and `journalctl -u alert-watch.service -n 5` show `ok`. It needs the
+release with `mobile_push/alert_watch.py` deployed first, and on the test site the push jobs (`sender.sweep`,
+`sender.watchdog`) running. To prove it on test: stop the scheduler (`bench --site <site> scheduler pause`), wait for
+the next run: one "Phone alerts are stuck" alert and one mail; the run after: nothing new; resume the scheduler: one
+"[Resolved]" mail with "Phone alerts are going out again."
+
 **The ERP core image and the nightly cleanup.** The ERP add-on image is built on the core
 image (`cloud-integrations/erp-core:<version>`). No container runs the core image itself, so
 Coolify's scheduled Docker cleanup, which removes unused images, deletes it, and the next ERP

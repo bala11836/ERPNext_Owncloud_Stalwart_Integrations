@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A watch outside the scheduler for stuck phone alerts (P351, 21 December 2026)
+
+- **Decision (owner, 21 December 2026, issue #225: "go" for items A to C; the alert text agreed as written, at level
+  serious with the mail carrying the same text; the MD's "ok"):** a host timer runs every 5 minutes, outside the
+  Frappe scheduler, `bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.check` in the ERP
+  container, on test and production. It opens one critical admin alert, title "Phone alerts are stuck", text "Phone
+  alerts have not gone out for more than 2 minutes. The server's background work may have stopped. Please check the
+  server.", when the scheduler or a worker is stopped (the push sweep, due every minute, has not started for 3
+  minutes or is switched off) or a `Mobile Push Send` waits more than 2 minutes past its next try. When that clears
+  it resolves the alert with "Phone alerts are going out again."
+- **Why:** retries, lost-job recovery, the mail record and the push watchdog (P299) all run from the scheduler. With
+  the scheduler stopped nothing retries and nobody is told; nothing watched it.
+- **How:** the inbox row is the state (one alert per problem, no mail on a repeat, a mail again only after it cleared
+  and came back), so it survives restarts and needs no scheduler job. The alert mail is sent at once
+  (`upsert(..., mail_now=True)`, `frappe.sendmail(now=True)`), not through the mail queue, which needs the scheduler;
+  nothing is queued, so it works with every worker down. A resolve's own detail now goes into the "[Resolved]" mail
+  (every alert). No names, hosts or counts in the texts; the check prints only `stuck`, `ok` or `off`. On the test
+  site only the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
+- **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
+  `deployment/alert-watch.service.example` and `.timer.example`, `tests/admin_alerts/test_api.py`
+  (`AlertWatchTests`); install steps in `docs/production-moves.md`; guides
+  `docs/guides/notifications-and-phone-alerts.md` and `docs/guides/operations-monitoring-and-alerts.md`.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -492,7 +491,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         }
     }
     if (restAsking) (got as? MailResult.Got)?.value?.let { mail ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { restAsking = false },
             text = { Text(DriveFiles.dataQuestion(Jmap.restBytes(mail.parts)), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = { SmallAction("Open now", { restAsking = false; restAsked = true }) },
@@ -500,7 +499,7 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         )
     }
     asking?.let { attachment ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { asking = null },
             text = { Text(DriveFiles.dataQuestion(attachment.size), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = { SmallAction("Open now", { asking = null; fetch(attachment) }) },

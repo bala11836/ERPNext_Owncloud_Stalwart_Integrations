@@ -794,13 +794,16 @@ class Account(
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
             else -> {
+                // P308: StartWait's quick tries only for no answer or a server failure (5xx), read before the gateway-403
+                // mapping above; a gateway's 403, a refused safe connection and a paused app keep Recovery's pace.
+                val quick = !result.unsafe && !result.paused && (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED)
                 // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
                 if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
-                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true))
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true, noAnswer = result.outcome == Outcome.NO_CONNECTION, quick = quick))
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true, noAnswer = !result.unsafe && result.outcome == Outcome.NO_CONNECTION, quick = quick))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
@@ -1103,7 +1106,7 @@ class Account(
  *     `Safe.wipe` through `lock.forget`; b61, `MailLink`);
  * 14. the second safe (BG-1): the waiting items' send copies, the send-only token, the job's answers, its key, and
  *     the background job (`SendSafe.wipe`; PhoneLock.forget does it too).
-     * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
+     * Not wiped: the two Outdoor switches and the text size of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
     @Synchronized

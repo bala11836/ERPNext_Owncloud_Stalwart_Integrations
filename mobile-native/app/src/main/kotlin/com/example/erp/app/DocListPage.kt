@@ -216,7 +216,7 @@ internal fun HrPeopleScreen(
     if (waiting != null && writes != null) return AllocationDecidePage(writes, sign, waiting, onBack = { allocation = null }, onFresh = { allocation = null; round++ })
     AdminPage(onLeave, "People in HR") {
         if (onInbox != null) OutlineButton("Approvals waiting for HR: Inbox", onInbox)
-        if (onExceptions != null) OutlineButton("Attendance exceptions", onExceptions)
+        if (onExceptions != null) OutlineButton("Attendance problems", onExceptions)
         if (server.newFacesOn()) OutlineButton("New face registrations", { newFaces = true })
         if (requests != null) OutlineButton("Requests waiting for a decision", { waitingRequests = true })
         val waitingRows = HrWrites.waitingFor(pending.rows, server.hrHead(), server.me())

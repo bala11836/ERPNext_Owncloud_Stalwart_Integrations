@@ -1,6 +1,6 @@
 # Approve field attendance
 
-**Status:** in use · **Owner of this SOP:** HR · **Last reviewed:** 1 December 2026
+**Status:** in use · **Owner of this SOP:** HR · **Last reviewed:** 21 December 2026
 
 ## Purpose
 
@@ -49,6 +49,12 @@ reports. Entries from earlier shifts stay in the list until decided.
    - **Every rejection opens an attendance exception** (P156) for HR and the admin, who find out why it happened
      (the supervisor, the process or a technical fault) so it does not repeat. You do not open it yourself, and you
      cannot edit it. HR may ask you what you saw.
+   - **Choose why, when you know** (P316; owner and MD, 20 December 2026): with Reject the app asks **Why?** (not
+     needed): "The supervisor's mistake", "How we do things on site", "Phone or app problem" or "Something else".
+     "The supervisor's mistake" closes the exception at once and nobody is told; any other answer leaves it **Under
+     review** until what was done is written ([exception review](attendance-exception-review.md)). Leave it empty
+     when you are not sure: the exception opens as before. **Reject all** gives every rejected entry the same
+     Why. A Why goes only with Reject: with Approve it is refused and nothing is decided.
    - There is **no Return** (send back to correct) any more, at any site (owner, 1 December 2026). An older app
      that still offers it is refused.
    - An entry marked **"Second face registration not yet confirmed"** was recorded while a new face registration of

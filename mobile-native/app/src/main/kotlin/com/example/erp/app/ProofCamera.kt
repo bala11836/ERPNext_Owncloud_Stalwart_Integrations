@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
@@ -50,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * as a data URL; [onDone] gets it, or null on Back.
  */
 @Composable
-fun ProofCamera(onDone: (String?) -> Unit) = Dialog(
+fun ProofCamera(onDone: (String?) -> Unit) = AppDialog(
     onDismissRequest = { onDone(null) },
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn),
 ) {

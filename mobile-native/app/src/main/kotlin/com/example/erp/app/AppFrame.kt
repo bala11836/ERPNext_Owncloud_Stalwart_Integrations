@@ -227,7 +227,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     WALK("Walk a site", "Record a site's edge or a new zone by walking or riding along it.", R.drawable.ic_fact_check, Group.WORK),
     /** A3 (core `Access.teams`): ask for a worker's first team or a change of team; only with the server's part. */
     TEAMS("Teams", "Ask for a new worker's first team, or a change of team. The approver decides.", R.drawable.ic_groups, Group.WORK, module = "hr"),
-    EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
+    EXCEPTIONS("Attendance problems", "Rejected days, and workers marked by hand or without a location: say why each happened.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
 
     /** R29 (core `Access.hrArea`): HR and the HR Head find a person and read their leave and attendance; only with the server's part. */
     HR_PEOPLE("People in HR", "Find a person: their leave and attendance. HR's approvals are in Inbox.", R.drawable.ic_groups, Group.WORK, module = "hr"),
@@ -235,7 +235,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
     SESSIONS("Sign out other devices", "Your other sign-ins: computers, tablets, Apple. End them all; this phone stays.", R.drawable.ic_computer, Group.APP),
-    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
+    DISPLAY("Display", "The look in use, Outdoor mode and text size.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone_lock, Group.APP, screen = Screen.PHONE),
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
@@ -330,6 +330,8 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
+    /** P317: the text size picked on Display; kept on this phone. */
+    val textSize: TextSize = TextSize.PHONE,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -444,6 +446,7 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit = {},
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -775,7 +778,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
@@ -874,7 +877,7 @@ fun AppFrame(
  * A stated exception to "every text follows the phone's font size": the bar's labels and badge follow the phone's font
  * size up to 1.15 only; the owner, 5 December 2026.
  */
-private const val BAR_FONT_SCALE = 1.15f
+internal const val BAR_FONT_SCALE = 1.15f
 
 /** A part of the bar, with the phone's font size set to [scale] (the bar caps it itself). */
 @Composable
@@ -958,6 +961,7 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
+    onTextSize: (TextSize) -> Unit,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -1141,6 +1145,8 @@ private fun MoreScreen(
                     lux = if (state.testBuild) state.lux else null,
                     onAutomatic = onAutomaticOutdoor,
                     onForced = onForcedOutdoor,
+                    textSize = state.textSize,
+                    onTextSize = onTextSize,
                 )
             }
         }

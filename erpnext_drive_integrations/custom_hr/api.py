@@ -230,6 +230,7 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -313,9 +314,12 @@ def submit(name, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name,
-                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
+def review(name, decision, remarks='', revision=None, request_id=None, cause=None):
+    # P316: the cause joins what was sent only when given, so a request kept from before keeps its fingerprint.
+    return request_log.once('review', request_id,
+                            lambda: service.review_entry(name, decision, remarks, revision, cause=cause), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision,
+                                         **({'cause': cause} if cause else {})))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -331,9 +335,10 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names, decision, remarks='', request_id=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks),
-                            content=dict(names=data(names), decision=decision, remarks=remarks))
+def review_many(names, decision, remarks='', request_id=None, cause=None):
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, cause),
+                            content=dict(names=data(names), decision=decision, remarks=remarks,
+                                         **({'cause': cause} if cause else {})))
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
@@ -350,13 +355,15 @@ def attendance_exception_detail(name):
 
 @frappe.whitelist(methods=['POST'])
 def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
-                                attendance_record=None, correction_reason=None):
+                                attendance_record=None, correction_reason=None, action_choice=None):
+    # P316: the tapped choice joins what was sent only when given, so a request kept from before keeps its fingerprint.
     return request_log.once('attendance_exception_review', request_id,
                             lambda: attendance_exception.review(name, cause, action_taken, state, revision,
-                                                                attendance_record, correction_reason),
+                                                                attendance_record, correction_reason, action_choice),
                             content=dict(name=name, cause=cause, action_taken=action_taken, state=state,
                                          revision=revision, attendance_record=attendance_record,
-                                         correction_reason=correction_reason))
+                                         correction_reason=correction_reason,
+                                         **({'action_choice': action_choice} if action_choice else {})))
 
 
 @frappe.whitelist(methods=['GET'])

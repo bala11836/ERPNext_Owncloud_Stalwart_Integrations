@@ -1,6 +1,6 @@
 # Looking up a LocalSend transfer: who sent whom which file
 
-**Status:** draft, applies when built (P311) · **Owner of this SOP:** admin · **Last reviewed:** 20 December 2026
+**Status:** draft, applies when built (P329) · **Owner of this SOP:** admin · **Last reviewed:** 20 December 2026
 
 ## Purpose
 
@@ -51,7 +51,7 @@ found). The record holds no copy of the file.
 ## When it goes wrong
 
 - No **LocalSend transfers** in the menu: the account is not System Manager.
-- No records at all from a thin client: its image is older than P311, or it cannot reach the ERP; see
+- No records at all from a thin client: its image is older than P329, or it cannot reach the ERP; see
   [Looking inside a thin client](thin-client-look-inside.md).
 
 ## Private companion

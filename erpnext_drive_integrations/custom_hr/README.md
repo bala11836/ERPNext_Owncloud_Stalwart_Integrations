@@ -208,8 +208,13 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   changes only the review (`desk_review`): what the rejection wrote is fixed. HR (the site's HR Exec or the HR
   Head), never a project manager, records the corrected day's attendance by hand while the exception is open; the
   project manager links it in the review.
-- **Closing** needs a cause and the action taken; a closed exception is final. The first review of an open one
-  puts it Under review.
+- **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
+  exception is final. The first review of an open one puts it Under review.
+- **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
+  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
+  written (`Process`, `Technical`, `Other`).
+- **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
+  `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
   (Notification Log, linked to the exception), as a decision waiting in their Inbox (the notification service,
   reason `verify`, about `attendance`, when the `notifications` feature is on), and in the admin's alert inbox
@@ -961,6 +966,10 @@ list.
 | `private_network_key_minutes` (owner) | 10 | 1 to 60 | P241: minutes a phone's single-use join key stays valid. Not in `settings`. |
 | `private_network_joins_per_day` | 6 | 1 to 48 | P241: join keys a person may get in a day; more is refused `too_many_joins`. Not in `settings`. |
 | `thinclient_waiting_minutes` | 30 | 5 to 120 | P234 (owner, 13 December 2026): how long a waiting thin client stays on the admin's page "Thin clients waiting", from its first message; after it the entry has expired (`entry_expired`), and the person restarts the thin client for a new code. The admin. Not in `settings`. |
+| `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
+| `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
+| `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
+| `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

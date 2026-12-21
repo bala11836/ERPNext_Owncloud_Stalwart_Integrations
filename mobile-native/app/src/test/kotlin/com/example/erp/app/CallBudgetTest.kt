@@ -276,7 +276,8 @@ class CallBudgetTest {
         budget("open Tasks", mapOf("mine" to 1, "board" to 1, "people" to 1), step { bar(Place.TASKS) })
         // Leaving Tasks reads the person's tasks again for the bar (a task may have been done there): one `mine`.
         // R8 (b114): every reading of Inbox's list asks `team_requests` beside `waiting` (the server lists none there).
-        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1), step { bar(Place.INBOX) })
+        // P325: and its notices ("For my information", `items`), once.
+        budget("open Inbox (from Tasks)", mapOf("waiting" to 1, "team_requests" to 1, "phone_pending" to 1, "mine" to 1, "items" to 1), step { bar(Place.INBOX) })
         // Cockpit reads all its parts again (seconds after the open; b58), and Inbox, just left, once for the bar.
         budget("back to Cockpit", mapOf("bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "team_requests" to 1, "cockpit_cards" to 1, "get_result" to 1), step { bar(Place.COCKPIT) })
         // b104 (R16): More asks `pending` once: a line manager told of a new phone sees Access requests only while it lists one.

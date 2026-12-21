@@ -92,6 +92,31 @@ class PaletteTest {
     }
 
     /**
+     * The face capture screen (audit G, 21 Dec): its grounds follow the camera, not the look, so each pair it draws shows
+     * in the day, night and Outdoor looks alike and is held to Outdoor's 10:1 (marks and lines to 3:1). The face screens
+     * around it (registration, the not-ready page, the result card) use the look's own pairs, tested above.
+     */
+    @Test
+    fun theCameraScreenIsReadableInEveryLook() {
+        val c = CameraLook
+        for (look in Palettes.all) {
+            val strong = 10.0
+            // The rear camera's panel: the sentence, the step line, Cancel's words and edge, the time line.
+            assertTrue("${look.name}: camera words on the dark panel", Contrast.ratio(c.INK_ON_DARK, c.DARK_GROUND) >= strong)
+            assertTrue("${look.name}: camera step line on the dark panel", Contrast.ratio(c.MUTED_ON_DARK, c.DARK_GROUND) >= strong)
+            // The front camera's panel (white, on the light ground or the lamp).
+            assertTrue("${look.name}: camera words on the light panel", Contrast.ratio(c.INK_ON_LIGHT, c.LIGHT_PANEL) >= strong)
+            assertTrue("${look.name}: camera step line on the light panel", Contrast.ratio(c.MUTED_ON_LIGHT, c.LIGHT_PANEL) >= strong)
+            // The guide's hint mark above the round window, on each ground it can sit on.
+            assertTrue("${look.name}: hint mark on the dark ground", Contrast.ratio(c.HINT_ON_DARK, c.DARK_GROUND) >= 3.0)
+            assertTrue("${look.name}: hint mark on the light ground", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_GROUND) >= 3.0)
+            assertTrue("${look.name}: hint mark on the lamp", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_PANEL) >= 3.0)
+        }
+        // Android's DarkGray, used here before, fails Outdoor's 10:1 on white; a change back fails by name.
+        assertFalse(Contrast.ratio(0x444444, c.LIGHT_PANEL) >= 10.0)
+    }
+
+    /**
      * The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. The
      * borders are the design delta's of 5 Dec (#7E7A6F light, #687385 dark), which pass 3:1 on the page, a card, the bar,
      * a track and a highlight (the night highlight was darkened to #0B2A21 for that).

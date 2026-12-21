@@ -2304,6 +2304,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('useLegacyPackaging = false', build)
         self.assertIn('Libraries stored uncompressed in the APK', build)
         self.assertIn('extractNativeLibs is false, but the libraries are compressed', build)
+        self.assertIn('checkApk lets a library stored uncompressed through', build)
+        self.assertIn('checkLibsUnpacked lets extractNativeLibs', build)
         # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
         code = int(re.search(r'versionCode = (\d+)', build)[1])
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))

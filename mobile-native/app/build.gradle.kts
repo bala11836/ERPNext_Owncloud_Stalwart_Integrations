@@ -277,7 +277,7 @@ android {
     sourceSets["main"].kotlin.srcDir(if (pnInBuild) "src/pn/kotlin" else "src/nopn/kotlin")
     // Chat's library is for 64-bit ARM only (plan, Q4: 32-bit phones are left out first; core ChatConnect.ABI): its
     // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
-    // P324 P1: the native libraries are compressed in the APK (about 162 to 79 MB to download). The phone unpacks its
+    // P324 P1: the native libraries are compressed in the APK (about 162 to 81 MB to download). The phone unpacks its
     // own kind into the app's library folder at install (extractNativeLibs; about 23 MB more storage), and every
     // engine loads them by name from there. checkApk refuses a library stored uncompressed.
     packaging {
@@ -524,6 +524,13 @@ fun checkApk(apk: File, notices: File) {
     check(stored.isEmpty()) { "Libraries stored uncompressed in the APK (packaging.jniLibs.useLegacyPackaging must stay true): $stored" }
 }
 
+/** P324 P1: compressed libraries must be unpacked at install, so the merged manifest never says extractNativeLibs="false". */
+fun checkLibsUnpacked(manifest: File) {
+    val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest)
+    val application = doc.getElementsByTagName("application").item(0) as org.w3c.dom.Element
+    check(application.getAttributeNS("http" + "://schemas.android.com/apk/res/android", "extractNativeLibs") != "false") { "extractNativeLibs is false, but the libraries are compressed" }
+}
+
 tasks.register("checkReleaseContents") {
     group = "verification"
     description = "Checks the unsigned release APK: no test material, version, merged manifest, notices, native classes, 16 KB pages."
@@ -594,6 +601,26 @@ tasks.register("checkReleaseContents") {
         val at = (storedOffsets(apk)["resources.arsc"] ?: error("resources.arsc is not stored in the release APK")).toInt() + 100
         val forged = File(temporaryDir, "forged.apk").also { f -> f.writeBytes(apk.readBytes().also { it[at] = (it[at].toInt() xor 1).toByte() }) }
         check(!sameContents(forged, apk)) { "checkSignedApk's comparison misses a changed entry whose CRC was kept" }
+        // P324 P1, the rule bites: a copy with one library stored uncompressed is refused by checkApk.
+        val withStored = File(temporaryDir, "stored-lib.apk").also { out ->
+            ZipFile(apk).use { zip ->
+                var done = false
+                ZipOutputStream(out.outputStream()).use { o ->
+                    for (e in zip.entries()) {
+                        val bytes = zip.getInputStream(e).readBytes()
+                        val n = ZipEntry(e.name)
+                        if (!done && e.name.startsWith("lib/") && e.name.endsWith(".so")) {
+                            n.method = ZipEntry.STORED; n.size = bytes.size.toLong(); n.compressedSize = bytes.size.toLong()
+                            n.crc = java.util.zip.CRC32().also { it.update(bytes) }.value
+                            done = true
+                        }
+                        o.putNextEntry(n); o.write(bytes); o.closeEntry()
+                    }
+                }
+                check(done) { "The release APK has no native library" }
+            }
+        }
+        check(runCatching { checkApk(withStored, notices) }.exceptionOrNull()?.message?.contains("Libraries stored uncompressed") == true) { "checkApk lets a library stored uncompressed through" }
         // checkSignedApk's tools, tried on this unsigned APK: apksigner refuses it, aapt2 reads its version.
         check(runTool(tool(tools, "apksigner"), "verify", "--min-sdk-version", "$minSdk", apk.path).first != 0) { "apksigner accepts an unsigned APK: checkSignedApk cannot rely on it" }
         check(badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
@@ -612,8 +639,10 @@ tasks.register("checkReleaseContents") {
         fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
         // RC4: never debuggable.
         check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
-        // P324 P1: compressed libraries must be unpacked at install, so extractNativeLibs is never false.
-        check(elements("application").single().getAttributeNS(android, "extractNativeLibs") != "false") { "extractNativeLibs is false, but the libraries are compressed" }
+        checkLibsUnpacked(manifest.get().asFile)
+        // The rule bites: a made-up manifest with extractNativeLibs="false" is refused.
+        val off = File(temporaryDir, "off.xml").also { it.writeText("<manifest xmlns:android=\"$android\" package=\"x\"><application android:extractNativeLibs=\"false\"/></manifest>") }
+        check(runCatching { checkLibsUnpacked(off) }.exceptionOrNull()?.message?.contains("extractNativeLibs is false") == true) { "checkLibsUnpacked lets extractNativeLibs=\"false\" through" }
         // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone
         // itself calls, each behind its permission (Google's alerts; the profile installer, for the phone's own shell).
         val exported = listOf("activity", "activity-alias", "service", "receiver", "provider").flatMap(::elements)

@@ -47,9 +47,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   P100).
 - **Its name and ID:** "UNformat ERP", app ID `in.unformat.erp` from `brand.json` (owner, 28 November 2026).
 - **Download size** (P324 P1; owner's agent, 21 December 2026: "inside the agreed P324 scope; go ahead"): the native
-  libraries are compressed in the APK, about 79 MB instead of about 162 MB for the first install and every update
+  libraries are compressed in the APK, 81.0 MB instead of about 162 MB for the first install and every update
   (there is no partial update: the phone takes the whole file from the download page). The phone unpacks its own
-  libraries at install, so the app takes about 23 MB more storage. The release check refuses a library stored
+  libraries at install, so the app takes about 23 MB more storage and install and update take a little longer. The release check refuses a library stored
   uncompressed.
 - **Its places:** Cockpit, Tasks, Inbox, Chat, More, opening on Cockpit (owner, 29 November 2026); ~~Today, Inbox,
   My HR, Menu~~ (22 November 2026). Cockpit's figures are ERPNext's own number cards, read as the person (owner,

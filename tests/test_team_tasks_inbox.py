@@ -156,7 +156,8 @@ frappe.sessions = sessions
 sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.sessions': sessions})
 # P297: notices marked read drop the person's phone app home; the home itself is tested in test_app_home.py.
 HOMES = []
-sys.modules['erpnext_drive_integrations.phone_app.home'] = types.SimpleNamespace(changed=HOMES.append)
+HOME = types.SimpleNamespace(changed=HOMES.append)
+sys.modules['erpnext_drive_integrations.phone_app.home'] = HOME
 
 from erpnext_drive_integrations.team_tasks import api, inbox, inbox_rules, rules  # noqa: E402
 
@@ -297,6 +298,8 @@ class Calls(unittest.TestCase):
     """The real calls over the stand-in site."""
 
     def setUp(self):
+        # Another test file run in the same process may have left its own stand-in of the home here.
+        sys.modules['erpnext_drive_integrations.phone_app.home'] = HOME
         SITE.conf = {}
         SITE.fields = {}
         SITE.doctypes = {'Notification Record', 'System Alert'}
@@ -410,6 +413,21 @@ class Calls(unittest.TestCase):
         HOMES.clear()
         self.assertEqual(inbox.read(['log/N2'])['marked'], 0)
         self.assertEqual(HOMES, [], 'nothing marked: nothing dropped')
+
+    def test_reading_a_notification_reads_the_persons_record_about_the_same_thing_so_no_mail_follows(self):
+        # P325: the HR notice (and the project manager change's) is a bell plus an `inform` record, one notice
+        # under the bell's key; the 4-hour mail goes only for records without `read_at`.
+        SITE.fields = {'Notification Record': ('read_at',)}
+        records = SITE.store['Notification Record']
+        SITE.store['Notification Log']['N3'] = {'for_user': MECH, 'subject': 'A rejected day', 'read': 0,
+                                                'document_type': 'Leave Application', 'document_name': 'L-1',
+                                                'creation': stamp(0, 1)}
+        records['R5'] = dict(records['R3'], user=OTHER)
+        self.as_user(MECH)
+        self.assertEqual(inbox.read(['log/N3'])['marked'], 1)
+        self.assertEqual((records['R3'].get('read_at'), records['R5'].get('read_at')), (NOW, None),
+                         "the person's own record only")
+        self.assertEqual(inbox.read(['log/N1'])['marked'], 1, 'a notification without a record reads as before')
 
     def test_without_a_read_mark_on_the_services_records_only_the_notifications_clear(self):
         self.as_user(MECH)

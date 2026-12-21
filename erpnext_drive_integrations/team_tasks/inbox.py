@@ -249,17 +249,27 @@ def _read(keys):
         except ValueError:
             keys = [keys]
     wanted = inbox_rules.read_keys(keys if isinstance(keys, list) else [])
-    marked = 0
+    marked, along = 0, []
+    with_records = _exists(RECORD) and _has_field(RECORD, READ_FIELD)
     for name in wanted['log']:
-        if frappe.db.get_value(LOG, name, 'for_user') == me['user']:
+        log = frappe.db.get_value(LOG, name, ['for_user', 'document_type', 'document_name'], as_dict=True) or {}
+        if log.get('for_user') == me['user']:
             frappe.db.set_value(LOG, name, 'read', 1, update_modified=False)
             marked += 1
-    if wanted['record'] and _exists(RECORD) and _has_field(RECORD, READ_FIELD):
+            # P325: the Inbox shows a notification and the person's `inform` record about the same thing as one
+            # notice under the notification's key; reading it reads the record too, so no 4-hour mail follows.
+            if with_records and log.get('document_type') and log.get('document_name'):
+                along += frappe.get_all(RECORD, filters={
+                    'user': me['user'], 'kind': 'inform', 'reference_doctype': log['document_type'],
+                    'reference_name': log['document_name']}, pluck='name')
+    if with_records and (wanted['record'] or along):
         now = frappe.utils.now_datetime()
         for name in wanted['record']:
             if frappe.db.get_value(RECORD, name, 'user') == me['user']:
                 frappe.db.set_value(RECORD, name, READ_FIELD, now, update_modified=False)
                 marked += 1
+        for name in along:
+            frappe.db.set_value(RECORD, name, READ_FIELD, now, update_modified=False)
     if marked:
         # P297: the phone app's home counts the unread notices.
         from erpnext_drive_integrations.phone_app import home

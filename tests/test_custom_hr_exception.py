@@ -335,10 +335,15 @@ class HrClosedNotice(Base):
         f, rows = self.frappe, self.frappe.get_all
         # The HR Execs of SITE-1: every HR User (as `teams.is_hr_exec` in Base); hrx2@x is on the row but not HR.
         f.roles['hrx2@x'] = {'Employee'}
+        # SITE-2's HR Exec is hrb@x (HR User too, but no HR Exec of SITE-1).
+        f.roles['hrb@x'] = {'HR User'}
+        execs = {'SITE-1': ['hrx@x', 'hrx2@x'], 'SITE-2': ['hrb@x']}
         self.patch(f, 'get_all', lambda doctype, filters=None, pluck=None, **kw: (
-            sorted(u for u, held in f.roles.items() if 'HR User' in held) + ['hrx2@x']
-            if doctype == 'Field Site Member' and filters.get('parent') == 'SITE-1' and filters.get('team_role') == 'HR Exec'
+            list(execs.get(filters.get('parent'), []))
+            if doctype == 'Field Site Member' and filters.get('team_role') == 'HR Exec'
             else rows(doctype, filters=filters, pluck=pluck, **kw)))
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_hr_exec', lambda site, user: user in execs.get(site, []) and 'HR User' in f.roles.get(user, set()))
         self.errors, self.rolled = [], []
         self.patch(f, 'log_error', lambda *a, **kw: self.errors.append(kw.get('title')))
         self.patch(f.db, 'rollback', lambda **kw: self.rolled.append(kw.get('save_point')))
@@ -365,6 +370,23 @@ class HrClosedNotice(Base):
         self.assertEqual(self.raised, [], 'no admin alert')
         self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
         self.assertEqual(self.told(), (notes, bells), 'a repeated Reject tells nobody again')
+
+    def test_each_site_tells_its_own_hr_exec_also_when_another_site_has_a_problem_that_day(self):
+        self.entry('FAE-A')
+        self.frappe.session.user = 'pm@x'
+        self.m.service.review_entry('FAE-A', 'Reject', '')  # SITE-1: an open problem for the worker that day
+        self.entry('FAE-B')['site'] = 'SITE-2'
+        self.m.service.review_entry('FAE-B', 'Reject', '', cause='Supervisor')
+        self.assertEqual([n[0] for n in self.told()[0]], ['hr@x', 'hrb@x'], "SITE-2's HR Exec, not SITE-1's")
+
+    def test_the_one_who_rejected_gets_no_bell_for_their_own_rejection(self):
+        self.frappe.roles['pmhead@x'] = {'HR Manager'}  # an HR Head who may reject here (approval_access) and is no PM
+        self.entry()
+        self.frappe.session.user = 'pmhead@x'
+        self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        notes, bells = self.told()
+        self.assertNotIn('pmhead@x', [n[0] for n in notes] + [b[0] for b in bells])
+        self.assertIn('hr@x', [b[0] for b in bells])
 
     def test_the_people_it_is_about_are_not_told(self):
         self.employees['EMP-1'] = 'hr@x'  # the worker is the HR Head

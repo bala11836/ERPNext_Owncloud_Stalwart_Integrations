@@ -331,18 +331,21 @@ def tell_opened(doc):
 
 
 def hr_to_tell(doc):
-    """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and the site's HR
-    Execs who may record that worked day (`allows_hr_attendance`, payroll left out: `tell_hr_closed` asks it once).
-    So never a project manager, the person who marked it or the worker."""
+    """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and this site's HR
+    Execs, under `allows_hr_attendance`'s rules checked against this exception itself (another exception of the
+    worker on that day, at another site, does not decide; payroll is asked once in `tell_hr_closed`). Never a
+    project manager, the person who rejected it, the person who marked it or the worker."""
     from erpnext_drive_integrations.custom_hr import teams
-    from erpnext_drive_integrations.custom_hr.access import HR_EXEC
+    from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
     site = doc.get('site')
+    if not _day_recordable(doc, paid=False):
+        return []
     execs = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
                                                          'team_role': HR_EXEC, 'enabled': 1},
                            pluck='user') if site else []
-    people = (set(teams.hr_heads()) | set(execs)) - {None, '', 'Administrator', 'Guest'}
-    return sorted(p for p in people
-                  if allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False))
+    about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
+    return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
+                  if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p)))
 
 
 def tell_hr_closed(doc):

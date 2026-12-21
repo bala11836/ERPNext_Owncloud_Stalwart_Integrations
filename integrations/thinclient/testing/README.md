@@ -89,8 +89,9 @@ All cases: the menu on UEFI and BIOS (`menu`), no key (`nokey-*`), "Make a new s
 (`early`), the kept journal (`journal`), an update from a stick (`update`: an older TEST version that has the staged unit,
 `TC_OLD_P296_VERSION_DIR`, installed and started once so the menu offers the Update line), a reset from a stick on the
 same older install (`reset-old`: RESET typed, then the PC from its own disk removes the company and the reset mark), the
-5-second screen next to Windows (`bootscreen-windows`: "Thin client" and "Windows" shown; no key and Enter start the thin
-client without the start menu, Down and Enter start no thin client), no placeholder TLS key in the running system
+5-second screen next to Windows (`bootscreen-windows`: "Thin client", "Windows", "Reset this thin client" and "Make a
+new stick" shown, from the first start after the install; no key and Enter start the thin client without the start
+menu, Down and Enter start no thin client), no placeholder TLS key in the running system
 (`no-snakeoil`), the USB block (`usb-block`, P309: with a second USB stick plugged in, the running system sees one USB
 disk, its own, and the report lists the other as blocked mass storage), installing next to Windows (`installfull`),
 the BIOS install title, erase and its heading, the second ERASE answered wrongly, the installer's texts, the office

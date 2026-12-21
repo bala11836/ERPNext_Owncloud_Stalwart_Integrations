@@ -3648,6 +3648,20 @@ section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boo
     (`thinclient-stick` `sd_sync`; `thinclient-stick menu` now also on a stick and the PC's own disk). A disk written
     by "Erase this PC and install the thin client only" or "Make a new stick" onto a fixed disk has the list from its
     first start (`thinclient-make-stick` `efi_files`).
+  - **The installers write the whole list too** (follow-up of 21 December 2026, under the owner's go for P313; found by
+    the test round on 20261220-dc49514: the first start after an install next to Windows showed only "Thin client"
+    and "Windows"). Before, `linux/install-thinclient.sh` (also the stick's "Install on this PC") and
+    `windows/install-thinclient.ps1` wrote only the thin client's line on TC_DATA, and an upgrade through them removed
+    every `tc-*.conf` there first; "Reset this thin client" and "Make a new stick" came only when the running thin
+    client rewrote the list (`sd_sync`, at its good mark, about a minute after the kiosk was up). Now both write, on a
+    new setup and on an upgrade, the bundle's two tool lines (`efi/entries/tc-m1-reset.conf`,
+    `tc-m0-makestick.conf`, made by `tcsdboot.main` with `desktop_entries`) with the PC's TC_DATA ID, pointed at the
+    good slot (`/live` or `/live-b`, `tc_check=<the good slot>`, no `tc_slot`), and the thin client's lines read
+    "Thin client (v1.N)" from the slot's `short-version` ("Thin client" without one). The names are `sd_sync`'s, so
+    its later rewrite replaces the same files and never adds a second copy (the bundle's lines carry no `tc_wait`;
+    with the admin's wait above 0 `sd_sync` adds it to the thin client's lines in place). Old BIOS PCs and desktops
+    that still start through GRUB are not affected: their GRUB menus list the tools themselves. Functions:
+    `sd_title`, `sd_tools` (Linux), `Sd-Title`, `Write-SdTools` (Windows).
   - A stick: `loader.conf` says `timeout menu-disabled`, so systemd-boot shows no screen even when a key is held;
     GRUB's stick menu (old BIOS PCs) starts at once (`timeout=0`, no Space line). The stick's lines carry
     `tc_keywait=N` (the admin's `boot_menu.stick_seconds`; GRUB reads it from the stick's `grubenv` `stick_wait`, 3

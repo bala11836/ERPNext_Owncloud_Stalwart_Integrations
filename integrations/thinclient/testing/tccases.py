@@ -1224,7 +1224,8 @@ def reset_old(run, case='reset-old'):
 
 def bootscreen_windows(run, case='bootscreen-windows'):
     """The 5-second screen next to another system (owner's texts, 20 December 2026): install next to (stand-in) Windows,
-    then from the PC's own disk with no firmware variables: systemd-boot's screen shows "Thin client" and "Windows";
+    then from the PC's own disk with no firmware variables: systemd-boot's screen shows "Thin client", "Windows", "Reset
+    this thin client" and "Make a new stick", from the first start after the install (21 December 2026);
     no key starts the thin client without our menu; Down and Enter start Windows (the stand-in's loader: no thin-client
     kernel starts); Enter on "Thin client" starts the thin client without our menu."""
     p = _pc(run, case, 'uefi', 'stick', 'win')
@@ -1245,18 +1246,25 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.pc.boot = 'disk'
     thin, win = run.texts['THIN'], run.texts['WINDOWS']
 
-    # 0. the first start after the install: the other system's line and the wait are written by the running thin
-    # client (thinclient-stick sd_sync), so this start may show no screen; recorded, then the PC starts again
+    # 0. the first start after the install: since 21 December 2026 the installer writes the whole list (the thin
+    # client's line with its number, the two tools; Windows' line from the bundle), so this start shows the four lines
+    # before the thin client has ever run (before, the tools came from the running thin client's sd_sync)
     p.start()
     try:
         # P306: the Windows line, or the image check that comes after the screen would have been shown: once that is
         # on the console no screen comes at this start (before: 180 s waited for a line that could no longer come)
         got = p.wait(re.escape(win) + r'|Image check, slot', 120)
         first = got if got and win in got else None
-        run.result(f'{case} first start', PASS if first else LOOK,
-                   'the 5-second screen at the first start after the install' if first else
-                   'no 5-second screen at the first start after the install (the Windows line is written by the '
-                   'running thin client); the later starts are checked below')
+        if first:
+            ok, report = p.screen_check('first', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            tools = [t for t in (run.texts['RESET_HERE'], run.texts['MAKESTICK']) if p.console.find(re.escape(t), p.mark)]
+            run.result(f'{case} first start', tclib.judge(True, ok),
+                       f'the 5-second screen at the first start after the install: {why}; console: '
+                       f"{' and '.join(tools) or 'no tool line'} (shots/{case}-first.png)")
+        else:
+            run.result(f'{case} first start', FAIL,
+                       'no 5-second screen at the first start after the install (no Windows line in 120 s)')
         if not first:
             p.wait(marker('kiosk'), 300)
             # its menu files are written by the good mark (thinclient-stick-good: sd_sync, the GRUB menu files), a

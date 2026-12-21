@@ -247,6 +247,35 @@ function Sd-Entry($slot, $uuid, $v, $title) {
   if ($title) { $t = $t -replace '(?m)^title .*$', "title $title" }
   $t
 }
+# P313 follow-up (21 December 2026): the PC's own list is whole from the first start, before the thin client has ever
+# run (until then the running thin client's sd_sync wrote the tool lines, about a minute after its first start, so the
+# first starts showed only "Thin client" and "Windows"). The same in linux/install-thinclient.sh (sd_title, sd_tools).
+# Sd-Title: the title of a thin-client line for the slot in $folder, "Thin client (v1.13)" (tcsdboot.shown_title) from
+# the slot's short-version; '' (the bundle's own "Thin client") when it has none. sd_sync writes the number again from
+# the signed list first (tcshort).
+function Sd-Title($folder) {
+  $p = "$folder\short-version"
+  if (-not [IO.File]::Exists($p)) { return '' }
+  $short = ([IO.File]::ReadAllText($p) -split "`n")[0].Trim()
+  if ($short -cnotmatch '^v1\.[1-9][0-9]{0,4}( test)?$') { return '' }
+  $base = ([IO.File]::ReadAllText((Join-Path $here 'efi\entries\tc-z1-good-A.conf')) -split "`n" |
+           Where-Object { $_ -like 'title *' } | Select-Object -First 1).Substring(6).TrimEnd("`r")
+  "$base ($short)"
+}
+# Write-SdTools: "Reset this thin client" (tc-m1-reset) and "Make a new stick" (tc-m0-makestick) from the bundle, for the
+# good slot, as tcsdboot.desktop_entries writes them (tc_check=<slot>, no tc_slot), under the same names, so sd_sync
+# later rewrites the same two files (no second copy). A bundle from before P313 has none.
+function Write-SdTools($slot, $uuid, $folder) {
+  foreach ($id in 'tc-m1-reset', 'tc-m0-makestick') {
+    $src = Join-Path $here "efi\entries\$id.conf"
+    if (-not [IO.File]::Exists($src)) { continue }
+    $t = [IO.File]::ReadAllText($src).Replace('@DATA_UUID@', $uuid)
+    if ($slot -eq 'B') {
+      $t = $t.Replace(' /live/', ' /live-b/').Replace('live-media-path=/live ', 'live-media-path=/live-b ').Replace('tc_check=A', 'tc_check=B')
+    }
+    Write-Text "$folder\$id.conf" $t
+  }
+}
 function Write-Text($path, $text) { [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), [Text.Encoding]::ASCII) }
 # P249: systemd-boot's own lines are off (no "EFI Default Loader", no "Reboot Into Firmware Interface"), so Windows is
 # our own line on the EFI partition (\loader\entries\tc-ow-windows.conf). A bundle from before P249 has none.
@@ -883,8 +912,10 @@ if ($upgrade) {
     New-Item -ItemType Directory -Force "$esp\loader\entries" | Out-Null
     Get-ChildItem -LiteralPath "$d\loader\entries" -Filter 'tc-*.conf' -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
     $goodName = if ($moving) { "tc-z1-good-$good+2-0.conf" } else { "tc-z1-good-$good.conf" }
-    Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] '')
-    Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version '')   # P296: the same words
+    $goodDir = if ($good -eq 'A') { 'live' } else { 'live-b' }
+    Write-Text "$d\loader\entries\$goodName" (Sd-Entry $good $uuid $boot["version_$($good.ToLower())"] (Sd-Title "$d\$goodDir"))
+    Write-Text "$d\loader\entries\tc-z2-trial-$idle+2-0.conf" (Sd-Entry $idle $uuid $version (Sd-Title (Join-Path $here 'live')))   # P296: the same words
+    Write-SdTools $good $uuid "$d\loader\entries"   # P313 follow-up: the tools start the good slot, as sd_sync's
     Write-Text "$esp\loader\loader.conf" ([IO.File]::ReadAllText((Join-Path $here 'efi\loader.conf')))
     Write-EspEntries "$esp"   # P249
     if ($moving) {
@@ -1030,7 +1061,8 @@ try {
   Write-GrubEnv "$d\grubenv" ([ordered]@{ slot = 'A'; trial = ''; tries = '0'; version_a = $version; version_b = ''; sdboot = 'on' })
   # P223: systemd-boot's line for the thin client, on TC_DATA (systemd-boot's XBOOTLDR partition)
   [void][IO.Directory]::CreateDirectory("$d\loader\entries")
-  Write-Text "$d\loader\entries\tc-z1-good-A.conf" (Sd-Entry 'A' $uuid $version '')
+  Write-Text "$d\loader\entries\tc-z1-good-A.conf" (Sd-Entry 'A' $uuid $version (Sd-Title (Join-Path $here 'live')))
+  Write-SdTools 'A' $uuid "$d\loader\entries"   # P313 follow-up: the whole list from the first start
   # The vault file: zeros here; the thin client makes it an encrypted vault at its first start, bound to this PC.
   & fsutil file createnew "$d\vault.img" 67108864 | Out-Null
   if ($LASTEXITCODE) { throw 'Could not make the vault file on the TC_DATA partition.' }

@@ -735,8 +735,9 @@ class TheWiring(unittest.TestCase):
         for text in (ps1, sh):
             self.assertNotIn('(new version)', text)
             self.assertNotIn('(GRUB)', text)
-        self.assertIn("(Sd-Entry $idle $uuid $version '')", ps1)
-        self.assertIn('sd_entry "$idle" "$uuid" "$version" \'\' >', sh)
+        # P313 follow-up (21 December 2026): the bundle's own words with the slot's short number, "Thin client (v1.14)"
+        self.assertIn("(Sd-Entry $idle $uuid $version (Sd-Title (Join-Path $here 'live')))", ps1)
+        self.assertIn('sd_entry "$idle" "$uuid" "$version" "$(sd_title "$bundle/live")" >', sh)
         build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', build, 'the folder is still made')
         lib = (LIB / 'tcsdboot.py').read_text(encoding='utf-8')

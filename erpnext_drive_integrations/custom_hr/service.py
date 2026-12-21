@@ -1225,6 +1225,11 @@ def review_many(names,decision,remarks='',cause=None):
         revision=seen[name]
         frappe.db.savepoint('review_many')
         try:
+            # P332 review: the employee locked above is still the entry's (read under the entry's lock); otherwise it
+            # is refused as changed, and the other Employee row is never locked out of order.
+            if name in employee and (frappe.db.sql('SELECT employee FROM `tabField Attendance Entry` WHERE name=%s FOR UPDATE',
+                                                   (name,)) or [[None]])[0][0]!=employee[name]:
+                stop('This record changed after you opened it. Refresh before deciding.','changed',frappe.TimestampMismatchError)
             results[name]=dict(review_entry(name,decision,remarks,revision,batch=True,cause=cause),ok=True,code='done')
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()

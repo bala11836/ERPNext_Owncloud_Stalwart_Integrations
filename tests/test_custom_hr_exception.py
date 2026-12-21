@@ -236,6 +236,9 @@ class Base(unittest.TestCase):
 
         def sql(query, values=None, **kw):
             self.locked.append((query, values) if values is not None else (query,))
+            if query.startswith('SELECT employee FROM'):  # P332: the entry's employee, read under its lock
+                name = values[0]
+                return [((self.newest.get(name) or self.entries[name]).get('employee'),)] if name in self.entries else []
             if query.startswith('SELECT verification_flagged'):  # P332: the locking read of an entry's warnings
                 name = values[0]
                 return [Row(self.newest.get(name) or self.entries[name])] if name in self.entries else []
@@ -576,7 +579,7 @@ class BatchSafety(Base):
             self.locked.clear()
             self.assertEqual([r['code'] for r in s.review_many(names, 'Approve')], ['done'] * len(names))
             return [(re.search(r'`tab(\w[\w ]*)`', q).group(1), v[0]) for q, v in self.locked if q.endswith('FOR UPDATE')
-                    and not q.startswith('SELECT verification_flagged')]
+                    and not q.startswith(('SELECT verification_flagged', 'SELECT employee FROM'))]
 
         for names, employees, entries in ((['e1', 'e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e1', 'e3', 'e2']),
                                           (['e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e3', 'e2'])):
@@ -588,6 +591,18 @@ class BatchSafety(Base):
                                  'later only rows the batch already holds')
                 self.assertGreater(got.index(('Series', 'HR-ATT-')), first, 'the series only after them')
                 self.assertEqual([k for t, k in got if t == 'Field Attendance Entry'], entries)
+
+    def test_an_entry_whose_employee_changed_since_the_first_read_is_refused_as_changed(self):
+        # Review (Opus, 22 Dec): the Employee rows are locked from a plain read; an entry moved to another employee
+        # meanwhile would lock that row out of order. It is refused (`changed`) before its own Employee lock.
+        self.entry('e1').employee = 'EMP-X'
+        self.entry('e2').employee = 'EMP-Y'
+        self.newest['e1'] = dict(self.entries['e1'], employee='EMP-Z')
+        moved, kept = self.m.service.review_many(['e1', 'e2'], 'Approve')
+        self.assertEqual((moved['ok'], moved['code'], moved['rule']), (False, 'changed', 'changed'))
+        self.assertEqual((kept['ok'], kept['code']), (True, 'done'))
+        self.assertEqual(self.order, [('EMP-Y', 'e2')], 'the moved entry took no Employee lock of its own')
+        self.assertNotIn(('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', ('EMP-Z',)), self.locked)
 
     def test_the_answer_keeps_the_requests_order(self):
         for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):

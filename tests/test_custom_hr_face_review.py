@@ -920,6 +920,56 @@ class P290Alerts(Base):
         fs.confirm_registration('EMP-1', 'Confirm', 'seen')
         self.assertEqual(self.closed, [('Field Face Enrolment', 'EMP-1')])
 
+    def linked_site(self):
+        """Frappe's delete as it is on the site: refused (LinkExistsError) while a Notification Record's reference
+        still points at the registration, as `check_if_doc_is_dynamically_linked` does without `force`."""
+        fs, f = self.m.face_service, self.frappe
+        f.LinkExistsError = type('LinkExistsError', (Exception,), {})
+        self.records = [Row(name='NR-1', reference_doctype=fs.ENROLMENT, reference_name='EMP-1', resolved_at=None),
+                        Row(name='NR-2', reference_doctype=fs.ENROLMENT, reference_name='EMP-1', resolved_at=NOW),
+                        Row(name='NR-3', reference_doctype=fs.ENROLMENT, reference_name='EMP-2', resolved_at=None),
+                        Row(name='NR-4', reference_doctype='Employee', reference_name='EMP-1', resolved_at=None)]
+        self.deleted, self.order = [], []
+        enrolments = {'EMP-1'}
+
+        def delete(doctype, filters):
+            self.order.append(('records', doctype))
+            self.records[:] = [r for r in self.records if doctype != 'Notification Record'
+                               or any(r.get(k) != v for k, v in filters.items())]
+
+        def delete_doc(doctype, name, **kw):
+            self.assertFalse(kw.get('force'), 'no link check is skipped')
+            if any(r.reference_doctype == doctype and r.reference_name == name for r in self.records):
+                raise f.LinkExistsError(f'{doctype} {name} is linked with Notification Record')
+            enrolments.discard(name)
+            self.deleted.append((doctype, name))
+
+        f.db.delete = delete
+        f.db.exists = lambda doctype, name=None, *a, **k: doctype == fs.ENROLMENT and name in enrolments
+        f.delete_doc = delete_doc
+        self.patch(fs, 'changed', lambda *a, **k: None)
+        self.patch(self.notices, 'resolve', lambda doctype, name, state=None: self.closed.append((doctype, name))
+                   or self.order.append(('closed', doctype)) or 1)
+
+    def test_deleting_a_face_with_an_alert_removes_its_records_first(self):
+        # Found on the test site, 20 December 2026 (face_queue_integration_tests): since P290 a waiting first face has
+        # a Notification Record about its registration, and Frappe refused to delete the registration.
+        fs = self.m.face_service
+        self.linked_site()
+        self.assertTrue(fs.delete_templates('EMP-1'))
+        self.assertEqual(self.deleted, [(fs.ENROLMENT, 'EMP-1')])
+        self.assertEqual(self.closed, [(fs.ENROLMENT, 'EMP-1')], 'the alert is closed and leaves the phones')
+        self.assertEqual(self.order, [('closed', fs.ENROLMENT), ('records', 'Notification Record')])
+        self.assertEqual(sorted(r.name for r in self.records), ['NR-3', 'NR-4'],
+                         "another worker's alert and the records about the Employee stay")
+
+    def test_a_worker_who_leaves_with_a_waiting_first_face_loses_it(self):
+        fs = self.m.face_service
+        self.linked_site()
+        self.patch(fs, 'end_consent', lambda *a, **k: None)
+        fs.on_employee_update(Row(name='EMP-1', status='Left'))
+        self.assertEqual(self.deleted, [(fs.ENROLMENT, 'EMP-1')])
+
     def test_the_hourly_check_keeps_a_waiting_one_and_closes_a_decided_one(self):
         rows = {'EMP-1': Row(awaiting_confirmation=1, pending_kind='first'),
                 'EMP-2': Row(awaiting_confirmation=0, pending_kind=None),

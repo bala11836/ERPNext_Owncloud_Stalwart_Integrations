@@ -15,7 +15,7 @@ DOCTYPE = 'Desk File Tab Settings'
 
 # key: (default, lowest, highest, what it is)
 SETTINGS = {
-    'files_open_max': (4, 2, 12, 'How many files a person can have open at once in the Desk. One more is refused '
+    'files_open_max': (8, 2, 12, 'How many files a person can have open at once in the Desk. One more is refused '
                                  'with "Close a file first: up to <n> files can be open at once."'),
 }
 

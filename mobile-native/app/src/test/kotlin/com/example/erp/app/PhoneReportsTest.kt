@@ -35,7 +35,8 @@ class PhoneReportsTest {
     private val calls = mutableListOf<Pair<String, Map<String, String?>>>()
     private var reply: Reply = Reply.Answer(200)
     private val transport = Transport { method, args, _ -> synchronized(calls) { calls += method to args }; reply }
-    private fun me(who: String = "a") = PhoneReports.SignedIn(who, transport)
+    private var number = 1
+    private fun me(who: String = "a") = PhoneReports.SignedIn(who, 1, { number }, transport)
     private val logs = mutableListOf<Pair<Int, Long>>()
 
     /** Plays the key store: the bytes reversed and changed, so nothing readable is on the disk. */
@@ -49,6 +50,8 @@ class PhoneReportsTest {
         File(app.noBackupFilesDir, "phone-reports").deleteRecursively()
         File(app.noBackupFilesDir, "phone-report-exits-seen.txt").delete()
         File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
+        File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+        number = 1
         PhoneReports.lock = fakeLock
         PhoneReports.signIn = { me() }
         PhoneReports.logOf = { pid, since -> synchronized(logs) { logs += pid to since }; "12-21 10:08:23.123  4321  4350 E App: failed" }
@@ -153,6 +156,10 @@ class PhoneReportsTest {
         // 14 days on: deleted unsent.
         assertEquals(PhoneReports.KEEP, PhoneReports.kept(app, 1_000_002L + PhoneReports.MAX_AGE_MS).size)
         assertTrue(PhoneReports.kept(app, 1_000_007L + PhoneReports.MAX_AGE_MS).isEmpty())
+        // A report dated ahead of now (a clock set back) is deleted unsent too; a few minutes ahead are allowed.
+        keepReport("ahead", now = 2_000_000L + PhoneReports.FUTURE_MS + 1)
+        keepReport("near", now = 2_000_000L + PhoneReports.FUTURE_MS)
+        assertEquals(listOf("near"), PhoneReports.kept(app, 2_000_000L).map { JSONObject(PhoneReports.open(it)!!.second).getString("report_id") })
         // A report that cannot be sealed is not kept at all (never in plain text).
         PhoneReports.lock = object : PhoneReports.Lock {
             override fun seal(plain: ByteArray): ByteArray? = null
@@ -304,5 +311,48 @@ class PhoneReportsTest {
         PhoneReports.afterStart(app)
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < 1_000)
         gate.countDown()
+    }
+
+    @Test
+    fun aChangedSignInSendsNothingAndItsAnswerDecidesNothing() {
+        keepReport("x")
+        // The number is already the next sign-in's: nothing is sent.
+        number = 2
+        PhoneReports.send(app, me())
+        assertTrue(calls.isEmpty())
+        assertEquals(1, PhoneReports.kept(app).size)
+        // It changes while the call is on its way: the 200 deletes nothing.
+        number = 1
+        val changing = Transport { method, args, _ -> synchronized(calls) { calls += method to args }; number = 2; Reply.Answer(200) }
+        PhoneReports.send(app, PhoneReports.SignedIn("a", 1, { number }, changing))
+        assertEquals(1, calls.size)
+        assertEquals(1, PhoneReports.kept(app).size)
+    }
+
+    @Test
+    fun aServerErrorRestsTheSendingForAnHour() {
+        keepReport("x")
+        reply = Reply.Answer(503)
+        PhoneReports.send(app, me())
+        PhoneReports.send(app, me())
+        assertEquals("the second start sends nothing", 1, calls.size)
+        val now = System.currentTimeMillis()
+        assertTrue(PhoneReports.rests(app, now))
+        assertFalse(PhoneReports.rests(app, now + PhoneReports.REST_MS))
+        // A 429 or no answer does not rest it.
+        File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+        reply = Reply.Answer(429)
+        PhoneReports.send(app, me())
+        assertFalse(PhoneReports.rests(app, System.currentTimeMillis()))
+    }
+
+    @Test
+    fun theAccountIsKeptAsAKeyedHashNeverAPlainOne() {
+        val account = "a.person@example.test"
+        val plain = java.security.MessageDigest.getInstance("SHA-256").digest(account.toByteArray()).joinToString("") { "%02x".format(it) }
+        val keyed = PhoneReports.hashOf(app, account)
+        assertFalse(keyed == plain)
+        assertEquals(keyed, PhoneReports.hashOf(app, account))
+        assertEquals(32L, File(app.noBackupFilesDir, "phone-report-name-key.bin").length())
     }
 }

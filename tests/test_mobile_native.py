@@ -443,7 +443,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (door is Door.In) PhoneReports.afterStart(app)', main['Account.kt'])
         # The review of 75484458d: one sign-in per pass (its number read with the person, sent through transportFor),
         # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
-        self.assertRegex(reports, r'val made = account\.signInNumber[\s\S]{0,200}account\.user\?\.let \{ SignedIn\(hash\(it\), account\.transportFor\(made\)\) \}')
+        self.assertIn('account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who), made, { account.signInNumber }, account.transportFor(made)) }', reports)
+        self.assertRegex(main['Account.kt'], r'@Synchronized\n    fun signedInAs\(\): Pair<Int, String>\? \{\n        if \(door !is Door\.In\) return null')
+        self.assertEqual(reports.count('if (me.now() != me.made) break'), 2)
+        self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
+        self.assertNotIn('MessageDigest', reports)
         self.assertIn('me.transport.call(METHOD, args,', reports)
         self.assertIn('.setUserAuthenticationRequired(false)', reports)
         self.assertIn('const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000', reports)

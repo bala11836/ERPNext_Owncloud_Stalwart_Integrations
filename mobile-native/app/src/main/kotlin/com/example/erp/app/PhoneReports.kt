@@ -15,7 +15,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -48,6 +47,14 @@ object PhoneReports {
     private const val DIR = "phone-reports"
     private const val SEEN = "phone-report-exits-seen.txt"
     private const val LAST_PUSH = "phone-report-last-push.txt"
+    private const val REST = "phone-report-rest.txt"
+    private const val NAME_KEY = "phone-report-name-key.bin"
+
+    /** After a 5xx, no sending for an hour (a server in trouble gets no upload at every start). */
+    const val REST_MS = 60L * 60 * 1000
+
+    /** A report dated later than now plus this (a clock set back) is deleted unsent, as one too old. */
+    const val FUTURE_MS = 5L * 60 * 1000
 
     /** A kept report older than this is deleted unsent (the server keeps none longer either). */
     const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
@@ -66,19 +73,22 @@ object PhoneReports {
     const val TOO_LARGE = "too_large"
     const val FAILED = "failed"
 
-    /** The person signed in now, read once: the hash of the account (never sent) and a connection bound to that sign-in. */
-    internal class SignedIn(val who: String, val transport: Transport)
+    /**
+     * The person signed in now, read once: a keyed hash of the account (never sent), the sign-in's number [made], how to
+     * read the number again ([now]) and a connection bound to that sign-in.
+     */
+    internal class SignedIn(val who: String, val made: Int, val now: () -> Int, val transport: Transport)
 
     /**
-     * Who is signed in, with the sign-in's number read first and the connection bound to it ([Account.transportFor]):
-     * after a sign-out or another person's sign-in every call of it answers 401 and nothing goes under the next one's
-     * token. Null when nobody is signed in: then nothing is taken, sent or deleted. A test sets its own.
+     * Who is signed in: the sign-in's number and its person in one read ([Account.signedInAs]), the connection bound to
+     * that number ([Account.transportFor]): after a sign-out or another person's sign-in every call of it answers 401 and
+     * nothing goes under the next one's token. Null when nobody is signed in: then nothing is taken, sent or deleted.
      */
-    internal var signIn: (Context) -> SignedIn? = { context ->
-        val account = Account.of(context)
-        val made = account.signInNumber
-        account.user?.let { SignedIn(hash(it), account.transportFor(made)) }
-    }
+    internal fun signedIn(context: Context, account: Account): SignedIn? =
+        account.signedInAs()?.let { (made, who) -> SignedIn(hashOf(context, who), made, { account.signInNumber }, account.transportFor(made)) }
+
+    /** [signedIn] of the app's account; a test sets its own. */
+    internal var signIn: (Context) -> SignedIn? = { signedIn(it, Account.of(it)) }
 
     /** The phone's own log of process [pid] since [since] (ms); a test sets its own (the computer has no `logcat`). */
     internal var logOf: (pid: Int, since: Long) -> String = ::log
@@ -284,7 +294,7 @@ object PhoneReports {
     internal fun kept(context: Context, now: Long = System.currentTimeMillis()): List<File> =
         dir(context).listFiles()?.sortedBy { it.name }.orEmpty().filter { file ->
             val at = file.name.substringBefore('-').toLongOrNull()
-            (at != null && now - at <= MAX_AGE_MS).also { if (!it) file.delete() }
+            (at != null && now - at <= MAX_AGE_MS && at - now <= FUTURE_MS).also { if (!it) file.delete() }
         }
 
     /** [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed. Then at most [KEEP]. */
@@ -315,6 +325,7 @@ object PhoneReports {
      */
     @Synchronized
     internal fun send(context: Context, me: SignedIn) {
+        if (rests(context, System.currentTimeMillis())) return
         for (file in kept(context)) {
             val opened = open(file)
             val report = opened?.let { runCatching { JSONObject(it.second) }.getOrNull() }
@@ -323,10 +334,20 @@ object PhoneReports {
                 continue
             }
             val args = report.keys().asSequence().associateWith { key -> report.opt(key)?.takeIf { it != JSONObject.NULL }?.toString() }
+            if (me.now() != me.made) break
             val reply = me.transport.call(METHOD, args, report.optString("report_id"))
+            // The sign-in changed while the call was on its way: its answer decides nothing.
+            if (me.now() != me.made) break
+            if (reply is Reply.Answer && reply.status in 500..599) rest(context, System.currentTimeMillis())
             if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete() else break
         }
     }
+
+    private fun rest(context: Context, now: Long) = runCatching { File(context.noBackupFilesDir, REST).writeText(now.toString()) }
+
+    /** True within [REST_MS] after a 5xx (by the phone's clock; a time ahead of now, a clock set back, rests nothing). */
+    internal fun rests(context: Context, now: Long): Boolean =
+        runCatching { File(context.noBackupFilesDir, REST).readText().trim().toLong() }.getOrNull()?.let { now in it until it + REST_MS } ?: false
 
     /** Refusals that would come again for the same report (invalid, too large, a rule of the server). */
     private val FINAL = setOf(400, 413, 417)
@@ -378,7 +399,17 @@ object PhoneReports {
         }
     }
 
-    private fun hash(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    /**
+     * The account as an HMAC-SHA256 with this install's own random key (in the app's private storage, never backed up):
+     * the kept mark and reports never hold a plain hash of the mail address.
+     */
+    @Synchronized
+    internal fun hashOf(context: Context, text: String): String {
+        val file = File(context.noBackupFilesDir, NAME_KEY)
+        val key = file.takeIf { it.length() == 32L }?.readBytes() ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it); file.writeBytes(it) }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
+        return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
 
     private val RULES: List<Pair<Regex, String>> = listOf(
         // Authorization headers and bearer tokens, also as JSON ("Authorization":"...").

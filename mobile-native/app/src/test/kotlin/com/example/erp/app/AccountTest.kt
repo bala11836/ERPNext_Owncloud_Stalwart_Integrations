@@ -3373,4 +3373,30 @@ class AccountTest {
         assertTrue(open(account))
         assertTrue(account.door is Door.In)
     }
+
+    /**
+     * P331 (Opus review of ff313ac48): while the next person's sign-in waits for its start answer, the number is already
+     * theirs and the kept person still the earlier one: a phone report is then neither taken nor sent.
+     */
+    @Test
+    fun p331_aPhoneReportNeverGoesWithTheNextPersonsToken() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        assertEquals(account.signInNumber to "a@example.com", account.signedInAs())
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        val before = account.signInNumber
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.user = "b@example.com"
+        server.gate = SignIn.BOOTSTRAP to held
+        val next = Thread { signIn(account, server) }.apply { start() }
+        until("B's sign-in waits for its start answer") { account.signInNumber != before && server.gateWaits.get() > 0 }
+        assertEquals("a@example.com", account.user)
+        assertNull(account.signedInAs())
+        assertNull(PhoneReports.signedIn(app, account))
+        held.countDown()
+        next.join(5_000)
+        server.gate = null
+        // Whatever follows, the earlier person is never paired with the new number.
+        account.signedInAs()?.let { assertEquals("b@example.com", it.second) }
+    }
 }

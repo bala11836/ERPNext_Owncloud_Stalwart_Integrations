@@ -209,6 +209,20 @@ class Account(
     val user: String? get() = prefs.getString(USER, null)
 
     /**
+     * P331 (Opus review of ff313ac48): the sign-in's number and its person in one read, under the lock every change of
+     * them takes (a new sign-in, [use], [wipe], [ended]). Null unless the door is In and the pair in use is that
+     * person's: a new sign-in's pair waiting for its start answer is nobody's yet (the number is already the new one,
+     * [user] still the earlier person).
+     */
+    @Synchronized
+    fun signedInAs(): Pair<Int, String>? {
+        if (door !is Door.In) return null
+        val who = user ?: return null
+        if (fresh != null && freshOwner != who) return null
+        return generation to who
+    }
+
+    /**
      * Whose key this phone holds, as the lock screen says it before unlocking (MD hand test, 1 Dec): the person's name
      * from the start answer (`full_name`), else the sign-in address. Wiped with the rest at sign-out.
      */

@@ -95,7 +95,7 @@ class Setting:
                 return 'a date and time, YYYY-MM-DD HH:MM:SS'
             return '64 hexadecimal characters' if self.pattern is SHA256 else 'up to 40 letters, digits, . + -'
         return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses',
-                'users': 'user accounts'}[self.kind]
+                'users': 'user accounts', 'pins': 'up to 4 pins of 44 characters'}[self.kind]
 
     def fallback(self):
         return list(self.default) if isinstance(self.default, list) else self.default
@@ -320,11 +320,22 @@ SETTINGS = (
     Setting('private_network_joins_per_day', 6, 'number', 'Join keys a person may get in a day',
             'a phone asks again only when the control server removed its node; more is refused (too_many_joins)',
             1, 48, phone=False),
+    # P241 B73 and B74 (#225 plan Part E; owner, 21 December 2026: "go"): the app's fallback and its certificate pins
+    # (core AppSettings.kt; the app takes pins only from the server, and never joins without them).
+    Setting('private_network_fallback', 'yes', 'yes_no',
+            'Use the normal connection while the company network is not joined',
+            'yes: the app works the normal way until this phone has joined. no: the app waits for the company network; '
+            'unsent work stays on the phone and goes by itself once joined.', owner_only=True),
+    Setting('private_network_pins', [], 'pins', 'Certificate pins of the company network (current and next)',
+            'One per line, at most 4. Each is the checked fingerprint of a certificate key, 44 characters. Empty: '
+            'phones never join.', owner_only=True),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
 OWNER_ONLY = tuple(s.key for s in SETTINGS if s.owner_only)
-LIST_KINDS = ('choices', 'roles', 'domains', 'rooms')
+LIST_KINDS = ('choices', 'roles', 'domains', 'rooms', 'pins')
+PINS_MAX = 4
+PIN = re.compile(r'[A-Za-z0-9+/]{43}=')   # base64 of a 32-byte SHA-256, as the app checks it (PrivateNetwork.pinOk)
 
 
 def _lines(raw):
@@ -392,6 +403,10 @@ def check(setting, raw, existing_roles=None):
             raise SettingError(f'{label}: {value} is not one of {", ".join(setting.choices)}.', 'setting_out_of_range')
         if setting.kind == 'domains' and not DOMAIN.fullmatch(value.lower()):
             raise SettingError(f'{label}: {value} is not a domain name.', 'setting_out_of_range')
+        if setting.kind == 'pins' and len(values) > PINS_MAX:
+            raise SettingError(f'{label}: at most {PINS_MAX}.', 'setting_out_of_range')
+        if setting.kind == 'pins' and not PIN.fullmatch(value):
+            raise SettingError('Each pin must be 44 characters, as the operator gave it.', 'setting_out_of_range')
         if setting.kind == 'rooms' and not ROOM.fullmatch(value):
             raise SettingError(f'{label}: {value} is not a room address (#room:server).', 'setting_out_of_range')
         # Only a role someone chose is checked: the defaults may name a role a site has not made yet (it is then

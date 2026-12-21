@@ -112,7 +112,7 @@ no phone key (its phone paths answer 404) and the unit stays as in C.
 6. **Check:** the Headscale field checks of the private-network guide (section 8, item 6), then one join from a test
    phone: the key list (`headscale preauthkeys list`) shows the key under `phone-keys`, tagged `tag:phone`, used once;
    the node is tagged `tag:phone` only. Stop the ERP between key and acknowledgement once: the key shows as expired
-   within 2 minutes.
+   about 2 minutes later (the service checks every 10 seconds after 120 seconds).
 7. **Turning phones off again:** remove the drop-in and `phone_token`, restart. Removals stop too, so first remove
    the phone nodes in Devices.
 

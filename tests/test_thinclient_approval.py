@@ -442,6 +442,28 @@ class ServicePhoneKeys(unittest.TestCase):
             with self.assertRaises(svc.Refused):
                 svc.remove_fields(json.dumps(body).encode())
 
+    def test_a_key_that_cannot_be_held_is_expired_and_refused(self):
+        hs = FakePhoneHeadscale()
+        with mock.patch.object(self.pending, 'save', side_effect=OSError('disk full')):
+            with self.assertRaises(svc.Refused) as refused:
+                svc.phone_key(self.config, hs, Counter(), self.pending, 600, NOW)
+        self.assertEqual((refused.exception.status, refused.exception.code), (502, 'headscale_unreachable'))
+        self.assertEqual(hs.calls[-1][:3], ('POST', 'preauthkey/expire', {'id': 41}))
+        self.assertNotIn(JOIN_KEY, self.logged())
+
+    def test_the_server_sweeps_between_requests_at_most_every_10_seconds_and_only_with_phone_keys(self):
+        for config, expected in ((dict(self.config, bind='127.0.0.1', port=0), 1),
+                                 (dict(self.config, bind='127.0.0.1', port=0, phone_token_sha256=None), 0)):
+            server = svc.make_server(config, FakePhoneHeadscale(), Counter(), Counter(), self.pending)
+            self.addCleanup(server.server_close)
+            with mock.patch.object(svc, 'sweep') as sweep:
+                server.service_actions()
+                server.service_actions()    # within 10 seconds: not again
+                self.assertEqual(sweep.call_count, expected)
+            with mock.patch.object(svc, 'sweep', side_effect=RuntimeError('x')):
+                server.last = None
+                server.service_actions()    # a failed pass never stops the service
+
     def test_the_drop_in_holds_the_phone_credential_and_the_unit_stays_as_it_was(self):
         drop_in = (UNIT.parent / 'headscale-thinclient-approval.service.d' / 'phones.conf').read_text(encoding='utf-8')
         self.assertIn('LoadCredential=erp-phone-token-sha256:/etc/headscale-thinclient-approval/', drop_in)
@@ -481,6 +503,16 @@ class ServicePhoneOverHttp(unittest.TestCase):
         status, body = self.post({'keys': [{'id': '41', 'created': CREATED}]}, secret=PHONE_SECRET,
                                  path='/phone-nodes-remove')
         self.assertEqual((status, body['removed']), (200, ['1']))
+
+    def test_the_phone_token_on_approve_and_the_16_kb_limit(self):
+        self.start('127.0.0.1')
+        self.assertEqual(self.post({'code': CODE, 'machine_key': MKEY, 'name': 'tc-a1b2c3'}, secret=PHONE_SECRET)[0],
+                         401, 'the phone token opens no thin-client path')
+        keys = [{'id': str(n), 'created': CREATED} for n in range(200)]
+        self.assertEqual(self.post({'keys': keys}, secret=PHONE_SECRET, path='/phone-nodes-remove')[0], 200,
+                         'over 1 KB is fine on a phone path')
+        self.assertEqual(self.post({'keys': keys, 'pad': 'x' * 16384}, secret=PHONE_SECRET,
+                                   path='/phone-nodes-remove'), (400, {'ok': False, 'code': 'bad_request'}))
 
     def test_no_phone_credential_no_phone_paths(self):
         self.start('127.0.0.1', phones=False)

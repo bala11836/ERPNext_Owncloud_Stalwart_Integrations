@@ -17,20 +17,26 @@ discussion that led to a decision is not repeated here.
     is unchanged.
   - **A dedicated Headscale user** for the keys (`PHONE_KEY_USER`, default `phone-keys`), outside `group:admins`;
     the service refuses `admin`, a person's name and the thin clients' user (review blocker 1).
-  - **Key id plus `createdAt`** names a key, in the Activity Log row, the Devices list and the removal (review
-    blocker 3).
-  - Keys not acknowledged within 120 seconds are expired; expiry is by id only (the key never travels back).
+  - **Key id plus `createdAt`** names a key (review blocker 3), in the record **Phone Network Key** (B3; owner, 21
+    December 2026: "go"), written by the server only and committed before the key is acknowledged. The Devices list
+    and the removal trust only this record, never an Activity Log row (an Activity Log row could be planted).
+  - Keys not acknowledged after 120 seconds are expired (about 2 minutes); expiry is by id only (the key never travels
+    back). A key the service cannot hold in its pending file is expired at once.
   - The own relay and the phones' idle time are profile values (`relay`, `ephemeral_idle`); without them the rendered
     config is byte for byte as before (a test pins it).
-  - **Waiting for the owner (not built):** the public relay list as test's fallback when UDP 3478 is closed (3b);
-    whether P201 blocks production only (B5); the key-record doctype now (B3); the app's status log line (B6.3); the
-    texts of the two phone settings B73 and B74 (Part E), so those two settings are not built yet.
+  - **The app's settings B73 and B74** on the server (owner, 21 December 2026, "go" to Part E's texts):
+    `private_network_fallback` (yes/no, default yes) and `private_network_pins` (up to 4 pins of 44 characters, default empty: phones never
+    join), both owner only and sent in `bootstrap`.
+  - **Owner, 21 December 2026 (#225, "go" to his agent's recommendations):** if UDP 3478 cannot be opened on the test
+    VM, test uses the public relay list (test only); P201 blocks production only; the app's status line in its own log
+    (B6.3) comes with the app's part.
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;
   `integrations/headscale/thinclient_approval.py`, `.service.d/phones.conf`, `render.py`, `compose.relay.yml`;
-  `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`); tests
-  `tests/test_thinclient_approval.py`, `tests/test_private_network.py`, `tests/test_headscale_module.py`.
+  `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`), doctype
+  `cloud_integrations/doctype/phone_network_key`, `custom_hr/app_settings.py`; tests `tests/test_thinclient_approval.py`,
+  `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`.
   AI-assisted by Claude Code.
 
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)

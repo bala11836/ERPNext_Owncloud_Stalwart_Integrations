@@ -1,0 +1,71 @@
+{
+  "doctype": "DocType",
+  "name": "Phone Network Key",
+  "module": "Cloud Integrations",
+  "engine": "InnoDB",
+  "description": "P241: which person each phone's single-use join key for the private network was made for. Written by the server only, at each join; never the key itself. Named <key id> <made at>, because a rebuilt control server starts its key ids again. Not cleaned up with the logs.",
+  "field_order": [
+    "key_id",
+    "user",
+    "made_at",
+    "control_server"
+  ],
+  "fields": [
+    {
+      "fieldname": "key_id",
+      "label": "Key ID",
+      "fieldtype": "Data",
+      "length": 12,
+      "reqd": 1,
+      "read_only": 1,
+      "search_index": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "user",
+      "label": "Person",
+      "fieldtype": "Link",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "search_index": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "made_at",
+      "label": "Made at",
+      "fieldtype": "Data",
+      "length": 20,
+      "reqd": 1,
+      "read_only": 1,
+      "in_list_view": 1,
+      "description": "The key's createdAt on the control server (UTC, to the second)."
+    },
+    {
+      "fieldname": "control_server",
+      "label": "Control server",
+      "fieldtype": "Data",
+      "length": 140,
+      "read_only": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 0,
+      "create": 0,
+      "delete": 0,
+      "report": 1
+    }
+  ],
+  "autoname": "Prompt",
+  "in_create": 1,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "creation": "2026-12-21 18:00:00.000000",
+  "modified": "2026-12-21 18:00:00.000000",
+  "modified_by": "Administrator",
+  "owner": "Administrator",
+  "states": []
+}

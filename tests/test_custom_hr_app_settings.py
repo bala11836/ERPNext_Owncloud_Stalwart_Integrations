@@ -538,5 +538,25 @@ class Records(unittest.TestCase):
             'custom_hr.app_release.file'))
 
 
+
+class PrivateNetworkPins(unittest.TestCase):
+    """P241 B73 and B74 (#225 Part E, owner 21 December 2026): owner only, sent to the phone, pins checked."""
+
+    def test_fallback_and_pins(self):
+        fallback, pins = a.BY_KEY['private_network_fallback'], a.BY_KEY['private_network_pins']
+        self.assertEqual((fallback.default, fallback.owner_only, fallback.phone), ('yes', True, True))
+        self.assertEqual((pins.default, pins.owner_only, pins.phone), ([], True, True))
+        good = ['A' * 43 + '=', 'b+/' + 'c' * 40 + '=']
+        self.assertEqual(a.check(pins, '\n'.join(good)), good)
+        self.assertIsNone(a.check(pins, ''))
+        for bad in (['A' * 44], ['A' * 42 + '=='], ['A' * 43 + '=', 'x'], ['A' * 42 + c + '=' for c in 'BCDEF']):
+            with self.assertRaises(a.SettingError, msg=bad) as refused:
+                a.check(pins, bad)
+            self.assertEqual(refused.exception.code, 'setting_out_of_range')
+        with self.assertRaises(a.SettingError) as refused:
+            a.check(pins, ['A' * 44])
+        self.assertEqual(str(refused.exception), 'Each pin must be 44 characters, as the operator gave it.')
+
+
 if __name__ == '__main__':
     unittest.main()

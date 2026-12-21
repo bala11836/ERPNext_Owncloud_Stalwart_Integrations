@@ -196,7 +196,7 @@ class Service:
     def phone_key(self, tag, seconds, ephemeral):
         """P241 (phones join the private network): a single-use join key for one phone, made by this service with its
         phone token, so the ERP never needs the control server's admin key for it. Answers (key, its id, its
-        createdAt); a key without both is refused here (the service expires it, unacknowledged, within 2 minutes)."""
+        createdAt); a key without both is refused here (the service expires it, unacknowledged, about 2 minutes later)."""
         data = self._post('/phone-key', {'tag': tag, 'seconds': seconds, 'ephemeral': ephemeral}, phone=True)
         key_id, created = str(data.get('id') or ''), created_at(data.get('created'))
         if not isinstance(data.get('key'), str) or not data['key'] or not KEY_ID.fullmatch(key_id) or not created:

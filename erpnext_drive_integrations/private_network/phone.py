@@ -16,14 +16,15 @@ signature over this very request (`X-Signed-Decision`, as every verify, approve 
 gets no key), the enrolled phone key readable, a key not suspended, and, when `private_network_roles` names roles, a
 person with one of them. At most `private_network_joins_per_day` keys per person a day, counted for each
 person in an atomic cache counter (every ask counts), and recorded **before** the key is made (a record that cannot be written makes no
-key; a key the service returns without its id and `createdAt` is refused; the ERP acknowledges each key to the service
-once its person is recorded, and the service expires a key not acknowledged within 120 s; any error between making the
-key and returning it expires it by its id). The key is
+key; a key the service returns without its id and `createdAt` is refused; the ERP commits the key's record, then
+acknowledges the key to the service, which expires a key not acknowledged in about 2 minutes; any error between making
+the key and returning it expires it by its id). The key is
 single-use, tagged `tag:phone`, valid for `private_network_key_minutes` but never past the phone sign-in's own end; the
-server returns it once and keeps only its id and `createdAt`, in the Activity Log (`private-network: phone key <id>
-<createdAt>`, the person as its user), so the Devices list can name the person a phone node belongs to; a node is
-matched on both, so a rebuilt control server, whose key ids restart, never names the wrong person (review 7912164769,
-blocker 3). The control server's API key never leaves the server; a log line names only the service's status code,
+server returns it once and keeps only its id and `createdAt`, in the record **Phone Network Key** (B3; owner, 21
+December 2026), written only here, as the system (staff have no create or write rights on it), so the Devices list
+can name the person a phone node belongs to and the removal finds the person's keys. A node is matched on id and
+`createdAt`, so a rebuilt control server, whose key ids restart, never names the wrong person (review 7912164769,
+blocker 3). The Activity Log row stays as a plain record of the event; nothing trusts it. The control server's API key never leaves the server; a log line names only the service's status code,
 never the key.
 
 **Removal (3d):** when the person's sessions are all ended (a key suspension, an away-today incident, the admin's
@@ -41,6 +42,7 @@ import frappe
 from erpnext_drive_integrations.private_network import rules, thinclient_approval
 
 RECORD = 'private-network: phone key '
+KEYS = 'Phone Network Key'  # the trusted record: named '<key id> <createdAt>'
 NEW = 'new'  # the record's id until the control server has made the key
 REMOVED = 'private-network: phone nodes removed'
 JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
@@ -112,7 +114,7 @@ def _maker(config):
 
 def _expire(maker, key_id):
     """Expire a key that will not be handed out, by its id. Logs only the service's status code, never the key. A key
-    without an id is never acknowledged, so the service expires it within 2 minutes."""
+    without an id is never acknowledged, so the service expires it about 2 minutes later."""
     if not key_id:
         return
     try:
@@ -204,10 +206,16 @@ def join():
             # A key that could never be traced to its person is not handed out; the refusal rolls the record back.
             _refuse('The private network cannot be reached right now. The app works as before.',
                     'control_unavailable')
-        frappe.db.set_value('Activity Log', record.name, 'subject', _record(key_id, created)[:140],
+        frappe.get_doc({'doctype': KEYS, 'name': _name(key_id, created), 'key_id': key_id, 'user': user,
+                        'made_at': created, 'control_server': config['phones']['control_url']}
+                       ).insert(ignore_permissions=True)
+        frappe.db.set_value('Activity Log', record.name, 'subject', (RECORD + _name(key_id, created))[:140],
                             update_modified=False)
+        # Committed before the acknowledgement: an acknowledged key always has its person on record, even if this
+        # request fails afterwards (record, commit, ack, answer).
+        frappe.db.commit()
         try:
-            maker.ack_phone_key(key_id)   # recorded: the service keeps the key (record, key, ack, answer)
+            maker.ack_phone_key(key_id)
         except thinclient_approval.RuleError as error:
             frappe.log_error(title='private-network: phone key not acknowledged', message=error.code)
             _refuse('The private network cannot be reached right now. The app works as before.',
@@ -221,30 +229,27 @@ def join():
     return answer
 
 
-def _record(key_id, created):
-    return f'{RECORD}{key_id} {created}'
+def _name(key_id, created):
+    return f'{key_id} {created}'
 
 
 def people(keys):
-    """The person each join key was made for, by (key id, createdAt), from the Activity Log ({} for none). Both must
-    match: a rebuilt control server restarts its key ids (review 7912164769, blocker 3)."""
-    subjects = {_record(i, c): (i, c) for i, c in dict.fromkeys(keys or ()) if i and c}
-    if not subjects:
+    """The person each join key was made for, by (key id, createdAt), from Phone Network Key only ({} for none). Both
+    must match: a rebuilt control server restarts its key ids (review 7912164769, blocker 3)."""
+    names = {_name(i, c): (i, c) for i, c in dict.fromkeys(keys or ()) if i and c}
+    if not names:
         return {}
-    rows = frappe.get_all('Activity Log', filters={'subject': ['in', list(subjects)]}, fields=['subject', 'user'])
-    return {subjects[row['subject']]: row['user'] for row in rows}
+    rows = frappe.get_all(KEYS, filters={'name': ['in', list(names)]}, fields=['name', 'user'])
+    return {names[row['name']]: row['user'] for row in rows}
 
 
 def keys_of(user):
-    """The person's join keys, [(id, createdAt)], newest first, at most REMOVE_MAX."""
-    rows = frappe.get_all('Activity Log', filters={'user': user, 'subject': ['like', RECORD + '%']},
-                          fields=['subject'], order_by='creation desc', limit_page_length=REMOVE_MAX)
-    out = []
-    for row in rows:
-        key_id, _, created = row['subject'][len(RECORD):].partition(' ')
-        if thinclient_approval.KEY_ID.fullmatch(key_id) and thinclient_approval.created_at(created) == created:
-            out.append((key_id, created))
-    return out
+    """The person's join keys, [(id, createdAt)], newest first, at most REMOVE_MAX, from Phone Network Key only."""
+    rows = frappe.get_all(KEYS, filters={'user': user}, fields=['key_id', 'made_at'], order_by='creation desc',
+                          limit_page_length=REMOVE_MAX)
+    return [(r['key_id'], r['made_at']) for r in rows
+            if thinclient_approval.KEY_ID.fullmatch(r['key_id'] or '')
+            and thinclient_approval.created_at(r['made_at']) == r['made_at']]
 
 
 def remove_nodes_later(user, why):

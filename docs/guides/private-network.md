@@ -216,10 +216,12 @@ the admin key: without the service configured phones never join, whatever else i
 - The day's limit is an atomic per-person, per-day counter in the cache (every ask counts), so calls at once cannot
   pass it together; each key is recorded before it is made (no record, no key), and a key returned without its id
   and its `createdAt` is refused. The order is record, key, acknowledgement, answer: the ERP tells the key service
-  it recorded the key, and the service expires every key not acknowledged within 120 seconds.
+  it recorded the key, and the service expires every key not acknowledged after 120 seconds, at its next check (about 2 minutes).
 - The signature counts strictly once, even where a kept answer would let a decision's resend pass.
-- The key is never stored or logged; its id, its `createdAt` and the person go into the Activity Log
-  (`private-network: phone key <id> <createdAt>`). A phone node is matched to its person on both, so a rebuilt
+- The key is never stored or logged; its id, its `createdAt` and the person go into the record **Phone Network Key**
+  (B3; owner, 21 December 2026), written by the server only, read-only for System Manager, outside the log clean-up;
+  the Devices list and the removal trust only this record, never an Activity Log row (which stays as a plain record of
+  the event). The key's record is committed before the key is acknowledged to the service. A phone node is matched to its person on both, so a rebuilt
   control server, whose key ids restart, never names the wrong person or removes the wrong node. A log line names
   only a status code; any error between making the key and returning it expires the key, by its id only.
 - The key service makes the key under its own Headscale user (`PHONE_KEY_USER`, default `phone-keys`), never the
@@ -243,6 +245,8 @@ side); the key service's phone paths in `integrations/headscale/thinclient_appro
 | `private_network_roles` | Phone App Settings | empty (everyone with the app) | roles that exist | admin |
 | `private_network_key_minutes` | Phone App Settings | 10 | 1 to 60 | owner |
 | `private_network_joins_per_day` | Phone App Settings | 6 | 1 to 48 | admin |
+| `private_network_fallback` (B73) | Phone App Settings, sent to the app | yes | yes: the app works the normal way until the phone has joined; no: it waits for the company network | owner |
+| `private_network_pins` (B74) | Phone App Settings, sent to the app | empty: phones never join | up to 4 pins of 44 characters (current and next) | owner |
 | `phones.control_url` | site config `cloud_private_network` | absent | a plain https address, port 1 to 65535 or none | operator |
 | `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:443` inside 100.64.0.0/10 (the ERP; port 443 only) | operator |
 | the key service (`url`, `token`) | site config `cloud_thinclient_approval` (P234) | absent | https, or http on a private address; a token of 32+ characters | operator |
@@ -263,17 +267,14 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    `POST /phone-key` (exactly `{"tag": "tag:phone", "seconds": 60..3600, "ephemeral": true}`; answers the key, its id
    and its `createdAt`), `/phone-key-ack`, `/phone-key-expire` (`{"id"}` only, only for keys the service made) and
    `/phone-nodes-remove` (key ids with their `createdAt`; only nodes tagged exactly `tag:phone`). Keys not
-   acknowledged within 120 seconds are expired. The service's address in
+   acknowledged after 120 seconds are expired at the service's next check (about 2 minutes). The service's address in
    `cloud_thinclient_approval.url` is its private-network (tunnel) address or https, never plain http across a local
    network: the join key and the service's token must not cross it in clear. The Devices page's one-time key refuses
    `tag:phone` (a key made by hand would have no key-id record and its node would never be removed).
-2. **The key id to person record.** Today the Activity Log row (`private-network: phone key <id> <createdAt>`;
-   matching on id and `createdAt` is built, review 7912164769). Whether the doctype comes now is with the owner.
-   Frappe's log
-   clean-up deletes Activity Log rows after their retention (90 days by default; confirm on the site), anyone who may
-   insert Activity Log rows can link a key id to another person, and Headscale's key ids restart if its database is
-   recreated. Replace it by a small doctype (key id unique, user, created, the key's `createdAt`), outside the log
-   clean-up, written by the system only.
+2. **The key id to person record (built, B3; owner, 21 December 2026).** The doctype **Phone Network Key** (Key ID,
+   Person, Made at, Control server), named `<key id> <createdAt>` because Headscale's key ids restart if its
+   database is recreated; written by the server only, read-only for System Manager, outside the log clean-up. The
+   Devices list and the removal read only this record, so a planted Activity Log row names nobody.
 3. **Removal must not fail open.** Today a control server that is down gives one Error Log line, with no retry. Add a
    daily sweep of `tag:phone` nodes without a live phone sign-in, and an alert into the one alert inbox.
 4. **The key in a log line (code built):** `headscale._call` errors carry only the HTTP status, the key service's

@@ -98,6 +98,7 @@ Site settings (`site_config.json`, written by the deployment profile), never in 
 |---|---|---|---|
 | (whole block) | absent: no page; the calls answer `not_available` | `enabled: false` turns it off | operator |
 | `url` | none (required) | https on any name; http only on a private or tailnet address | operator |
+| `phone_token` | absent: phones never join and no phone node is removed | the key service's second token (32+ characters, never the same as `token`), for phones' join keys only (P241; SOP `thin-client-approval.md` C1) | operator |
 | `token` | none (required) | 32 to 200 characters of `A-Z a-z 0-9 . _ ~ -` (secret; never shown, logged or returned) | operator |
 | `thinclient_waiting_minutes` (Phone App Settings) | 30 | 5 to 120 | admin |
 

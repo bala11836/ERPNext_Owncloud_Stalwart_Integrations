@@ -312,7 +312,14 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.log_error = lambda title=None, message=None: frappe.logged.append((title, message))
     frappe.activity = []  # Activity Log rows: subject, user
 
+    frappe.keys = []      # Phone Network Key rows: name, key_id, user, made_at
+    frappe.events = []    # inserts, commits and the key service's acknowledgements, in order
+
     def get_all(doctype, filters=None, fields=None, **_):
+        if doctype == 'Phone Network Key':
+            if 'user' in filters:
+                return [dict(r) for r in reversed(frappe.keys) if r['user'] == filters['user']]
+            return [dict(r) for r in frappe.keys if r['name'] in set(filters['name'][1])]
         assert doctype == 'Activity Log'
         op, value = filters['subject']
         rows = [r for r in frappe.activity if r['user'] == filters['user']] if 'user' in filters else frappe.activity
@@ -321,6 +328,11 @@ def fake_frappe(conf, roles, user='admin@example.com'):
         return [dict(r) for r in rows if r['subject'] in set(value)]
     frappe.get_all = get_all
     return frappe
+
+
+def key_row(key_id, user, created='2026-12-13T09:59:00Z'):
+    return {'name': f'{key_id} {created}', 'key_id': key_id, 'user': user, 'made_at': created,
+            'control_server': 'https://vpn.example.com'}
 
 
 class Page(unittest.TestCase):
@@ -418,9 +430,7 @@ class Page(unittest.TestCase):
         api = self.load()
         self.server.nodes['2']['preAuthKey'] = {'id': '17', 'key': 'secret-join-key', 'createdAt': '2026-12-13T09:59:00Z'}
         self.server.nodes['1']['preAuthKey'] = {'id': '18', 'createdAt': '2026-12-13T09:59:00Z'}
-        self.frappe.activity += [
-            {'subject': 'private-network: phone key 17 2026-12-13T09:59:00Z', 'user': 'worker@example.com'},
-            {'subject': 'private-network: phone key 18 2026-12-13T09:59:00Z', 'user': 'other@example.com'}]
+        self.frappe.keys += [key_row('17', 'worker@example.com'), key_row('18', 'other@example.com')]
         rows = {d['id']: d for d in api.devices()['devices']}
         self.assertEqual(rows['2']['person'], 'worker@example.com')
         self.assertEqual(rows['1']['person'], '', 'only a phone node is named')
@@ -429,8 +439,15 @@ class Page(unittest.TestCase):
     def test_a_rebuilt_control_server_never_names_the_wrong_person_blocker_3(self):
         api = self.load()
         self.server.nodes['2']['preAuthKey'] = {'id': '17', 'createdAt': '2026-12-20T08:00:00Z'}  # id 17 again
+        self.frappe.keys.append(key_row('17', 'worker@example.com'))
+        self.assertEqual({d['id']: d['person'] for d in api.devices()['devices']}['2'], '')
+
+    def test_a_planted_activity_log_row_names_nobody_review_point_6(self):
+        # Only Phone Network Key (written by the server; staff have no create right) is trusted, never the log.
+        api = self.load()
+        self.server.nodes['2']['preAuthKey'] = {'id': '17', 'createdAt': '2026-12-13T09:59:00Z'}
         self.frappe.activity.append({'subject': 'private-network: phone key 17 2026-12-13T09:59:00Z',
-                                     'user': 'worker@example.com'})
+                                     'user': 'planter@example.com'})
         self.assertEqual({d['id']: d['person'] for d in api.devices()['devices']}['2'], '')
 
     def test_approve_needs_the_code_twice_and_gives_the_thin_client_tag_and_the_expiry(self):
@@ -496,6 +513,7 @@ class FakeMaker:
         return 'one-time-key-value', self.key_id, self.created
 
     def ack_phone_key(self, key_id):
+        self.events.append('ack')
         if self.ack_fails:
             raise thinclient_approval.RuleError('The approval service cannot be reached.', 'approval_service_error')
         self.acked.append(key_id)
@@ -547,9 +565,8 @@ class Join(unittest.TestCase):
             if self.set_value_fails:
                 raise RuntimeError('database down')
             set_value(*args, **kwargs)
-        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail,
-                                          commit=lambda: (_ for _ in ()).throw(AssertionError('no commit in a join')))
-        self.record_fails = False
+        frappe.db = types.SimpleNamespace(set_value=set_value_or_fail, commit=lambda: frappe.events.append('commit'))
+        self.record_fails = self.key_record_fails = False
 
         class Doc(dict):
             name = None
@@ -557,6 +574,14 @@ class Join(unittest.TestCase):
             def insert(self, ignore_permissions=False):
                 if self_.record_fails:
                     raise RuntimeError('database down')
+                frappe.events.append('insert ' + self['doctype'])
+                if self['doctype'] == 'Phone Network Key':
+                    assert ignore_permissions, 'the server writes the key record as the system'
+                    if self_.key_record_fails:
+                        raise RuntimeError('database down')
+                    self.name = self['name']
+                    frappe.keys.append(dict(self))
+                    return
                 self.name = f'log-{len(frappe.activity)}'
                 frappe.activity.append(dict(self, name=self.name, creation=self_.NOW))
         self_ = self
@@ -613,6 +638,7 @@ class Join(unittest.TestCase):
         phone = importlib.import_module('erpnext_drive_integrations.private_network.phone')
         self.server = FakeServer()
         self.maker = FakeMaker()
+        self.maker.events = frappe.events
         phone._maker = lambda config: self.maker
         phone.thinclient_approval = types.SimpleNamespace(**{
             k: getattr(thinclient_approval, k) for k in ('RuleError', 'KEY_ID', 'created_at', 'service_config')},
@@ -639,6 +665,9 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.activity[-1]['subject'], 'private-network: phone key 17 2026-12-13T09:59:00Z')
         self.assertEqual(self.frappe.activity[-1]['user'], 'worker@example.com')
         self.assertEqual(self.maker.acked, ['17'], 'acknowledged after the record, before the answer')
+        self.assertEqual(self.frappe.keys, [dict(key_row('17', 'worker@example.com'), doctype='Phone Network Key')])
+        self.assertEqual(self.frappe.events, ['insert Activity Log', 'insert Phone Network Key', 'commit', 'ack'],
+                         'record, commit, then the acknowledgement')
         self.assertNotIn('one-time-key-value', json.dumps(self.frappe.activity + self.frappe.logged, default=str))
 
     def test_off_by_default(self):
@@ -748,6 +777,15 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
         self.assertEqual([row['subject'] for row in self.frappe.activity], ['private-network: phone key new'])
         self.assertEqual(self.frappe.logged, [('private-network: phone key not made', 'approval_service_error')])
+        self.assertNotIn('commit', self.frappe.events, 'nothing committed before a key exists')
+
+    def test_a_key_record_that_cannot_be_written_expires_the_key_and_is_never_acknowledged(self):
+        phone = self.load()
+        self.key_record_fails = True
+        with self.assertRaises(RuntimeError):
+            phone.join()
+        self.assertEqual((self.maker.expired, self.maker.acked), (['17'], []))
+        self.assertNotIn('commit', self.frappe.events)
 
     def test_no_record_no_key(self):
         phone = self.load()
@@ -764,14 +802,15 @@ class Join(unittest.TestCase):
         self.assertEqual(self.frappe.local.response.get('code'), 'control_unavailable')
 
     def record(self, key_id, user, created='2026-12-13T09:59:00Z'):
-        self.frappe.activity.append({'subject': f'private-network: phone key {key_id} {created}', 'user': user})
+        self.frappe.keys.append(key_row(key_id, user, created))
 
     def test_a_leavers_phone_nodes_are_removed_through_the_key_service_and_only_theirs(self):
         phone = self.load()
         self.record('17', 'worker@example.com')
         self.record('18', 'other@example.com')
         self.record('19', 'worker@example.com', '2026-12-13T10:30:00Z')
-        self.frappe.activity.append({'subject': 'private-network: phone key new', 'user': 'worker@example.com'})
+        self.frappe.activity.append({'subject': 'private-network: phone key 20 2026-12-13T09:59:00Z',
+                                     'user': 'worker@example.com'})   # a planted log row: never sent
         phone.remove_nodes_later('worker@example.com', 'sessions_ended')
         self.assertEqual(self.frappe.enqueued, [(phone.JOB, {'queue': 'short', 'enqueue_after_commit': False,
                                                               'user': 'worker@example.com', 'why': 'sessions_ended'})])

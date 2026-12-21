@@ -443,10 +443,18 @@ def phone_key(config, client, counter, pending, seconds, now=None):
                 pass
         log(f'refused phone key {key_id or "-"}: Headscale\'s answer is not a single-use ephemeral tag:phone key')
         raise Refused(502, 'headscale_unreachable', 'Headscale did not make the key asked for')
-    entries = pending.load()
-    entries.append({'id': key_id, 'created': created, 'expires': until.timestamp(), 'made': now.timestamp(),
-                    'acked': False})
-    pending.save(entries)
+    try:
+        entries = pending.load()
+        entries.append({'id': key_id, 'created': created, 'expires': until.timestamp(), 'made': now.timestamp(),
+                        'acked': False})
+        pending.save(entries)
+    except OSError:   # not held, so never swept: expired now, and refused
+        try:
+            _expire_key(client, key_id)
+        except Refused:
+            pass
+        log(f'refused phone key {key_id}: the pending file could not be written')
+        raise Refused(502, 'headscale_unreachable', 'the key could not be held') from None
     log(f'phone key {key_id} made, {seconds} s; {count} today')
     return {'ok': True, 'key': key, 'id': key_id, 'created': created}
 
@@ -596,6 +604,23 @@ def handler(config, client, counter, phone_counter=None, pending=None):
     return Approval
 
 
+def make_server(config, client, counter, phone_counter, pending):
+    """The HTTP server, one request at a time; between requests (stdlib `service_actions`) it expires the phone keys
+    not acknowledged in time, at most every 10 seconds, only where phone keys are on."""
+    class Server(HTTPServer):
+        last = None
+
+        def service_actions(self):
+            if not config['phone_token_sha256'] or (self.last is not None and time.monotonic() - self.last < 10):
+                return
+            self.last = time.monotonic()
+            try:
+                sweep(client, pending)
+            except Exception as error:  # noqa: BLE001 - the service keeps serving; the next pass tries again
+                log(f'phone key sweep failed: {type(error).__name__}')
+    return Server((config['bind'], config['port']), handler(config, client, counter, phone_counter, pending))
+
+
 def main():
     try:
         config = settings(os.environ, os.environ.get('CREDENTIALS_DIRECTORY'))
@@ -608,20 +633,7 @@ def main():
     counter = Counter(os.path.join(folder, 'approvals-per-day.json'))
     phone_counter = Counter(os.path.join(folder, 'phone-keys-per-day.json'))
     pending = Pending(os.path.join(folder, 'phone-keys-pending.json'))
-
-    class Server(HTTPServer):
-        last = 0.0
-
-        def service_actions(self):   # between requests (stdlib): the unacknowledged phone keys
-            if not config['phone_token_sha256'] or time.monotonic() - self.last < 10:
-                return
-            self.last = time.monotonic()
-            try:
-                sweep(client, pending)
-            except Exception as error:  # noqa: BLE001 - the service keeps serving; the next pass tries again
-                log(f'phone key sweep failed: {type(error).__name__}')
-    server = Server((config['bind'], config['port']),
-                    handler(config, client, counter, phone_counter, pending))   # one request at a time
+    server = make_server(config, client, counter, phone_counter, pending)
     log(f'listening on {config["bind"]}:{config["port"]} for {len(config["allow"])} address(es); '
         f'at most {config["per_day"]} approvals a day; phone keys '
         + (f'on, at most {config["phone_per_day"]} a day' if config['phone_token_sha256'] else 'off'))

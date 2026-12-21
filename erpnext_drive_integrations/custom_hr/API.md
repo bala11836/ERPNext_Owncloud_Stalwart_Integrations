@@ -399,6 +399,8 @@ each key by its type and never falls back to its own default for a value it mere
 | `boundary_corner_offset_manual_max_m` | whole number | 5 to 30 (P302: the longest typed distance with a direction picked by hand; longer needs the compass: `offset_too_far`) | `15` |
 | `boundary_corner_min_stood` | whole number | 3 to 20 (P302, #430: the fewest corners stood on, not typed, in a corner walk; fewer: `close` is refused `too_few_stood`) | `3` |
 | `private_network` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B71, owner only: yes only where phones can join, then the app on the key phone asks `pn_join` and sends its own requests through the private network; no: exactly as before) | `"no"` |
+| `private_network_fallback` | text, `"yes"` or `"no"` | `"yes"`, `"no"` (P241, B73, owner only: yes, the app works the normal way until the phone has joined; no, it waits for the company network and unsent work goes by itself once joined) | `"yes"` |
+| `private_network_pins` | list of texts | up to 4 pins, each 44 characters of base64 (a certificate key's SHA-256) (P241, B74, owner only; empty: phones never join) | `[]` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |

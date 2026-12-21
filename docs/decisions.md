@@ -13225,6 +13225,25 @@ check themselves in keep their existing workflows.
   `docs/guides/operations-release-and-promotion.md` (section 2, step 3); `mobile-native/README.md`;
   `.github/workflows/check.yml`. AI-assisted by Claude Code.
 
+### The whole-site sheet's "Approve all" comes back; a check-out away from the site is approved on its own (P313, 20 December 2026)
+
+- **Decided (owner, 20 December 2026, on #225):** "agree", to proposal 1 with the condition "`review_entry` in a
+  batch refuses `checkout_outside_fence` (`review_one_by_one`, skipped), as it does for `outside_zones`, with a test.
+  The rule then lives on the server, not only in the app."
+- **What:** `approvals` also sends `checkout_outside_fence`. The app counts a row's warnings as known only when every
+  warning field the entry page reads is in the row; this was the last one missing, so every row counted as "warnings
+  not known" and "Approve all" never showed. `review_entry` called from `review_many` with `Approve` refuses an entry
+  with `checkout_outside_fence` with `review_one_by_one`, and the batch marks it `skipped`, exactly as for
+  `outside_zones` (P215). Rejecting in a batch and approving with `review` stay as before.
+- **Why:** a project manager approves 20 clean workers in one step instead of 20 one by one; a warned entry still
+  opens on its own page.
+- **App:** no change. `checkout_outside_fence` is already a warning field (SheetReview `WARNING_FIELDS`), so such a
+  row is never in "Approve all" and is listed one by one; a test checks that every warning field the app reads is in
+  `approvals`. Contract fingerprint renewed (additive) and added to every app contract set.
+- **Where:** `custom_hr/api.py` (`approvals`), `custom_hr/service.py` (`review_entry`, `review_many`),
+  `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
+  `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused

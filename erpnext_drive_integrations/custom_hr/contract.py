@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '1311a1388d16'  # renewed 21 December 2026: P302 (#430) gives a corner walk its own crossing sentence, on the owner's main e91e0b61; additive, no minimum raised.
+FINGERPRINT = 'b931936690b6'  # renewed 21 December 2026: P316 (a cause with Reject, a tapped `action_choice`) merged with the owner's main 8bcfa2bb (P313 `checkout_outside_fence`, 72a591ce189d); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

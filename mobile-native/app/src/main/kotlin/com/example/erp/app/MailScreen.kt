@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -238,7 +237,7 @@ internal fun MailLinks(body: String, onOpenLink: (String) -> Unit) {
                 RowCard(R.drawable.ic_link, "Link to $host", "Tap to see the full address before it opens.", onClick = { asked = link })
             }
             // A dialog, so the question is on screen wherever the link was (walk F13).
-            if (asked == link && host != null) AlertDialog(
+            if (asked == link && host != null) AppAlertDialog(
                 onDismissRequest = { asked = null },
                 text = { Text("Open this in your browser? It leads to $host. Full address: $link", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
                 confirmButton = { SmallAction("Open $host", { asked = null; onOpenLink(link) }) },

@@ -190,7 +190,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         lead == Lead.INBOX -> "Opens Inbox."
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
         lead == Lead.NUMBER -> "Opens Verify my number."
-        lead == Lead.EXCEPTIONS -> "Opens Attendance exceptions."
+        lead == Lead.EXCEPTIONS -> "Opens Attendance problems."
         lead == Lead.ZONES -> "Opens Site zones."
         lead == Lead.FACE_CHECKS -> "Opens Faces to check."
         listable -> "Opens its list."

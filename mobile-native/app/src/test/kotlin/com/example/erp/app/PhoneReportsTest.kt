@@ -339,9 +339,20 @@ class PhoneReportsTest {
         val now = System.currentTimeMillis()
         assertTrue(PhoneReports.rests(app, now))
         assertFalse(PhoneReports.rests(app, now + PhoneReports.REST_MS))
-        // A 429 or no answer does not rest it.
+        // A 429 or no answer rests it for 15 minutes; a 403 not at all.
+        for (answer in listOf(Reply.Answer(429), Reply.NoConnection("no signal"))) {
+            File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
+            calls.clear()
+            reply = answer
+            PhoneReports.send(app, me())
+            PhoneReports.send(app, me())
+            assertEquals("$answer: the second start sends nothing", 1, calls.size)
+            val at = System.currentTimeMillis()
+            assertTrue("$answer", PhoneReports.rests(app, at + PhoneReports.REST_SHORT_MS - 1_000))
+            assertFalse("$answer", PhoneReports.rests(app, at + PhoneReports.REST_SHORT_MS + 1_000))
+        }
         File(app.noBackupFilesDir, "phone-report-rest.txt").delete()
-        reply = Reply.Answer(429)
+        reply = Reply.Answer(403)
         PhoneReports.send(app, me())
         assertFalse(PhoneReports.rests(app, System.currentTimeMillis()))
     }
@@ -354,5 +365,33 @@ class PhoneReportsTest {
         assertFalse(keyed == plain)
         assertEquals(keyed, PhoneReports.hashOf(app, account))
         assertEquals(32L, File(app.noBackupFilesDir, "phone-report-name-key.bin").length())
+        // The same person in any case of letters (as Account.samePerson): one hash.
+        assertEquals(keyed, PhoneReports.hashOf(app, "A.Person@Example.TEST"))
+    }
+
+    @Test
+    fun aReportTakenWhileTheSignInChangesIsDropped() {
+        val shot = PhoneReports.Shot("INBOX", null, null)
+        PhoneReports.take(app, "a", "request", android.os.Process.myPid(), java.time.Instant.now(), shot, 0) { false }
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        PhoneReports.take(app, "a", "request", android.os.Process.myPid(), java.time.Instant.now(), shot, 0) { true }
+        assertEquals(1, PhoneReports.kept(app).size)
+        // A push whose sign-in changes while the report is made keeps nothing.
+        clean()
+        reply = Reply.NoConnection("no signal")
+        PhoneReports.signIn = { PhoneReports.SignedIn("a", 1, { number }, transport) }
+        PhoneReports.logOf = { _, _ -> number = 2; "12-21 10:08:23.123  4321  4350 E App: failed" }
+        assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND)))
+        waitFor { File(app.noBackupFilesDir, "phone-report-exits-seen.txt").exists() && number == 2 }
+        Thread.sleep(300)
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        // An ended run read while the sign-in changes is dropped too.
+        clean()
+        PhoneReports.readExits(app, "a", now = 1_000)
+        shadowOf(app.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+            ApplicationExitInfoBuilder.newBuilder().setProcessName(app.packageName).setPid(61).setReason(ApplicationExitInfo.REASON_CRASH).setTimestamp(2_000).build(),
+        )
+        PhoneReports.readExits(app, "a", now = 3_000) { false }
+        assertTrue(PhoneReports.kept(app).isEmpty())
     }
 }

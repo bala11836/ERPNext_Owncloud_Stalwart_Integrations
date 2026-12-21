@@ -53,6 +53,9 @@ object PhoneReports {
     /** After a 5xx, no sending for an hour (a server in trouble gets no upload at every start). */
     const val REST_MS = 60L * 60 * 1000
 
+    /** After a 429 or no answer, no sending for 15 minutes (a weak site connection is not sent 2.5 MB at every opening). */
+    const val REST_SHORT_MS = 15L * 60 * 1000
+
     /** A report dated later than now plus this (a clock set back) is deleted unsent, as one too old. */
     const val FUTURE_MS = 5L * 60 * 1000
 
@@ -116,7 +119,7 @@ object PhoneReports {
                 val me = signIn(app) ?: return@thread
                 if (!pushAllowed(app, System.currentTimeMillis())) return@thread
                 val mark = claim(app, me.who)
-                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start)
+                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start) { me.now() == me.made }
                 send(app, me)
             } catch (e: Exception) {
                 // A report never ends the app; what was kept goes at the next start.
@@ -138,7 +141,7 @@ object PhoneReports {
                 null
             } ?: return@thread
             try {
-                readExits(app, me.who)
+                readExits(app, me.who) { me.now() == me.made }
             } catch (e: Exception) {
                 // The phone's exit record failed to read: what is kept still goes; read again at the next start.
             }
@@ -189,14 +192,14 @@ object PhoneReports {
 
     /** The newest crash, freeze or native crash after [who]'s cut becomes a report with its own run's log. */
     @Synchronized
-    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis()) {
+    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), still: () -> Boolean = { true }) {
         if (Build.VERSION.SDK_INT < 30) return
         val mark = claim(context, who, now)
         val fresh = ends(context, 0).filter { it.timestamp > mark.cut }
         fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it)) }
         val end = fresh.filter { it.reason in ENDS }.maxByOrNull { it.timestamp } ?: return
         val screen = end.processStateSummary?.let { CrashReport.screen(String(it)) }
-        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start)
+        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start, still)
     }
 
     // The REASON_ constants are ints the compiler copies in; ENDS is only read under SDK_INT >= 30.
@@ -237,7 +240,8 @@ object PhoneReports {
         return list
     }
 
-    private fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long) {
+    /** [still]: the sign-in it was taken under is still the one in use; a report of a sign-in that changed meanwhile is dropped. */
+    internal fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long, still: () -> Boolean) {
         val id = UUID.randomUUID().toString()
         val fields = JSONObject()
             .put("report_id", id).put("kind", kind).put("occurred_at", at.toString()).put("taken_at", Instant.now().toString())
@@ -247,7 +251,8 @@ object PhoneReports {
             // Timings: how long this process had run when asked (a request only; an ended run's own is not known).
             .put("process_started_ms", if (pid == Process.myPid()) runCatching { (android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()).toString() }.getOrNull() else null)
             .put("exits", exits(context, since).toString())
-        keep(context, who, fit(fields, scrub(logOf(pid, since)), shot.picture))
+        val report = fit(fields, scrub(logOf(pid, since)), shot.picture)
+        if (still()) keep(context, who, report)
     }
 
     /** P331: the visible line that says reporting is on (More). */
@@ -338,16 +343,20 @@ object PhoneReports {
             val reply = me.transport.call(METHOD, args, report.optString("report_id"))
             // The sign-in changed while the call was on its way: its answer decides nothing.
             if (me.now() != me.made) break
-            if (reply is Reply.Answer && reply.status in 500..599) rest(context, System.currentTimeMillis())
+            when {
+                reply is Reply.Answer && reply.status in 500..599 -> rest(context, System.currentTimeMillis(), REST_MS)
+                reply is Reply.Answer && reply.status == 429 || reply is Reply.NoConnection -> rest(context, System.currentTimeMillis(), REST_SHORT_MS)
+            }
             if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete() else break
         }
     }
 
-    private fun rest(context: Context, now: Long) = runCatching { File(context.noBackupFilesDir, REST).writeText(now.toString()) }
+    private fun rest(context: Context, now: Long, ms: Long) = runCatching { File(context.noBackupFilesDir, REST).writeText("$now $ms") }
 
-    /** True within [REST_MS] after a 5xx (by the phone's clock; a time ahead of now, a clock set back, rests nothing). */
-    internal fun rests(context: Context, now: Long): Boolean =
-        runCatching { File(context.noBackupFilesDir, REST).readText().trim().toLong() }.getOrNull()?.let { now in it until it + REST_MS } ?: false
+    /** True within the rest after a 5xx ([REST_MS]) or a 429 or no answer ([REST_SHORT_MS]); a clock set back rests nothing. */
+    internal fun rests(context: Context, now: Long): Boolean = runCatching {
+        File(context.noBackupFilesDir, REST).readText().trim().split(' ').let { (at, ms) -> now in at.toLong() until at.toLong() + minOf(ms.toLong(), REST_MS) }
+    }.getOrDefault(false)
 
     /** Refusals that would come again for the same report (invalid, too large, a rule of the server). */
     private val FINAL = setOf(400, 413, 417)
@@ -408,7 +417,8 @@ object PhoneReports {
         val file = File(context.noBackupFilesDir, NAME_KEY)
         val key = file.takeIf { it.length() == 32L }?.readBytes() ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it); file.writeBytes(it) }
         val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
-        return mac.doFinal(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        // The same person in any case of letters (as Account's comparison of persons): one hash.
+        return mac.doFinal(text.lowercase(java.util.Locale.ROOT).toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
     private val RULES: List<Pair<Regex, String>> = listOf(

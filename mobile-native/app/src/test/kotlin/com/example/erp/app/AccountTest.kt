@@ -3391,6 +3391,9 @@ class AccountTest {
         val next = Thread { signIn(account, server) }.apply { start() }
         until("B's sign-in waits for its start answer") { account.signInNumber != before && server.gateWaits.get() > 0 }
         assertEquals("a@example.com", account.user)
+        // The app comes to the front meanwhile: A's kept start answer opens the door again, the number already B's.
+        account.opened()
+        assertEquals("a@example.com", person(account.door))
         assertNull(account.signedInAs())
         assertNull(PhoneReports.signedIn(app, account))
         held.countDown()

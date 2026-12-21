@@ -207,7 +207,7 @@ class SignedDecisionTest {
     }
 
     @Test
-    fun sd14_busyIsNeverFinalOnlineOrInTheOutbox() {
+    fun sd17_busyIsNeverFinalOnlineOrInTheOutbox() {
         val busy = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
         assertTrue(SignedDecision.busy(busy))
         assertFalse(SignedDecision.busy(Reply.Answer(409, fields = mapOf("code" to "decided"))))
@@ -223,7 +223,7 @@ class SignedDecisionTest {
     }
 
     @Test
-    fun sd15_decidedFirstNamesTheDocumentFromItsArguments() {
+    fun sd18_decidedFirstNamesTheDocumentFromItsArguments() {
         val leave = kept().copy(args = mapOf("doctype" to "Leave Application", "name" to "HR-LAP-0042", "action" to "Approve", "request_id" to id))
         assertEquals(
             Settled.Done(Told(id, "Not accepted: Leave Application HR-LAP-0042 was already decided by someone else.", ok = false)),
@@ -242,7 +242,7 @@ class SignedDecisionTest {
     }
 
     @Test
-    fun sd16_theReminderSaysTheCountOnly() {
+    fun sd19_theReminderSaysTheCountOnly() {
         assertNull("nothing waits: no reminder", SignedDecision.waitingWords(0))
         assertEquals("1 decision is waiting to send. Open the app to send it.", SignedDecision.waitingWords(1))
         assertEquals("3 decisions are waiting to send. Open the app to send them.", SignedDecision.waitingWords(3))

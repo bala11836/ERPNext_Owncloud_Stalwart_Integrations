@@ -434,7 +434,7 @@ class AccountTest {
 
     /** SD17 (b137): online, `busy` is sent again by itself with the same ID and header, and its later answer stands. */
     @Test
-    fun sd14_busyOnlineIsTriedAgainBySelfWithTheSameSignature() = Pretend().use { server ->
+    fun sd17_busyOnlineIsTriedAgainBySelfWithTheSameSignature() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()
@@ -457,7 +457,7 @@ class AccountTest {
      * "Not accepted"), with the same ID and header, until it is carried out.
      */
     @Test
-    fun sd14_busyAfterTheTriesGoesToTheOutboxAndStaysThere() = Pretend().use { server ->
+    fun sd17_busyAfterTheTriesGoesToTheOutboxAndStaysThere() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()
@@ -490,7 +490,7 @@ class AccountTest {
 
     /** Opus b137 (1): `busy`, then `signature_used` on the retry: SD9's status check runs; not done: kept, never "Do it again". */
     @Test
-    fun sd14_busyThenSignatureUsedGoesThroughTheStatusCheck() = Pretend().use { server ->
+    fun sd17_busyThenSignatureUsedGoesThroughTheStatusCheck() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()
@@ -519,7 +519,7 @@ class AccountTest {
 
     /** Opus b137 (4): locked between the tries: nothing more is sent; what was kept before the wait stays for the next unlock. */
     @Test
-    fun sd14_aLockBetweenTheTriesStopsTheRetryAndKeepsIt() = Pretend().use { server ->
+    fun sd17_aLockBetweenTheTriesStopsTheRetryAndKeepsIt() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()
@@ -538,7 +538,7 @@ class AccountTest {
 
     /** Opus b137 recheck: after `busy`, an answer not final by the outbox's rule (unsafe, a gateway's code-less 403) leaves it kept. */
     @Test
-    fun sd14_busyThenAnAnswerThatIsNotFinalStaysKept() = Pretend().use { server ->
+    fun sd17_busyThenAnAnswerThatIsNotFinalStaysKept() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val method = com.example.erp.core.OtherApprovals.DECIDE
@@ -575,7 +575,7 @@ class AccountTest {
      * again: the server does one request ID once, the kept item goes, both sends carry the same ID and header.
      */
     @Test
-    fun sd14_theOutboxSendingDuringTheWaitIsHarmless() = Pretend().use { server ->
+    fun sd17_theOutboxSendingDuringTheWaitIsHarmless() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()

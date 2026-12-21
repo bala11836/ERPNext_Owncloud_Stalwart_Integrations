@@ -1879,7 +1879,7 @@ class OutboxStoreTest {
      * same request ID; a final refusal still takes it, its line naming the document.
      */
     @Test
-    fun sd14_busyKeepsAKeptDecisionAndAFinalRefusalStillTakesIt() {
+    fun sd17_busyKeepsAKeptDecisionAndAFinalRefusalStillTakesIt() {
         val box = store()
         val args = decideArgs + mapOf("doctype" to "Leave Application")
         assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))

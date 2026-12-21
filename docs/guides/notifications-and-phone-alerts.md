@@ -104,7 +104,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   The route has no rate limit; each request costs one database lookup of the token (`send_token.authenticate`). At
   15 minutes per key phone that is small; add a per-token limit at the gateway as a follow-up if load shows up. Release
   order: the route goes on the production proxy before, or together with, the app build (`deployment/promotion-map.json`,
-  P321); a phone that meets the sign-in instead keeps its token and asks again at the next round.
+  P321). The wait check that meets the sign-in instead keeps its token and asks again at the next round; the send job still treats a redirect as an ended token (a separate item).
 
 ## 4. The rules
 

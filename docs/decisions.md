@@ -13365,6 +13365,27 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
+  the ticket's own signed time, a small clock allowance and tests at 23 h 59 min and 24 h 1 min.
+- **Why:** a thin-client ticket was checked for its signature and its shape but never for its age, so a very old ticket
+  could still add session rows (a deleted row is written again from the ticket) and LocalSend records for its person.
+- **What:** `rules.read_ticket` (used by `event` and the LocalSend `report`) refuses a ticket whose signed time `t` is
+  more than `ticket_max_hours` before the server's clock (`tc_old_ticket`, 403) or more than 5 minutes after it
+  (`TICKET_FUTURE_SECONDS`), and a ticket without a signed whole-number time (`tc_bad_ticket`; no grace for an older
+  format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
+  caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
+  1 to 24 (an admin may shorten it, never lengthen it; owner's review on #467), stored at the next migrate like the others.
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+  sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
+- **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
+  renew the ticket during a session (more change on the thin client; not needed for the decision).
+- **Where:** `thinclient_sessions/rules.py`, `api.py`, `localsend_api.py`, `README.md`; the settings doctype; guides
+  `docs/guides/thin-client-personal.md` and `docs/guides/desk-portal.md`; tests in
+  `tests/test_thinclient_sessions.py`. AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
@@ -13390,3 +13411,23 @@ check themselves in keep their existing workflows.
   `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
+  score is added to the phone's answer outside the trial site.
+- **What:** an online face check sent with an `attempt_id` is kept as a Field Face Attempt row (P155). A `match` row
+  now keeps the winning score (the matched worker's own entry in `candidates`, the number the app is shown); before,
+  it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
+  row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
+  (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
+- **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
+- **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
+  it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract
+  change.
+- **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
+  `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.

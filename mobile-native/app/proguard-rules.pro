@@ -30,3 +30,12 @@
 # Protocol buffers in their small (lite) form read each message's fields by name through reflection: keep the fields
 # of every generated message (MediaPipe's settings and any other library's).
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+
+# P324: chat's engine (matrix-rust-sdk's uniffi bindings) and JNA ship no rules (their proguard.txt is empty or
+# missing). JNA's native library finds its own Java classes, fields and methods by name, and uniffi's bindings reach the
+# Rust library through JNA interfaces, structures (fields read by name) and callbacks: keep both whole, as Element X does.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-dontwarn java.awt.**
+-keep class org.matrix.rustcomponents.sdk.** { *; }
+-keep class uniffi.** { *; }

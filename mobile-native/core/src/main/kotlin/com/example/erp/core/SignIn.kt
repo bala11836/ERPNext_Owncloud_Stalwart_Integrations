@@ -572,14 +572,21 @@ object SignIn {
     /**
      * True when the download page offers a release newer than this app (P142 `latest_app_version`). A release that is
      * not `number.number.number` (a build mark after "+" or "-" aside), or an app version that cannot be read: false,
-     * so a mistyped release never nags anyone.
+     * so a mistyped release never nags anyone. Two test builds of the same release (`-test.<number>`, the build's
+     * erpVersionCode) are told apart by that number; a test build is never offered to a release or the other way round.
      */
     fun newerRelease(appVersion: String, latest: String?): Boolean {
         val offered = version(latest?.substringBefore("+")?.substringBefore("-")) ?: return false
         val have = version(appVersion.substringBefore("+").substringBefore("-")) ?: return false
         for (i in 0..2) if (have[i] != offered[i]) return have[i] < offered[i]
-        return false
+        val testHave = testNumber(appVersion) ?: return false
+        val testOffered = testNumber(latest) ?: return false
+        return testHave < testOffered
     }
+
+    /** The number of a test build's name (`1.0.0-test.<number>`, a build mark after "+" aside), or null. */
+    private fun testNumber(name: String?): Long? =
+        name?.substringBefore("+")?.let { Regex("""\d+\.\d+\.\d+-test\.(\d{1,10})""").matchEntire(it) }?.groupValues?.get(1)?.toLong()
 
     /**
      * The update line (P142, P143): only when the server offers a newer release. The download page's address is shown

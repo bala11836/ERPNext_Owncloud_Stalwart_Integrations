@@ -269,11 +269,11 @@ class PhoneReportsTest {
     @Test
     fun theFirstReadOnlyMarksTheTimeThenACrashBecomesAReportWithItsOwnPid() {
         end(ApplicationExitInfo.REASON_CRASH, at = 2_000, pid = 41)
-        PhoneReports.readExits(app, "a", now = 3_000)
+        PhoneReports.readExits(app, "a", now = 3_000) { true }
         assertTrue("an end from before the first read is never reported", PhoneReports.kept(app).isEmpty())
         assertEquals(PhoneReports.Mark(3_000, "a", 3_000), PhoneReports.mark(app))
         end(ApplicationExitInfo.REASON_CRASH, at = 4_000, pid = 42)
-        PhoneReports.readExits(app, "a", now = 5_000)
+        PhoneReports.readExits(app, "a", now = 5_000) { true }
         val report = JSONObject(PhoneReports.open(PhoneReports.kept(app).single())!!.second)
         assertEquals("crash", report.getString("kind"))
         assertEquals(42, logs.single().first)
@@ -283,22 +283,22 @@ class PhoneReportsTest {
         assertEquals(1, exits.length())
         assertEquals(42, exits.getJSONObject(0).getInt("pid"))
         // Read once only.
-        PhoneReports.readExits(app, "a", now = 6_000)
+        PhoneReports.readExits(app, "a", now = 6_000) { true }
         assertEquals(1, PhoneReports.kept(app).size)
     }
 
     @Test
     fun aNewPersonNeverGetsAnEarlierPersonsEnd() {
-        PhoneReports.readExits(app, "a", now = 1_000)
+        PhoneReports.readExits(app, "a", now = 1_000) { true }
         end(ApplicationExitInfo.REASON_ANR, at = 2_000, pid = 51)
         // B signs in before A's next start: A's freeze is never B's report, and is not in B's list.
-        PhoneReports.readExits(app, "b", now = 3_000)
+        PhoneReports.readExits(app, "b", now = 3_000) { true }
         assertTrue(PhoneReports.kept(app).isEmpty())
         assertEquals(PhoneReports.Mark(3_000, "b", 3_000), PhoneReports.mark(app))
         assertEquals(0, PhoneReports.exits(app, PhoneReports.mark(app)!!.start).length())
         // An end recorded with a time after now (a clock set back) moves B's cut past it too.
         end(ApplicationExitInfo.REASON_CRASH, at = 9_000, pid = 52)
-        PhoneReports.readExits(app, "c", now = 4_000)
+        PhoneReports.readExits(app, "c", now = 4_000) { true }
         assertTrue(PhoneReports.kept(app).isEmpty())
         assertEquals(9_000L, PhoneReports.mark(app)?.cut)
     }
@@ -387,11 +387,47 @@ class PhoneReportsTest {
         assertTrue(PhoneReports.kept(app).isEmpty())
         // An ended run read while the sign-in changes is dropped too.
         clean()
-        PhoneReports.readExits(app, "a", now = 1_000)
+        PhoneReports.readExits(app, "a", now = 1_000) { true }
         shadowOf(app.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
             ApplicationExitInfoBuilder.newBuilder().setProcessName(app.packageName).setPid(61).setReason(ApplicationExitInfo.REASON_CRASH).setTimestamp(2_000).build(),
         )
         PhoneReports.readExits(app, "a", now = 3_000) { false }
         assertTrue(PhoneReports.kept(app).isEmpty())
+    }
+
+    @Test
+    fun anEndedRunReadAtAStartWhileTheSignInChangesIsDropped() {
+        PhoneReports.readExits(app, "a", now = 1_000) { true }
+        end(ApplicationExitInfo.REASON_CRASH, at = 2_000, pid = 71)
+        PhoneReports.logOf = { _, _ -> number = 2; "12-21 10:08:23.123  4321  4350 E App: failed" }
+        PhoneReports.afterStart(app)
+        waitFor { PhoneReports.mark(app)?.cut == 2_000L && number == 2 }
+        Thread.sleep(300)
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun thePauseFileNeverHoldsTheSendingLongerThanItsRule() {
+        val file = File(app.noBackupFilesDir, "phone-report-rest.txt")
+        val at = 10_000_000L
+        // A clock set back (now before the pause began): no pause.
+        file.writeText("$at ${PhoneReports.REST_MS}")
+        assertTrue(PhoneReports.rests(app, at + 1))
+        assertFalse(PhoneReports.rests(app, at - 1))
+        // An old pause is over.
+        assertFalse(PhoneReports.rests(app, at + PhoneReports.REST_MS))
+        // A stored length above an hour is cut to an hour.
+        file.writeText("$at ${10 * PhoneReports.REST_MS}")
+        assertTrue(PhoneReports.rests(app, at + PhoneReports.REST_MS - 1))
+        assertFalse(PhoneReports.rests(app, at + PhoneReports.REST_MS))
+        // A damaged file holds nothing, and the sending goes on.
+        for (damaged in listOf("", "x", "$at", "$at y", "-")) {
+            file.writeText(damaged)
+            assertFalse(damaged, PhoneReports.rests(app, at + 1))
+        }
+        keepReport("x")
+        PhoneReports.send(app, me())
+        assertEquals(1, calls.size)
     }
 }

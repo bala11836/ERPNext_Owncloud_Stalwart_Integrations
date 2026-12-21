@@ -192,7 +192,7 @@ object PhoneReports {
 
     /** The newest crash, freeze or native crash after [who]'s cut becomes a report with its own run's log. */
     @Synchronized
-    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), still: () -> Boolean = { true }) {
+    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), still: () -> Boolean) {
         if (Build.VERSION.SDK_INT < 30) return
         val mark = claim(context, who, now)
         val fresh = ends(context, 0).filter { it.timestamp > mark.cut }

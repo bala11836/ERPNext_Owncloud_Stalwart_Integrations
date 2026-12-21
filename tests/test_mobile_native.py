@@ -451,6 +451,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val REST_SHORT_MS = 15L * 60 * 1000', reports)
         self.assertIn('text.lowercase(java.util.Locale.ROOT).toByteArray()', reports)
         self.assertIn('if (still()) keep(context, who, report)', reports)
+        self.assertIn('readExits(app, me.who) { me.now() == me.made }', reports)
+        self.assertIn('still: () -> Boolean) {', reports)
         self.assertIn('me.transport.call(METHOD, args,', reports)
         self.assertIn('.setUserAuthenticationRequired(false)', reports)
         self.assertIn('const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000', reports)

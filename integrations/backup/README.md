@@ -66,6 +66,14 @@ the timer.
 - The drill uses `--no-lock` with the read-only key and network-less
   throwaway databases from pinned images; it deletes its scratch data.
 
+## SQLite databases (P201)
+
+A service that keeps its state in SQLite and has no shell or dump tool in its image (the private network's control
+server, Headscale) is backed up with a **stop-and-copy group**: its container stops for a few seconds while the
+volume is copied, so the database file, its write-ahead log and the key files are consistent. The restore drill's
+`sqlite_files` (`name: path relative to the restored backup`) opens each restored database from the scratch copy and
+checks `PRAGMA integrity_check` and the number of tables (`minimum_tables`); a missing or damaged file fails the drill.
+
 ## Tests
 
 - `tests/backup/test_backup.py`: validation, secrets only as files, read-only

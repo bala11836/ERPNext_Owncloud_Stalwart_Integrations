@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 NOW = datetime(2026, 12, 1, 9)
 RID = 'enrol-request-0001'
-CONSENT = {'accepted': True, 'agreement_version': '2026-12-4', 'language': 'English', 'identity_checked': True}
+CONSENT = {'accepted': True, 'agreement_version': '2026-12-5', 'language': 'English', 'identity_checked': True}
 
 
 class Refused(Exception):
@@ -207,6 +207,17 @@ class FaceEnrolOnce(unittest.TestCase):
         self.assertEqual(self.world.saved, [], 'nothing saved again')
         self.assertEqual(len(self.world.log), 1)
         self.assertEqual(self.world.log['REQ-1']['method'], 'face_enrol')
+        # P290: a first registration is listed for HR, waiting, with its site; no other face to compare with here.
+        consent = self.world.consents['CONSENT-1']
+        self.assertEqual((consent['registration_kind'], consent['registration_site'], consent['registration_state'],
+                          consent['closest_other_score']), ('first', 'site-1', 'Waiting', None))
+
+    def test_p290_the_closest_score_against_another_face_is_kept_not_whose(self):
+        face_service.enrolled_templates = lambda model_id, exclude=None: {'EMP-2': [[0.3, 0.9539]], 'EMP-3': [[0.0, 1.0]]}
+        self.enrol()
+        consent = self.world.consents['CONSENT-1']
+        self.assertEqual(consent['closest_other_score'], 0.3)
+        self.assertNotIn('EMP-2', json.dumps(consent, default=str))
 
     def test_a_resend_that_waited_for_the_first_gets_its_answer(self):
         # The first call finished while the resend waited at the unique index: its plain read could not see it.

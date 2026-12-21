@@ -1,0 +1,17 @@
+# The thin client's settings from a signed file (P194): applied once at start, before the kiosk and the private
+# network: the last good copy only, so the kiosk starts at once (7 December 2026); the first fetch is the watcher's
+# first round, which restarts what changed.
+[Unit]
+Description=Thin client settings (signed file, at start)
+Before=thinclient-kiosk.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-printers.service thinclient-stick-update.service thinclient-vnc.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=20
+ExecStart=/usr/local/sbin/thinclient-settings once
+# P295: this PC's host settings, as just applied, kept on TC_DESKS for the next start (also while it runs one desk)
+ExecStartPost=-/usr/local/sbin/thinclient-host keep-settings
+
+[Install]
+WantedBy=multi-user.target

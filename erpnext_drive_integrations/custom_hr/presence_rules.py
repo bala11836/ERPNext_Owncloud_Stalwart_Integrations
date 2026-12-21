@@ -41,6 +41,9 @@ PHONE_ONLY_ACTIONS = (VERIFY, APPROVE, PAY)
 PHONE_ONLY = 'phone_only'
 PHONE_ONLY_TEXT = {VERIFY: 'Verify this on your phone.', APPROVE: 'Approve this on your phone.',
                    PAY: 'Make this payment on your phone.'}
+# Payment documents: submitting one pays (owner: "pay only on the phone"). Also the types never amended from the phone
+# for now: payments are amended on the Desk only (owner, 16 December 2026; notifications.rules.AMEND_NOT_YET).
+PAY_DOCTYPES = ('Payment Entry', 'Payment Order', 'Payroll Entry', 'Salary Slip')
 
 
 class RuleError(ValueError):
@@ -355,4 +358,79 @@ def check_in_mismatch(signed, sent):
     for key in CHECK_IN_SIGNED:
         if not _same(signed.get(key), sent.get(key)):
             return key
+    return None
+
+
+# A late save sent with the send-only token (BG-S6; owner, 6 December 2026): each call has its own kind, so the key's
+# signature over one (or over a check-in, `unformat-check-in-v1`) can never pass as another.
+LATE_KINDS = {
+    'self_correct': 'late-self-correct',
+    'self_check_out': 'late-self-check-out',
+    'team_tasks.add': 'late-task-add',
+    'team_tasks.act': 'late-task-act',
+}
+# The field that says when the entry was saved on the phone: a late save's `made_at`; an offline check-out's
+# `device_captured_at` (the phone's clock at the check-out, as the check-out itself reads it).
+LATE_TIME = {'self_check_out': 'device_captured_at'}
+
+
+def late_time_field(call):
+    return LATE_TIME.get(call, 'made_at')
+
+
+def late_save_mismatch(signed, sent):
+    """The first field (sorted) whose signed value differs from the one sent, or None. Every field of either side is
+    compared, and a field one side lacks is compared as empty: the signature covers the whole write, also what it
+    leaves out."""
+    for key in sorted(set(signed) | set(sent)):
+        if not _same(signed.get(key), sent.get(key)):
+            return key
+    return None
+
+
+# ---------- a decision signed by the phone key (P217, S10; MDD-2) ----------
+# Every verify, approve and pay from the key phone's app carries the header `X-Signed-Decision: <signed>.<signature>`:
+# the phone key's signature over `unformat-decision-v1\n` and a base64url JSON document that names the person, the
+# call, the request ID and the SHA-256 of the exact request body, with the time it was signed. One kind of its own, so
+# neither a check-in's signature nor a late save's can pass as a decision.
+
+DECISION = 'decision'
+DECISION_HEADER = 'X-Signed-Decision'
+DECISION_SIGNED = ('user', 'method', 'request_id', 'body_sha256')
+
+
+def body_digest(body):
+    """SHA-256 of the exact request body as the server received it (bytes), in hexadecimal."""
+    return hashlib.sha256(body or b'').hexdigest()
+
+
+def signed_moment(document, zone=None):
+    """When the phone signed the decision, on the server's clock: `signed_at + clock_offset_s` (as `decision_problem`
+    reads it); None when it cannot be read."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.custom_hr.domain import RuleError as TimeError
+    try:
+        return late_save.parse(document.get('signed_at'), zone) + datetime.timedelta(
+            seconds=late_save.offset(document.get('clock_offset_s'), 1))
+    except TimeError:
+        return None
+
+
+def decision_problem(document, sent, now, window_seconds, zone=None, resend_seconds=0):
+    """Why a signed decision is refused, as (code, field), or None. `document`: what the phone signed; `sent`: the
+    same four values as this request has them (DECISION_SIGNED); `now`: the server's clock. The time it was signed,
+    corrected by the phone's measured clock difference (`signed_at + clock_offset_s`, as a late save), must lie within
+    `window_seconds` of now, before or after; or, for the app's resend of the same request after a lost answer or no
+    signal (MD, 11 December 2026), up to `resend_seconds` before now (`decision_resend_hours`). The request ID is
+    signed, so the longer time never covers another request."""
+    for key in DECISION_SIGNED:
+        value = document.get(key)
+        if not isinstance(value, str) or not value or value != sent.get(key):
+            return 'signature_mismatch', key
+    corrected = signed_moment(document, zone)
+    if corrected is None:
+        return 'signature_invalid', 'signed_at'
+    age = (now - corrected).total_seconds()
+    if age < -int(window_seconds) or age > max(int(window_seconds), int(resend_seconds or 0)):
+        return 'signature_expired', 'signed_at'
     return None

@@ -100,7 +100,7 @@ class Arrival(Harness):
         self.patch(fs, 'points_for', lambda *a: [[1.0, 2.0]] * 5)
         self.patch(fs, 'registered', lambda e: True)
         self.patch(svc, 'decode_photo', lambda photo: b'jpeg')
-        self.patch(svc, 'fail_rule', lambda fn, *a: (1, 2, 5))
+        self.patch(svc, 'fail_rule', lambda fn, *a, **k: (1, 2, 5, False) if k else (1, 2, 5))  # P215: team_fenced
         self.patch(svc, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift',
                                                                        'attendance_date': '2026-12-01'})
         self.patch(self.m.queue, 'keep_photo', lambda doc, photo: doc.__setitem__('photo', '/private/face.jpg'))
@@ -348,7 +348,7 @@ class Job(Harness):
 
     def test_the_decision_uses_the_kept_rules_clamped_and_one_engine(self):
         f, sync, fs, q = self.frappe, self.m.sync, self.m.fs, self.m.queue
-        self.patch(q, '_photo_file', lambda d: Row(get_content=lambda: b'jpeg'))
+        self.patch(q, 'photo_content', lambda d: b'jpeg')
         built = []
         self.patch(fs, 'engine', lambda: built.append(1) or 'MODEL')
         views, decided = [], []
@@ -382,7 +382,7 @@ class Job(Harness):
         self.assertEqual((limits['live_floor'], limits['live_ok']), (current['live_floor'], current['live_ok']))
 
     def test_without_its_photo_the_capture_fails_and_is_tried_again(self):
-        self.patch(self.m.queue, '_photo_file', lambda d: None)
+        self.patch(self.m.queue, 'photo_content', lambda d: None)
         with self.assertRaises(ValueError):
             self.m.sync._decide(self.capture())
 

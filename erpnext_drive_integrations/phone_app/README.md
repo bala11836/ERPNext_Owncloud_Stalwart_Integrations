@@ -26,7 +26,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
 - `number_check_rules.py` (the rules without Frappe) and `number_check.py` (on the site): the mobile number check by
   reverse SMS (P184). Its calls for the app are in `api.py` (`number_check_start`, `number_check_status`,
   `number_checks_pending`, `number_check_in_person`, a receiver phone's `number_check_receive` and
-  `number_check_receiver_beat`, and the admin's `number_check_receiver_test`), part of the contract fingerprint.
+  `number_check_receiver_beat`, and the admin's `number_check_receiver_test`, `admin_number_check_receivers`,
+  `number_check_receiver_add` and `number_check_receiver_remove`), part of the contract fingerprint.
 - `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
   **Phone Sign-up Request** and **Phone Sign-up Settings**; **Phone Number Check**.
 - `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
@@ -182,6 +183,29 @@ deleted. A card that cannot be made is logged and never stops the migrate:
 | Accounts Manager | paid this month |
 | System Manager (admin) | open admin alerts; crashes this week; open exceptions; paid this month |
 
+## The app home (P297)
+
+`GET` or `POST /api/method/erpnext_drive_integrations.phone_app.api.app_home` with optional `versions` (a JSON object
+of part to version), signed in (never with the send-only token). Answers `{cockpit, inbox, alerts, ttl_s}`:
+
+- `cockpit`: `cockpit_cards`' answer; each `get_result` card whose function is Count also carries its count as
+  `value` (null: it could not be read). Any other card (a sum, an amount) has no `value`: the phone reads it with
+  `call` as before. A refused count is not logged; another failure is logged once an hour per card.
+- `inbox`: `notifications.api.waiting`'s answer.
+- `alerts`: `{unread}`, the person's unread notices in the bell (Notification Log).
+
+Each part carries `version`; a part whose version the phone sent comes back as `{unchanged: true, version}`.
+`versions` longer than 2,048 characters, not an object, or with other parts or values that are no text count as
+none. The Inbox and the bell are kept per person for `ttl_s` (60) seconds; the cache keys carry a format version
+(`app_home:v1:`). They are dropped by the notification service when it opens or closes a person's waiting records
+(`service.notify`, `_close`, `forget`; a decision also drops the requester's: the document's `owner` and its
+`employee`'s user, `home.requesters`; a failure there is logged and never stops the service), by a new bell notice
+for its person and by notices marked read (`team_tasks.inbox.read`). An answer is kept only if the person's
+generation did not move while it was computed. Cockpit's counts are kept 10 seconds and not dropped. A drop queues
+the data message `home_changed` (nothing else in it, normal priority) to their phones, at most once per person every
+10 seconds (`home.tickle`); a change inside that window is marked pending and `home.sweep` (every minute) sends one
+more. Refusals: `not_available`, `not_signed_in`. Tests: `tests/test_app_home.py`.
+
 ## Phone sign-up (P82)
 
 The whole flow, the calls and their refusal codes are in [`custom_hr/API.md`](../custom_hr/API.md), "Phone sign-up";
@@ -229,12 +253,16 @@ short:
    old keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert
    if it cannot).
 
-**The face photo** serves only the identity check: kept as a private file with a random name and without the camera's
-metadata, shown only through `detail` to whoever may check the identity while the request waits for that check (the
-field is hidden in the Desk, and a `has_permission` hook on File refuses opening it as a file, to the admin too), and
-deleted at the identity check, a refusal or an expiry. It is taken out of the request's arguments before anything
-else runs and is saved last, so no error report holds it and a failed request leaves no file behind. Backups taken
-while it waited still hold it until they expire.
+**The face photo** serves only the identity check: kept without the camera's metadata, not as a Frappe File (P229:
+a File is downloadable by anyone who may read its record, an admin included) but in the site's `private/signup-photo/`
+folder under a random name (mode 0600), which no route serves; the request's `photo` field holds only that name, at
+a level no role reads. It is shown only to whoever may check the identity while the request waits for that check
+(and a re-key's confirmer), on the key phone: streamed by `photo` (no-store, nosniff), or as a data URL in `detail`
+for the apps of today; each view is rate limited and in the Access Log. It is deleted at the identity check, a
+refusal or an expiry (once committed); the sweep deletes any stored photo no request names after an hour. It is
+taken out of the request's arguments before anything else runs and is saved last, so no error report holds it and a
+failed request leaves no file behind. It is not in `bench backup --with-files`. A `has_permission` hook on File still
+refuses any sign-up File from before the patch `phone_app.patches.signup_photos_private` moved them.
 
 **What the request keeps:** the name, mail address and mobile number as entered; the person found (user, employee);
 who checked the identity, when, the type of document (never its number) and that the phone's list was checked; the
@@ -269,6 +297,14 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
 | `link_refetch_minutes`: minutes in which the same app install may fetch a lost answer's link once more (**owner only**; P1, owner, 2 December 2026) | 10 | 1 to 30 | the owner's choice: long enough to retry after a dropped answer, short enough that a link does not linger |
 | `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then; **owner only**) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
+| `rekey_auto`: a new phone started from a fresh passkey sign-in (`rekey_start`) is accepted at once when its face matched at the automatic line, recorded as confirmed by `auto` (P217, Q26; 1 yes, 0 no; **owner only**) | 1 | 0 to 1 | the MD's Q26: no manual step for a person who passes the passkey and the live face check; the confirmers can undo it |
+| `rekey_auto_match_percent`: the face line for that automatic accept, in hundredths (**owner only**; O6) | the re-key line + 5 (60) | 50 to 100, never below `rekey_match_percent` (on save and at use) | five above the line a project manager confirms at; below it the re-key waits for the project manager (`face_mismatch_review`) |
+| `rekey_undo_hours`: hours in which the confirmers may undo a new phone accepted at once (**owner only**; O6) | 72 | 1 to 168 | covers a weekend and a confirmer away for a day |
+| `rekey_signin_minutes`: minutes the passkey sign-in on the new phone stays fresh for `rekey_start` (**owner only**) | 10 | 1 to 30 | the person starts the re-key right after signing in |
+| `rekey_auto_passkey`: which passkey sign-in counts for the automatic accept (O5; **owner only**): 2 a synced passkey on the new phone or a sign-in through the old phone's QR code (the ID token's `amr` holds `hybrid`), 1 only the QR sign-in | 2 | 1 or 2 | the owner's answer (11 December 2026): both. The live, cue-following face match on the server is always required and the project manager gets the notice with Undo; a sign-in whose `amr` shows no passkey (none, `pwd`, `otp`, unrecognised words; a passkey is `hwk`, `swk`, `webauthn` or `passkey` without a knowledge factor) goes to the project manager. The request keeps the way used in `rekey_signin_way` (synced, hybrid, unknown) |
+| `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 | P217 (S10, review S8): after an Undo of a person's new phone, their next new phone always waits for the project manager for this many days. |
+| `rekey_undo_watch_hours` (owner only) | 24 | 1 to 72 | P217 (S10, review M2): an enrolment already under way at an Undo can still finish; until the invitation's end plus these hours, every sweep removes any new key of the undone re-key and alerts the admin. |
+| `rekey_prove_minutes` (owner only) | 15 | 5 to 60 | P217 (S10, fifth review): while an undone new phone is watched and a later new phone that a person confirmed still waits, a new key first seen after that phone got its link is left this long for its proof (`status` with `key_pk`, `key_proof`), signing nothing meanwhile; then it is removed, the person signed out everywhere and the waiting request closed as expired. A key seen before the link goes at once. |
 | `number_check_code_minutes`: minutes a number check's code stays valid (P184) | 10 | 5 to 30 | an SMS usually arrives within a minute; ten leaves room for a weak signal |
 | `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
@@ -278,10 +314,14 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `vendor_check_per_address_hour`: vendor number checks that may be started from one internet address in an hour | 20 | 5 to 200 | an office or a shared phone network may hold several vendors |
 | `vendor_check_status_per_address_hour`: status polls from one internet address in an hour | 600 | 120 to 3600 | the page polls every four seconds while it waits, up to the code's ten minutes, for several vendors at once |
 | `vendor_check_token_minutes`: minutes after the match in which the verified number may be attached to an onboarding record | 60 | 10 to 1440 | long enough to fill the first form; then the vendor verifies again |
+| `photo_views_per_hour`: views of the sign-up photo stream (`photo`) per person in an hour; over it `rate_limited` (P232) | 30 | 5 to 300 | a confirmer opens a few photos a day; a stream far beyond that is someone copying them |
+| `photo_detail_views_per_hour`: photos in `detail` (the data URL for the apps of today) per person in an hour, counted apart from the stream; over it the photo is left out of `detail` | 60 | 30 to 600 | an app that refreshes its list often never uses up the stream's count |
+| `photo_orphan_hours`: hours after which a stored sign-up photo that no request names is deleted by the sweep | 1 | 1 to 24 | younger, a save may still own it |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The eight security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
-`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`, `number_check_tries_day`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+The fifteen security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`, `number_check_tries_day`, `rekey_auto`,
+`rekey_auto_match_percent`, `rekey_undo_hours`, `rekey_signin_minutes`, `rekey_auto_passkey`, `rekey_auto_cooldown_days`, `rekey_undo_watch_hours`, `rekey_prove_minutes`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
 points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
 which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for
@@ -307,7 +347,10 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   Receiver** (Desk, System Manager): a person, the number of the SIM in their own key phone, on or off. At most
   `number_check_receivers_max` are on. The service writes the rest (state, check-in, battery, last use). The role
   **SMS Receiver** (made at migrate; it gives nothing in the Desk) is given and taken by the service as the list
-  changes (`sync_role`), never by hand.
+  changes (`sync_role`), never by hand. The admin also adds and removes (switches off) a receiver from the key phone
+  (MD-2, 10 December 2026: `number_check_receiver_add`, `number_check_receiver_remove`; an approval, with a reason,
+  in the Activity Log). A receiver added again waits for its test message again. The phone's list shows the number
+  as its last four digits only and a `silent` mark (NP-16).
 - **Vendors use the same receivers:** a vendor's check from the public page (`vendor_check.start`) goes to any
   confirmed receiver, chosen as for staff; there is no separate tick for outsiders (owner, 6 December 2026). With
   no confirmed receiver the page answers `number_check_not_configured`.
@@ -320,16 +363,28 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   those in good shape (charging, or 15 percent and more), then not the one this person's last check went to, then
   the one used longest ago. When none is checking in, the one heard last. No confirmed receiver:
   `number_check_not_configured`. The check keeps `receiver` and `sent_to`; a code counts only when it is handed
-  over by that receiver. Starting a check queues `wake`: one silent data message (`receiver_wake`) to every
-  receiver that is on.
-- **A receiver's phone** hands each SMS that carries the fixed word (`VERIFY`) to `number_check_receive`
-  (`sender`, `text`, optionally `received_at`) and is answered `{ok: true}` for every message; the server decides
-  the match, drops a message without the word unread, and the phone keeps no code. Only a person with a receiver
-  that is on, from our app on their key phone (P172's device): anything else is `not_allowed`.
+  over by that receiver. Starting a check queues `wake`: one silent data message (`receiver_wake`, high priority) to
+  every receiver that is on.
+- **A receiver's phone** hands each SMS that begins with the fixed word (`VERIFY`), a space and a code (at most 500
+  characters; RV-S2) to `number_check_receive` (`sender`, `text`, optionally `received_at` as
+  `2026-12-05T06:10:00Z`) and is answered `{ok: true}` for every message; the server decides the match, drops any
+  other message unread, looks up only the code after the word, and the phone keeps no code. Only a person with a
+  receiver that is on, from our app on their key phone (P172's device): anything else is `not_allowed`. The two
+  receiver calls also take the send-only token (RV-S1), so a locked phone keeps working. Every hand-over carries
+  `request_id` and the receiver phone's device-key `signature` over `rules.signed_receive` (MD, 10 December 2026,
+  option A; `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`), so a copied token alone
+  marks nothing; the phone registers that key with the full session (`number_check_receiver_key_challenge`,
+  `number_check_receiver_key_register`, attested as a face phone's, kept with its SHA-256 and chain serials; a Desk
+  insert never carries one, switching off or another person removes it, and the daily `key_sweep` removes one Google
+  revoked). The check-in is signed by the same key over `rules.signed_beat` (`request_id`, `sent_at` within 15
+  minutes). An
+  SMS of ours on the other SIM of a dual-SIM receiver counts as on that receiver: harmless, the proof is the sender's
+  number as signed by the receiver's own device key (RV-S6).
 - **The check-in and the alerts:** the phone calls `number_check_receiver_beat` (optionally `battery_pct`,
   `charging`) every `number_check_receiver_beat_minutes`; a handed-over message counts too. `number_check.watch`
-  (every five minutes) tells the admin inbox (source `phone-app`) once per receiver that missed three check-ins or
-  never checked in (a warning, key `number-check-receiver-<its name>`, with the number and its last battery), and
+  (every five minutes) first wakes every receiver late by 1.5 check-ins (`receiver_wake`; the check-in it answers
+  with counts, RV-S3; one never heard from at most three times), then tells the admin inbox (source `phone-app`) once per receiver that missed three check-ins or
+  never checked in (a warning, key `number-check-receiver-<its name>`, with the number's last four digits and its last battery), and
   once, as critical, when no confirmed receiver is checking in (key `number-check-receiver`). The next check-in
   resolves them. SOP: [the receiver phones](../../docs/sop/number-check-receiver-phone.md).
 - **The record** Phone Number Check keeps the person, the number on record, the state, the times, the sender seen

@@ -1,5 +1,7 @@
 # Sign-in: single sign-on with passkeys
 
+**Planned change (owner, 4 December 2026):** a kill switch in the phone app (P183) and mobile numbers checked by reverse SMS (P184); see [approvals on the phone](phone-approvals.md) and [checking a mobile number](number-verification.md).
+
 > **Planned change (owner, 3 December 2026, P178, not built):** the sign-up code over WhatsApp is replaced; the new check of the mobile number is open. See [Outside communication](outside-communication.md).
 
 **State:** live for the Desk and every web application; the phone app's sign-in is live on the native-client
@@ -46,7 +48,12 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
    (the sign-in service's half). Put the token, the address and ERP Mobile's AAGUID in the business system's site
    config `cloud_signup_authentik` through the private profile (section 5). Open the proxy route of the two open
    calls (`deployment/config/proxy/cloud-native-clients.yaml`).
-9. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
+9. **Set the sign-in screen's words and the tab's title** (P206) with
+   `integrations/authentik/signin-text/signin_text.py` in `ak shell`, from the private profile: the deployment's
+   `brand_name` and the slugs of the flows a person sees. `plan`, then `apply` (keep the receipt), then `check` must be
+   empty. The screen then shows the logo and one line, "Log in to continue", and the tab "Log in to continue -
+   <brand_name>" (the tool's README).
+10. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
    the company website. Do this after **every** business-system or sign-in deployment, because the unit tests
    cannot see the live mapping (SOP A8).
 
@@ -71,6 +78,13 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
   exchanges for a token.
 - The token is bound to the browser session it came from. When that session ends, or the account is disabled, the
   token stops working.
+- The app's start address is the business system's own OAuth authorize. A signed-out phone is sent there to `/login`,
+  and for exactly that address (the phone app's own client) `/login` goes straight on to the sign-in service, which
+  comes back to the same address, so the sign-in returns to the app without a tap on the sign-in page (P284). Every
+  other `/login` still waits for the person to choose sign-in.
+- At every sign-in through the sign-in service, the business system keeps the person's sign-in username on their
+  linked sign-in account; the app reads it in its start answer as `signin_user` and compares it with its phone key's
+  user name (P284).
 
 **Signing out:**
 - Sign out from the Desk's person button, which ends every application's session and the sign-in service's session
@@ -91,7 +105,9 @@ it takes two people besides the person.
 2. **The project manager checks the identity in person:** an original identity document, the name and the photo,
    the phone's list of fingerprints and faces (only the person's own), and the **check code on the person's phone**,
    which they type in (`confirm_identity`). This proves the phone in front of them is the one that asked. The photo
-   is deleted then, and the account to invite is fixed. A person with no project manager is checked by the HR Head.
+   is deleted then, and the account to invite is fixed. Until then it is kept outside the business system's files
+   (P229): only the project manager who checks sees it, in the app on the key phone (`photo`), and each view is in
+   the Access Log; no admin can download it. A person with no project manager is checked by the HR Head.
    Never the person themselves, under any of their accounts.
 3. **An admin approves** (`approve`), never the person and never the one who checked the identity (under any of
    their accounts). The sign-in service is checked and the person's keys noted; the person is told by mail.
@@ -102,6 +118,30 @@ it takes two people besides the person.
    business system keeps only the invitation's name, never a usable link. The app runs the enrolment flow with its
    own HTTP client (no browser, on every Android version) and creates the key in the phone's secure hardware; the
    sign-in service keeps only its public half. The whole sign-up is in the app's welcome screens.
+   **How the app makes and sends the key (P301, #408):**
+   - **One fingerprint question at a time.** A fingerprint answer is used only when it carries the question's own
+     key; an answer meant for an earlier question signs nothing, and the person sees "The fingerprint answered an
+     earlier question, so nothing was used. Try again." Each question opens one main-loop pass after the last one
+     closed. A second tap on Make my key within 1.5 seconds is ignored; a later tap drops the unanswered question
+     (its key is deleted) and starts again.
+   - **The self-check.** Before anything is kept or sent, the app checks the new key's attestation itself, with the
+     same signature and leaf-key checks the sign-in service runs. A signature in loose DER whose r and s verify is
+     re-encoded (nothing changes in what it proves). A key that fails is deleted at once.
+   - **One remake.** After a failed self-check the app makes one new key (a new name, one more fingerprint question:
+     "Make your key again", second line "The first key did not come out right. Touch the sensor once more to make a
+     new one."). If that key fails too, the app stops, keeps and sends nothing, and says "This phone made a sign-in
+     key that did not pass its own check, twice, so nothing was sent. Tap Make my key to try again. If it happens
+     again, ask your admin."
+   - **60 seconds per enrolment step.** Each step of the enrolment flow waits up to 60 seconds for the connection,
+     each read and the whole answer (other sign-in calls wait 20 seconds), because the invitation is spent at the
+     sign-in service's first answer: an answer cut off early used it up and the retry was told "Invalid invite".
+     Each step writes one log line in fixed words (host kind, step, status, next move), never an address, a value,
+     a code or a cookie.
+   - **Cookies.** The app's own client keeps the session's cookies for the business system and the sign-in service
+     only. Every cookie is kept as a plain one and sent back as `name=value`: the forward-auth gate's cookie
+     (`Max-Age` without `Expires`) was otherwise sent back quoted, and the gate refused it. A cookie goes only to its
+     exact host, or to a host below its domain on a dot boundary; a host whose name only ends with another host's
+     name gets none. On a POST the `authentik_csrf` cookie, chosen the same way, is sent as `X-authentik-CSRF`.
 5. **The business system sees the enrolment** by reading the person's keys in the sign-in service: a key of ERP
    Mobile (its AAGUID) that was not there at the approval. The request then shows **Enrolled**.
 6. **A re-key** (P172; owner, 2 December 2026; it replaces "1 to 5 again"): a person who had a key and lost it (a
@@ -123,6 +163,24 @@ it takes two people besides the person.
    person). The ERP Mobile keys the person had at the approval (or the confirmation) are the old keys: the enrolment
    flow removes them when the new key enrols, and the business system removes any left (an admin alert when it
    cannot).
+7. **A new phone accepted at once** (P217, S10; owner, 11 December 2026, Q26): the person signs in on the new phone
+   with their passkey (for example by QR from the old phone or a computer) and starts at once (`rekey_start`, at most
+   `rekey_signin_minutes` after the sign-in). The cue and the two photos are as in 6, matched by the business system
+   (never the phone). With a match at `rekey_auto_match_percent` and a sign-in that counts under
+   `rekey_auto_passkey`, the new phone is accepted without waiting: the person is told by mail, and every recorded
+   confirmer (project managers, line manager, HR Heads; not the admin) gets it in their Inbox, with no name in the
+   push, until the Undo or the window's end (P230). A confirmer without the app gets one mail instead, with the link
+   to the sign-up check page and no personal data (the owner, 12 December 2026); nobody is reminded of a move. Otherwise it waits for the project manager as in 6 (`face_mismatch_review`). For `rekey_undo_hours`
+   (72) those told can **Undo** it with a reason: every new key goes (also one enrolled a moment before), the person's
+   sessions end in the ERP and at the sign-in service, and their send-only token; HR is told (and decides on any
+   suspension). A key whose enrolment was already under way still gets removed: the ERP keeps looking until the
+   invitation's end and `rekey_undo_watch_hours` (24), and tells the admin if it finds one. Meanwhile a next new
+   phone of the person enrols only with the key the app proves is its own (the app does this by itself); other new
+   keys are removed. For
+   `rekey_auto_cooldown_days` (30) after an Undo, the person's next new phone waits for the project
+   manager. The `amr` mark `hybrid` is what the browser reported to the sign-in service, not something the passkey
+   signs: it says how the sign-in was made, not that the old phone was there. The straight photo is kept privately for that window, then deleted.
+   The old key is removed when the new one enrols.
 
 The steps for people are in the SOP [onboarding to UNformat ERP](../sop/onboarding-identity-and-biometrics.md); the
 calls in `custom_hr/API.md`, "Phone sign-up".
@@ -155,10 +213,14 @@ activity.
 | The business system admits only an identity whose approval claim is a literal `true` (active, and in the approved-user group). | Owner and agent, 20 November 2026 (P49): production's mapping sent an older name and new sign-ins failed for days, so the name is one setting and a test compares the two sides. | "Sign-in settings the ERP depends on are one setting each, and tested against authentik (P49)" |
 | Only approved passkey providers: Apple Passwords, Bitwarden (also with Vaultwarden), Google Password Manager, Chrome on Mac. Anything else is refused, including providers that report no identity. | Owner, 25 November 2026 (P79): phones on Android 13 or older need Google Password Manager; Chrome on Mac keeps the key on that Mac only, so a lost Mac needs a recovery invitation. | "Approved passkey providers are one setting (P79)" |
 | One passkey prompt per sign-in: the business system accepts an authentication from the last 10 minutes. | Owner, 20 November 2026 (P56): with "0 seconds" a one-second-old sign-in counted as too old and the person was asked twice. | "Logout ends on the website; one passkey prompt per sign-in (P56)" |
+| The sign-in screen shows the logo and one line, "Log in to continue", never an app's name; the passkey screens say "Set up your passkey" and "Replace your passkeys"; the browser tab carries the deployment's `brand_name`. authentik's own line "Log in to continue to <app>." is hidden by a marked block in the brand's style sheet (register AUTHENTIK-19). | Owner, 10 December 2026 (P206): "keep a single line as 'Log in to continue'"; "tomorrow we're not sure what will be hosted in the apps, lets keep it generic". Replaces "Sign in to <our name>" and "Log in to continue to <app>". | "One line on the sign-in screen, and the deployment's name on the boot menu and the tab (P206)" |
 | Every sign-out ends on the company website. | Owner, 20 November 2026 (P56); on the test site too from 1 December 2026 (P133). | "Logout ends on the website…", "Sign-out ends on the landing page on the test site too (P133)" |
 | Mail and chat are used only in the Desk and our phone app; the servers refuse other apps. | Owner, 29 November 2026 (P18, P73): "both access is controlled by passkeys". | "Mail only in our own clients: the server refuses other mail apps (P18)" |
 | Mail and chat sign in again by themselves inside the Desk after a sign-out. | Owner, 1 December 2026 (P139). | "After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)" |
 | A phone app's token works only while the browser sign-in it came from is alive; PKCE S256 is required; only listed apps get this route. | Agent design, accepted with the native app (P50); the switch was renamed when Raven left (P108, 27 November 2026). | "Removing Raven: the phone sign-in keeps working under a neutral name…" |
+| A phone app's renewal token is used once. A lost answer is retried by the phone by itself and gets a fresh pair while the lost pair was never used and within its access token's lifetime; any other reuse ends that sign-in (`refresh_reused`); never for an ended sign-in; an app client left out of the configuration is only refused (`client_revoked`). | Owner, question 18 on #225 (RT-1, P216, 10 and 11 December 2026), with the MD's rule "automatic, no human retry": a lost answer in a tunnel must not force a sign-in through the browser, and a copied token must not renew unseen (Frappe 16 never revokes the old pair). | "A lost renewal answer is retried by itself; any other reuse of a renewal token ends that sign-in; the admin's request trace (P216)" |
+| A signed-out `/login` goes straight on to the sign-in service only when it was reached from the business system's own OAuth authorize for the phone app's client (`cloud_native_app`, while `cloud_native_mobile_enabled` is on): exactly that path, relative or on the site's own https host, one `client_id` equal to the app's, `response_type=code`, and the address passed on unchanged (its `state`, `code_challenge` and `redirect_uri` untouched). Everything else, `logged_out=1` included, still shows the sign-in page. | Owner's go, 16 December 2026 (P284), agreed with the developer on #225 (question Q1 / 4.2a): the first phone key signed in on the test Samsung but the sign-in never came back to the app, because `/login` waited for a tap. The rule that a signed-out browser never resumes a session on its own stays: the phone app's sign-in is the person's own choice in the app. | "The phone app's sign-in comes back to the app; its sign-in username in bootstrap (P284)" |
+| The business system keeps each person's sign-in username (`preferred_username`, plain text up to 150 characters, of the same sign-in subject) on their linked sign-in account at every verified sign-in, and bootstrap returns it as `signin_user` (null until the next sign-in). | The same (P284, #225 item 8): the app compares it with its phone key's user name, so it wipes its data only for a really different person. | the same |
 | Frappe's old `?cmd=` call is refused on every address. | Security audit, 11 November 2026: it reached guest methods without passing the sign-in service. | — (code note in `portal/guard.py`) |
 | The sign-in service runs a patched version (2026.8.7): a failing policy closes the door instead of being skipped. | Agent, accepted by the owner, 26 November 2026 (P83): a critical flaw let someone skip the passkey gate. | "Upgrade authentik to 2026.8.7 for its security fixes (P83)" |
 | Sign-ins from unusual places alert the admin (not blocked at first); locations kept 90 days, seen only by the admin. | Owner, 26 November 2026 (P82). **Decided, not built.** | "Sign-ins from unusual places alert the admin (P82)" |
@@ -172,6 +234,7 @@ activity.
 | Sign-up in the phone app: full name, the full mail address as the user name, a 6-digit code by our own mail and one over WhatsApp (10 minutes, 5 tries, a new code after 60 seconds). | Owner, 27 November 2026 (P82, P04). The name and the user name are **built** (2 December 2026); the two codes are **decided, not built** (WhatsApp waits for P04). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md) step 1. | "Native app Phase 1 and sign-up…" |
 | A phone's key is issued only after the person's project manager confirms the identity in person (original document, the phone's own fingerprints and faces, the check code on that phone) and then an admin approves; nobody decides their own request and the two are different people; the face photo is deleted at the identity check; a new or replacement phone goes the same way and the old key is removed when the new one enrols. | Owner, 26 November 2026 (P82), built on the owner's go of 2 December 2026 ("no short cuts, let's take the full app to the trials"). **Built on test** (the business system's half). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md). | "Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)" |
 | The first admin's phone key is approved once on the server, in the owner's name: only while nobody has a phone key, only for an account with the admin role, with the check code on that phone; never a web or app call; recorded and alerted. **Extended 6 December 2026 to the founding roles** (first HR Head, a second admin, the first project manager of a site), each only while its own condition holds (**7 December 2026:** for the HR Head's step an admin does not count as the HR Head, and cannot take it); order: first admin, HR Head, second admin and project managers, then everyone else through their project managers. Refusal codes `bootstrap_closed`, `not_an_admin`, `not_hr_head`, `not_a_project_manager`. | Owner, 5 December 2026: approvals need a key phone (P172) and at the start nobody has one. Chosen over a standing exception for sign-up approvals from a computer, and over the owner's Apple sign-in standing in. | "The first admin's phone key: a one-time approval on the server" |
+| At enrolment the app checks its own key before anything is kept or sent, makes one new key if the check fails, and stops after a second failure; one fingerprint question at a time; each enrolment step waits up to 60 seconds; cookies go to the exact host or below a domain on a dot boundary only. | Agent design for the android-key refusal, accepted by the owner by name on 16 December 2026 (P301, #408); the cookie rule from the owner's review of 19 December 2026. The four screen texts wait for the owner's agreement (table on #408). | "Phone key: the app checks its own key before sending (#408) — P301" |
 | A re-key (a fingerprint added, a new phone, a lost key) is made online only and decided by the business system: a random cue (a head turn) it issues and checks on its own reading, a live face matched against the registered face only at a line stricter than the crowd search, then the project manager's confirmation in the app (line manager or HR Head when not available; never the person). It **replaces** the 26 November plan "a new or replacement phone goes through both approvals again". A blink is not issued: the server's detector cannot check one. | Owner, 2 December 2026 (P172, answering the developer's K6); built on test (P82's half in the business system, the owner's go of 2 December 2026). The sign-in service's own re-key call is not in its CONTRACT.md yet: the invitation uses the enrolment flow with the mark `rekey: true`. SOPs: [onboarding](../sop/onboarding-identity-and-biometrics.md), and the re-key SOP of P172 (`docs/sop/app-key-enrolment-and-rekey.md`, in the records pull request). | "Re-key by the registered face and the project manager; work from home with the leave application (P172, P174)" |
 | The sign-up answers alike whether or not a person has an account (the same answer and time; a refusal before the identity check reads as waiting); the invitation is made when the app asks for it and its link reaches only the install that asked, once; the business system never holds a usable link. | Agent design with the build, 2 December 2026 (P82), tightened after its independent review: an open call must not tell who works here, and a link must not reach another phone or another person. | the same |
 | After a rebuild or upgrade of the sign-in service, both **Invite users** and **Invitations** must be present. | 24 November 2026 (P49): without them nobody can be invited. SOP: [sign-in check after a deploy](../sop/sign-in-check-after-deploy.md) step 7. | "Invitation controls are part of the Authentik build" |
@@ -181,10 +244,21 @@ activity.
 ## 5. In the code
 
 **Where:**
+- `integrations/authentik/signin-text/signin_text.py`: the sign-in screens' titles, the tab's title (`brand_name`) and
+  the block that hides the application line; settings: `brand_name` (a letter or digit, then letters, digits, space,
+  `. _ ( ) + -`, up to 32), `texts` (per kind, 1 to 80 characters; defaults "Log in to continue", "Set up your
+  passkey", "Replace your passkeys"), `hide_application_line` (default on); set by the operator in the private profile;
 - `erpnext_drive_integrations/portal/sso.py`: the sign-in callback, browser binding, global sign-out and landing page;
 - `portal/mobile.py`: the phone app route;
+- `portal/sso.py` `native_app_authorize_target`, `native_client_id`, `remember_signin_username` and
+  `portal/signin_name.py` `signin_user`: the phone app's sign-in coming back to the app and its sign-in username (P284);
 - `phone_app/mobile_signup.py`, `signup.py`, `signup_rules.py`, `signup_authentik.py`: the phone sign-up (P82), with
   the records **Phone Sign-up Request** and **Phone Sign-up Settings**;
+- the app (`mobile-native/app`): `AppKey.makeChecked` and `core` `AttestationCheck` in `WebAuthn.kt` (self-check, one remake),
+  `PhoneLock.answer` and `PhoneLock.ask` (one question at a time), `SignupDesk` (the 1.5-second tap), `KeyFlow` with
+  `CallLimits.ENROL` (60 seconds a step, the fixed-word step lines), `HttpTransport.hop`, `keepCookies`,
+  `sessionCookies` and `cookieHeader` (cookies); tests `AndroidKeyAttestationTest`, `AppKeyTest`, `PhoneLockTest`,
+  `SignUpTest`, `GateWalkTest`, `HttpTransportTest`;
 - `portal/guard.py`: the `cmd=` refusal;
 - `portal/combined.py`: user creation on a combined site;
 - `integrations/authentik/`: the blueprint, providers list, first administrator and invitations;
@@ -226,6 +300,15 @@ activity.
 | `rekey_window_days` | 90 | 7 to 365 |
 | `rekey_fallback_hours` (owner only) | 24 | 1 to 72 |
 | `link_refetch_minutes` (owner only) | 10 | 1 to 30 |
+| `rekey_auto` (owner only) | 1 (on) | 0 to 1 |
+| `rekey_auto_match_percent` (owner only) | `rekey_match_percent` + 5 (60) | 50 to 100, never below `rekey_match_percent` |
+| `rekey_undo_hours` (owner only) | 72 | 1 to 168 |
+| `rekey_signin_minutes` (owner only) | 10 | 1 to 30 |
+| `rekey_auto_passkey` (owner only; O5, the owner: both) | 2 (a synced passkey or a QR sign-in through the old phone, `amr` `hybrid`; an `amr` that shows no passkey, such as `pwd`, `otp` or none: the project manager) | 1 to 2 (1: only the QR sign-in) |
+| `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 (after an Undo, the person's next new phone waits for the project manager) |
+| `photo_views_per_hour` (P232) | 30 | 5 to 300 (views of the sign-up photo stream per person in an hour) |
+| `photo_detail_views_per_hour` (P232) | 60 | 30 to 600 (photos in a request's details per person in an hour, counted apart from the stream) |
+| `photo_orphan_hours` (P232) | 1 | 1 to 24 (a stored photo no request names is deleted once this old) |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

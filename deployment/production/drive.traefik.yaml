@@ -7,6 +7,18 @@
 # docs/production-moves.md.
 http:
   routers:
+    drive-desk-only:
+      # P112: a person's page visit to this address opens it inside the Desk at the same place; programs,
+      # sync clients and share links are not affected. Same rule as tools/prepare_ingress.py (DESK_ONLY).
+      rule: "Host(`drive.example.com`) && (Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`) && (Path(`/`) || PathPrefix(`/files/spaces`) || PathPrefix(`/files/shares`) || PathPrefix(`/files/trash`) || PathPrefix(`/files/search`) || PathPrefix(`/files/favorites`) || PathPrefix(`/f/`) || Path(`/account`) || PathPrefix(`/external-onlyoffice/`) || PathPrefix(`/text-editor/`)) && !Query(`embed`, `true`))"
+      entryPoints:
+      - https
+      priority: 350
+      service: noop@internal
+      middlewares:
+      - drive-desk-only
+      tls:
+        certResolver: letsencrypt
     drive-repository:
       rule: Host(`drive.example.com`)
       entryPoints:
@@ -27,6 +39,11 @@ http:
       middlewares:
       - drive-repository-https
   middlewares:
+    drive-desk-only:
+      redirectRegex:
+        regex: '^https://drive\.example\.com(/.*)?$'
+        replacement: 'https://erp.example.com/place_holder#drive:${1}'
+        permanent: false
     drive-repository-compress:
       compress:
         excludedContentTypes:

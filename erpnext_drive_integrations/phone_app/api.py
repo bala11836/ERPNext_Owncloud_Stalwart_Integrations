@@ -4,10 +4,13 @@ and both are refused with `not_available` when the feature switch `phone_app` is
 - `report_crash(report)`: one crash report, with no personal data (see `crash_rules.py` for the fields).
 - `cockpit_cards()`: which of ERPNext's Number Cards this person sees on Cockpit, with what the phone sends to
   ERPNext's own call to read each figure as the person. It computes no figure.
+- `app_home(versions)`: the phone's home in one answer (Cockpit's cards with their counts, the Inbox, the unread
+  notices), only the parts that changed since the versions the phone holds (`home.py`).
 - The mobile number check by reverse SMS (P184; `number_check.py`): `number_check_start`, `number_check_status`
   for the person; `number_checks_pending`, `number_check_in_person` for the project manager's in-person fallback;
   `number_check_receive`, `number_check_receiver_beat` for a receiver's phone (designated by the admin);
-  `number_check_receiver_test` for the admin.
+  `number_check_receiver_test` for the admin; `admin_number_check_receivers`, `number_check_receiver_add` and
+  `number_check_receiver_remove` for the admin's phone (MD-2).
 """
 import frappe
 
@@ -29,6 +32,20 @@ def cockpit_cards():
     crash.require_feature()
     return cockpit.cards(crash.require_user())
 
+
+
+@frappe.whitelist(methods=['GET', 'POST'])
+def app_home(versions=None):
+    """The phone's home in one answer, for the signed-in person (home.py): {cockpit, inbox, alerts, ttl_s}. `cockpit`
+    is `cockpit_cards`' answer, each Count card read by `get_result` also carrying its count as `value` (null:
+    unreadable); `inbox` is `notifications.api.waiting`'s answer; `alerts` is {unread}, the person's unread notices
+    in the bell. Each part carries its `version`. `versions` (a JSON object of part to version, at most 2,048
+    characters, optional): a part whose version is the same comes back as {unchanged: true, version}. The Inbox and
+    the bell are kept up to `ttl_s` seconds and dropped when they change; the counts are kept 10 seconds. Refusals:
+    not_available, not_signed_in."""
+    from erpnext_drive_integrations.phone_app import home
+    crash.require_feature()
+    return home.answer(crash.require_user(), versions)
 
 # The mobile number check by reverse SMS (P184; owner, 4 December 2026): see number_check.py.
 @frappe.whitelist(methods=['POST'])
@@ -80,31 +97,95 @@ def number_check_in_person(user=None, reason=None, request_id=None):
 
 @frappe.whitelist(methods=['GET'])
 def admin_number_check_receivers():
-    """For the admin's phone, read only: `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `state`,
-    `battery_pct`, `charging`, `last_heard`, `last_used_at`), `count` and `limit` (`number_check_receivers_max`). The
-    admin only, on the key phone. Refusals: not_available, not_signed_in, not_allowed, phone_only."""
+    """For the admin's phone, read only: `items` (each `name`, `user`, `full_name`, `number` (its last four digits
+    only, NP-16), `enabled`, `silent` (on, and not checked in within `silent_after_s`), `state`, `battery_pct`,
+    `charging`, `last_heard`, `last_used_at`), `count`, `limit` (`number_check_receivers_max`) and `silent_after_s`.
+    The admin only, on the key phone. Refusals: not_available, not_signed_in, not_allowed, phone_only."""
     from erpnext_drive_integrations.phone_app import number_check
     return number_check.receiver_listing()
 
 
 @frappe.whitelist(methods=['POST'])
-def number_check_receive(sender=None, text=None, received_at=None):
-    """A receiver's phone hands over one SMS it got that carries our fixed word (`word` in the check-in's answer):
-    `sender` and `text` as they arrived, `received_at` when it arrived (optional). Only for a person the admin
-    designated as a receiver, on their key phone. Answers {ok: true} for every message, matched or not; the phone
-    decides nothing and keeps no code. Safe to send again. Refusals: not_available, not_signed_in, not_allowed."""
+def number_check_receiver_add(user=None, number=None, reason=None, request_id=None):
+    """MD-2: the admin designates a receiver from the phone (`user`, `number` of the SIM in that person's Android
+    phone, `reason`); a person with a receiver already gets it back on with this number. It waits for its test message
+    (`number_check_receiver_test`). Answers `code` `done`, `receiver`, `number` (last four digits), `enabled`, `state`.
+    An approval on the admin's key phone; once per request ID. Refusals: not_available, not_signed_in, not_allowed,
+    phone_only, reason_needed, receiver_user_invalid, receiver_number_invalid, receiver_no_phone, receiver_not_android,
+    receiver_limit, no_check_in, away_today, key_suspended."""
+    from erpnext_drive_integrations.custom_hr import request_log
     from erpnext_drive_integrations.phone_app import number_check
-    return number_check.receive_from_phone(sender, text, received_at)
+    crash.require_user()
+    return request_log.once('number_check_receiver_add', request_id,
+                            lambda: number_check.receiver_add(user, number, reason), reference=user,
+                            reference_doctype='User', content={'user': user, 'number': number, 'reason': reason})
 
 
 @frappe.whitelist(methods=['POST'])
-def number_check_receiver_beat(battery_pct=None, charging=None):
-    """A receiver phone's check-in; `battery_pct` (0 to 100) and `charging` are optional. Answers {ok: true,
-    every_s, silent_after_s, word, state: testing | confirmed}: check in every `every_s` seconds; hand over only
-    messages that contain `word`; `testing` means the admin has not sent the test message yet. Refusals:
-    not_available, not_signed_in, not_allowed."""
+def number_check_receiver_remove(receiver=None, reason=None, request_id=None):
+    """MD-2: the admin switches a receiver off from the phone (`receiver` is the list's `name`), with a `reason`.
+    Answers `code` (`done`, or `nothing_to_do` when it was off), `receiver`, `number`, `enabled`, `state`. An approval
+    on the admin's key phone; once per request ID. Refusals: not_available, not_signed_in, not_allowed, phone_only,
+    reason_needed, not_found, no_check_in, away_today, key_suspended."""
+    from erpnext_drive_integrations.custom_hr import request_log
     from erpnext_drive_integrations.phone_app import number_check
-    return number_check.beat(battery_pct, charging)
+    crash.require_user()
+    return request_log.once('number_check_receiver_remove', request_id,
+                            lambda: number_check.receiver_remove(receiver, reason), reference=receiver,
+                            reference_doctype=number_check.RECEIVER, content={'receiver': receiver, 'reason': reason})
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receive(sender=None, text=None, received_at=None, request_id=None, signature=None):
+    """A receiver's phone hands over one SMS it got that begins with our fixed word (`word` in the check-in's
+    answer), a space and the 8-character code, at most 500 characters: `sender` and `text` as they arrived,
+    `received_at` when it arrived (optional; `2026-12-05T06:10:00Z`, UTC, whole seconds), `request_id`, and
+    `signature`: the receiver phone's device key over `number_check_rules.signed_receive` (MD, 10 December 2026,
+    option A; with the session and with the send-only token alike). Only for a person the admin designated as a
+    receiver, on their key phone; also with the send-only token (RV-S1). Answers {ok: true} for every message, matched
+    or not; the phone decides nothing and keeps no code. Once per request ID. Refusals: not_available, not_signed_in,
+    not_allowed, request_id_needed, receiver_key_needed, receiver_signature_needed, receiver_signature_bad."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    from erpnext_drive_integrations.phone_app import number_check
+    number_check.check_signed_receive(sender, text, received_at, request_id, signature)
+    return request_log.once('number_check_receive', request_id,
+                            lambda: number_check.receive_from_phone(sender, text, received_at), header=False,
+                            content={'sender': sender, 'text': text, 'received_at': received_at})
+
+
+@frappe.whitelist(methods=['GET'])
+def number_check_receiver_key_challenge():
+    """Option A (MD, 10 December 2026): a one-time challenge for the receiver phone's device key (`challenge`,
+    `expires_in_s`). The receiver's own person on their key phone, with the full session only (never the send-only
+    token). Refusals: not_available, not_signed_in, not_allowed."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receiver_key_challenge()
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receiver_key_register(chain=None):
+    """Option A: the receiver phone's device key (EC P-256, made in its hardware without user authentication) with
+    its attestation chain over the challenge (`chain`, leaf first, Base64 DER each). Registering again replaces the
+    key. Full session only. Answers {ok: true, receiver}. Refusals: not_available, not_signed_in, not_allowed,
+    challenge_expired, receiver_key_not_attested (with `attestation_code`), receiver_key_unsupported,
+    attestation_list_stale, attestation_not_configured."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receiver_key_register(chain)
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receiver_beat(battery_pct=None, charging=None, request_id=None, sent_at=None, signature=None):
+    """A receiver phone's check-in; `battery_pct` (0 to 100) and `charging` are optional. Answers {ok: true,
+    every_s, silent_after_s, word, state: testing | confirmed}: check in every `every_s` seconds, and when woken
+    (the data message `receiver_wake`, high priority: a check started, or a check-in was missed); hand over only
+    messages that begin with `word`, a space and the code; `testing` means the admin has not sent the test message
+    yet. Also with the send-only token (RV-S1). Signed by the receiver phone's device key (option A): `request_id`,
+    `sent_at` (UTC, `2026-12-05T06:10:00Z`, the phone's clock corrected to the server's) and `signature` over
+    `number_check_rules.signed_beat`. Refusals: not_available, not_signed_in, not_allowed, request_id_needed,
+    receiver_key_needed, receiver_signature_needed, receiver_signature_bad, receiver_clock_wrong (a `sent_at` unreadable or more than 15 minutes
+    from the server's clock)."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.beat(battery_pct, charging, request_id, sent_at, signature)
 
 
 @frappe.whitelist(methods=['GET', 'POST'])

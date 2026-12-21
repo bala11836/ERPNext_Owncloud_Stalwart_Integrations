@@ -20,7 +20,9 @@ import promotion_plan as pp  # noqa: E402
 RULES = pp.load(ROOT)
 STACKS = {p.name.replace('.compose.json', '') for p in (ROOT / 'deployment/stacks').glob('*.compose.json')}
 STACKS = {'editor' if s == 'editor-onlyoffice' else s for s in STACKS}
-PSEUDO = {'proxy', 'host', 'test', 'mobile'}
+# headscale: a stack run from its own compose file in its host folder (integrations/headscale, P29), not from
+# deployment/stacks; its running commit is the rendered-from.json record its renderer writes (P201).
+PSEUDO = {'proxy', 'host', 'test', 'mobile', 'headscale'}
 
 
 def tracked():

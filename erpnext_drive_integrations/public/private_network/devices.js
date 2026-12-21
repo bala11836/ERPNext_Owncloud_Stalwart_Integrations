@@ -1,0 +1,117 @@
+// The Devices page (P196). Every action is checked again on the server; this script only asks and shows.
+(function () {
+  'use strict';
+  const base = '/api/method/erpnext_drive_integrations.private_network.api.';
+  const status = document.getElementById('pn-status');
+  const say = (text, bad) => { status.textContent = text || ''; status.classList.toggle('pn-bad', !!bad); };
+
+  async function call(method, body) {
+    const options = {credentials: 'same-origin', headers: {Accept: 'application/json'}};
+    if (body) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.headers['X-Frappe-CSRF-Token'] = document.querySelector('meta[name=csrf-token]').content;
+      options.body = JSON.stringify(body);
+    }
+    const answer = await fetch(base + method, options);
+    let data = {};
+    try { data = await answer.json(); } catch (e) { /* not JSON */ }
+    if (!answer.ok) {
+      let message = 'The request failed.';
+      try { message = JSON.parse(JSON.parse(data._server_messages || '[]')[0] || '{}').message || message; } catch (e) { /* keep */ }
+      throw new Error(message);
+    }
+    return data.message || {};
+  }
+
+  const when = (value) => {
+    if (!value || value.startsWith('0001-')) return '—';
+    const date = new Date(value);
+    return isNaN(date) ? '—' : date.toLocaleString();
+  };
+
+  function cell(row, text, cls) {
+    const td = document.createElement('td');
+    td.textContent = text;
+    if (cls) td.className = cls;
+    row.appendChild(td);
+    return td;
+  }
+
+  function act(device, method, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      const typed = window.prompt(`${label} "${device.name}"? Type the device name to confirm.`);
+      if (typed === null) return;
+      try {
+        await call(method, {node_id: device.id, confirm: typed});
+        say(`${label}: ${device.name} — done.`);
+        load();
+      } catch (error) { say(error.message, true); }
+    });
+    return button;
+  }
+
+  async function load() {
+    const body = document.getElementById('pn-devices');
+    try {
+      const data = await call('devices');
+      body.textContent = '';
+      if (!data.devices.length) {
+        const row = document.createElement('tr');
+        cell(row, 'No devices yet.', 'pn-hint').colSpan = 8;
+        body.appendChild(row);
+      }
+      for (const device of data.devices) {
+        const row = document.createElement('tr');
+        const name = cell(row, device.name);
+        if (device.weak_fingerprint) {
+          const flag = document.createElement('span');
+          flag.className = 'pn-flag';
+          flag.textContent = 'weak PC IDs';
+          flag.title = 'This PC has fewer than two strong hardware IDs; its stick is bound less firmly (see the SOP).';
+          name.appendChild(flag);
+        }
+        cell(row, device.tags.join(', ') || '—');
+        cell(row, device.user || '—');
+        cell(row, device.addresses.join(' ') || '—', 'pn-mono');
+        cell(row, device.online ? 'yes' : 'no', device.online ? 'pn-on' : 'pn-off');
+        cell(row, when(device.last_seen));
+        cell(row, when(device.expiry));
+        const tools = cell(row, '', 'pn-tools');
+        tools.appendChild(act(device, 'expire', 'Expire now'));
+        tools.appendChild(act(device, 'remove', 'Remove'));
+        body.appendChild(row);
+      }
+    } catch (error) { say(error.message, true); }
+  }
+
+  document.getElementById('pn-approve').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      const done = await call('approve', {code: form.code.value, confirm: form.confirm.value});
+      say(`Approved: ${done.name || done.id}, on the network until ${done.until}. Remove its old device below if it is still listed.`);
+      form.reset();
+      load();
+    } catch (error) { say(error.message, true); }
+  });
+
+  document.getElementById('pn-key').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const out = document.getElementById('pn-key-out');
+    try {
+      const made = await call('one_time_key', {tag: form.tag.value, hours: form.hours.value, confirm: form.confirm.value});
+      out.textContent = `Key for one ${form.tag.value} device, valid until ${made.until}: ${made.key}`;
+      out.hidden = false;
+      form.confirm.value = '';
+      say('Copy the key now; it is not shown again.');
+    } catch (error) { out.hidden = true; say(error.message, true); }
+  });
+
+  document.getElementById('pn-refresh').addEventListener('click', load);
+  load();
+})();

@@ -22,6 +22,11 @@ discussion that led to a decision is not repeated here.
   proposed Sunday start with Su Mo Tu We Th Fr Sa, and `TEXT_PENDING_OWNER` on the copy button.
 - **Still a proposal, not agreed:** the calculator's "E" (shown after a division by 0, or a result too large to show)
   and the calendar's month title ("December 2026").
+- **Narrowed in review (22 December 2026, a review fix within (2)'s "our own" hosts; for the owner to see):** the camera
+  and microphone list is the Desk's host and the hosts in a new setting, `media.hosts` (the chat's host), each exactly
+  (`https://<host>`, no `[*.]`), and each must be the Desk's host or under `allowed_hosts`. Before, every allowed host
+  with all its subdomains was listed, which reached any site under our domains. Default `[]`: the Desk's host only, so
+  a deployment whose chat is on another host sets `media.hosts` for calls to work without the question.
 - **Where:** `tcsettings.py` (`usb.allow_classes`), `tcusb.py` (its table and rule text), the module README;
   `erpnext_drive_integrations/www/place_holder.html` (`trayModel().month`, `#ph-calc-copy`); `tcsound.DEFAULT_LEVEL`
   (70, unchanged). Guides: `docs/guides/thin-clients.md` sections 19 and 23, `docs/guides/desk-portal.md` ("The Desk

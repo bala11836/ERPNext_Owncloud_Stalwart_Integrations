@@ -9,8 +9,12 @@ be tested:
 - who may unlock: the person whose session is open. "Same person" is checked here only: the sign-in service's own
   answer about the passkey just used (its API /api/v3/core/users/me/, asked by this service with the session the lock
   browser got, never by the page) must name the same e-mail address as the session's user (the business system's
-  user, which it takes from the sign-in service's e-mail at sign-in), compared without regard to case. Anything else,
-  an empty answer or no answer is not the same person;
+  user, which it takes from the sign-in service's e-mail at sign-in), compared without regard to case, and the same
+  sign-in account (its number, "pk"): thinclient-profile-ctl's session holds only the e-mail address, so the account's
+  number is noted at the session's first unlock and every later unlock of that session must give the same one (review
+  of 22 December 2026: two accounts may share an address). An answer given while an administrator acts as someone else
+  (authentik's "original" is filled in) never unlocks. Anything else, an empty answer or no answer is not the same
+  person;
 - where the sign-in service's passkey page is: found by following the Desk's own redirects without cookies (the
   gateway sends a stranger to the sign-in service's authorize address, which sends it on to its sign-in flow), never
   by loading the Desk itself: a sign-in to the business system from the lock would be a second browser session of the
@@ -108,13 +112,27 @@ def first_name(full_name, user=''):
     return name[:40]
 
 
-def same_person(session_user, me):
+def account(me):
+    """The sign-in account's number (authentik's user "pk") in its "who am I" answer, or None."""
+    user = me.get('user') if isinstance(me, dict) else None
+    pk = user.get('pk') if isinstance(user, dict) else None
+    return pk if isinstance(pk, int) and not isinstance(pk, bool) else None
+
+
+def same_person(session_user, me, known_account=None):
     """Whether the sign-in service's answer about the passkey just used (its /api/v3/core/users/me/ body, parsed) names
-    the person whose session is open (the business system's user: their e-mail address). Fails closed."""
+    the person whose session is open (the business system's user: their e-mail address) and, when the session's
+    account is already known (noted at its first unlock), that same account. Never while an administrator acts as
+    someone else (authentik's "original"). Fails closed."""
     if not isinstance(session_user, str) or not EMAIL.match(session_user.strip()):
         return False
-    user = (me or {}).get('user') if isinstance(me, dict) else None
+    if not isinstance(me, dict) or me.get('original'):
+        return False
+    user = me.get('user')
     if not isinstance(user, dict) or user.get('is_active') is False:
+        return False
+    pk = account(me)
+    if pk is None or (known_account is not None and pk != known_account):
         return False
     email = user.get('email')
     return isinstance(email, str) and bool(EMAIL.match(email.strip())) and \

@@ -134,6 +134,10 @@ class TheBar(unittest.TestCase):
         # owner, 22 December 2026: the calculator's copy button says "Copy" (it replaced TEXT_PENDING_OWNER)
         self.assertIn('<button id="ph-calc-copy" type="button" aria-label="Copy" title="Copy">', PAGE)
         self.assertNotIn('TEXT_PENDING_OWNER', PAGE)
+        # review, 22 December 2026: nothing on the page changes its name afterwards
+        self.assertNotRegex(PAGE, r"ph-calc-copy'\)\.(setAttribute|ariaLabel|title|removeAttribute)")
+        self.assertIn("$('ph-calc-copy').append(draw('copy'));", PAGE)
+        self.assertIn("$('ph-calc-copy').addEventListener('click',copy);", PAGE)
 
     def test_the_calculator_is_in_alt_tab(self):
         self.assertIn("Object.assign(calcForSwitch,{open:()=>inRotation,front:()=>inFront,show:showCalc,", GLUE)

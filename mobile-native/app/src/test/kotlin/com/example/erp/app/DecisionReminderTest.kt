@@ -52,6 +52,7 @@ class DecisionReminderTest {
         DecisionReminder.cancel(app)
         Session.lock()
         DecisionReminder.online = { true }
+        DecisionReminder.inFront = false
         DecisionReminder.now = System::currentTimeMillis
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -94,7 +95,8 @@ class DecisionReminderTest {
         DecisionReminder.back(app)
         assertNull("back in front: the entry goes", entry())
         DecisionReminder.remind(app)
-        assertNull("the app is open: it sends itself", entry())
+        assertNull("the app is in front: it sends itself", entry())
+        DecisionReminder.left(app)
         Session.lock()
         DecisionReminder.remind(app)
         assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
@@ -113,6 +115,22 @@ class DecisionReminderTest {
         SendSafe.wipe(app)
         assertNull("every wipe takes it", entry())
         assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /**
+     * Opus P319: a job that runs soon after leaving, while the session is still open (inside the lock-away minutes),
+     * still brings the sounding entry: it is never planned again, so holding it back would lose it.
+     */
+    @Test
+    fun aJobSoonAfterLeavingStillSoundsWhileTheSessionIsOpen() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.back(app)
+        DecisionReminder.left(app)
+        assertTrue("still open", Session.isOpen)
+        DecisionReminder.remind(app)
+        val late = entry()!!
+        assertEquals("1 decision is waiting to send. Open the app to send it.", late.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue("the job's entry may sound", late.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY)
     }
 
     /** Opus b137: it sounds once at most; leaving the app posts it silently, only the jobs' entry may sound. */
@@ -149,6 +167,7 @@ class DecisionReminderTest {
         DecisionReminder.back(app)
         // One is answered: the count follows (a job while locked says 1, not 2).
         box().remove(id)
+        DecisionReminder.inFront = false // the app is no longer in front (as at onStop, without its silent entry)
         Session.lock()
         DecisionReminder.remind(app)
         assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
@@ -157,6 +176,7 @@ class DecisionReminderTest {
         // The last one is answered: nothing is said any more, by a leave or by a job.
         box().remove(second)
         assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        DecisionReminder.inFront = false
         Session.lock()
         DecisionReminder.remind(app)
         assertNull(entry())

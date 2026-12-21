@@ -783,6 +783,9 @@ class ServerInboxTest {
         waitFor(Approvals.ARRIVED)
         absent("Try again")
         assertEquals("sent once, never again", 1, sent.size)
+        // Opus P319: its request ID is forgotten, so deciding the same entry again is a new request, never the old answer.
+        val first = sent.single().args["request_id"]!!
+        assertTrue(InboxIds.under("").none { it.second == first })
     }
 
     @Test

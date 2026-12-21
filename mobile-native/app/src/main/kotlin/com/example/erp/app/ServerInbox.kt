@@ -552,6 +552,8 @@ private fun ItemView(
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
     // b137: the request ID of the decision last sent, for its `request_status`.
     var sentId by remember(item.mark) { mutableStateOf<String?>(null) }
+    // Opus P319: its key, forgotten once it arrived, so a later decision of the same entry gets a new request ID.
+    var sentKey by remember(item.mark) { mutableStateOf<String?>(null) }
     // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
@@ -601,6 +603,7 @@ private fun ItemView(
             val id = InboxIds.of(key)
             val args = Approvals.args(verdict, entry, words, id, cause)
             sentId = id
+            sentKey = key
             onSending(true)
             scope.launch {
                 try {
@@ -644,7 +647,7 @@ private fun ItemView(
                 // b137 (G5): a result not known is checked by itself; arrived: the list is read again; "Try again" only when the server never got it.
                 if (words.unknown && !words.kept && sentId != null) {
                     UnknownResult(sentId.orEmpty(), sending, server::status, stuck = false,
-                        arrived = { said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
+                        arrived = { sentKey?.let(InboxIds::forget); said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
                 } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })

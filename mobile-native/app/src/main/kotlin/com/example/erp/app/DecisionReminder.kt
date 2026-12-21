@@ -52,6 +52,13 @@ class DecisionReminder : JobService() {
         private const val UNTIL = "until"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
+        /**
+         * Opus P319: whether the app is in front (between `onStart` and `onStop`). A job is held back only then, never
+         * by [Session.isOpen]: the session stays open for a while after leaving, and a job that ran then is not planned
+         * again, so its sounding entry would be lost.
+         */
+        @Volatile internal var inFront = false
+
         /** A test sets the clock and whether the phone has a network. */
         internal var now: () -> Long = System::currentTimeMillis
         internal var online: (Context) -> Boolean = { context ->
@@ -69,6 +76,7 @@ class DecisionReminder : JobService() {
          */
         fun left(context: Context) {
             val app = context.applicationContext
+            inFront = false
             if (Session.isOpen) {
                 val waiting = refresh(app) ?: return
                 waiting.remindAt?.let { at -> scheduler(app)?.schedule(job(app, LATE_ID).setMinimumLatency(maxOf(0L, at - now())).build()) }
@@ -83,6 +91,7 @@ class DecisionReminder : JobService() {
 
         /** Back in front (`MainActivity.onStart`): the entry goes, the count follows the outbox while open; the app sends what waits at its unlock. */
         fun back(context: Context) {
+            inFront = true
             NotificationManagerCompat.from(context).cancel(ENTRY_ID)
             if (Session.isOpen) refresh(context.applicationContext)
         }
@@ -108,9 +117,9 @@ class DecisionReminder : JobService() {
             NotificationManagerCompat.from(app).cancel(ENTRY_ID)
         }
 
-        /** A job ran: the entry again, unless the app is open (it sends then). */
+        /** A job ran: the entry again, unless the app is in front (it sends then). */
         internal fun remind(context: Context) {
-            if (Session.isOpen) return
+            if (inFront) return
             // Opus b137: the silent entry from leaving goes first, so this one sounds (only-alert-once would hush it).
             NotificationManagerCompat.from(context).cancel(ENTRY_ID)
             post(context.applicationContext, silent = false)

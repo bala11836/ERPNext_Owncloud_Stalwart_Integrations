@@ -384,6 +384,33 @@ class AccountTest {
         Unit
     }
 
+    /** SD17 with P311 (SD15): a payment (0 hours) answered `busy` is sent again online, but never kept, not even before the waits. */
+    @Test
+    fun sd17_aBusyPaymentIsTriedAgainButNeverKept() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+            "hours" to mapOf("payments" to 0, "purchases" to 4, "other" to 24), "methods" to mapOf(method to "by_document"),
+            "documents" to mapOf("Payment Entry" to "payments", "Purchase Order" to "purchases"), "by_document" to "by_document",
+        ))
+        try {
+            armedNow()
+            busyPauses.clear()
+            val busy = 409 to """{"code": "busy"}"""
+            server.scripted[method] = ArrayDeque(List(com.example.erp.core.SignedDecision.BUSY_TRIES + 1) { busy })
+            val args = mapOf("doctype" to "Payment Entry", "name" to "PE-1", "action" to "Approve", "request_id" to callId)
+            val said = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
+            assertEquals(com.example.erp.core.SignedDecision.BUSY_TRIES + 1, server.requests.count { it.path.endsWith(method) })
+            assertFalse("never kept", said.kept)
+            assertEquals(com.example.erp.core.SignedDecision.NOT_KEPT, said.sentence)
+            assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
+        } finally {
+            SettingsInUse.windows = TestWindows.ALL
+        }
+        Unit
+    }
+
     /** P311 (SD15): a kind with 0 hours (payments) is never kept; a lost answer and `signature_expired` say so in the phone's own words. */
     @Test
     fun sd15_aPaymentThatNeedsSignalIsNotKeptAndSaysSo() = Pretend().use { server ->

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
@@ -1338,3 +1339,159 @@ Write-Host '---- end'
         self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
                       screen)
         self.assertIn('Remove-Partition TC', calls)
+
+
+def _bash():
+    """A POSIX bash (Git Bash on a Windows laptop; not Windows' own bash.exe, which starts WSL)."""
+    found = shutil.which('bash')
+    if found and sys.platform == 'win32' and 'system32' in found.lower():
+        return None
+    return found
+
+
+BASH = _bash()
+UUID = 'ABCD-1234'
+CMDLINE = 'BOOT_IMAGE=/live/vmlinuz boot=live components quiet tc_slot=A panic=10'
+
+
+class FirstStartList(unittest.TestCase):
+    """P313 follow-up (21 December 2026): on the PC's own disk every start shows "Thin client (v1.N)", Windows, "Reset this
+    thin client" and "Make a new stick" (owner, 20 December 2026). Before, the installers wrote only the thin client's
+    line on TC_DATA, and the two tool lines came a minute after the first start (the running thin client's sd_sync), so
+    the first starts showed two lines. Both installers now write the tool lines too, from the bundle, as
+    tcsdboot.desktop_entries writes them, under the same names: sd_sync then has nothing to add or remove."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bundle = self.tmp / 'bundle'
+        (self.bundle / 'live').mkdir(parents=True)
+        (self.bundle / 'efi').mkdir()
+        (self.tmp / 'cmdline').write_text(CMDLINE + '\n', encoding='utf-8')
+        with mock.patch.dict('os.environ', {'TC_MENU_SECONDS': '5'}):
+            self.assertEqual(tcsdboot.main(['tcsdboot.py', 'desktop', str(self.tmp / 'sd'), '20261221-new', 'X',
+                                            str(self.tmp / 'cmdline')]), 0)
+        shutil.move(str(self.tmp / 'sd' / 'loader' / 'entries'), str(self.bundle / 'efi' / 'entries'))
+        (self.bundle / 'live' / 'short-version').write_text('v1.14 test\n', encoding='utf-8')
+        self.base = tcsdboot.base_cmdline(CMDLINE)
+
+    def wanted(self, state, versions, shorts):
+        # wait 0: the bundle's lines carry no tc_wait (tcsdboot.main); with the admin's wait above 0, sd_sync adds it to
+        # the thin client's lines in place (the same file names), the tool lines carry none
+        return tcsdboot.desktop_entries(state, {'A': self.base, 'B': self.base}, 'X', UUID, versions, wait=0,
+                                        shorts=shorts)
+
+    def test_the_bundle_carries_both_tool_lines_for_slot_a(self):
+        names = sorted(p.name for p in (self.bundle / 'efi' / 'entries').iterdir())
+        self.assertEqual(names, ['tc-m0-makestick.conf', 'tc-m1-reset.conf', 'tc-z1-good-A.conf'])
+        reset = (self.bundle / 'efi' / 'entries' / 'tc-m1-reset.conf').read_text(encoding='utf-8')
+        self.assertIn(f'title {tcsdboot.TITLE_RESET}\n', reset)
+        self.assertIn(' tc_check=A ', reset)
+        self.assertNotIn('tc_slot', reset)
+
+    # ---- the Linux installer (also the stick's install): its own functions, run by bash
+    def run_sh(self, body):
+        script = (MODULE / 'linux' / 'install-thinclient.sh').read_text(encoding='utf-8')
+        funcs = '\n'.join(re.search(r'(?ms)^' + name + r'\(\) \{.*?^\}$', script).group(0)
+                          for name in ('sd_entry', 'sd_title', 'sd_tools'))
+        path = self.tmp / 'check.sh'
+        path.write_text('set -euo pipefail\nbundle=$1; out=$2\n' + funcs + '\n' + body + '\n', encoding='utf-8',
+                        newline='\n')
+        out = self.tmp / 'out'
+        out.mkdir()
+        run = subprocess.run([BASH, str(path), self.bundle.as_posix(), out.as_posix()], capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return out
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_a_new_setup_writes_the_whole_list(self):
+        out = self.run_sh(f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z1-good-A.conf"\n'
+                          f'sd_tools A {UUID} "$out"')
+        wanted = self.wanted({'slot': 'A'}, {'A': '20261221-new'}, {'A': 'v1.14 test'})
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ['tc-m0-makestick.conf', 'tc-m1-reset.conf', 'tc-z1-good-A.conf'])
+        self.assertIn('title Thin client (v1.14 test)\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):
+            self.assertEqual((out / f'{entry_id}.conf').read_text(encoding='utf-8'), wanted[entry_id][1], entry_id)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [], 'sd_sync later finds the same files: nothing to change')
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_an_upgrade_points_the_tools_at_the_good_slot_b(self):
+        old = self.tmp / 'live-b'
+        old.mkdir()
+        (old / 'short-version').write_text('v1.13\n', encoding='utf-8')
+        out = self.run_sh(f'sd_entry B {UUID} 20261220-old "$(sd_title "{old.as_posix()}")" > "$out/tc-z1-good-B.conf"\n'
+                          f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z2-trial-A+2-0.conf"\n'
+                          f'sd_tools B {UUID} "$out"')
+        wanted = self.wanted({'slot': 'B', 'trial': 'A'}, {'A': '20261221-new', 'B': '20261220-old'},
+                             {'A': 'v1.14 test', 'B': 'v1.13'})
+        reset = (out / 'tc-m1-reset.conf').read_text(encoding='utf-8')
+        self.assertIn('linux /live-b/vmlinuz\n', reset)
+        self.assertIn(' live-media-path=/live-b ', reset)
+        self.assertIn(' tc_check=B ', reset)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_without_a_short_number_or_tool_lines(self):
+        (self.bundle / 'live' / 'short-version').write_text('20261221-new\n', encoding='utf-8')   # not a short number
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):   # a bundle from before P313
+            (self.bundle / 'efi' / 'entries' / f'{entry_id}.conf').unlink()
+        out = self.run_sh(f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z1-good-A.conf"\n'
+                          f'sd_tools A {UUID} "$out"')
+        self.assertEqual([p.name for p in out.iterdir()], ['tc-z1-good-A.conf'])
+        self.assertIn('title Thin client\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+
+    def test_linux_both_paths_write_the_tools(self):
+        sh = (MODULE / 'linux' / 'install-thinclient.sh').read_text(encoding='utf-8')
+        self.assertIn('sd_tools A "$data_uuid" "$tc_mnt/loader/entries"', sh, 'a new setup')
+        self.assertIn('sd_tools "$good" "$uuid" "$tc_mnt/loader/entries"', sh, 'an upgrade (after its rm of tc-*.conf)')
+        upgrade = sh[sh.index('upgrade_setup() {'):]
+        self.assertLess(upgrade.index('rm -f "$tc_mnt"/loader/entries/tc-*.conf'), upgrade.index('sd_tools "$good"'))
+
+    # ---- the Windows installer: its own functions, run by PowerShell
+    def run_ps(self, body):
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        funcs = '\n'.join(ps_function(install, name) for name in ('Sd-Entry', 'Sd-Title', 'Write-SdTools', 'Write-Text'))
+        out = self.tmp / 'out'
+        out.mkdir()
+        path = self.tmp / 'check.ps1'
+        path.write_text(f"$ErrorActionPreference = 'Stop'\n$here = '{self.bundle}'\n$out = '{out}'\n" + funcs + '\n'
+                        + body + '\n', encoding='utf-8')
+        run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                              str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return out
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_windows_a_new_setup_writes_the_whole_list(self):
+        out = self.run_ps(f"Write-Text \"$out\\tc-z1-good-A.conf\" (Sd-Entry 'A' '{UUID}' '20261221-new' "
+                          "(Sd-Title (Join-Path $here 'live')))\n"
+                          f"Write-SdTools 'A' '{UUID}' \"$out\"")
+        wanted = self.wanted({'slot': 'A'}, {'A': '20261221-new'}, {'A': 'v1.14 test'})
+        self.assertIn('title Thin client (v1.14 test)\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):
+            self.assertEqual((out / f'{entry_id}.conf').read_bytes().decode('ascii'), wanted[entry_id][1], entry_id)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_windows_an_upgrade_points_the_tools_at_the_good_slot_b(self):
+        old = self.tmp / 'live-b'
+        old.mkdir()
+        (old / 'short-version').write_bytes(b'v1.13\r\n')
+        out = self.run_ps(f"Write-Text \"$out\\tc-z1-good-B.conf\" (Sd-Entry 'B' '{UUID}' '20261220-old' "
+                          f"(Sd-Title '{old}'))\n"
+                          f"Write-Text \"$out\\tc-z2-trial-A+2-0.conf\" (Sd-Entry 'A' '{UUID}' '20261221-new' "
+                          "(Sd-Title (Join-Path $here 'live')))\n"
+                          f"Write-SdTools 'B' '{UUID}' \"$out\"")
+        wanted = self.wanted({'slot': 'B', 'trial': 'A'}, {'A': '20261221-new', 'B': '20261220-old'},
+                             {'A': 'v1.14 test', 'B': 'v1.13'})
+        self.assertIn(' tc_check=B ', (out / 'tc-m0-makestick.conf').read_text(encoding='utf-8'))
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    def test_windows_both_paths_write_the_tools(self):
+        ps1 = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn("Write-SdTools 'A' $uuid \"$d\\loader\\entries\"", ps1, 'a new setup')
+        self.assertIn('Write-SdTools $good $uuid "$d\\loader\\entries"', ps1, 'an upgrade')
+        self.assertLess(ps1.index("Filter 'tc-*.conf' -File | ForEach-Object { Remove-Item"),
+                        ps1.index('Write-SdTools $good'))

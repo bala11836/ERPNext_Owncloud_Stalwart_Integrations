@@ -1309,7 +1309,14 @@ class DesktopMenuHidden(unittest.TestCase):
         self.assertIn('  if [ -z "$tchidden" ]; then set timeout=0; fi\n  tc_thinclient', sub)
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
                       sub)
-        self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
+        # P313 follow-up (76d003ab6): the hidden screen (a wait of 0) is unchanged, the submenu and then the other
+        # systems; the screen shown for a wait follows in its own branch (the four lines, no submenu, no hotkey)
+        before = self.cfg[:self.cfg.rindex('\nsubmenu "$tcstarted"')]
+        self.assertEqual(before[before.rindex('\nif '):].split('\n')[1], 'if [ -n "$tchidden" ]; then')
+        hidden, shown = tail.split('\n}\ntc_others\nelse\n')
+        self.assertIn('set tcmenu=tc_menu=1', hidden, 'Space on the hidden screen: our menu')
+        code = '\n'.join(line for line in shown.splitlines() if not line.startswith('#'))
+        self.assertEqual(code, 'set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi', 'the four lines when shown')
         self.assertIn('export tcroot tcdir pick tcgood tccheck tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))

@@ -735,8 +735,9 @@ class TheWiring(unittest.TestCase):
         for text in (ps1, sh):
             self.assertNotIn('(new version)', text)
             self.assertNotIn('(GRUB)', text)
-        self.assertIn("(Sd-Entry $idle $uuid $version '')", ps1)
-        self.assertIn('sd_entry "$idle" "$uuid" "$version" \'\' >', sh)
+        # P313 follow-up (21 December 2026): the bundle's own words with the slot's short number, "Thin client (v1.14)"
+        self.assertIn("(Sd-Entry $idle $uuid $version (Sd-Title (Join-Path $here 'live')))", ps1)
+        self.assertIn('sd_entry "$idle" "$uuid" "$version" "$(sd_title "$bundle/live")" >', sh)
         build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', build, 'the folder is still made')
         lib = (LIB / 'tcsdboot.py').read_text(encoding='utf-8')
@@ -752,8 +753,13 @@ class TheWiring(unittest.TestCase):
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', code)
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1', code)
         self.assertIn('tc_loader=grub-efi $tcmenu; then', code)
-        for old in ('Make a new stick', 'Reset this thin client', 'tc_mode=makestick', 'tc_mode=reset', '@NAME@'):
+        for old in ('Erase this PC', 'Install on this PC', 'Check PC', 'tc_mode=install', 'tc_mode=erase',
+                    'tc_mode=check', '@NAME@'):
             self.assertNotIn(old, code)
+        # P313: the tools only on the screen shown for a wait, not in the hidden screen's Space submenu
+        hidden, shown = code.split('if [ -n "$tchidden" ]; then\nsubmenu ')[1].split('\nelse\n')
+        self.assertNotIn('tc_tools', hidden)
+        self.assertIn('set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi', shown)
         self.assertIn('menuentry "Windows" --id tc-other', code, 'the admin\'s "other" default still needs it')
 
     def test_the_bios_menu_a_stick_starts_at_once_the_pcs_disk_lists_all(self):

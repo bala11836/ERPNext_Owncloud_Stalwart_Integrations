@@ -398,12 +398,43 @@ class DesktopGrubMenu(unittest.TestCase):
         self.cfg = (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8')
 
     def test_the_shift_menu_order(self):
-        others = self.cfg.split('function tc_others {')[1].split('\n}\nif ')[0]
+        others = self.cfg.split('function tc_others {')[1].split('\nfunction tc_tools {')[0]
         positions = [others.index(s) for s in ('menuentry "Windows"', 'menuentry "$tctitle"',
                                                'source ($tcroot)/menu-extra.cfg')]
         self.assertEqual(positions, sorted(positions))
         self.assertNotIn('menuentry "Make a new stick"', others, 'P296: our own menu\'s line')
         self.assertNotIn('menuentry "Reset this thin client"', others, 'P296: our own menu\'s line')
+
+    def test_the_screen_shown_for_a_wait_lists_the_agreed_lines(self):
+        """P313 (owner, 20 December 2026): "Thin client (v1.N)" (the default), Windows (or the other system), "Reset this
+        thin client", "Make a new stick"; the same words as systemd-boot's list; no hotkey; the hidden screen as before."""
+        code = '\n'.join(line for line in self.cfg.splitlines() if not line.lstrip().startswith('#'))
+        hidden, shown = code.split('if [ -n "$tchidden" ]; then\nsubmenu ')[1].split('\nelse\n')
+        self.assertIn('"$tcstarted" --hotkey " " --id thinclient {', hidden, 'wait 0: Space opens our menu, unchanged')
+        self.assertIn('    set tcmenu=tc_menu=1', hidden)
+        self.assertNotIn('tc_tools', hidden)
+        self.assertEqual(shown.strip(), 'set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi')
+        self.assertIn('if [ -z "$tchidden" ]; then\n  if [ -n "$tcshort" ]; then set tcstarted="Thin client ($tcshort)"; '
+                      'else set tcstarted="Thin client"; fi\nfi', code)
+        self.assertNotIn('--hotkey', code.replace('submenu "$tcstarted" --hotkey " "', ''), 'only the hidden submenu')
+        self.assertIn('set default=0', code)
+        tools = code.split('function tc_tools {')[1].split('\n}\n')[0]
+        titles = re.findall(r'menuentry "([^"]+)"', tools)
+        self.assertEqual(titles, [SD.TITLE_RESET, SD.TITLE_MAKESTICK], 'the words of systemd-boot\'s list')
+        self.assertEqual(SD.shown_title(''), 'Thin client')
+        self.assertEqual(SD.shown_title('v1.13'), 'Thin client (v1.13)')
+        for mode in ('reset', 'makestick'):
+            line = next(l for l in tools.splitlines() if f'tc_mode={mode} ' in l)
+            self.assertIn('linux /$tcgood/vmlinuz @CMDLINE@ toram live-media=/dev/disk/by-uuid/@DATA_UUID@ '
+                          'live-media-path=/$tcgood tc_route=desktop tc_data=@DATA_UUID@ '
+                          f'tc_mode={mode} tc_check=$tccheck systemd.unit=thinclient-install.target '
+                          'vt.global_cursor_default=1; then', line)
+            self.assertNotIn('tc_slot', line)
+        # the same arguments as systemd-boot's tool lines on a desktop (tcsdboot.desktop_entries)
+        sd = SD.desktop_entries({'slot': 'A'}, {'A': 'boot=live'}, 'x', 'ABCD-1234')[SD.RESET_ID][1]
+        self.assertIn('toram live-media=/dev/disk/by-uuid/ABCD-1234 live-media-path=/live tc_route=desktop '
+                      'tc_data=ABCD-1234 tc_mode=reset tc_check=A systemd.unit=thinclient-install.target '
+                      'vt.global_cursor_default=1', sd)
 
     def test_the_remove_lines_start_the_good_slot_in_remove_mode(self):
         self.assertIn('menuentry "Remove the thin client from this PC" --id tc-removetc', self.cfg)

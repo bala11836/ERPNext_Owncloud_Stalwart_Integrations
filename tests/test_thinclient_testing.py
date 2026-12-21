@@ -213,6 +213,27 @@ class ConsoleTest(unittest.TestCase):
         self.write('reboot: Restarting system\nBdsDxe: starting\n')
         self.assertFalse(self.con.shell_ready())
 
+    def test_a_pc_killed_ends_the_wait_as_gone(self):
+        """Round 20261220-5fa348b: the host killed the PC for want of memory and the case waited 15 min for a line."""
+        self.write('BdsDxe: starting\n[  159.3] Stopped thinclient-journal.service\n')
+        got = self.con.wait('reboot: Restarting system', 900, gone=lambda: True)
+        self.assertEqual(got, ('gone', '[  159.3] Stopped thinclient-journal.service'))
+        self.assertLess(self.clock.t, 60)
+
+    def test_a_pc_that_turned_itself_off_is_not_gone(self):
+        self.write('BdsDxe: starting\n[   40.1] reboot: Power down\n')
+        self.assertIsNone(self.con.wait('never', 900, gone=lambda: True))
+        self.assertLess(self.clock.t, 60)
+
+    def test_a_running_pc_waits_to_the_deadline(self):
+        self.write('BdsDxe: starting\n')
+        self.assertIsNone(self.con.wait('never', 100, gone=lambda: False))
+        self.assertGreaterEqual(self.clock.t, 100)
+
+    def test_the_last_lines_count_before_gone(self):
+        self.write('BdsDxe: starting\nreboot: Restarting system\n')
+        self.assertIn('Restarting', self.con.wait('reboot: Restarting system', 900, gone=lambda: True))
+
 
 @unittest.skipUnless(HAVE_FCNTL, 'Linux only')
 class LocksTest(unittest.TestCase):
@@ -294,6 +315,34 @@ class ResourcesAndResultsTest(unittest.TestCase):
             f.write('MemTotal: 3786752 kB\nMemFree: 1 kB\nMemAvailable:    2509824 kB\n')
         self.addCleanup(os.unlink, f.name)
         self.assertEqual(tclib.mem_available_mb(f.name), 2451)
+
+    def test_running_pcs_count_what_they_will_still_take(self):
+        """Round 20261220-5fa348b: a second PC started while the first was still small; both grew; one was killed."""
+        with tempfile.TemporaryDirectory() as proc:
+            def pid(n, argv, rss_kb):
+                os.mkdir(os.path.join(proc, str(n)))
+                Path(proc, str(n), 'cmdline').write_bytes(b'\0'.join(a.encode() for a in argv) + b'\0')
+                Path(proc, str(n), 'status').write_text(f'Name:\tx\nVmRSS:\t {rss_kb} kB\n')
+            pid(10, ['qemu-system-x86_64', '-enable-kvm', '-m', '2048', '-name', 'a'], 512 * 1024)   # 1536 to come
+            pid(11, ['/usr/bin/qemu-system-x86_64', '-m', '4G'], 5000 * 1024)                       # over its size
+            pid(12, ['qemu-system-x86_64', '-m', 'size=1024M,slots=2'], 0)                          # 1024 to come
+            pid(13, ['python3', '-m', '2048'], 0)                                                   # not a PC
+            os.mkdir(os.path.join(proc, 'self'))
+            self.assertEqual(tclib.qemu_unused_mb(proc), 1536 + 1024)
+        with mock.patch.object(tclib, 'mem_available_mb', return_value=6000), \
+                mock.patch.object(tclib, 'qemu_unused_mb', return_value=2560):
+            self.assertEqual(tclib.mem_for_pcs_mb(), 3440)
+            self.assertEqual(tclib.resource_problems(4000, disk=10, exists=lambda p: True),
+                             ['memory: 3440 MB available, 4000 MB needed'])
+
+    def test_host_oom_kills(self):
+        out = ('2026-12-20T17:12:01+00:00 buildvm kernel: bash invoked oom-killer: gfp_mask=0x440dc0\n'
+               '2026-12-20T17:12:06+00:00 buildvm kernel: Out of memory: Killed process 2567773 (qemu-system-x86) '
+               'total-vm:5436016kB\n')
+        run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, out, ''))
+        self.assertEqual(tclib.host_oom_kills(1000, run=run), ['17:12:06 qemu-system-x86'])
+        self.assertIn('@1000', run.call_args[0][0])
+        self.assertEqual(tclib.host_oom_kills(1000, run=mock.Mock(side_effect=OSError)), [])
 
     def test_results_line(self):
         line = tclib.results_line('menu stick-blank', tclib.LOOK, 'console ok;\tscreen\nreads', '2026-12-19T14:00:00Z')
@@ -489,6 +538,26 @@ class CasesTest(unittest.TestCase):
             run.run_case('q3-nokey-disk')
         self.assertIn('\tneeds a look\tharness error: docker not reachable', Path(run.results).read_text())
         self.assertEqual(run.pool.busy(), [])   # the place was given back
+
+    def test_grub_space_is_on_the_hidden_screen(self):
+        """Space opens our menu only from GRUB's hidden screen; since P313 the desktop's default wait is 5 s, so the
+        case asks for the hidden one (failed on 20 December 2026 on the 5-second screen, where Space starts the thin
+        client as agreed)."""
+        self.assertIn('menu_wait=0', tccases.GRUBENVS['grub-space'].split())
+        cfg = (TESTING.parent / 'templates' / 'desktop-grub.cfg').read_text()
+        self.assertIn('if [ -n "$menu_wait" ]; then set timeout=$menu_wait', cfg)
+        self.assertIn('if [ "$timeout" = 0 ]; then set tchidden=1; set timeout_style=hidden', cfg)
+        self.assertRegex((TESTING.parent / 'build_desktop.sh').read_text(), r"seconds=5 ")
+
+    def test_the_grub_and_bootscreen_cases_read_the_agreed_list(self):
+        """P313 (owner, 20 December 2026): Thin client (v1.N), Windows, Reset this thin client, Make a new stick."""
+        t = tccases.menu_texts()
+        self.assertEqual(tccases.GRUB_LIST(t), ['Thin client', 'Windows', 'Reset this thin client', 'Make a new stick'])
+        src = (TESTING / 'tccases.py').read_text()
+        for case in ('def grub(', 'def bootscreen_windows('):
+            body = src.split(case)[1].split('\ndef ')[0]
+            self.assertIn('GRUB_LIST(', body, case)
+        self.assertNotIn("[thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']]", src)
 
     def test_addon_off_is_in_the_full_round_and_needs_the_addon(self):
         self.assertIn('addon-off', tccases.expand(tccases.FULL_ORDER))

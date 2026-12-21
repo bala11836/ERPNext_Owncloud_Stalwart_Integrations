@@ -279,7 +279,14 @@ android {
     // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
     packaging { jniLibs { excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so") } }
     // The models are read straight from the APK: never squeezed.
-    androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
+    androidResources {
+        noCompress += listOf("task", "onnx", "bin", "tflite")
+        // P324: one liveness format in the APK. The app runs MiniFASNet as float32 LiteRT (Trial.kt FAS_MODELS); the
+        // .onnx pair in the models folder (the server's, and the source of our .tflite) stays out (about 3.4 MB).
+        // Setting any pattern replaces AGP's defaults, so they are repeated first.
+        ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db",
+            "!picasa.ini", "!*~", "!MiniFASNetV2.onnx", "!MiniFASNetV1SE.onnx")
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -497,7 +504,7 @@ fun checkApk(apk: File, notices: File) {
         // still in the dex files (a missing one is a crash on the phone; proguard-rules.pro keeps them).
         val named = arm64.values.flatMap { bytes ->
             // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
-            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
+            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite|com/sun/jna)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
         }.toSortedSet()
         check(named.isNotEmpty()) { "No Java class names found in the native libraries: the scan itself is broken" }
         val dropped = named.filter { "L$it;" !in dex }

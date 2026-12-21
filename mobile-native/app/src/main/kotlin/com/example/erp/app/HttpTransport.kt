@@ -806,7 +806,8 @@ open class HttpTransport(
             // P118: `approval_decide`'s `decided` and `changed` carry `now` beside the code (who decided, the state now).
             // S7 (TM-W1): `marks_final` beside the code of a refusal of the phone: its kept team marks can never go.
             // P238: `approval_amend`'s `already_amended` names the corrected copy made earlier in `amended`.
-            val now = if (status >= 400 && wrapped) listOf("now", "marks_final", "amended").filter { json.has(it) && !json.isNull(it) }.associateWith { plain(json.get(it)) } else emptyMap()
+            // P311: `reason` beside `signature_expired` (`clock_ahead`: the phone's clock is ahead, not a late decision).
+            val now = if (status >= 400 && wrapped) listOf("now", "marks_final", "amended", "reason").filter { json.has(it) && !json.isNull(it) }.associateWith { plain(json.get(it)) } else emptyMap()
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
             // b110: a refusal in Frappe's own frame (its rules said no), as opposed to a JSON page of something in between.
             val frappe = status >= 400 && wrapped && (json.has("exc_type") || json.has("_server_messages"))

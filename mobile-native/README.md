@@ -67,6 +67,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
     team say "No answer in time." (with a copy: "No answer in time. Shown as of ..."). Not bounded beyond each call's
     own limits yet: the one-call reads of away-day incidents, number checks, payslips, pay, exceptions, phones, access
     requests, an approval's page and face registration's workers (cleanup list).
+  - `StartWait` (b133, 18 Dec 2026): the gate after a long time closed does not wait on one slow server answer. Past
+    the offline hours nothing kept is shown until the server answers (B46 stays); the start is asked at once, and a
+    stuck start (no answer within its 20 s limit, a server failure) is asked again by itself after 2, 4, 8, 15, 30 s,
+    then every 30 s while the screen is in front, and at every return of the network (Recovery). After 5 s the screen
+    says "The company system is slow. Still trying… 7 s" with the seconds; a failed try says so; no network says "No signal".
+    "Try again" stays as an extra, never the only way. A try the server answered (try later, unreadable) gets the
+    neutral "Trying again by itself… 23 s"; only a try without any answer says "No answer from the company system yet".
+    Unchanged: "Open" on a ringing approval leads into MainActivity's gate, so it shows the same screen and line.
+    P308 review: the quick tries only for no answer or a 5xx (`Door.Stuck.quick`), also past the offline hours; an
+    unreadable start, a gateway's 403, a refused safe connection or a paused app keep Recovery's pace. The screen's timer is core `StartTimer`
+    (one try counted per door change, planned only in front, nothing runs while locked).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -301,7 +312,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
   unchanged (no photo, no signature). **Not yet:** `check_in_cue_seconds` is not read (the server's `expires_in_s` and
-  refusals decide; it is not shown as a countdown). Cleanup row 2.76.
+  refusals decide). Cleanup row 2.76.
+  **Smooth check-in (b136, MD 18 Dec; `core` O45-O49, `HeldStep`, `StepRenewals`, `SteadyFace`, `StepWatch`):** the
+  camera opens first; the step is asked only once one steady, well-lit single face has been in view for 0.5 s, so the
+  step's time is not spent finding the face. The step's time is counted on the phone from the ask (`expires_in_s`);
+  with 2 s (a fifth of a shorter window) or less left, or on the server's `cue_expired`, a new step and a new photo
+  follow by themselves ("One moment…"), at most 2 per tap (the person's own "Again" after a failed face check is not
+  counted), then the `cue_expired` sentence, or the face check's reason when captures failed. Only a photo taken after the newest step's answer
+  is signed and sent. An accepted face check goes straight on to the fingerprint (no "Use this" tap). While reading,
+  only calm hints (no red cross, no red ring or buzz, no error colour; the cross stays for a real refusal of a live face); under 10 s left a
+  slim line without a number shows under the camera. The face voice plays on the media volume and only when the phone
+  is not set quiet: on silent, vibrate or media volume 0 it says nothing, and one line, never spoken, says "Sound is
+  off. Turn up the volume or switch off silent to hear the steps." P318 (owner and MD, 20 Dec): the calm hints and this
+  voice rule are for the self check-in only (a flag from its caller); registration, team marking, the new phone's step
+  and the trial page keep their earlier look and voice. Cleanup row 3.79.
 
 - **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
   table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
@@ -1410,6 +1434,9 @@ Decided by Claude under the project rule "decide tooling yourself":
   their fields (read by name).
   ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
+  Chat's engine (matrix-rust-sdk's uniffi bindings) and JNA ship no rules either (P324): both are kept whole, and the
+  check covers JNA's native library too. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
+  of the APK (`ignoreAssetsPatterns`).
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
   `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>` (RC13): the SDK's

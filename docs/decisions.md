@@ -13512,3 +13512,27 @@ check themselves in keep their existing workflows.
 - **Where:** `tchost.py`, `thinclient-host`, `thinclient-check-pc`, `tcsettings.py`; the module README's settings
   table; guide `docs/guides/thin-clients.md` section 14.1; tests `tests/test_thinclient_desks_1221.py`. AI-assisted by
   Claude Code.
+
+### Thin clients: the build VM never on laptops, by choice next to Windows, the PC kept on, memory following sign-in — P279, P251 (owner, 21 December 2026)
+
+- **Decided (owner, 21 December 2026):** "i) buildvm not available on laptops / ii) on desktops, it gives us choice
+  and if opted, it makes space / iii) its default on TC only systems subject to processor /memory compatibility
+  ofcourse / iv) when enabled, buildvm should always be available even before anyone signsin / v) suspend is set to off
+  on systems with buildvm enabled. only screen off."; then "At night, with nobody working, it isn't competing with
+  anyone", and "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB, measured first), and is stopped if
+  a person signs in mid-build"; "ok" to keeping it out of swap and zram.
+- **Replaces** the agreement of 16 December 2026 (the build VM only on thin clients installed on their own disk) with:
+  also on desktops next to Windows by choice, never on laptops; and the fixed memory ceiling (`builds.memory_percent`
+  from the VM's start) with one that follows sign-in.
+- **What:** the check refuses a laptop (the firmware's chassis type); next to Windows it finds the PC's disk from
+  `tc_data=` (as the desks do) and runs only where the Windows installer's question was answered yes (its mark
+  `build-vm` on TC_DATA; the installer leaves `-BuildVmGB`, 60 GB, unallocated for `TC_BUILD` and the removal deletes
+  it). A PC that offers the build VM never powers itself off (the screen still goes off). Nobody signed in and no
+  desks: the ceiling is the PC's memory less `builds.host_reserve_mb` (1792, provisional until measured on a real 8 GB
+  desktop); someone signs in: stopped if working, else the balloon gives memory back within
+  `builds.give_back_minutes` (3) or it is stopped. `MemorySwapMax=0` at every change.
+- **Not yet:** the installer's question and its "no room" line are `TEXT_PENDING_OWNER` until the owner agrees them as
+  a table; the stick's own install and upgrade never shrink Windows and do not ask.
+- **Where:** `tcbuildvm.py`, `thinclient-buildvm`, `tcpower.py`, `tcsettings.py`, `thinclient-buildvm-check.service`,
+  `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`; guide `docs/guides/thin-clients.md` (section
+  14); tests in `tests/test_thinclient_buildvm.py`. AI-assisted by Claude Code.

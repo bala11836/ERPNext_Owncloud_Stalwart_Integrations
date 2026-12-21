@@ -2086,9 +2086,14 @@ build VM last) for one update.
 ### Workflow
 
 - **The person at the PC:** nothing changes, nothing is shown. While a build runs the PC may be a little slower; the
-  person always comes first, and the PC does not power itself off while the VM runs (the monitor still goes dark).
-- **The thin client, by itself:** on a PC installed on its own disk with virtualization, once an admin key is in the
-  signed settings, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
+  person always comes first: signing in takes the VM's memory back (or stops it, mid-build). A PC that offers the
+  build VM never powers itself off (the monitor still goes dark).
+- **The person setting up a PC next to Windows:** `install.cmd` asks whether this PC also runs the build VM (not on a
+  laptop; the question's text is still to be agreed with the owner). Yes: C: gives `-BuildVmGB` (60 GB) more; No: the
+  build VM stays off on this PC. An upgrade of a PC that was not asked yet asks too.
+- **The thin client, by itself:** on a desktop PC (never a laptop) installed on its own disk, or next to Windows where
+  the build VM was chosen, with virtualization, once an admin key is in the signed settings, at every start before
+  anyone signs in, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
   and downloads the VM's own system once from the update server (signed like an update), at the lowest priority. Then
   only a socket waits.
 - **The admin, once per fleet:** gives the admin's build machine a private-network key with `tag:admin-builder` and
@@ -2115,7 +2120,8 @@ build VM last) for one update.
   2026; it replaced `thinclient-host-build.slice` under P281's `thinclient-host.slice`, where the idle weight counted
   only against the desks).
 - On by default (owner: "set switchon as default"), and still only where every condition holds, checked in this order:
-  on for this thin client; started from this PC's own disk, never a stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
+  on for this thin client; not a laptop; next to Windows, chosen at the setup; started from this PC's own disk, never a
+  stick or a USB disk; `/dev/kvm`; QEMU; `TC_BUILD` on
   the same disk and at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`); at least 1024 MB for the VM;
   the VM's system on `TC_BUILD`.
 - `TC_BUILD` is made only when everything else but the VM's system holds (an admin key and enough memory included, so a PC nobody could use gives up no disk space; 18 December 2026), and only in free space: one GPT entry of exactly
@@ -2124,6 +2130,32 @@ build VM last) for one update.
 - The VM's system is fetched only when every other condition holds, so a PC that cannot run it never downloads it:
   the list signed by the thin client's own update key, every file by its SHA-256 (17 December 2026; replaces "the image
   comes later").
+- **The rules of 21 December 2026** (owner: "i) buildvm not available on laptops / ii) on desktops, it gives us
+  choice and if opted, it makes space / iii) its default on TC only systems subject to processor /memory compatibility
+  ofcourse / iv) when enabled, buildvm should always be available even before anyone signsin / v) suspend is set to off
+  on systems with buildvm enabled. only screen off."). This changes the agreement of 16 December 2026 (build VM only on
+  thin clients on their own disk) to: also on desktops next to Windows by choice, never on laptops.
+  - Laptops: the firmware's chassis type (DMI: portable, laptop, notebook, hand held, sub notebook, tablet, convertible,
+    detachable) refuses it, on the thin client and in the Windows installer alike; unknown counts as a desktop.
+  - Next to Windows: the installer (`install-thinclient.ps1`, at a setup and at an upgrade that was not asked yet)
+    asks; on yes C: gives `-BuildVmGB` (default 60, as `builds.disk_gb`) left unallocated next to the thin client's
+    room, and the mark `build-vm` = `yes` goes on TC_DATA. The thin client makes `TC_BUILD` there as on any PC. The
+    removal deletes `TC_BUILD` (a Linux data partition wholly inside the recorded room, counted together with the desks'
+    room when the two touch) before C: grows back. The stick's own install and upgrade never shrink Windows, so they
+    do not ask (a PC set up from the stick gets the question at its next `install.cmd` upgrade).
+  - Thin-client-only PCs: on by default within the virtualization, processor (desks' minimums) and memory checks, as
+    before.
+  - Before sign-in: the check runs at every start (`multi-user.target`), not with the kiosk; still started on demand
+    and stopped when idle (16 December agreement kept).
+  - No power-off: P251's idle power-off is never applied on a PC that offers the build VM (`/run/thinclient/buildvm-on`,
+    written by the check); the screen still goes off. No suspend exists on thin clients (the lid switch is ignored).
+- **Memory follows sign-in** (owner, 21 December 2026: "At night, with nobody working, it isn't competing with anyone.
+  / then it can get maximum, say 7gb", then "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB,
+  measured first), and is stopped if a person signs in mid-build"). Nobody signed in and no desks running: the ceiling
+  is the PC's memory less `builds.host_reserve_mb`. Someone signs in: a VM that is working is stopped; otherwise the
+  balloon gives memory back down to `builds.memory_percent` within `builds.give_back_minutes`, or it is stopped. With
+  desks running (each desk has its own sign-in) or the sign-in state unknown, the day share stays. Never swap or zram
+  (owner, 21 December 2026: "ok" to `MemorySwapMax=0`).
 - One list of admin keys (17 December 2026, at the merge with P287): the build VM takes `admin.ssh_keys`; a leaver's key
   is removed once. `builds.admin_keys` (draft of 16 December) was never released and is gone.
 - The VM's own private-network machine (17 December 2026): `tag:builder`, never the thin client's identity, from a
@@ -2158,7 +2190,9 @@ build VM last) for one update.
 | `thinclient-buildvm-proxy.socket`, `thinclient-buildvm-proxy@.service` | Port 2222 on `tailscale0` only (runtime-enabled by the check); a connection starts the VM |
 | `thinclient-buildvm.service`, `thinclient-buildvm-idle.timer` | The VM at the lowest priority in `tcbuildvm.slice` (top level, idle weight); the idle check every minute while it runs |
 | `tcsettings.py` (`DEFAULTS['builds']`, `LIMITS['builds.*']`, `builds_errors`, `BUILDS_FILE`; P287's `admin`, `ADMIN_KEY`, `ADMIN_KEYS_FILE`) | The settings, their defaults and ranges, `/etc/thinclient/builds.json`, the keys file |
-| `tcpower.py` (`BUSY_UNITS`) | The idle power-off waits while the VM runs |
+| `tcpower.py` (`BUSY_UNITS`, `BUILDVM_ON_FILE`) | The idle power-off waits while the VM runs, and never happens on a PC that offers it |
+| `tcbuildvm.py` (`LAPTOP_CHASSIS`, `chassis_type`, `desktop_chosen`, `wants_night`, `memory_step`, `working`) and `thinclient-buildvm` (`facts`, `mark_offered`, `signed_in`, `follow_signin`, `balloon`) | The rules of 21 December 2026: laptops, the choice next to Windows, the PC kept on, memory following sign-in |
+| `windows/install-thinclient.ps1` (`-BuildVm`, `-BuildVmGB`, `Test-Laptop`, `Ask-BuildVm`, `Shrink-ForBuildVm`, `Write-BuildVmChoice`), `windows/uninstall-thinclient.ps1` | The question next to Windows, the room, the mark on TC_DATA; the removal of `TC_BUILD` |
 | `thinclient-settings` (`RESTART['builds']`, `RESTART['admin']`) | A change of either group runs the check again |
 | `thinclient-support-report` | "Build VM (P279)": on or not, `/dev/kvm`, disk space, system, keys, join key waiting, shares, waiting, running, why not; the units' log |
 | `buildvm/build_builder.sh`, `build_builder_inside.sh`, `customize_builder.sh`, `fetch_pinned.py`, `builder-lock.json`, `builder_manifest.py`, `buildvm/rootfs/` | The VM's own system: built in the pinned container from the pinned Debian snapshot and downloads, its signed list, its own units (data disk, keys, join, SSH, Tailscale) and `builder-android-sdk` |
@@ -2172,13 +2206,19 @@ build VM last) for one update.
 | `builds.cpu_percent` | 50 | 10 to 90 | the same |
 | `builds.disk_gb` | 60 | 30 to 200 (the size `TC_BUILD` is made at) | the same |
 | `builds.idle_stop_minutes` | 10 | 5 to 120 | the same |
+| `builds.host_reserve_mb` | 1792 (provisional: measured on a real 8 GB desktop first) | 1024 to 16384 | the same |
+| `builds.give_back_minutes` | 3 | 1 to 15 | the same |
+| `install-thinclient.ps1 -BuildVm` | Ask | Ask, Yes, No | whoever runs `install.cmd` |
+| `install-thinclient.ps1 -BuildVmGB` | 60 | 30 to 200 (as `builds.disk_gb`) | the same |
 | `admin.ssh_keys` (P287) | `[]` (nothing offered) | 0 to 10 SSH public keys | the operator, in the deployment profile |
 
-Fixed in code (not settings): port 2222, the VM's SSH forward 22220, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
+Fixed in code (not settings): port 2222, the VM's SSH forward 22220, the laptop chassis types, 64 MB of slack for the
+balloon's target, 30 % of a thread as "working" (an idle VM's own upkeep measured about 10 %), 4 minutes for the
 VM to answer, 20 GB of `TC_BUILD` kept for two system versions (data disk at least 10 GB), the daily look for a newer
 system.
 
-Reasons (journal and report): `builds are switched off`, `not for this thin client`, `the device this thin client
+Reasons (journal and report): `builds are switched off`, `not for this thin client`, `a laptop (chassis type N)`,
+`next to Windows, and the build VM was not chosen`, `the device this thin client
 started from is not known`, `started from a stick or USB disk`, `no virtualization on this PC (/dev/kvm is missing ...)`,
 `QEMU is not in this image`, `no build VM disk (TC_BUILD) ... yet`, `... has no GPT to make one in`, `the build VM disk
 ... less than`, `no admin SSH key in the settings (admin.ssh_keys)`, `too little memory`, `the build VM's system is not
@@ -2188,6 +2228,10 @@ on TC_BUILD yet`. Fetch refusals: `the list is not signed by our update key`, `t
 Tests: `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.py`.
 
 ### Not in this version (planned, each with the owner)
+
+- The installer's question and its "no room" line (`TEXT_PENDING_OWNER` in `install-thinclient.ps1`): agreed with the
+  owner as a text table before the build that carries them.
+- `builds.host_reserve_mb` measured on a real 8 GB desktop before its default is fixed.
 
 - Admin screens (each agreed as a table first).
 - Counting direct connections to `builder-<6 hex>` as use (today only connections through port 2222 count).

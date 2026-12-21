@@ -215,7 +215,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   (`Process`, `Technical`, `Other`).
 - **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
   cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
-  Heads and the site's HR Execs, as `allows_hr_attendance`): bell plus an `inform` record (reason
+  Heads and the site's HR Execs, under `allows_hr_attendance`'s rules checked on this exception, never the one who
+  rejected): bell plus an `inform` record (reason
   `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
   that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
   failing the rejection.

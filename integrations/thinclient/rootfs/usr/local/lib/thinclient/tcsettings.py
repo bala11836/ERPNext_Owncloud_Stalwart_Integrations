@@ -184,13 +184,26 @@ DEFAULTS = {
     'host': {
         'enabled': True,             # false: one desk directly on the PC, as before P281, wherever this runs
         'min_memory_gb': 8,          # the PC's memory must be at least this (as sold: 8 GB shows as about 7.6 GiB)
+        # Desk 2 and more only from this much memory (owner, 21 December 2026: "if 8gb, one desk and one buildvm with
+        # the desk priority rule, if 16gb, second desk is available"; desk 2 was ended by the out-of-memory killer on
+        # an 8 GB PC). Under it a host runs desk 1 only (a desk VM, so adding memory needs no setting change: "i dont
+        # want the need for configuration chnage when i add more ram"). Measured at every start, as sold.
+        'second_desk_memory_gb': 16,
         'desks_max': 2,              # desks on one PC, capped by how many monitors its graphics can drive at once
         # Desks run only on a PC with at least this many processor cores and this many monitors connected at the start
         # (owner, 19 December 2026, "go, iii and iv as proposed": an old 2-core PC with one monitor ran one desk as a
         # virtual PC, about 75 s more at every start and a core kept busy). Otherwise the thin client runs directly on
-        # the PC, with no virtual PC and no build VM.
+        # the PC, with no virtual PC and no build VM. Monitors: 1 since 21 December 2026 (owner: "it needs to be
+        # connected at startup? if yes, its not acceptable", then "yes" to a second desk started by plugging in a
+        # monitor): a host starts with one monitor and desk 2 starts when its monitor is plugged in later.
         'min_cpu_cores': 4,
-        'min_monitors': 2,
+        'min_monitors': 1,
+        # On a PC that runs desks (owner, 21 December 2026): compressed memory (zram, this share of the PC's memory;
+        # 0: none) and a swap file of this many GB on TC_DESKS ("keep swap at 32gb"; 0: none), encrypted with a new
+        # random key at every start, so nothing in it is readable after power-off. The build VM never swaps
+        # (MemorySwapMax=0).
+        'zram_percent': 50,
+        'swap_gb': 32,
         'desk_memory_mb': 0,         # each desk VM's memory; 0: shared out by the PC's memory (tchost.desk_memory)
         # Devices and monitors pinned to a desk: {"desk": 1-4, "usb": "1-2.3"} (a USB port path, as the support report
         # lists it: every device on that port or a hub behind it) or {"desk": 1-4, "output": "HDMI-A-2"} (a monitor
@@ -257,7 +270,8 @@ LIMITS = {
     'admin.ssh_keys': (0, 10),
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
-    'host.min_cpu_cores': (2, 64), 'host.min_monitors': (2, 4),
+    'host.min_cpu_cores': (2, 64), 'host.min_monitors': (1, 4),
+    'host.second_desk_memory_gb': (8, 64), 'host.zram_percent': (0, 100), 'host.swap_gb': (0, 64),
     'localsend.max_mb': (1, 100), 'localsend.allowed_types': (1, 5),
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
@@ -650,6 +664,11 @@ def host_errors(h):
     _int(errors, 'host.desks_max', h.get('desks_max'))
     _int(errors, 'host.min_cpu_cores', h.get('min_cpu_cores'))
     _int(errors, 'host.min_monitors', h.get('min_monitors'))
+    _int(errors, 'host.second_desk_memory_gb', h.get('second_desk_memory_gb'))
+    if not errors and h['second_desk_memory_gb'] < h['min_memory_gb']:
+        errors.append('host.second_desk_memory_gb: not under host.min_memory_gb')
+    _int(errors, 'host.zram_percent', h.get('zram_percent'))
+    _int(errors, 'host.swap_gb', h.get('swap_gb'))
     _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))
     memory = h.get('desk_memory_mb')
     if memory != 0:

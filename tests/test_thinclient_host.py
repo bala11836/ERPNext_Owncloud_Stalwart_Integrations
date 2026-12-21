@@ -69,7 +69,8 @@ def unit(name):
 class Settings(unittest.TestCase):
     def test_defaults_are_the_owners(self):
         h = tcsettings.DEFAULTS['host']
-        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'desks_max': 2, 'min_cpu_cores': 4, 'min_monitors': 2,
+        self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'second_desk_memory_gb': 16, 'desks_max': 2,
+                             'min_cpu_cores': 4, 'min_monitors': 1, 'zram_percent': 50, 'swap_gb': 32,
                              'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120})
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))
@@ -133,10 +134,14 @@ class Decide(unittest.TestCase):
         return tchost.decide(cfg or self.cfg, dict(GOOD, **kw))
 
     def test_host_when_every_condition_holds(self):
-        mode, reason, suggest = self.decide()
+        mode, reason, suggest = self.decide(mem_mb=15800)
         self.assertEqual(mode, tchost.HOST)
         self.assertIn('2 desks', reason)
         self.assertFalse(suggest)
+        # 21 December 2026: an 8 GB PC is a host too, with desk 1 alone (host.second_desk_memory_gb)
+        mode, reason, _ = self.decide()
+        self.assertEqual(mode, tchost.HOST)
+        self.assertIn('host.second_desk_memory_gb', reason)
 
     def test_a_desk_vm_is_never_a_host(self):
         self.assertEqual(self.decide(line='boot=live tc_desk=2')[0], tchost.DESK)

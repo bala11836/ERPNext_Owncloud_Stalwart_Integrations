@@ -78,8 +78,8 @@ case $k in
     sed "s/@DATA_UUID@/$uuid/g" /tmp/ti/efi/grub.cfg > /tmp/m/EFI/debian/grub.cfg
     umount /tmp/m; losetup -d "$lo"; umount /tmp/ti; losetup -d "$ti" ;;
   tcdisk-new) tcdisk "$n.qcow2" /new/stick.img ;;
-  tc-old) [ -f /old/stick.img ] || { echo "NOT RUN: no older version (TC_OLD_VERSION_DIR)"; exit 4; }; tcdisk "$n.qcow2" /old/stick.img ;;
-  tc-p296) [ -f /oldp296/stick.img ] || { echo "NOT RUN: no version with the staged unit (TC_OLD_P296_VERSION_DIR)"; exit 4; }; tcdisk "$n.qcow2" /oldp296/stick.img ;;
+  tc-old) [ -f /old/stick.img ] || { echo "MISSING: TC_OLD_VERSION_DIR (no older version)"; exit 4; }; tcdisk "$n.qcow2" /old/stick.img ;;
+  tc-p296) [ -f /oldp296/stick.img ] || { echo "MISSING: TC_OLD_P296_VERSION_DIR (no version with the staged unit)"; exit 4; }; tcdisk "$n.qcow2" /oldp296/stick.img ;;
   overlay:*) qemu-img create -q -f qcow2 -b "/w/disks/${k#overlay:}.qcow2" -F qcow2 "$n.qcow2" ;;
   newstick) qemu-img create -q -f qcow2 -b /new/stick.img -F raw "$n.qcow2" ;;
   oldstick) truncate -s 8000000000 "$n.img"

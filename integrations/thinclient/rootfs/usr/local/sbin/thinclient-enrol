@@ -35,6 +35,7 @@ keeps no vault, in memory only, so it enrols again at every start, as it is appr
 company: moving it to another means erasing it (P233) and enrolling again. Written with AI assistance (Claude).
 """
 import contextlib
+import html
 import json
 import os
 import re
@@ -679,6 +680,23 @@ def after_enrolment():
     run(['systemctl', 'start', '--no-block', 'thinclient-stick-good.service'])
 
 
+def known_address():
+    """The organization's own server address, shown greyed in the empty field (its placeholder; round finding, owner,
+    20 December 2026: "go, 1 & 3 as proposed": the organization's real address from the settings, or an empty field,
+    instead of the sample "vpn.example.com"). From the signed settings this PC kept (thinclient-settings' last good
+    copy on TC_DATA: tailnet.login_server, the server a PC enrols at), else the image's own private-network settings
+    (tailnet.json, from the profile); '' when the PC has neither, so the field is empty. Only shown, never used: the
+    person still types or confirms the address, and the approval decides."""
+    kept = read_json(os.path.join(DATA, 'settings', 'settings.json'), {}) if mounted(DATA) else {}
+    for got in ((kept or {}).get('tailnet') if isinstance(kept, dict) else None, read_json(TAILNET_CONF, {})):
+        try:
+            if isinstance(got, dict) and got.get('login_server'):
+                return tcenrol.normalise_server(got['login_server'])
+        except tcenrol.EnrolError:
+            pass
+    return ''
+
+
 def page_status():
     pending = read_json(PENDING, {}) or {}
     refused = read_json(REFUSED, {}) or {}
@@ -686,7 +704,7 @@ def page_status():
             'name': pending.get('name', ''), 'error': refused.get('error', ''),
             'approval': os.path.exists(os.path.join(RUN, 'approval-needed')),
             # P281: started from a stick on a PC that could run several desks (thinclient-host mode leaves the sign)
-            'more_desks': os.path.exists(MORE_DESKS)}
+            'more_desks': os.path.exists(MORE_DESKS), 'address': known_address()}
 
 
 PAGE = '''<!doctype html><meta charset="utf-8"><title>Set up this Universal Client</title>
@@ -700,7 +718,7 @@ button{font:22px sans-serif;padding:.5em 1.4em;margin-top:1em}#m{min-height:2.5e
 <h1>Set up this Universal Client</h1>
 <p id=intro>Type your company's server address, as your administrator gave it.</p>
 <div id=net hidden><span id=nt></span><br><a id=wl href="http://127.0.0.1:8766/" hidden>Choose a Wi-Fi network</a></div>
-<form id=f><label>Company server address<input id=s autofocus autocomplete=off spellcheck=false placeholder="vpn.example.com"></label>
+<form id=f><label>Company server address<input id=s autofocus autocomplete=off spellcheck=false placeholder=""></label>
 <button id=go>Set up</button></form>
 <p id=m></p><a id=again href="#" hidden>Type another address</a>
 <p id=more hidden>This PC can run more desks. Ask your administrator to install the thin client on it.</p>
@@ -740,11 +758,15 @@ def page_html(status):
     """The page as first shown. P235 follow-up (owner, 17 December 2026: "yes add it to next update"): when the server
     address is already known (this PC is waiting for that server's approval code), the page shows only "Asking
     <address> for this PC's approval code..." and "Type another address", without the sentence asking for the address;
-    with no address known it is as before. The script hides and shows the sentence the same way afterwards."""
+    with no address known it is as before. The script hides and shows the sentence the same way afterwards.
+    The empty field shows the organization's address greyed when the PC knows it (known_address), else nothing."""
+    page = PAGE
+    if status.get('address'):
+        page = page.replace('placeholder=""', f'placeholder="{html.escape(status["address"], quote=True)}"', 1)
     if status.get('waiting'):
-        return (PAGE.replace('<p id=intro>', '<p id=intro hidden>', 1).replace('<form id=f>', '<form id=f hidden>', 1)
+        return (page.replace('<p id=intro>', '<p id=intro hidden>', 1).replace('<form id=f>', '<form id=f hidden>', 1)
                 .replace('<a id=again href="#" hidden>', '<a id=again href="#">', 1))
-    return PAGE
+    return page
 
 
 class Page(BaseHTTPRequestHandler):

@@ -68,6 +68,8 @@ import uuid
 
 import tcown
 import tcsettings
+import tcshort
+import tcusb
 
 RUN = os.environ.get('THINCLIENT_HOST_RUN', '/run/thinclient/host')
 MODE_FILE = os.path.join(RUN, 'mode.json')
@@ -150,10 +152,9 @@ TABLE = 'thinclient_host'
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
 TEXT_STARTING = 'Desk {n} is starting…'
 TEXT_FAILED = 'Desk {n} could not start. The other desks keep working. Restart the PC, or tell IT.'
-# Owner, 19 December 2026 ("go, iii and iv as proposed"): "D1", "D2", ... to the left of the web page's user icon in the
-# top-right corner (the "Desk N" label of 17 December covered it), only on a PC running two or more desks.
-TEXT_LABEL = 'D{n}'
-LABEL_RIGHT_GAP_PX = 64   # room kept free at the right edge for the page's user icon (the label sits left of it)
+# The "D1", "D2" label of 19 December 2026 (left of the page's user icon) is gone: owner, 20 December 2026, "pl move that
+# to within user menu. Also add TS ver. in user menu". The Desk page shows the desk (tc_desk) and the short number
+# (tc_version) in its user menu; the kiosk's extension gives them (thinclient-consent-host "tc-info").
 TEXT_SUGGEST = 'This PC can run more desks. Ask your administrator to install the thin client on it.'
 TEXT_THIS_PC = 'This PC'   # owner, 17 December 2026: the host's own first-start and approval pages carry this label
 # Binding a keyboard to a desk by a key press (owner, 18 December 2026; decision log "P281 keyboards by key press").
@@ -181,7 +182,7 @@ INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
 # Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
 HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
                   'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
-                  'tc_desks', 'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash')
+                  'tc_desks', 'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash', 'tc_short')
 
 
 # ---------- the settings ----------
@@ -658,14 +659,17 @@ def desk_ids(secret, desk):
 
 # ---------- the desk VM ----------
 
-def desk_cmdline(host_line, desk, gl, desks=2):
+def desk_cmdline(host_line, desk, gl, desks=2, short=''):
     """The desk's kernel line: the host's own options (console, locale and the like) without what names how the host
     started, then the desk's: its system is its first disk (read-only), tc_desk tells every service it is desk N and
-    tc_desks how many desks the PC runs (its label shows only with two or more). The desk enrols by itself, with its
-    own approval code."""
+    tc_desks how many desks the PC runs (the Desk page's user menu names the desk only with two or more). The desk
+    enrols by itself, with its own approval code. short (20 December 2026): the host's short number (tcshort.running),
+    as tc_short=, which the desk's Desk page shows in its user menu (tc_version)."""
     keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
+    word = tcshort.kernel_form(short)
     return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
-                            f'tc_desk={desk}', f'tc_desks={desks}', f'tc_desk_gl={1 if gl else 0}'])
+                            f'tc_desk={desk}', f'tc_desks={desks}', f'tc_desk_gl={1 if gl else 0}'] +
+                    ([f'tc_short={word}'] if word else []))
 
 
 def gl_available(dev_dri=DEV_DRI, test=False):
@@ -935,20 +939,23 @@ def usb_stays_with_pc(interfaces):
 
 
 def usb_devices(sys_usb=SYS_USB):
-    """USB Bluetooth adapters and USB sound that may go to a desk: [{'usb': '1-2.3', 'kind': 'bluetooth'|'sound',
+    """USB Bluetooth adapters, USB sound and signature tokens (P309) that may go to a desk: [{'usb': '1-2.3', 'kind':
+    'bluetooth'|'sound'|'token',
     'bus', 'addr', 'fixed'}]. Never listed, so never passed: a device with any network interface (usb_stays_with_pc: a
-    Wi-Fi + Bluetooth dongle, a USB Ethernet adapter) and the PC's own built-in Bluetooth (a fixed port). A desk gets
+    Wi-Fi + Bluetooth dongle, a USB Ethernet adapter), the PC's own built-in Bluetooth (a fixed port), and a device with
+    any interface the USB block blocks or that is not sound, HID or Bluetooth (P309, tcusb.desk_may_take). A desk gets
     Bluetooth only from a separate Bluetooth-only USB adapter on its seat."""
     out = []
     try:
         names = sorted(os.listdir(sys_usb), key=_natural)
     except OSError:
         return out
+    usb_cfg = tcusb.config()
     for name in names:
         if not PORT.match(name):
             continue
         base = os.path.join(sys_usb, name)
-        interfaces = []
+        interfaces, authorized, inputs, hidraws = [], [], [], []
         for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
             if not entry.startswith(name + ':'):
                 continue
@@ -957,7 +964,22 @@ def usb_devices(sys_usb=SYS_USB):
                                _read(os.path.join(here, 'bInterfaceSubClass')).lower(),
                                _read(os.path.join(here, 'bInterfaceProtocol')).lower(),
                                os.path.isdir(os.path.join(here, 'net'))))
+            authorized.append(_read(os.path.join(here, 'authorized'), '1'))
+            hid = [d for d in sorted(os.listdir(here)) if os.path.isdir(os.path.join(here, d))]
+            inputs += [d for d in hid if os.path.isdir(os.path.join(here, d, 'input'))]
+            hidraws += [d for d in hid if os.path.isdir(os.path.join(here, d, 'hidraw'))]
+            if os.path.basename(os.path.realpath(os.path.join(here, 'driver'))) == 'usbfs':
+                hidraws.append('usbfs')   # a desk's QEMU holds it now: its HID raw device is in the desk
         if not interfaces or usb_stays_with_pc(interfaces):
+            continue
+        # P309: a device goes to a desk whole only when every interface is sound, HID or Bluetooth and none was blocked
+        # here (a headset with a storage or vendor interface, a phone, a stick never reach a desk; the desk VM runs the
+        # same USB rule besides).
+        # P309 (owner, 20 December 2026: "let digital signature keys (usb) work"): a signature token (smart card 0b, or
+        # vendor-specific when its ID is in usb.allow_ids) goes to a desk like a headset.
+        usb_id = f"{_read(os.path.join(base, 'idVendor')).lower()}:{_read(os.path.join(base, 'idProduct')).lower()}"
+        token_id = usb_id in usb_cfg.get('allow_ids', ())
+        if not tcusb.desk_may_take([i[0] for i in interfaces], authorized, vendor_ok=token_id):
             continue
         fixed = _read(os.path.join(base, 'removable')) == 'fixed'
         kinds = set()
@@ -966,6 +988,13 @@ def usb_devices(sys_usb=SYS_USB):
                 kinds.add('bluetooth')
             elif klass == '01':
                 kinds.add('sound')
+            elif klass == '0b' or (klass == 'ff' and token_id):
+                kinds.add('token')
+        # A HID-only token (a FIDO key, a signature token that shows as HID) has HID raw devices and no keyboard or
+        # mouse (no input device): it goes whole. A device with a keyboard or mouse part (a YubiKey's typing part) goes
+        # through its input devices only, as every keyboard does, so its token part stays with the PC.
+        if not kinds and hidraws and not inputs and all(i[0] == '03' for i in interfaces):
+            kinds.add('token')
         for kind in sorted(kinds):
             bus, addr = _read(os.path.join(base, 'busnum')), _read(os.path.join(base, 'devnum'))
             if bus.isdigit() and addr.isdigit():
@@ -1177,7 +1206,7 @@ def input_object(desk, dev):
 
 
 def usb_device(dev):
-    """QMP device_add arguments that pass one USB Bluetooth adapter or sound device to a desk's VM."""
+    """QMP device_add arguments that pass one USB Bluetooth adapter, sound device or signature token to a desk's VM."""
     bus, port = dev['usb'].split('-', 1)
     return {'driver': 'usb-host', 'id': object_id(dev), 'bus': 'usb.0', 'hostbus': int(bus), 'hostport': port}
 

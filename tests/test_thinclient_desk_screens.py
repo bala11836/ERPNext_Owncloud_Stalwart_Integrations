@@ -501,34 +501,52 @@ class Host(unittest.TestCase):
 
 class DeskLabel(unittest.TestCase):
     """Owner, 19 December 2026 ("go, iii and iv as proposed"): "D1", "D2", ... left of the page's user icon, only on a
-    PC running two or more desks."""
+    PC running two or more desks. Moved into the Desk page's user menu on 20 December 2026 ("pl move that to within
+    user menu. Also add TS ver. in user menu"): no label in a desk VM; tc_desk and tc_version through the extension."""
 
-    def test_the_label_text_and_where_it_shows(self):
-        self.assertEqual(tchost.TEXT_LABEL.format(n=2), 'D2')
+    def test_no_label_in_a_desk_vm(self):
         desk = load('thinclient_desk_label', SBIN / 'thinclient-desk')
+        self.assertFalse(hasattr(tchost, 'TEXT_LABEL'))
         with tempfile.TemporaryDirectory() as tmp:
             line = Path(tmp) / 'cmdline'
             with mock.patch.object(tchost, 'CMDLINE', str(line)), \
                     mock.patch.object(tchost, 'MODE_FILE', str(Path(tmp) / 'mode.json')):
-                line.write_text('boot=live tc_desk=2 tc_desks=2', encoding='utf-8')
-                self.assertEqual(desk.label_text(), 'D2')
-                line.write_text('boot=live tc_desk=1 tc_desks=1', encoding='utf-8')
-                self.assertEqual(desk.label_text(), '', 'one desk: nothing')
-                line.write_text('boot=live tc_desk=3', encoding='utf-8')
-                self.assertEqual(desk.label_text(), 'D3', 'a host that did not say: it runs two or more')
+                for text in ('boot=live tc_desk=2 tc_desks=2', 'boot=live tc_desk=1 tc_desks=1', 'boot=live tc_desk=3'):
+                    line.write_text(text, encoding='utf-8')
+                    self.assertEqual(desk.label_text(), '', text)
 
-    def test_the_host_tells_each_desk_how_many_desks_run(self):
-        words = tchost.desk_cmdline('boot=live console=tty1 tc_desks=9', 2, False, 3).split()
+    def test_the_host_tells_each_desk_how_many_desks_run_and_its_short_number(self):
+        words = tchost.desk_cmdline('boot=live console=tty1 tc_desks=9 tc_short=v1.2', 2, False, 3, 'v1.13 test').split()
         self.assertIn('tc_desks=3', words)
         self.assertNotIn('tc_desks=9', words, "the host's own line never decides it")
-        self.assertIn("tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2))",
+        self.assertIn('tc_short=v1.13-test', words)
+        self.assertNotIn('tc_short=v1.2', words)
+        self.assertNotIn('tc_short', tchost.desk_cmdline('boot=live', 1, False, 2, ''))
+        self.assertIn("tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2), tcshort.running())",
                       (SBIN / 'thinclient-host').read_text(encoding='utf-8'))
 
-    def test_the_label_keeps_the_corner_free_for_the_user_icon(self):
-        text = (SBIN / 'thinclient-desk').read_text(encoding='utf-8')
-        self.assertIn("'min_width': tchost.LABEL_RIGHT_GAP_PX", text)
-        self.assertGreater(tchost.LABEL_RIGHT_GAP_PX, 0)
-        self.assertNotIn('"Desk 1"', (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8'))
+    def test_the_desk_page_gets_tc_desk_and_tc_version(self):
+        host = load('thinclient_consent_host_info', SBIN / 'thinclient-consent-host')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(host.tc_info('boot=live tc_desk=2 tc_desks=2 tc_short=v1.13', tmp),
+                             {'type': 'tc-info', 'tc_desk': '2', 'tc_version': 'v1.13'})
+            self.assertEqual(host.tc_info('boot=live tc_desk=1 tc_desks=1 tc_short=v1.14-test', tmp),
+                             {'type': 'tc-info', 'tc_desk': '', 'tc_version': 'v1.14 test'})
+            self.assertEqual(host.tc_info('boot=live tc_desk=3', tmp)['tc_desk'], '3', 'an older host: two or more')
+            # a PC without desks: its own slot's number (the version file beside the signed list)
+            Path(tmp, 'version').write_text('20261220-abcdef0\n', encoding='utf-8')
+            Path(tmp, 'latest.json').write_text('{"version": "20261220-abcdef0", "short": "v1.13"}', encoding='utf-8')
+            self.assertEqual(host.tc_info('boot=live tc_slot=A', tmp), {'type': 'tc-info', 'tc_desk': '',
+                                                                       'tc_version': 'v1.13'})
+            self.assertEqual(host.tc_info('boot=live tc_slot=A tc_short=bogus', tmp)['tc_version'], '')
+        ext = RFS / 'usr/share/thinclient/consent-extension'
+        background = (ext / 'background.js').read_text(encoding='utf-8')
+        self.assertIn("if (!port || !deskOrigin || origin !== deskOrigin) { reply(null); return; }\n      infoWaiters",
+                      background)
+        self.assertIn('window.thinclientInfo = Object.freeze({tc_desk: desk, tc_version: version});',
+                      (ext / 'web-token.js').read_text(encoding='utf-8'))
+        self.assertIn("{type: 'thinclient-info', tc_desk: reply.tc_desk, tc_version: reply.tc_version}",
+                      (ext / 'content.js').read_text(encoding='utf-8'))
 
 
 class DeskMinimums(unittest.TestCase):

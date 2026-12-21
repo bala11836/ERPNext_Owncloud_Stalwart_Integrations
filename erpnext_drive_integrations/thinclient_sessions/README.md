@@ -20,15 +20,15 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
   (`offer`, `decide`, `policy`), the ticket, and the session log's arithmetic (events, stale sessions, totals,
   retention). No Frappe; unit-tested.
 - `api.py`: the calls (below) and the two jobs.
-- `desk.py`: the Desk menu entry "Thin client sessions", only for the log's readers; P311: "LocalSend transfers"
+- `desk.py`: the Desk menu entry "Thin client sessions", only for the log's readers; P329: "LocalSend transfers"
   (`/app/localsend-transfer`), only for System Manager.
-- `localsend.py` (no Frappe) and `localsend_api.py`: P311, the LocalSend transfer record (below).
+- `localsend.py` (no Frappe) and `localsend_api.py`: P329, the LocalSend transfer record (below).
 - `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
   everyone at the first migrate (`install`).
 - `hooks.py`: the role's two hooks, the daily retention job and the hourly job for sessions no longer heard from.
 - Doctypes (in `cloud_integrations/doctype/`): **Thin Client Profile Settings** (single, System Manager; Frappe's
   version history records who changed what and when), its tables **Thin Client Site**, **Thin Client Device** and
-  **Thin Client Restricted Hours**, **Thin Client Session** (read only; written by the calls), and P311's **LocalSend
+  **Thin Client Restricted Hours**, **Thin Client Session** (read only; written by the calls), and P329's **LocalSend
   Transfer** (read only, System Manager only; written by the thin clients' reports).
 - `../www/thin-client-sessions.html`, `../www/thin_client_sessions.py`, `../public/thin_client_sessions/sessions.js`: the
   admin page `/thin-client-sessions`.
@@ -77,7 +77,7 @@ Frappe's version history records who changed what and when.
 | `extensions_blocked` | empty | at most 200 extension IDs; none also in the allowed list | Never these extensions in Personal. |
 | `retention_days` | 90 | 30 to 365 | Session rows that started earlier are deleted every day. |
 | `log_reader_roles` | empty | existing role names, one per line | Who may read the session log, besides System Manager. |
-| `localsend_retention_days` | 365 | 30 to 3650 | P311: LocalSend transfer records older than this are deleted every day. |
+| `localsend_retention_days` | 365 | 30 to 3650 | P329: LocalSend transfer records older than this are deleted every day. |
 | `role_backfill_done` | off (hidden, read only) | set by the migrate | The role was given to existing users once. |
 
 Every migrate stores the default of each setting not stored yet (`setup.store_defaults`; never changes a saved value):
@@ -132,10 +132,10 @@ and a restart): a start keeps the earliest time, a beat the latest, an end only 
 as `unknown` gets the thin client's own end when it arrives. A time more than two minutes ahead of the server's clock is
 held back. A row missing (deleted) is written again from the ticket.
 
-## The LocalSend transfer record (P311)
+## The LocalSend transfer record (P329)
 
 Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
-requried", "only admin", then "go, add it to this build". Each thin client's LocalSend service (P308,
+requried", "only admin", then "go, add it to this build". Each thin client's LocalSend service (P326,
 `integrations/thinclient/`, `thinclient-localsend`) reports every send and receive of the person signed in there, as it
 happens; it keeps a report on its data partition while the ERP cannot be reached and sends it later.
 
@@ -181,7 +181,7 @@ transfers later), `ls_bad_request` (400).
 - **Hourly** `close_stale`: an open session not heard from for 30 minutes is closed as `unknown` at its last beat
   (a power cut, a lost network).
 - **Daily** `purge`: sessions that started more than `retention_days` ago are deleted.
-- **Daily** `localsend_api.purge` (P311): LocalSend transfer records older than `localsend_retention_days` (365 by
+- **Daily** `localsend_api.purge` (P329): LocalSend transfer records older than `localsend_retention_days` (365 by
   default) are deleted.
 
 ## Tests
@@ -193,7 +193,7 @@ overnight, the thin client's time zone); short sessions (their end and warning, 
 client's own day); a session crossing into restricted hours (its end at their start, the five-minute warning, a stable
 end when they were added while it ran); the ticket (a changed or foreign one refused); Work and Personal sessions
 logged, every end reason, resends without duplicates, a cut connection, the stale and retention jobs, the live view,
-totals per day and week, readers only; the Desk page's calls in order (run with node). P311: the LocalSend record
+totals per day and week, readers only; the Desk page's calls in order (run with node). P329: the LocalSend record
 (the ticket's person and thin client, another person or thin client refused, a Personal ticket refused, the same id
 twice, another's id, an old ticket after its session, bad values, an unverified full name never kept, the retention
 job and its setting, System Manager only, read only, the menu entry).

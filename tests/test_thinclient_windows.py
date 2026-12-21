@@ -224,10 +224,14 @@ class Policy(unittest.TestCase):
         self.assertEqual(tcsettings.desk_host(none), '')
         self.assertNotIn('', tcsettings.web_policy(none)['URLBlocklist'])
 
-    def test_alt_page_up_and_down_are_the_web_browsers_tab_keys(self):
-        manifest = json.loads((RFS / 'usr/share/thinclient/web-extension/manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual(manifest['commands']['previous-tab']['suggested_key']['default'], 'Alt+PageUp')
-        self.assertEqual(manifest['commands']['next-tab']['suggested_key']['default'], 'Alt+PageDown')
+    def test_ctrl_page_up_and_down_are_the_web_browsers_tab_keys(self):
+        # owner, 20 December 2026: Ctrl+PageUp / Ctrl+PageDown (P276's Alt keys replaced), read by keys.js
+        ext = RFS / 'usr/share/thinclient/web-extension'
+        manifest = json.loads((ext / 'manifest.json').read_text(encoding='utf-8'))
+        self.assertNotIn('commands', manifest)
+        keys = (ext / 'keys.js').read_text(encoding='utf-8')
+        self.assertIn("e.key !== 'PageUp' && e.key !== 'PageDown'", keys)
+        self.assertIn('!e.ctrlKey', keys)
 
     def test_sway_still_has_no_key_binding(self):
         config = (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8')

@@ -209,7 +209,7 @@ object Exceptions {
     private const val NO_FOLLOW_UP = "Supervisor"
 
     /** X18: the servers that take `cause` with Reject (P316); any other refuses an unknown argument. */
-    val CAUSE_CONTRACTS = setOf("cd5d3d2ab7ee", "8e95269e8bd6", "6798e23f5201", "b931936690b6")
+    val CAUSE_CONTRACTS = setOf("cd5d3d2ab7ee", "8e95269e8bd6", "6798e23f5201", "b931936690b6", "0286ab0788c0")
 
     fun takesCause(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CAUSE_CONTRACTS
 

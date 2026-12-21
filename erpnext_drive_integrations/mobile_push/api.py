@@ -32,7 +32,9 @@ def _limit(method):
 def register_device(token, platform='android', request_id=None):
     """This phone's push address for the signed-in person. One phone per person: registering a new phone removes
     the older one. An address signed in by someone else moves to the new person. Optional `request_id` (P157): a
-    resend answers the first answer; only a fingerprint of the address is kept with it."""
+    resend answers the first answer; only a fingerprint of the address is kept with it. P353: the person's alerts
+    still waiting for a retry are tried at once on this phone; `waiting` says how many (a count only), so the app
+    reads its Inbox again."""
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log.once('register_device', request_id, lambda: _register(token, platform),
                             content=dict(token=token, platform=platform))
@@ -50,7 +52,19 @@ def _register(token, platform):
         frappe.delete_doc('Mobile Device', name, ignore_permissions=True, force=True, delete_permanently=True)
     frappe.get_doc(dict(doctype='Mobile Device', user=user, platform='Android', token=token, token_hash=digest,
                         enabled=1, last_seen=now_datetime())).insert(ignore_permissions=True)
-    return {'ok': True}
+    return {'ok': True, 'waiting': _wake(user)}
+
+
+def _wake(user):
+    """P353: this person's sends waiting for a retry are due now (the next sweep, queued after this commit, tries
+    them on the new phone); other people's are left alone. Answers how many."""
+    from erpnext_drive_integrations.mobile_push import sender
+    names = frappe.get_all(sender.SEND, filters={'user': user, 'state': rules.RETRY}, pluck='name')
+    for name in names:
+        frappe.db.set_value(sender.SEND, name, 'next_try', now_datetime(), update_modified=False)
+    if names:
+        frappe.enqueue(sender.JOB + 'sweep', queue=sender.queue(), enqueue_after_commit=True)
+    return len(names)
 
 
 @frappe.whitelist(methods=['POST'])

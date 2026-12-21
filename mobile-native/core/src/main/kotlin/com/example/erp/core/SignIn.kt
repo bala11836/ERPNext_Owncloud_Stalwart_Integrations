@@ -446,6 +446,8 @@ object SignIn {
         "72a591ce189d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): 0286ab0788c0, P352/P353: `register_device` answers `waiting` (a count); the app reads its Inbox again.
+        "0286ab0788c0",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

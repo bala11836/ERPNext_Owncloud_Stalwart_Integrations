@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### An approval alert that is tried again reaches the person's current phone; a new phone wakes the waiting alerts (P352, P353, 21 December 2026)
+
+- **Status: decided (owner, 21 December 2026, issue #225: "go" for B and C).**
+- **Why:** a retry (P299) looked for the phone by the record it was first tried on. Registering keeps one phone per
+  person and deletes the older record, so after a reinstall or a new phone the retry found nothing and was dropped:
+  the approval alert was lost. Google's "address gone" (`UNREGISTERED`) deleted the phone record named on the send,
+  and registering did not touch the person's waiting retries, so they waited up to 20 minutes for their next try.
+- **Decision:**
+  1. **P352:** each retry goes to the person's current enabled phone (looked up by the person, not by the first
+     phone). The send keeps a fingerprint (SHA-256) of the push address it last tried, never the address; Google's
+     "address gone" removes only the phone whose address has that fingerprint, so an answer about an old address
+     never removes a newer phone. A person with no enabled phone: the retry is dropped as before (the mail follows).
+  2. **P353:** `register_device` makes the person's waiting retries due at once (next try now, and one sweep queued
+     after the registration commits); other people's sends are untouched. Its answer adds `waiting`, how many of the
+     person's alerts wait for a retry: a count only, never names, amounts or documents. The app reads its Inbox again
+     when the count is above zero, so what waits shows even before the alert arrives.
+- **App:** `Account` reads `waiting` from the registration's answer and tells the open app, which reads the Inbox
+  again (the same path as an arriving alert). Contract fingerprint renewed (additive: one more field in an answer)
+  and added to every app contract set; no minimum raised.
+- **Where:** `mobile_push/sender.py` (`deliver`, `_settle`, `resend`), `mobile_push/api.py` (`register_device`,
+  `_wake`), DocType `Mobile Push Send` (`token_hash`), `custom_hr/contract.py`; guide
+  `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
+  `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

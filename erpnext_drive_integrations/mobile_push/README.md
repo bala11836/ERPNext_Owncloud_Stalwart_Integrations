@@ -32,11 +32,14 @@ details only after the app lock, from ERPNext, as the signed-in person.
   on/off, registered. **One phone per person**: registering a new phone removes the older one; the same push
   address signed in by someone else moves to them; a disabled user's phones are removed.
 - `api.register_device(token, platform)`, `api.unregister_device(token)`: POST only, for the signed-in person only.
+  `register_device` answers `{ok, waiting}`: `waiting` counts the person's alerts waiting for a retry, which are made
+  due at once (P353); a count only.
 - `events.py`: a disabled person's phones are removed. **What sends an alert, and to whom, is decided by the
   notification service** (`../notifications/`): it uses this module to reach phones, so an event has one trigger.
 - `Mobile Push Send` (DocType, System Manager read only; P299): an alert Google has not taken yet, per phone: kind,
   tries, first and next try, Google's last answer (a status code or the kind of network trouble), the alert id and
-  the data message **without the push address** (read from `Mobile Device` at each try). Deleted once Google takes
+  the data message **without the push address** (read from the person's current `Mobile Device` at each try, P352;
+  only a fingerprint of the tried address is kept, so `UNREGISTERED` removes only that phone). Deleted once Google takes
   the alert; a send given up stays a week (`events.clean_up`).
 - `sender.py`: queued after commit on the `push` queue once the site names it under `workers` and a live worker
   listens on it (this bench's `<bench id>:push`; RQ asked at most once a minute), `short` otherwise (`queue()`,

@@ -59,6 +59,15 @@ fun pnLibraryProblem(aar: File, pin: File): String? {
 // after its version, so a file without it went through these checks. The messages name the settings, never values.
 val production = providers.gradleProperty("erpProduction").getOrElse("") == "true"
 
+// A test build's own number (agreed with the owner, 21 Dec 2026): -PerpVersionCode=<digits> gives a debug build that
+// versionCode and the name "1.0.0-test.<code>", so each test build installs over the one before. The caller computes it
+// (100000000 + minutes since 1 Jan 2026 UTC, rule of 17 Dec); the build only checks it. Not set: the fixed 10000 and
+// "1.0.0-test". A release never reads it (only the debug lines below use it; checkReleaseContents checks the formula).
+val testVersionCode: Int? = providers.gradleProperty("erpVersionCode").orNull?.let { value ->
+    require(Regex("[0-9]{1,10}").matches(value) && value.toLong() in 10001..2100000000) { "erpVersionCode must be digits only, greater than 10000 and at most 2100000000" }
+    value.toInt()
+}
+
 /** A host as an address reader sees it: any letter case, a port, a path or a final dot ignored; null when it has none. */
 fun hostOf(address: String): String? = try {
     URI(if ("://" in address) address else "https://$address").host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }
@@ -247,7 +256,11 @@ android {
         }
     }
     buildTypes {
-        debug { versionNameSuffix = "-test" }
+        debug {
+            versionNameSuffix = if (testVersionCode == null) "-test" else "-test.$testVersionCode"
+            val name = defaultConfig.versionName + versionNameSuffix
+            require(name.length <= 40 && Regex("[0-9A-Za-z.+-]+").matches(name)) { "The test version name must be letters, digits, dots, plus and minus, at most 40" }
+        }
         // The real build. The test material lives in src/debug and is not in it (production plan, piece 1).
         release {
             // Unsigned (RC1): the key holder signs it with apksigner and the file comes back for checkSignedApk.
@@ -415,6 +428,10 @@ val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
 val releaseManifest = objects.fileProperty()
 val releaseVersionName = objects.property(String::class.java)
 val releaseVersionCode = objects.property(Int::class.java)
+// The test build's number (erpVersionCode), on debug only.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant -> testVersionCode?.let { code -> variant.outputs.forEach { it.versionCode.set(code) } } }
+}
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
         releaseManifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))

@@ -13202,6 +13202,67 @@ check themselves in keep their existing workflows.
   (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
 - **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
 
+### Offline time limits per approval kind, and the send-key idle limit — P311 (owner and MD, 20 December 2026)
+
+- **Why:** a signed decision made without signal could be sent up to `decision_resend_hours` (one number, 24 hours)
+  later for every kind: a leave approval and a bank payment had the same window; the send-only token had no limit
+  while the app was not opened (proposal 8 on #225).
+- **Decided (owner, #225, 20 December 2026: "owner-only, within limits fixed in code, because these guard money";
+  the MD's agreement the same day; code limits changed by the owner, 21 December 2026, on #459: "code limits of 0–24
+  hours for every kind and 0–4 for payments, with bank details counted as payments", replacing proposal 8's 0–72):**
+  - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
+    machinery hours 24 hours (0 to 24); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
+    0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
+    `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
+    (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) and every employee
+    document review (`pay_privacy.review_document`; the owner's agent, 21 December 2026, #459, within the owner's words "bank details counted as payments", since its document
+    types are not a fixed list on our side and a bank proof is never told apart by a name match) are payments, since
+    they decide where money goes (stricter only, the MD's standing rule);
+  - the kind is the server's own: the called path (`METHOD_KINDS`, every signed call, kept complete by a test) and
+    the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
+    takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
+    takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
+    against its own kind with the same age; the one-use mark lasts the longest window that may be set (72 hours: `decision_resend_hours`, a call of no
+    kind);
+  - with 0 hours the refusal says the decision needs signal, and a signature from a phone whose clock is ahead says
+    so, with `reason`: `clock_ahead` beside the code, so the app keeps that sentence (it tells them apart by the
+    field, never by the words); the code stays `signature_expired`;
+  - an upgrade never loosens: the patch `decision_windows_never_looser` brings every kind whose hours are more down
+    to the `decision_resend_hours` the site enforces (out of range = 24, held = the version's value; never the raw
+    stored value), money kinds and payments too when it is below them (only lowers; nothing on a fresh site;
+    recorded as a settings version, except when owner-only values are held back: then only an error-log note for
+    the owner, so held values are never saved as the Administrator's);
+  - a held value stays held through every migrate and every save of the other page: `record_version` keeps held
+    values held, except that a settings page's own checked save trusts its own page only (`trust=('app',)` or
+    `('face',)`); the other page's held values stay held on a page save. Since P141 (1 December) the version that
+    install or migrate records (after the patches), and the version of either page's save, took the raw stored
+    values of both pages, so a value written around a page became official at the next deploy or at any save of
+    the other page (the face page even by a System Manager who is not the owner); P311's money limits rely on the
+    hold, so this changed;
+  - `send_key_idle_days` (3, 1 to 30, owner only): the send-only token is refused `send_token_invalid` after that many
+    days without opening the app with the fingerprint; not ended;
+  - the phone reads the same hours from `bootstrap`'s `decision_windows`, never keeps a decision past its kind's
+    hours, keeps none of a kind with 0, says "Needs signal" before the fingerprint, and with no table at all keeps
+    nothing (the strictest); a document whose approval may pay at once (`may_pay`: a Purchase Invoice paid at once)
+    takes the fewest hours on the phone, since the page cannot tell;
+  - the four signed calls of #391 (merged into P311 on 21 December 2026): `hr_employee_relink` (who a staff record
+    belongs to, for HR's requests) is `signal_only`: 0 hours, fixed in code, no setting (`hours` carries
+    `signal_only: 0`); `hr_request_make`, `hr_request_decide` and `hr_request_cancel` (a Compensatory Leave Request,
+    an Attendance Request or a Shift Assignment for another person) are `attendance`, with the fewer hours of the
+    document's own kind when it has one (`leave` for a Compensatory Leave Request; for `hr_request_make`, which
+    decides the Employee, the request's type is named for the hours only, `presence.window_document`, never for
+    routing a computer's request to the phone); the phone, too, takes the fewer hours of a fixed-kind call and the
+    known document type it names.
+- **Our proposal within the agreement (for the owner's review):** the upper limits for the money kinds (24) and
+  payments (4) are lower than proposal 8's 72; a document of no kind takes the strictest window instead of
+  `decision_resend_hours`.
+- **Not changed:** the phone key, the fingerprint lock, the signature counter, TLS, `decision_signature_seconds`.
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code", the send-only token's limits);
+  `presence_rules.py`, `presence.py`, `app_settings.py`, `send_token.py`, the Phone App Settings doctype, README and
+  API.md; `mobile-native` `core` `DecisionWindows.kt`, `SignedDecision.kt`, app `Account.kt`, `OutboxStore.kt`,
+  `ServerApprovals.kt`; tests `tests/test_decision_windows.py`, `tests/test_presence_gates.py`,
+  `tests/test_send_token.py`, `DecisionWindowsTest`. AI-assisted by Claude Code.
+
 ### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
 
 - **Decided (owner, 20 December 2026):** "ask them to time each build stage and lets optimize build process. as we're
@@ -13244,6 +13305,27 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with
+  the ticket's own signed time, a small clock allowance and tests at 23 h 59 min and 24 h 1 min.
+- **Why:** a thin-client ticket was checked for its signature and its shape but never for its age, so a very old ticket
+  could still add session rows (a deleted row is written again from the ticket) and LocalSend records for its person.
+- **What:** `rules.read_ticket` (used by `event` and the LocalSend `report`) refuses a ticket whose signed time `t` is
+  more than `ticket_max_hours` before the server's clock (`tc_old_ticket`, 403) or more than 5 minutes after it
+  (`TICKET_FUTURE_SECONDS`), and a ticket without a signed whole-number time (`tc_bad_ticket`; no grace for an older
+  format). Every ticket since P236 already carries `t`, signed: the session's start. Only that time counts; the
+  caller never supplies one. `ticket_max_hours` is an admin setting in Thin Client Profile Settings, 24 by default,
+  1 to 24 (an admin may shorten it, never lengthen it; owner's review on #467), stored at the next migrate like the others.
+- **Visible change:** a Work session still open after 24 hours is no longer heard from and is closed as `unknown` at
+  the first run of the hourly job once it has been silent for 30 minutes; LocalSend reports after that, or not sent within 24 hours of the session's start, are refused. The next
+  sign-in gets a fresh ticket. The thin client needs no change: it already drops an event refused with 403.
+- **Alternatives:** check the session row instead (rejected: a deleted row is the very case an old ticket exploits);
+  renew the ticket during a session (more change on the thin client; not needed for the decision).
+- **Where:** `thinclient_sessions/rules.py`, `api.py`, `localsend_api.py`, `README.md`; the settings doctype; guides
+  `docs/guides/thin-client-personal.md` and `docs/guides/desk-portal.md`; tests in
+  `tests/test_thinclient_sessions.py`. AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
@@ -13269,3 +13351,23 @@ check themselves in keep their existing workflows.
   `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
   `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
   `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.
+
+### A face check's row keeps its score and why it failed, on the server only (P354, 21 December 2026)
+
+- **Decided (owner, 21 December 2026, on #225):** agreed to P354, with the condition that neither the reason nor the
+  score is added to the phone's answer outside the trial site.
+- **What:** an online face check sent with an `attempt_id` is kept as a Field Face Attempt row (P155). A `match` row
+  now keeps the winning score (the matched worker's own entry in `candidates`, the number the app is shown); before,
+  it asked the engine's answer for a `score` key that does not exist, so every match row had none. A `failed_check`
+  row now keeps `outcome`, why it failed: `photo_of_photo` and `not_live` from the engine's own note constants
+  (`face.PHOTO_OF_A_PHOTO`, `face.NOT_SURE_LIVE`), `other_team` from `OTHER_TEAM` (a clear match with a worker the
+  caller does not record), else the engine's decision (`none` or `uncertain`): five reasons in all, `none`,
+  `uncertain`, `not_live`, `photo_of_photo`, `other_team`. The row also keeps the engine's best score taken before the
+  team filter (owner, on #468), with no worker named, so a near miss with another team's worker is not lost. A test
+  lists every note the engine sets, so a new one cannot fall back to `uncertain` or `none` unseen.
+- **Why:** the rows show how close real checks come to the match line, so the line can be judged from the field.
+- **Unchanged:** the phone's answer (no reason, no score, `live` still removed outside the trial site; a test checks
+  it), the encrypted face numbers, every screen. `outcome` is a Data field, so the doctype is unchanged; no contract
+  change.
+- **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
+  `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.

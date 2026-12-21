@@ -39,7 +39,7 @@ INBOX_REASON = 'verify'
 FIELDS = ['name', 'kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
           'rejected_by', 'rejected_at', 'rejection_remarks', 'supervisor', 'window_from', 'window_to', 'hand_marks',
           'team_marks', 'hand_mark_percent', 'no_location_check_ins', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
-          'correction_reason', 'reviewed_by', 'reviewed_at', 'revision']
+          'correction_reason', 'reviewed_by', 'reviewed_at', 'revision', 'action_choice', 'action_choice_by', 'action_choice_at']
 # What HR sees of the rejected entry itself, to find the cause (`read`).
 ENTRY_FIELDS = ['state', 'attendance_status', 'shift', 'entry_type', 'work_mode', 'asset', 'captured_at',
                 'check_in_time', 'remarks', 'review_remarks', 'latitude', 'longitude', 'accuracy_m',
@@ -141,24 +141,42 @@ def may_see_entry(entry, user):
     return bool(row) and may_see(row, user)
 
 
-def allows_hr_attendance(employee, attendance_date, user):
+def allows_hr_attendance(employee, attendance_date, user, paid=None):
     """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
     P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
-    employee and date is open (Open or Under review); never a project manager (they approve, they do not record),
-    the person who marked it or the worker. The project manager's review then links it."""
+    employee and date is open (Open or Under review) or closed at the rejection as the supervisor's mistake (P316),
+    and only while payroll for that day is not done; never a project manager (they approve, they do not record), the person
+    who marked it or the worker. The project manager's review then links it."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not user or user == 'Guest' or project_manager_anywhere(user):
         return False
-    name = frappe.db.get_value(DOCTYPE, {'kind': rules.REJECTION, 'employee': employee,
-                                         'attendance_date': attendance_date,
-                                         'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
+    where = {'kind': rules.REJECTION, 'employee': employee, 'attendance_date': attendance_date}
+    # P316: or one closed at the rejection as the supervisor's mistake, before payroll (`_day_recordable`).
+    name = (frappe.db.get_value(DOCTYPE, {**where, 'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
+            or frappe.db.get_value(DOCTYPE, {**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
+                                             'cause': ['in', list(rules.NO_FOLLOW_UP)]}, 'name'))
     if not name:
         return False
     doc = frappe.get_doc(DOCTYPE, name)
+    if not _day_recordable(doc, paid):
+        return False
     if user in set(concerned(doc)) - {None, ''}:
         return False
     return is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)
+
+
+def _paid(employee, day):
+    from erpnext_drive_integrations.custom_hr import hr_writes
+    return hr_writes.payroll_done(employee, day)
+
+
+def _day_recordable(doc, paid=None):
+    """P316: `exception_rules.day_recordable` for this exception, payroll looked up in every state (#460 review);
+    `paid=False` leaves payroll out (record_day asks it after the permission)."""
+    if paid is None:
+        paid = _paid(doc.get('employee'), doc.get('attendance_date'))
+    return rules.day_recordable(doc.get('state'), doc.get('cause'), doc.get('closed_at_reject'), paid)
 
 
 def people_to_tell(doc):
@@ -188,25 +206,36 @@ def exception_of(entry):
     return frappe.db.get_value(DOCTYPE, {'entry': entry}, 'name')
 
 
+def state_of(name):
+    """The exception's state, for the rejection's answer (`exception_state`); None without one."""
+    return frappe.db.get_value(DOCTYPE, name, 'state') if name else None
+
+
 def _insert(values):
-    doc = frappe.get_doc(dict(doctype=DOCTYPE, state=rules.OPEN, revision=1, **values))
+    doc = frappe.get_doc({'doctype': DOCTYPE, 'state': rules.OPEN, 'revision': 1, **values})
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
-    tell_opened(doc)
+    if doc.state != rules.CLOSED:  # P316: one closed at once waits for nobody
+        tell_opened(doc)
     return doc.name
 
 
-def open_for(entry, user):
-    """The rejected entry's exception, opened now in the rejection's transaction, or the one it already has."""
+def open_for(entry, user, cause=None):
+    """The rejected entry's exception, opened now in the rejection's transaction, or the one it already has (left
+    as it is). P316: a `cause` given with the rejection is its answer by the one who rejected: closed at once when it
+    needs no follow-up, else under review until someone writes what was done."""
     existing = exception_of(entry.name)
     if existing:
         return existing
     at = entry.get('reviewed_at') or now_datetime()
+    state = rules.answered_at_reject(cause)
+    answer = dict(cause=cause, state=state, reviewed_by=user, reviewed_at=at,
+                  closed_at_reject=int(state == rules.CLOSED)) if cause else {}
     return _insert(dict(
         kind=rules.REJECTION, entry=entry.name, site=entry.site, project=entry.get('project'),
         employee=entry.employee, employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
         captured_by=entry.captured_by, rejected_by=user, rejected_at=at, opened_at=at,
-        rejection_remarks=entry.get('review_remarks') or ''))
+        rejection_remarks=entry.get('review_remarks') or '', **answer))
 
 
 def open_for_capture(capture, user):
@@ -373,7 +402,7 @@ def _get(name):
     return frappe.get_doc(DOCTYPE, name)
 
 
-PEOPLE = ('captured_by', 'rejected_by', 'supervisor', 'reviewed_by')
+PEOPLE = ('captured_by', 'rejected_by', 'supervisor', 'reviewed_by', 'action_choice_by')
 
 
 def with_people(rows):
@@ -431,6 +460,8 @@ def read(name):
         capture['has_photo'] = bool(row.get('photo'))
     out['capture_details'] = capture
     out['causes'] = list(rules.CAUSES)
+    out['follow_up_causes'] = list(rules.FOLLOW_UP)  # P316: these stay open until the action taken is written
+    out['action_choices'] = {cause: list(words) for cause, words in rules.ACTION_CHOICES.items()}  # P316: tap choices
     out['can_record_day'] = may_record_day(doc, user)  # R18: `record_day`; the photo opens when `can_review` (R17)
     return out
 
@@ -449,7 +480,7 @@ def checked_correction(doc, attendance_record, correction_reason):
 
 
 def review(name, cause=None, action_taken=None, state=None, revision=None, attendance_record=None,
-           correction_reason=None):
+           correction_reason=None, action_choice=None):
     """Record the review: the cause, the action taken, Under review or Closed, and for a rejection the HR
     Attendance that HR recorded with its reason. `None` keeps what is there. Decided on the revision the person
     opened, when they send it."""
@@ -466,15 +497,24 @@ def review(name, cause=None, action_taken=None, state=None, revision=None, atten
     if revision not in (None, '') and str(revision).strip() != str(doc.revision):
         service.stop('This exception changed after you opened it. Refresh before saving.', 'changed',
                      frappe.TimestampMismatchError)
-    new_state, new_cause, action = service.fail_rule(
-        rules.review_change, doc.state, state, doc.cause if cause is None else cause,
-        doc.action_taken if action_taken is None else action_taken)
+    given_cause = doc.cause if cause is None else cause
+    action_in = doc.action_taken if action_taken is None else action_taken
+    # P316: a tapped choice of what was done, for the cause it is sent with; with nothing typed it is the action taken.
+    choice = service.fail_rule(rules.action_choice, str(given_cause or '').strip() or None, action_choice)
+    if choice and not rules.visible(action_in):
+        action_in = choice
+    new_state, new_cause, action = service.fail_rule(rules.review_change, doc.state, state, given_cause, action_in)
     record, reason = service.fail_rule(
         checked_correction, doc, doc.get('attendance_record') if attendance_record is None else attendance_record,
         doc.get('correction_reason') if correction_reason is None else correction_reason)
+    cause_changed = new_cause != doc.get('cause')
     doc.state, doc.cause, doc.action_taken = new_state, new_cause, action
     doc.attendance_record, doc.correction_reason = record, reason
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
+    if choice:
+        doc.action_choice, doc.action_choice_by, doc.action_choice_at = choice, user, doc.reviewed_at
+    elif cause_changed:  # #460 review: a choice tapped for the earlier cause is not left beside the new one
+        _clear_choice(doc)
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)
@@ -535,18 +575,19 @@ def record_day_on():
 
 def may_record_day(doc, user):
     """Whether this person may record the exception's day from the phone: the setting on, a rejection of a known
-    worker, not closed, nothing linked yet, and HR's own rule for recording that day by hand (`allows_hr_attendance`:
-    the site's HR Exec or the HR Head, never a project manager or the people it is about)."""
+    worker, not closed (or closed at the rejection as the supervisor's mistake before payroll, P316), nothing linked
+    yet, and HR's own rule for recording that day by hand (`allows_hr_attendance`: the site's HR Exec or the HR Head,
+    never a project manager or the people it is about)."""
     return not doc.get('attendance_record') and _may_record(doc, user)
 
 
-def _may_record(doc, user):
+def _may_record(doc, user, paid=None):
     # OWNER-AGENT: a rejected face capture's exception is refused: its `employee` is only the server's suggestion, and
     # no field records that HR confirmed who it was. HR records such a day in the Attendance screen until the owner
     # decides how a confirmed worker is recorded.
     return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
-                and not doc.get('face_capture') and doc.get('state') != rules.CLOSED
-                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user))
+                and not doc.get('face_capture') and _day_recordable(doc, paid)
+                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user, paid))
 
 
 def record_day(name, status=None, reason=None, revision=None, attendance_record=None):
@@ -570,8 +611,12 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     doc = service.lock_doc(DOCTYPE, name)
     # Two records at once: the link as it is under the lock, not as an earlier read of this request saw it.
     doc.attendance_record = frappe.db.get_value(DOCTYPE, name, 'attendance_record', for_update=True)
-    if not may_see(doc, user) or not _may_record(doc, user):
+    # Permission first (payroll left out), so only HR who may record learn that a salary slip covers the day.
+    if not may_see(doc, user) or not _may_record(doc, user, paid=False):
         service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
+    if _paid(doc.get('employee'), doc.get('attendance_date')):
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        hr_writes.stop(hr_writes.PAYROLL_DONE)  # #460 review: said as `payroll_done`, as HR's own writes say it
     if revision in (None, ''):   # a new call: no older app sends it without the revision
         service.stop('Open the exception again before recording the day.', 'version_needed')
     if str(revision).strip() != str(doc.revision):
@@ -626,6 +671,10 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
 
 # ---------- the Desk form and Frappe's permission hooks ----------
 
+def _clear_choice(doc):
+    doc.action_choice = doc.action_choice_by = doc.action_choice_at = None
+
+
 def desk_review(doc):
     """The doctype's validate() for a save that did not come from this module: only a reviewer, only the review,
     under the same rules as `review`."""
@@ -645,6 +694,8 @@ def desk_review(doc):
                                                                           doc.get('correction_reason'))
     except domain.RuleError as error:
         frappe.throw(str(error))
+    if doc.cause != before.get('cause'):
+        _clear_choice(doc)
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
     doc.revision = (before.revision or 0) + 1
 

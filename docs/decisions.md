@@ -4,6 +4,147 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P309 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
+  usb.sticks are specifically restricted", then "go, both into this build" for the agreed table; later the same day:
+  "let digital signature keys (usb) work"):** USB interfaces are allowed by class: HID, printer, audio, hub,
+  communications and CDC data, smart card (signature tokens), wireless controller (Bluetooth); vendor-specific only with
+  a network or Bluetooth driver or an ID in `usb.allow_ids`. Mass storage, still image (cameras, phones), video and
+  everything else are blocked, in the session and on every desk. Exceptions: the stick the PC starts from; "Make a new
+  stick" before sign-in (mass storage while it runs); USB sound; a Wi-Fi adapter's "driver CD" mode for usb_modeswitch.
+  A blocked device shows nothing; it goes to the journal and the support report. Settings `usb.block_storage` (default
+  true, owner only), `usb.allow_classes` and `usb.allow_ids`.
+- **Why:** company PCs must not copy data to or from sticks, phones or cameras; keyboards, mice, printers, headsets,
+  network and Bluetooth dongles and signature tokens are needed for the work.
+- **How, and the alternative:** the kernel's own USB interface authorization (each bus leaves new interfaces
+  unauthorized; a udev rule authorizes what is allowed; the start sets the devices already there). usbguard was the
+  alternative, set aside: it blocks whole devices, adds a daemon and its policy language, and keeps every device
+  present at start (a stick too).
+- **Review fixes (20 December 2026):** a storage driver that binds by vendor and product ID (whatever class the
+  interface declares, or on a driver-CD interface) is taken off again by a udev rule on "bind", except on the system
+  stick, during "Make a new stick" or with the block off; interfaces that arrive already authorized (a dock's bus that
+  came after the start) are decided too.
+- **Smart-card software (owner, 20 December 2026: "all go"):** pcscd, libccid and OpenSC's PKCS#11 module are in the
+  image (about 5 MB installed with polkitd), and the kiosk launcher lists the OpenSC module in Chromium's NSS store at
+  every start, so a token serves client-certificate sign-in and signing through the browser's store. Alternative on
+  record: p11-kit-proxy as the NSS module. Not the OpenSC tools, not libnss3-tools (the list is written as a file).
+  Tokens that need their maker's middleware are not covered; signing on a real government site is not checked.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 19, and section 14's desk devices);
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcusb.py`, `thinclient-usb`, `70-thinclient-usb.rules`,
+  `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
+  tests `tests/test_thinclient_usb.py`.
+
+### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P310 (owner, 20 December 2026)
+
+- **Decision (owner's go, 20 December 2026, "all go"):** on a PC running several desks, the PC's Bluetooth is lent to
+  the desk whose website asks for a passkey, the same way it is already lent for our own sign-in (P281), and given back
+  after the passkey step or after 2 minutes (`host.bluetooth_hold_seconds`). The page's passkey call
+  (`navigator.credentials.get` or `create`, with `publicKey`, not the passkey suggestions) waits until the desk has the
+  Bluetooth, in every frame, in the Desk and in the Web app; the Web app reaches the desk through its own native helper
+  and socket (`thinclient-web-bt-host`, `/run/thinclient-webbt/desk-bt.sock`, the `tcweb` group only). One desk at a
+  time, as for the sign-in: a second desk's page gets "busy" and asks again. A PC with one desk is unchanged.
+- **Why:** Chromium offers "Use a phone or tablet" only when it finds a Bluetooth adapter when the request starts
+  (P281; 20 December 2026, passkeys by phone on the Web app's sites). On a shared PC the desk has the adapter only while
+  it borrows it, and before this only our own sign-in page in the Desk's top frame borrowed it: a site in the Web app,
+  a site making a passkey, or a sign-in inside a frame had no phone option.
+- **After review (20 December 2026):** an independent review found that any page could ask for the Bluetooth by
+  posting the ask message itself, and keep the other desks out by asking again after every hold, and that the visible
+  system bus opened Web Bluetooth to the sites. Now the page script and the extension talk over a private element no
+  page script can reach, and only during a real passkey call; turned-away desks go first in the order they asked and a
+  desk whose hold ran out gives way for 30 s; `DefaultWebBluetoothGuardSetting` is 2 (blocked) in the Desk and the Web
+  app (phone passkeys ask the adapter directly, not through Web Bluetooth).
+- **Replaces:** "a site in the Web app does not borrow it yet" (20 December 2026, open item).
+- **Where:** guide [thin clients](guides/thin-clients.md) ("The PC's Bluetooth, lent to one desk at a time");
+  `integrations/thinclient/rootfs/usr/share/thinclient/{consent-extension,web-extension}/`
+  (`bluetooth-main.js`, `bluetooth.js`, `background.js`, `manifest.json`), `usr/local/sbin/thinclient-web-bt-host`,
+  `usr/local/sbin/thinclient-desk`, `etc/systemd/system/thinclient-web.service`, `tcsettings.py` (`WEB_BT_HOST`),
+  `customize.sh`; tests `tests/test_thinclient_bt_share.py`.
+
+### Thin clients: the full round runs on two runners, never skips silently and says whether it kept its promise — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, all three"):** the test harness splits a round over `TC_RUNNERS` runners
+  (default 2; own work folder, tools container and disks each) by recorded time; a case whose setting is missing is a
+  FAIL naming it, and only a case named in `TC_OPT_OUT` (agreed with the owner) is "not run" for that; four slow cases
+  end their waits on final states instead of deadlines; a full round prints its time against `TC_TARGET_MIN` (50) and,
+  when met with no FAIL and nothing not run, "Target met: P306 step 3 is due (working-agreements rule)." The build lock
+  is for builds only: the Windows case holds the one Windows PC's lock, the desk cases and the multi-desk PC a
+  virtual-PC place with their memory. A read-only `tc-delete-check` lists what still depends on a folder before it is
+  deleted on the build machine.
+- **Why:** on 20 December 2026 the build took 6 minutes as promised, but the full round took 2 h 7 min against about
+  50: one virtual PC at a time, half an hour waiting for the disk, four cases waiting out deadlines, and three groups
+  "not run" for want of a setting that looked like passes in the totals. Two rounds at once waited on each other at the
+  build lock. A folder was deleted after a check of open files and processes only, while a checkout borrowed its git
+  objects and a setting pointed into it.
+- **Replaces:** "a case without its setting is not run" (P303), and the outside cases under the build lock.
+- **Where:** guide [thin clients](guides/thin-clients.md) (section 16, "The full round keeps its promise");
+  `integrations/thinclient/testing/` (`tccases.py`, `tcpc.py`, `tclib.py`, `tcdisk.sh`, `tc-round.sh`,
+  `tc-delete-check`, README); tests `tests/test_thinclient_testing.py`.
+
+### Drive: recent files in the left pane — P268 (owner, 20 December 2026)
+
+- **Why:** the owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it
+  anywhere", then "need this, add now" (for today's build). The first version (P275, 16 December 2026) showed the list
+  only in the editor's Open dialog; Drive's own left pane had none. Asked first on 15 December 2026: "it has space on
+  left pane. can you show recent or most used files on left as per the user?"
+- **Decision (the screen table as told to the owner, 20 December 2026):**
+
+  | Situation | What shows | Next |
+  | --- | --- | --- |
+  | Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it (on a thin client in a new Desk file tab after Drive's fixed first tab; on a PC in a new browser tab) |
+  | None yet | "No recent files yet." | — |
+  | Can't load | "Recent files could not be loaded." | reopen Drive |
+
+- **What the list holds:** the same source as P275: Drive's own search (`mtime:"last 7 days"`, widened to 30 days,
+  this year and last year until ten are found), folders left out. Drive keeps no record of who opened a file and its
+  search has no "changed by", so the list is the files the person can reach (own, shared and spaces) that changed
+  last, by whoever; "opened" is not counted (as on 16 December, P275). The time is the hour for today, else the day
+  and month (and the year before this year).
+- **Where it shows:** under Drive's left-pane entries (Personal, Shares, Spaces, Deleted files, Preferences),
+  inside the Desk and on its own, also on the Preferences copy of the pane; not in Drive's file pickers (the Open
+  dialog keeps P275's "Files changed recently"), not at phone width (Drive draws no left pane there), and hidden while
+  the pane is folded. Asked again on a new page or when the person comes back to the window, at most once a minute;
+  a later failure keeps the list already shown.
+- **How a click opens:** Drive's own link `/f/<file id>` through `window.open`, the way Drive's page already opens a
+  file in a new window; P277's block hands that to the Desk (a file tab on a thin client, a new browser tab on a PC),
+  so the list follows whatever the file tabs do.
+- **How Drive is extended:** a block of our own script inside ownCloud Web (`workspace.js`, register DRIVE-1), the
+  way all our Drive changes are made; ownCloud Web's code is not changed. Alternatives set aside: an ownCloud Web
+  extension app (a build of our own against Web's extension API for one list, a second way to carry); a panel of the
+  Desk beside Drive (outside Drive's left pane, and no Desk panel exists for Drive).
+- **Where:** `integrations/drive/workspace.js` (block "P268", before P275's), script name
+  `workspace-20261220-erp.js` (joined with P277's change for the build of 20 December 2026) in `integrations/drive/config/web-with-picker.json`; test `tests/test_drive_recent.py`;
+  guides `docs/guides/drive-and-work-photos.md`, `docs/guides/desk-portal.md`; register DRIVE-1. AI-assisted by
+  Claude Code.
+
+### ERP image: Insights built before our app; the release refuses an image other than the recorded one — P306 (owner, 20 December 2026)
+
+- **Decision (owner, 20 December 2026: "go, set up 1 and 2 for erp build"):** the fast build method (P306: build
+  once, a cached base, tests sized to the change, no silent skips) applied to the ERP image.
+  1. `deployment/erp/Dockerfile.addon` patches and builds the Insights frontend, then fetches the face models, and
+     only then copies our app. Those layers depend only on the core image, the patch script and the model list, so a
+     change to our app reuses them from the build cache. `NODE_OPTIONS` is unchanged. A test keeps the order.
+  2. `tools/erp_image_record.py record` writes the built image's digest (image ID), commit, site, time, core image and
+     Dockerfile hash right after its checks pass; `verify` in the release step refuses (exit 1) an image rebuilt or
+     retagged since, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record
+     is a refusal, not a skip.
+- **Measured on the test VM** (3 cores, 7 GB; same render of `f26d2d45`, same core `erp-core-test:9fc05e7`):
+  one changed app file rebuilt in **82 s** with the old order (Insights `yarn build` 19 s, face models fetched again
+  29 s, pip 4 s, export 26 s) and **20 s** with the new one. With nothing cached, 492 s (old) and 501 s (new), of which
+  431 s is the face-model download. The two orders give the same files: 37,790 files under the bench's apps, assets
+  and face models, the 273 built Insights files among them, with the same hashes, owners and modes.
+- **Why:** every change to our app rebuilt Insights and downloaded the face models again; and the release step
+  compared the image only with a note written in the same preparation, with no tie to what the test site tested.
+- **What it does not do yet:** the test image and the production image cannot have the same digest. Each is built
+  from its own site's render (host names, branding and public client identifiers are written into the files) on its
+  own core image. So production is tied to the tested commit (or one with the same files) and Dockerfile, and to the
+  one image built in its preparation. The same digest on both sites needs a site-neutral image; that is the owner's
+  decision. The saving also needs the build cache to survive: Coolify's cleanup at 80 percent disk prunes it.
+- **Where:** `deployment/erp/Dockerfile.addon`, `tools/erp_image_record.py`, `tests/test_erp_image_record.py`,
+  `tests/test_rebuild_templates.py`; `deployment/README.md`; guide
+  [operations: build and deploy](guides/operations-build-and-deploy.md); register INSIGHTS-1. AI-assisted by Claude
+  Code.
+
 ### Synapse 1.167.1, MAS 1.31.1 and Traefik 3.8.3: security upgrades — P304 (owner, 20 December 2026)
 
 - **Decision (owner's go, 20 December 2026, for three security upgrades through the test site):** chat moves from
@@ -141,6 +282,39 @@ discussion that led to a decision is not repeated here.
   `integrations/authentik/configuration.json`; guides [mail](guides/mail.md) (step 5) and
   [desk-portal](guides/desk-portal.md) ("no mailbox"); SOP [mailboxes-and-membership](sop/mailboxes-and-membership.md);
   register AUTHENTIK-20; tests `tests/test_mailbox_attribute.py`.
+
+### A site's edge by its corners: tap "This is a corner", type the distance to one nobody can reach (P302, 19 December 2026)
+
+- **Decision (owner and MD, 19 December 2026, #225):** "keep both choices for user to take a call based on the place
+  and maps quality" (owner); "we keep both have davatages know user will use according to there fesability and
+  prefernce" (MD). P302, the corner points, is built first; P298, drawing on our own map, follows. In the edge walk
+  (and a zone walk, the same page and calls) the person may tap the corners: a point only on a "This is a corner"
+  tap. For a corner nobody can reach, at the nearest reachable spot the person types the distance in metres and
+  gives the direction (the phone's compass, true north; or one of eight directions by hand). The server keeps the
+  spot stood on, the distance, the direction and its source, computes the corner itself, and marks it in the boundary or zone.
+  Same `site_boundary_service` calls, shape checks, margin, approval and one signature at close by the key phone's
+  key (N16; a typed corner's signed row carries its distance and direction).
+- **Settings (Phone App Settings, the admin):** `boundary_corner_points` yes (yes or no: no offers only the walk, and
+  the server refuses `corner_points_off`); `boundary_corner_offset_max_m` 50 (5 to 100: longer is `offset_too_far`),
+  50 m because a phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways);
+  `boundary_corner_offset_manual_max_m` 15 (5 to 30): a direction picked by hand (about 22 degrees either way) only up
+  to that distance (the owner's agent, P302 texts review, 19 December 2026), checked on the server too;
+  `boundary_corner_min_stood` 3 (3 to 20): a corner walk needs at least that many corners stood on, typed ones do
+  not count, fewer are refused at finish (`too_few_stood`), so typed corners always hang on corners someone stood on
+  (the owner's agent's proposal, agreed on #430, 20 December 2026); a corner stood on counts only 5 m or more from
+  every one counted before it, so standing on one spot again and again counts once (the owner's agent, #430). A
+  direction picked by hand is one of the eight directions; any other is `offset_invalid`.
+- **Switching corner points off:** switching off stops new corner walks; one already open may finish.
+- **A refused typed corner (the same review):** the server names the corners that cannot be read or are too long
+  (`bad`, their walking-order numbers); the app takes only those off the phone and asks for each again in its place;
+  the rest of the walk is kept.
+- **Why:** corner points are accurate to the phone's GPS (a few metres) in about ten minutes, with no map and no new
+  library; a typed distance covers the corners nobody can stand on.
+- **Not included:** drawing on a map (P298), a corner removed by the person one by one (cancel and record again).
+- **Where:** `custom_hr/site_boundary.py` (`offset`, `corner`, `matches_signed`), `custom_hr/site_boundary_service.py`,
+  `custom_hr/site_zones.py` (`add_zone`), `custom_hr/app_settings.py`; app core `BoundaryWalk` (W27-W32), app
+  `WalkScreen.kt`; guide [site boundaries](guides/site-boundary.md); SOP [site boundary](sop/site-boundary.md); tests
+  `tests/test_site_boundary.py`, `tests/test_site_boundary_walk.py`.
 
 ### The office mail scope mapping logs no error at the discovery address either (P294, 18 December 2026)
 
@@ -358,6 +532,11 @@ theirs; the rest was the agent's proposal, accepted with it.
   is disabled, or a disabled site, counts for nobody (`site_approvers`). The HR Head has Faces to check on the phone
   for it; if they registered that face themself, the screen says "Another HR person must register this face again so
   that you can confirm it."
+- **A deleted face takes its alerts with it (found on the test site, 20 December 2026):** Frappe refused to delete
+  a registration that a Notification Record still pointed to (LinkExistsError), so a person leaving, a face deleted by
+  HR or a rejected first face failed while its alert existed. `face_service.delete_templates` now closes the alert
+  (taken off the phones) and removes the Notification Records about that registration in the same transaction, then
+  deletes it; no link check is skipped. The registration's history stays on its Biometric Consent (HR's list).
 - **With P285 (#410, staff faces):** a project manager's own face belongs to the site where they serve
   (`worker_site` falls back to `staff_site`), so their first face has a site; the "only project manager" test is made
   on that site (the first by name when they serve several).
@@ -11491,7 +11670,8 @@ check themselves in keep their existing workflows.
      holds the files the person can reach that changed last (by anyone), of the kinds the editor opens, without the
      file already open; read from Drive's own search; a click opens Drive's own link `/f/<file id>` in a new tab, as a
      pick in the dialog does.
-  3. Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped). Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
+  3. **Replaced 20 December 2026** (entry "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown", below):
+     ~~Alt+Home / Alt+End: previous / next sheet (hidden sheets skipped).~~ Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
      lists, pick from list, a column's filter). ~~Alt+↑ / Alt+↓ for sheets, except Alt+↓ on a filter heading~~ (agreed
      first, replaced the same day by the owner's go on #404: "we can't lose that feature"; Alt+Home / Alt+End checked
      first in real Chromium: the page receives them and stopping them keeps Chrome's home page away). Alt+PageUp /
@@ -12602,6 +12782,411 @@ check themselves in keep their existing workflows.
 - **Replaces:** P249's default of 0 (14 December 2026), and the same day's "a question, not built".
 - **Where:** guide `docs/guides/thin-clients.md` section 18.8; `tcsettings.py`, `thinclient.py`, `thinclient-stick`,
   `tcsdboot.py`, `templates/desktop-grub.cfg`, README settings row. AI-assisted by Claude Code.
+
+### Thin clients next to Windows: TC_DATA is never a Windows volume, and the PC always reaches Windows — P305 (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "you find the fix and include the fix in next build", after a Lenovo IdeaPad
+  Slim 3 whose Windows encrypts every fixed drive encrypted TC_DATA with BitLocker; systemd-boot then found no lines
+  and, with the thin client first in the start order, the PC did not reach Windows by itself): the Windows installer
+  makes TC_DATA with systemd-boot's XBOOTLDR partition type from the start and never changes it, formats it itself
+  (`windows/tcdisk.cs`, FAT32 written raw: Windows' format refuses a partition that is not a volume) and writes its
+  files through the partition's device (`\\?\GLOBALROOT\Device\HarddiskN\PartitionM`, found by TC_DATA's byte
+  offset). It never gets a drive letter, a volume name or the basic data type, in the setup, the upgrade, the look at
+  the running version or when it is made larger.
+- **And when it happens anyway:** the scheduled task `ThinClientBootOrder` now runs a start-order guard
+  (`windows/boot-guard.ps1`, in `Program Files\ThinClient`, as SYSTEM at every start, every 15 minutes and on every
+  BitLocker event). The thin client goes first only while TC_DATA can start; otherwise Windows Boot Manager goes first,
+  systemd-boot's agreed "Windows" line (P249) goes on the EFI partition, and the finding goes to `install-errors.log`.
+  No new screen text from the guard. Every run of `install.cmd` on a PC with the thin client puts the guard in place
+  and runs it at once (start of an upgrade, "nothing to do", TC_DATA found encrypted), so PCs set up before P305 get
+  it. `install.cmd` on an encrypted TC_DATA says so before the choice, and Upgrade there stops with a second text,
+  changing nothing more; both texts are placeholders, **not agreed** (taken while the owner was away; guide section 4).
+- **Why:** BitLocker only encrypts volumes Windows' mount manager knows, and only a basic data partition becomes one
+  (Microsoft, `PARTITION_INFORMATION_GPT`); device encryption encrypts "the OS drive and fixed data drives" (Microsoft,
+  BitLocker overview), and since Windows 11 24H2 on many more PCs. P296's protection (hidden, no default letter) did not
+  cover the minutes in which TC_DATA was a basic data partition with a drive letter for the copy, nor every upgrade.
+  On the Windows 11 24H2 virtual PC an XBOOTLDR partition is in neither `Get-Volume`, `mountvol` nor BitLocker's
+  `Win32_EncryptableVolume`, and its files are read and written through its device.
+- **Considered and not chosen:** hidden basic data partition (Windows' format and BitLocker still need a volume for
+  the copy, the same window remains); turning off device encryption (`PreventDeviceEncryption`) or any policy (we never
+  change Windows' own security settings); the systemd-boot entries on the EFI partition only (it is 260 MB on many
+  PCs, with no room for two versions); a Windows line on systemd-boot's screen at all times (P296 agreed one line).
+- **Replaces:** for the setup and the upgrade, P296's "TC_DATA never keeps a drive letter" steps (`Mount-TcData`,
+  `Hide-TcData`, a basic data partition while it is written) and P223's type change after the copy. The uninstaller's
+  wipe is unchanged.
+- **Where:** guide `docs/guides/thin-clients.md` section 4 ("TC_DATA is never a Windows volume") and section 5 (code),
+  setup checklist item 7; `integrations/thinclient/windows/README.txt`; `windows/install-thinclient.ps1`,
+  `windows/tcdisk.cs`, `windows/boot-guard.ps1`, `windows/uninstall-thinclient.ps1`, `build_desktop.sh`; tests
+  `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: Num Lock on when the session starts (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026, for this build: "ALL GOES INTO THIS BUILD ... FULL SPEED"): sway turns Num Lock
+  on for every keyboard when the kiosk session starts (`input type:keyboard xkb_numlock enabled`). Checked: sway
+  1.10.1-2 in Debian 13 documents the option in sway-input(5).
+- **Where:** `rootfs/usr/share/thinclient/sway/config`; guide `docs/guides/thin-clients.md` section 18.12.1; test
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+### Thin clients: the first-start page's errors without a sample address (20 December 2026)
+
+- **Decided** (texts decided by the coordinating agent for the owner, for this build; the owner can still object):
+  `server` "The server address is not a plain address."; `not-settings-server` drops ", such as vpn.example.com" from
+  its bracket; `other-login-server` ends "Type the address of your organization's private-network server." (no sample,
+  "company's" becomes "organization's"). Follows 18.11's finding 3 (the field's sample address removed).
+- **Where:** `rootfs/usr/local/lib/thinclient/tcenrol.py`; guide `docs/guides/thin-clients.md` section 18.12.2; test
+  `tests/test_thinclient_enrol.py`. AI-assisted by Claude Code.
+
+### Thin client Web app: Ctrl+PageUp / Ctrl+PageDown switch its tabs (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app"):
+  Ctrl+PageUp / Ctrl+PageDown move between the Web app's tabs, read by the Web extension's content script `keys.js` in
+  every Web window. **Replaces** P276's Alt+PageUp / Alt+PageDown (16 December 2026), which were extension commands:
+  Chromium does not give an extension a key that is its own shortcut, so the new keys are read in the page.
+- **Where:** `rootfs/usr/share/thinclient/web-extension/`; guide `docs/guides/thin-clients.md` section 18.12.3; tests `tests/test_thinclient_web.py`.
+  AI-assisted by Claude Code.
+
+### Thin clients: "Thin client menu" on the 5-second screen next to another system (20 December 2026)
+
+- **Decided** (text and way decided by the coordinating agent for the owner, for this build; the owner can still
+  object): on a PC with the thin client next to another system, systemd-boot's screen shown for the wait gets a third
+  line, "Thin client menu", last, which opens our start menu (`tc_menu=1`, no `tc_wait=`). "Boot in 5 s." stays.
+- **Changes** the 20 December 2026 entry "the 5-second start screen next to another system", where "on such a PC our
+  menu is reached from a stick or with the admin's 0": it is now also reached from this line.
+- **Where:** `tcsdboot.py`, `thinclient-menu-generator`; guide `docs/guides/thin-clients.md` section 18.12.4; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: the desk's number and the version in the Desk page's user menu, not on a label (owner, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026: "pl move that to within user menu. Also add TS ver. in user menu"): the sway
+  label "D1", "D2" inside a desk VM is removed; the Desk page gets `tc_desk` (only with two or more desks) and
+  `tc_version` (the short number, `tcshort`) from the kiosk's extension, as `window.thinclientInfo` and the event
+  `thinclient-info`, for its user menu. The host's "This PC" label on its own pages stays.
+- **Why the extension, not the address mark:** the `?thinclient=1` mark is dropped by the sign-in and kept by the page
+  in storage; the extension gives fresh values at every page load (a version changes with an update), from the same
+  helper and the same Desk-origin check as P219's token.
+- **Replaces:** the 19 December 2026 label "D1", "D2" left of the page's user icon ("go, iii and iv as proposed").
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.5; `thinclient-consent-host`, `tcshort.py`, `tchost.py`, `thinclient-host`,
+  `thinclient-desk`, consent extension, `sway/config`; tests `tests/test_thinclient_desk_screens.py`,
+  `tests/test_thinclient_host.py`. AI-assisted by Claude Code.
+
+### Thin clients: Alt+Tab reaches the Desk page's switcher, also from the Web window (owner, 20 December 2026)
+
+- **Decided** (owner's order for this build, 20 December 2026, "ALL GOES INTO THIS BUILD"; the way decided by the
+  agent): Alt+Tab is the Desk page's own switcher, most recent first, with "Web" in it while the Web window is open.
+  The image adds no switcher of its own: sway keeps no key bindings, so Alt+Tab reaches the Desk page when the Desk is
+  in front. In a Web window the Web extension takes Alt+Tab and asks for the Desk; thinclient-web-ctl hides the Web
+  window and counts it in `/web/status` (`switched`), and the Desk page opens its switcher with "Web" as the app just
+  left.
+- **Considered and not chosen:** a sway binding for Alt+Tab (sway's bindings apply to every window, so the Desk page
+  would never see the key, and a second switcher would compete with the page's); a switcher in the Web window (two
+  lists to keep the same).
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.6 (with what the Desk page must do); Web extension (`keys.js`, `background.js`,
+  `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
+  `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
+
+## Thin client: sharing files with LocalSend (P308, 20 December 2026)
+
+- **Decided** (owner, 20 December 2026): "can you build local send within ts.image and make it a configurable item ...
+  i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also
+  possible?", then "get this in the current build". The thin client speaks LocalSend's open protocol (version 2) with
+  a small service of our own (`thinclient-localsend`, `tclocalsend.py`): ordinary LocalSend apps on phones and PCs
+  find a thin client as `LS_<sign-in name up to "@">` while a person is signed in, send to it after the person's
+  Accept on the Desk (the file goes to their Drive, Personal, Downloads, with "Saved to Drive → Downloads: <file>";
+  owner, 20 December 2026: "we already have 'Downloads' lets use it rather than creating another folder"; this
+  replaces a folder "Received"), and receive from it.
+- **Settings** (admin, in the signed settings): `localsend.receive` and `localsend.send` (on), `localsend.max_mb` (10,
+  1 to 100), `localsend.allowed_types` (documents and images), `localsend.peers` (`all`). The owner on the defaults:
+  "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
+  organization / both this will be an admin setting". On the type limit, correcting a draft that had dropped it: "i
+  didn't say this". On the folders: the restriction to remove is "send only from Downloads": any file the person can
+  open in Drive may be sent, so there is no folder setting (a draft's `localsend.send_folders` was never released).
+- **Design choices (agent):** `peers: "organization"` means the private network only, because a LocalSend name is
+  chosen by whoever runs the app and proves nothing, while a private-network address is given only to enrolled
+  devices; the name uses the sign-in up to "@" so the office network does not learn mail addresses; one incoming
+  transfer at a time, received files in memory only; no PIN (the Desk's Accept stands in for it); the PC's own
+  certificate kept in the vault; the port open only while someone is signed in.
+- **Verified recipients** (owner, 20 December 2026: the recipient list must show whether a person is really ours): a
+  device reached over the private network whose address is one of our thin clients in the private network's peer
+  list is verified (green tick, hover "verified") and shows the person's full name, which the Desk gives the thin
+  client (`POST /localsend/me`) and our thin clients pass only to private-network callers; every office-network
+  device is unverified (yellow question mark, hover "unverified"), also when the same alias is verified elsewhere;
+  both rows are listed. No extra confirmation step.
+- **After an independent review (20 December 2026):** "verified" and the full name go by the private network's tag
+  `tag:thinclient`, which only an administrator's approval gives, no longer by the name a device reports for itself;
+  a multicast source address never counts as the private network; the full name is given only to verified thin
+  clients. The service holds at most 24 office-network and 16 Desk connections (each closed after 30 s idle), handles
+  multicast in 4 workers with a bounded queue, restarts a stopped server or listener, never ends its loop on an error,
+  and keeps at most 160 MB of file bytes in memory (new offers and sends above it are refused), without second copies.
+- **Thin clients reach each other for LocalSend only** (owner, 20 December 2026: "LocalSend between thin clients
+  only"; "go, both as recommended"): the private network's policy (`integrations/headscale/policy.hujson`) gains one
+  rule, `tag:thinclient` to `tag:thinclient:53317`, and nothing else opens. It replaces "thin clients never reach each
+  other" for that port only. Without it, thin clients in different offices could not find or send to each other over
+  the private network, and no row could ever be verified (the green tick needs a thin client reached over the private
+  network). Phones, servers and other nodes have no rule for it; `tests/test_headscale_module.py` checks the rule is
+  the thin clients' only way to each other.
+- **The incoming prompt shows the same mark** (owner, 20 December 2026: "go, both as recommended"): the status's
+  incoming offer carries `verified` and `full_name` by the same `verified()` check as the peer list, and a thin
+  client sending to one of our thin clients adds its person's `fullName` to the offer, so the receiving Desk shows
+  "Ravi Kumar ✓ wants to send you …" for a colleague and the alias with a yellow question mark otherwise.
+- **Considered and not chosen:** shipping the LocalSend app itself in the image (a Flutter desktop app with its own
+  window and file storage on disk, outside the Desk and Drive).
+- **Open source:** the protocol is implemented from its published description; no LocalSend code or text is copied
+  (`docs/open-source.json`).
+- **Where:** guide `docs/guides/thin-client-localsend.md` (with the Desk page's local API on 127.0.0.1:8770);
+  `integrations/thinclient/README.md` ("LocalSend" and the settings table); `tclocalsend.py`, `thinclient-localsend`,
+  `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
+  `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
+
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P313 (owner, 20 December 2026)
+
+- **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
+  installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
+  start, for `boot_menu.seconds` (default 5), with no key needed: "Thin client (v1.13)" (chosen after the wait),
+  "Windows" or "Linux" (only when present, one line each, named as found), "Reset this thin client", "Make a new
+  stick". Arrows and Enter pick another line; any key stops the countdown. Reset and Make a new stick start the thin
+  client straight into the tool (`tc_mode=`), with no second menu. With a wait of 0 the thin client starts at once and
+  Space shows the same list. "Start Windows by default" keeps working. Windows' line is written whenever the Boot
+  Manager is on the EFI partition, and the install bundle carries it again.
+- **Decided, sticks** (owner, 20 December 2026: "go with B, add it to this build"): systemd-boot's screen is not used
+  on a stick (`timeout menu-disabled`), and GRUB's stick menu on old BIOS PCs shows none either. While the thin client
+  starts, our own screen shows "Starting the thin client… Press Space for the start menu" for 3 seconds (new admin
+  setting `boot_menu.stick_seconds`, default 3, 0 to 10); Space (also held from before) opens our full start menu at
+  once, with only the lines that fit the PC; no key carries on to the sign-in page. Skipped for a start straight into
+  a tool and inside a desk VM; no keyboard or no console never holds the start (bounded).
+- **Way (agent):** the list's order comes from the entries' names (`tc-z*`, `tc-ow-windows`, `tc-o-*`, `tc-m1-reset`,
+  `tc-m0-makestick`); the thin client's lines carry `tc_list=1` so the generator never opens our menu for them. The
+  stick's screen is `thinclient-start-key.service`, before `basic.target` (nothing of the thin client has started),
+  reading the console with a time limit; the wait reaches it on the kernel line (`tc_keywait=`), since the signed
+  settings are not there yet at that point of a start. Considered and not chosen: drawing it in the generator (no
+  keyboard yet), and after `basic.target` (the network and vault would already be starting).
+- **Replaces:** P296's one-line design of 18 December 2026 ("Started from: this PC (installed thin client)" and
+  "Started from: USB stick" on the loader's screen, Enter opening our menu) for the PC's own disk with systemd-boot
+  and for sticks; the 20 December 2026 entries "the 5-second start screen next to another system" (in part: the list
+  now shows with or without another system) and "Thin client menu" (the line is gone). An old BIOS PC with the thin
+  client on its own disk shows the same list in GRUB (coordinator for the owner, 20 December 2026: the go covers every
+  PC with the thin client installed): Thin client (v1.N), Windows only when found on another disk, Reset this thin
+  client, Make a new stick, for `boot_menu.seconds`; with 0, GRUB shows it on Shift or Esc (not Space), and a Linux on
+  another disk is not listed. The build's `--menu-seconds` default is 5 (was 0).
+- **Not proven yet:** on a real PC (a held Space through firmware and loader, `menu-disabled` across firmwares); see
+  the pull request for what was checked on the virtual PC.
+- **Where:** guide `docs/guides/thin-clients.md` section 18.12.7 (15.2, 18.8 and 18.12.4 marked replaced);
+  `tcsdboot.py`, `thinclient-stick`, `thinclient-make-stick`, `thinclient-start-key`, `thinclient-start-key.service`,
+  `thinclient-menu-generator`, `thinclient-menu`, `templates/stick-grub.cfg`, `tcsettings.py`, `thinclient.py`,
+  `build_desktop.sh`, `build_stick.sh`, `customize.sh`, README settings rows; tests `tests/test_thinclient_sdboot.py`,
+  `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`, `tests/test_thinclient_menu.py`,
+  `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient_boot_files.py`,
+  `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.
+- **Renumbered:** Start screens renumbered P312 -> P313 on 20 December 2026: P312 was already used by #448.
+
+## Thin client: LocalSend reports every send and receive to the ERP (P311, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
+  requried", "only admin", then "go, add it to this build"):** each thin client reports every LocalSend send and
+  receive to the ERP as it happens (the time, from, to, the file's name, size and SHA-256 fingerprint, the result,
+  the receiver's copy in Drive), and keeps the report while the ERP is unreachable, sending it later; each report has
+  its own id, so a resend makes no duplicate. No copy of the file. The ERP's record, who reads it (System Manager)
+  and its retention (1 year by default, 30 days to 10 years) are on the ERP branch `p311/localsend-log`.
+- **How the thin client proves who and where — the Work session's ticket (P236), not the Desk page.** The service
+  asks `thinclient-profile-ctl` for the open Work session's ticket (new root-only verb `work-ticket`) and sends each
+  report itself with it. Why: the ticket is the ERP's own signature for the person and the thin client, so the
+  report cannot claim anyone else; the service runs as long as the PC runs, so a report made just before a sign-out,
+  with the Desk closed or before a restart still goes, where reports handed to the Desk page would wait for the same
+  person to sign in on the same PC again. The Desk's only part is to say where Drive saved a received file (the
+  `/saved` call's body). The alternative considered: the Desk page fetching the reports from a new local endpoint and
+  posting them with the person's ERP sign-in (it proves the person, but not the thin client, and loses what happens
+  while nobody has the Desk open).
+- **Kept on TC_DATA** (`/run/thinclient-data/localsend/reports.json`, 0600; in memory when the PC has none), at most
+  2000 reports (the oldest go first), dropped after 30 days unsent; resent with a wait growing from 15 seconds to 5
+  minutes. The unit may now write `/run/thinclient-data`.
+- **Where:** `tclocalsend.py` (`Core._report`, `Journal`, `post_report`), `thinclient-localsend` (`Reporter`),
+  `thinclient-profile-ctl` (`work-ticket`), `thinclient-localsend.service`; guide
+  `docs/guides/thin-client-localsend.md` (sections 4 and 5), `integrations/thinclient/README.md`; tests
+  `tests/test_thinclient_localsend.py` (`Reports`, the record in `Protocol`), `tests/test_thinclient_personal.py`.
+  AI-assisted by Claude Code.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): result `refused-type`, `-size`, `-busy`, `-off`, `-outside` or `-signed-out`, with the file's
+  name and size from the offer and no fingerprint. At most 20 a minute per sender address; more are counted, and the
+  count goes into that address's next record, so a flood cannot fill the record.
+- **Not checked:** on a real thin client or against the ERP; a FAT32 TC_DATA made by Windows.
+
+### Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+; — P275 (owner, 20 December 2026)
+
+- **Why:** Alt+Home / Alt+End did not switch sheets in Chrome (Chrome takes Alt+Home for its home page). The owner:
+  "lets fix one combination that works same on both os.browser and image for changing sheets in the editor". And the
+  selection made by Alt+; looked too subtle: "pl give some other pale color shade so user can be sure of the
+  selection is working".
+- **What was checked:** Chromium's accelerator list (`chrome/browser/ui/accelerator_table.cc`, main, 20 December
+  2026) gives PageUp / PageDown only to Ctrl (switch tab) and Ctrl+Shift (move tab) on Windows and Linux.
+  ONLYOFFICE 10.0.0 build 169 (`sdkjs` tag v10.0.0.169, `cell/model/Shortcuts.js`) uses PageUp / PageDown plain (move),
+  with Shift (extend the selection one screen up / down), with Alt and with Ctrl (previous / next sheet).
+  Alt+Shift+PageUp / PageDown were free; the owner: "no to three key combination / try shift+pg.up/down".
+  Shift+PageUp / Shift+PageDown are taken (they extend the selection one screen), so they were not used.
+- **Decision** (owner: "all good. go with your recommend"):
+  1. Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous / next sheet again; the "Visible cells" plugin no longer
+     takes Alt+Home / Alt+End and no longer posts the `file-tab` message. The file tabs move to Ctrl+PageUp /
+     Ctrl+PageDown (P277, on the Desk and the editor's start page, separate change). The plugin still keeps
+     ONLYOFFICE's key tips away after Alt with these keys.
+  2. After Alt+;, a short note "N visible rows selected" ("1 visible row selected") for about 3 seconds, in the editor
+     page only. Not a colour: the editor draws a selection of several areas in a fixed grey at 15%, with no setting
+     or public call for its colour (its drawing code is compiled, so its names change with every build), and a fill
+     written into the cells would change the file.
+- **Replaces:** item 3 of "Editor: a large Open dialog with Esc and files changed recently; sheet keys the same on
+  every PC" (16 December 2026): Alt+Home / Alt+End for sheets and Alt+PageUp / Alt+PageDown for the file tabs.
+- **Alternatives set aside:** Alt+Shift+PageUp / PageDown (free, but three keys); Shift+PageUp / PageDown (would lose
+  extending the selection one screen); a pale fill on the selection (a patch of the editor's compiled code at every
+  upgrade, and for every selection of several areas, not only Alt+;'s).
+- **Where:** `integrations/onlyoffice/plugins/visiblecells/scripts/sheetkeys.js`, `scripts/code.js` (`showNote`),
+  `scripts/core.js` (`visibleRowsNote`), plugin 1.3.0; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; guides `docs/guides/visible-cells.md`, `docs/guides/office-editor.md`;
+  register OFFICE-9. AI-assisted by Claude Code.
+
+### The Desk on a thin client: Drive as the fixed first tab, 8 files, no ▦, Ctrl+PageUp/PageDown, Alt+Tab, desk and version in the menu — P277 (owner, 20 December 2026)
+
+- **Decision (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY ... FULL SPEED"; thin clients only, a PC keeps each
+  file in a new browser tab as decided on 18 December 2026):**
+  1. **Drive is a fixed first tab** in the Desk's tab row: always there while Drive is in front, cannot be closed. A file
+     opened from Drive opens in a new tab after it; another file opens another tab. Drive's own page never becomes a
+     file's page any more.
+  2. **`files_open_max` defaults to 8** (was 4; range 2 to 12 unchanged); Drive's tab does not count. The refusal text
+     is unchanged except its number, which comes from the setting. A value an admin already saved stays.
+  3. **The ▦ button and its tiles are removed.**
+  4. **Ctrl+PageUp / Ctrl+PageDown** move between the tabs (Drive and its files), from the Desk, Drive and the editor
+     (owner: "these both will change with my present request Ctrl+Pg.up/down"). The editor's start page takes them in
+     every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
+     Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
+     ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
+  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+     screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
+     a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
+     (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
+     it is open (shown as the "Web" button does); Alt+Tab in it comes back through `/web/status` `switched` and opens
+     the strip with Web the most recent (matching the thin client's image of 20 December 2026). On a PC the computer
+     keeps Alt+Tab.
+  6. **The person's menu** on a thin client starts with one line "Desk N · Thin client v1.N" ("Desk N" only with two or
+     more desks, the version only when known). The values come from the thin client's consent extension as
+     `window.thinclientInfo = {tc_desk, tc_version}` with the event `thinclient-info`, the route of P219's Web-app token
+     (`tc_desk` "1" to "9" only with two or more desks, else ""; `tc_version` like "v1.13" or "v1.14 test").
+- **Changes earlier agreements:** P277's table of 16 December 2026 ("one file open: no tab row", the ▦ tab and its
+  tiles, Alt+PageUp / Alt+PageDown) and its default of 4 (agreed on #405, 16 December 2026) -> the above. P275's
+  "Alt+PageUp / Alt+PageDown no longer switch sheets; Ctrl+PageUp / Ctrl+PageDown unchanged" (16 December 2026) ->
+  Ctrl+PageUp / Ctrl+PageDown go to the Desk's tabs, Alt+PageUp / Alt+PageDown are ONLYOFFICE's again (the add-on's
+  part on its own branch). P281's desk
+  label "D1", "D2" on the web page (19 December 2026, image side) is not changed here; whether it stays now that the
+  menu says "Desk N" is for the image side and the owner.
+- **P268** (recent files in Drive's left pane, asked for the same build) moved to its own branch.
+- **Not checked:** whether Chromium in the thin client's kiosk hands Ctrl+PageUp / Ctrl+PageDown and Alt+Tab to the
+  page (an ordinary Chrome window keeps Ctrl+PageUp / Ctrl+PageDown for its tabs); nothing was tried in a browser or on
+  the test site yet.
+- **Where:** guide `docs/guides/desk-portal.md` (file tabs; "Alt+Tab between the Desk's applications"; "The person's
+  menu on a thin client"), `docs/guides/office-editor.md` item 7; `www/place_holder.html` (`fileTabsModel`,
+  `appSwitchModel`, `webForSwitch`, `tcLine`), `portal/file_tabs.py`, Desk File Tab
+  Settings; `integrations/drive/workspace.js` (its served name is joined with P268's rename, #442), `integrations/onlyoffice/editor-wopi.ejs`,
+  Mail's `cloud-session-guard.tsx`, Chat's `web-module/index.js`,
+  Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
+  `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
+
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+
+- **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
+  recipient with name ... get this in the current build"; thin clients only):**
+  1. **Drive's right-click menu** (and a file's ⋮ menu) has **Send to…** on a file; it opens the Desk's box "Type a
+     name", which lists the matching LocalSend names as the person types (`GET /localsend/peers` of the thin client's
+     service). A pick reads the file from Drive with the person's own sign-in and hands its bytes to the service.
+  2. **Someone sends a file:** the Desk asks "LS_<name> wants to send you <file> (<size>)." with Accept / Decline over
+     whatever application is in front. Accepted files are saved by Drive's page into Personal, folder **Downloads**,
+     with the Web app's downloads' own code (made when missing; a taken name gets " (2)"), then the service is told
+     (owner, later the same day: "we already have 'Downloads' lets use it rather than creating another folder";
+     replaces a folder "Received").
+  3. **The texts** are the owner's table: "Saved to Drive → Downloads: <file>" (was "Saved to Drive › Received: <file>"), "No one found with that name." (agreed
+     later the same day; it replaces "No one found. They need LocalSend open on the same network."), "Waiting for LS_<name> to accept…" (Cancel), "Sent to LS_<name>.", "LS_<name> declined the
+     file.", "This file is larger than <N> MB and can't be sent." (N: `localsend.max_mb`, 10 by default), "Could not
+     send. Nothing was sent." (Try again), and "Could not save the file. Nothing was saved."
+  4. **Any folder, allowed types only** (owner, 20 December 2026, two corrections the same day): "Send to…" appears on
+     any file the person can open in Drive, in any folder, "as long as the file type is allowed (documents and
+     images)"; "the file-type limit stays" (`localsend.allowed_types`). A file of another type sent to the person is
+     refused by the thin client and never shown; its text is **to be agreed** with the owner (TODO in the Desk guide).
+  5. **Virus scan** (owner, "go, both into this build"): "Saved to Drive → Downloads: <file>" only once Drive's scan
+     passed; "This file had a virus and was not saved." when Drive deleted it; "Saved to Drive → Downloads: <file>
+     (still being checked for viruses)" when the scan has not answered within about 30 seconds. The file never touches
+     the PC's disk.
+  6. **Verified and unverified names in the lookup** (owner, later the same day, agreed design): a peer the service marks
+     `verified: true` shows its `full_name` with a green tick, hover text exactly "verified"; anyone else its alias
+     ("LS_ravi") with a yellow question mark, hover text exactly "unverified"; the screen-reader label is the hover
+     text. No extra confirmation before sending to an unverified person. The search matches the full name and the
+     alias. Matches the thin client's guide at `bac3f39b` (`verified`, `full_name` on each peer row).
+  7. **The person's full name and the recipient's address** (matching the thin client's guide at `bac3f39b`): once
+     after sign-in the Desk sends `POST /localsend/me {"full_name"}` (the ERP's full name; never one with "@"), which
+     our other thin clients show beside the green tick; a send names the picked row's `to` (`fingerprint@address`).
+  8. **The Accept / Decline question carries the same mark** (owner, 20 December 2026: "go, both as recommended"): a
+     verified sender (the incoming offer's `verified: true` with a `full_name`, added to the thin client's status on
+     branch `p308/incoming-verified`) shows the full name and a green tick, hover "verified": "Ravi Kumar ✓ wants to
+     send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
+     yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
+- **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
+  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
+  point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
+  item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
+  still processing, 404 once the antivirus step deleted it, 200 when clean (register DRIVE-7f).
+- **Changes earlier agreements:** none of the Desk's. An earlier draft of the thin client's guide had a setting
+  `localsend.send_folders` (default Downloads, never released); it was taken out after the owner's correction.
+- **Not checked:** nothing was tried on the test site or a thin client yet: Drive's menu markup (`#oc-files-context-menu`,
+  `data-item-id`), the lookup by file id (`/remote.php/dav/meta/<id>`) for shared files, and oCIS's 425 for a file
+  being scanned. The local API is taken from the thin client's guide; its service was being built at the same time.
+  A save that still fails after three tries, a minute apart, is reported with `POST /localsend/received/<id>/failed`
+  `{reason}` (added to the thin client's local API the same day; matched from the coordinator's description before it
+  was in the thin client's guide).
+- **Where:** guides `docs/guides/desk-portal.md` ("Sending and taking files with LocalSend"),
+  `docs/guides/drive-and-work-photos.md`; `www/place_holder.html` (block "P308", `localSendModel`, `lsApi`,
+  `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
+  DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+
+- **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
+  "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
+  clients is recorded in the ERP: the time; from and to (ours: the full name with ✓ and the thin client; anyone else:
+  "LS_<name>" with ? and the network address); the file's name, size and SHA-256 fingerprint; the result (sent,
+  accepted, declined, cancelled, failed, virus found); and, when one of ours received it, the saved copy in the
+  receiver's Drive → Downloads. No copy of the file. Transfers between two devices that are not ours are not seen.
+  Admins only (System Manager, the role every admin-only record here uses: Thin Client Session, System Alert), read
+  only; kept 1 year by default, an admin setting `localsend_retention_days` (30 to 3650 days), deleted by a daily job.
+- **How the thin client proves who and where — chosen: the Work session's ticket (P236), not the Desk's sign-in.**
+  The thin client's LocalSend service reports each event itself to `thinclient_sessions.localsend_api.report`, with the
+  ticket the ERP signed for the person's Work session on that thin client (the session log already uses it). Why:
+  - the ticket is signed by the ERP and names both the person and the thin client; a report cannot choose either, and
+    one naming anyone else is refused (`ls_other_user`, `ls_other_device`). With the Desk posting under the person's
+    sign-in, the person would be proven but the thin client's name would only be what the page claims;
+  - the owner's agreed design says the thin client reports as it happens and keeps the record while the ERP is
+    unreachable: the service already runs as long as the PC runs, so a report made just before a sign-out, a closed
+    Desk or a restart still goes; through the Desk, those would wait for the same person to sign in on the same PC
+    again, perhaps never;
+  - nothing new to authenticate, and no new call on the thin client's local API.
+  Limits: a ticket is valid for its session; a report more than 30 minutes after the session's recorded end, or more
+  than a day before its start, is refused (`ls_outside_session`), so an old ticket cannot add transfers later. A
+  Personal session's ticket is refused (`ls_not_work`): LocalSend runs only in Work.
+- **Offers refused before the person is asked are recorded too** (coordinator, 20 December 2026, on the owner's "who
+  sent whom and what"): results `refused: type not allowed`, `too large`, `busy`, `receiving off`, `outside the
+  organization`, `nobody signed in`, with the file's name and size from the offer and no fingerprint; the thin client
+  records at most 20 a minute per sender address and counts the rest.
+- **Test-site findings (20 December 2026), fixed:** the list did not open ("Page localsend-transfer not found"): a
+  doctype marked `read_only` gets no list page in Frappe. The flag is dropped; records stay immutable through the
+  permissions (System Manager read, report, export; no create, write or delete) and a controller guard
+  (`ls_read_only`) that lets through only the report's insert and the daily job's deletes. The settings form showed 0
+  for `localsend_retention_days`, `retention_days` and `idle_minutes`: their defaults were in the doctype, but a single
+  with any stored value is loaded from the database and a number never stored shows as 0; every migrate now stores
+  the default of each setting not stored yet (never changing a saved value).
+- **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
+  an id already used by another person or thin client is refused (`ls_id_taken`).
+- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+  received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
+- **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
+  `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
+  `www/place_holder.html` (`savedNote`), `integrations/drive/workspace.js` (`fileId`). Guides: the module README,
+  `docs/guides/desk-portal.md`, and the thin client's LocalSend guide, section 5 (on the thin client's branch
+  `p311/localsend-log-tc`). SOP B20 `docs/sop/localsend-transfer-lookup.md`. Tests `tests/test_thinclient_sessions.py`
+  (`LocalSendRecord`), `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
+- **Not checked:** nothing on the test site or a thin client yet; oCIS's `OC-FileId` on upload and the `/f/<id>` link.
 
 ### The checks build the phone app once per push, only when it changed, with a warm cache (P312, 20 December 2026)
 

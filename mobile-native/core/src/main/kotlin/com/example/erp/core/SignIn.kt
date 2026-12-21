@@ -426,6 +426,14 @@ object SignIn {
         "cd5d3d2ab7ee",
         // 20 Dec 2026 (additive): 8e95269e8bd6, P316 merged with the owner's main 08b55513; both sides kept.
         "8e95269e8bd6",
+        // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
+        "2d87382645f9",
+        // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
+        "fe2180b24980",
+        // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
+        "1311a1388d16",
+        // 21 Dec 2026 (additive): 6798e23f5201, P316 merged with the owner's main 02b4f654 (P302 corner walk, #430); both sides kept.
+        "6798e23f5201",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

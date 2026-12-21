@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
@@ -64,7 +65,7 @@ class Bundle(unittest.TestCase):
         self.assertIn('submenu "$tcstarted" --hotkey " " --id thinclient {', cfg)
         self.assertNotIn('menuentry "Thin client', cfg)
         stick_cfg = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
-        self.assertIn('submenu "$tctitle" --hotkey " " {', stick_cfg)
+        self.assertIn('set tctitle="Thin client ($tcshort)"', stick_cfg, 'P313: the PC\'s own disk\'s list')
         desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
         self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')
@@ -125,7 +126,7 @@ class Bundle(unittest.TestCase):
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
         self.assertIn('--menu-seconds: 0 to 30', text)
-        self.assertIn("out='' version='' seconds=0 dest=''", text, 'P249: hidden by default')
+        self.assertIn("out='' version='' seconds=5 dest=''", text, 'P313: the list shows from the first start')
         self.assertIn('mv "$dest/efi/sd/esp-entries" "$dest/efi/esp-entries"', text, "P249: Windows' own line")
         self.assertIn('shimx64.efi.signed', text)
         self.assertIn('SHA256SUMS', text)
@@ -214,13 +215,16 @@ $out -join '|'
     def test_the_signed_shim_is_the_boot_entry_and_it_comes_first(self):
         self.assertIn("path '\\EFI\\thinclient\\shimx64.efi'", self.install)
         self.assertIn("displayorder $guid /addfirst", self.install)
-        self.assertIn('Register-ScheduledTask -TaskName $taskName', self.install, 'a Windows update reordering is undone')
-        self.assertIn('@{ NoDefaultDriveLetter = $true }', self.install)
+        self.assertIn('Register-ScheduledTask -TaskName $taskName -Xml $xml', self.install, 'a Windows update reordering is undone')
+        # P305: the task runs the start-order guard, which puts the thin client first only while TC_DATA can start
+        guard = (WIN / 'boot-guard.ps1').read_text(encoding='utf-8')
+        self.assertIn("displayorder $r.entry /addfirst", guard)
+        self.assertIn("displayorder '{bootmgr}' /addfirst", guard)
 
     def test_the_menu_gets_the_partitions_id_and_the_boot_state(self):
         self.assertIn("Write-Menu \"$e\\EFI\\debian\\grub.cfg\" $uuid", self.install)
         self.assertNotIn("Copy-Item (Join-Path $here 'efi\\grub.cfg')", self.install, 'never the bundle menu as it is')
-        self.assertIn("Win32_LogicalDisk", self.install)
+        self.assertNotIn("Win32_LogicalDisk", self.install, 'P305: the ID is read on the partition device, no letter')
         self.assertIn("Write-GrubEnv \"$d\\grubenv\" ([ordered]@{ slot = 'A'", self.install)
         self.assertIn(".PadRight(1024, '#')", self.install, "grub's state file is exactly 1024 bytes")
 
@@ -242,8 +246,10 @@ $out -join '|'
         self.assertNotIn('Format-Volume', up)
         # the trial is written last: until then the PC starts the version it had
         self.assertGreater(up.index("$boot['trial'] = $idle"), up.index('Write-Menu'))
-        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index("Copy-Item (Join-Path $here 'live\\*')"))
-        self.assertIn("Hide-TcData $part", up, 'the partition is hidden again')
+        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index("[IO.File]::Copy($f.FullName, \"$d\\$dir\\"))
+        self.assertIn('$d = TcData-Path $upgrade.disk', up, 'P305: written through its partition device, never mounted')
+        self.assertNotIn('Mount-TcData $', self.install)
+        self.assertIn('Install-Guard', up, 'P305: an upgraded PC gets the start-order guard')
 
     def test_uninstall_undoes_everything(self):
         for step in ('bcdedit /delete', 'Unregister-ScheduledTask', 'EFI\\thinclient', 'Remove-Partition',
@@ -585,6 +591,20 @@ $r = Find-Leftovers
 # disk command that a fake missed would be refused by Windows. Windows only: subst and the held-file case.
 FAKES = r"""
 $MB = 1048576
+Add-Type -TypeDefinition @'
+using System; using System.IO;
+public static class TcDisk {
+  public static Action<string> Log; public static Func<long, string> Parts; public static string Data = "";
+  public static string Label = "TC_DATA"; public static bool Encrypted; public static long At;
+  public static string Find(int disk, long offset) { At = offset; Log("TcDisk.Find " + offset); return Parts(offset) == "" ? "" : Data; }
+  public static string Info(string dev) { string i = Parts(At); if (i == "") throw new IOException("fake: no device"); return i; }
+  public static string Volume(string dev) { if (Encrypted || Label == "") throw new IOException("fake: no file system"); return Label + "|ABCD1234|FAT32|4293918720|4194304000"; }
+  public static bool BitLocker(string dev) { return Encrypted; }
+  public static string FormatFat32(string dev, long offset, long length, string label, uint serial) {
+    Log("TcDisk.FormatFat32 " + offset); string i = Parts(offset); if (i == "" || !i.EndsWith("{bc13c2ff-59e6-4262-a352-b275fd6f7172}")) throw new IOException("fake: not XBOOTLDR");
+    Label = label; return "ABCD1234"; }
+}
+'@
 $global:Calls = [System.Collections.ArrayList]@()
 function Fake($t) { [void]$global:Calls.Add([string]$t) }
 # A drive letter for a folder (subst: a mapping for this user, no disk is involved), so .NET's file calls see it too.
@@ -697,22 +717,37 @@ function Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
 function fsutil { Fake "fsutil"; if ($global:TF.fsutilFails) { $global:LASTEXITCODE = 1; return }
   [IO.File]::WriteAllBytes((Join-Path $global:TF.data 'vault.img'), [byte[]]::new(16)); $global:LASTEXITCODE = 0 }
 function New-ScheduledTaskAction { 'action' }
+# P305: TC_DATA's partition device (tcdisk.cs) is the TC_DATA folder here: Find gives it while a partition sits at
+# TC_DATA's place, Info reports that partition's offset, size and type, BitLocker and Volume read the flags.
+[TcDisk]::Log = [Action[string]] { param($t) Fake $t }
+[TcDisk]::Data = $global:TF.data
+if ($null -ne $global:TF.tcLabel) { [TcDisk]::Label = $global:TF.tcLabel }
+[TcDisk]::Encrypted = [bool]$global:TF.tcEncrypted
+[TcDisk]::Parts = [Func[long, string]] { param($o)
+  $q = @($global:TF.parts | Where-Object { [int64]$_.Offset -eq $o })[0]
+  if ($q) { "$($q.Offset)|$($q.Size)|$($q.GptType)" } else { '' } }
 function New-ScheduledTaskTrigger { 'trigger' }
 function Start-Transcript { }
 function Stop-Transcript { }
-function New-Partition { param($DiskNumber, $Offset, $Size, [switch]$AssignDriveLetter)
-  Fake "New-Partition letter=$([bool]$AssignDriveLetter)"
+function New-Partition { param($DiskNumber, $Offset, $Size, [switch]$AssignDriveLetter, $GptType)
+  Fake "New-Partition letter=$([bool]$AssignDriveLetter) type=$GptType"
   if ($global:TF.newPartitionFails) { throw 'fake: the partition could not be made' }
-  # Windows may still give a new partition a letter by itself (automount): the installer must take it away.
+  # P305: a basic data partition may still get a letter by itself (automount); one of XBOOTLDR's type never does.
   # Windows numbers the new partition 5 (the next free entry), though it is 4th on the disk, before Recovery (4).
-  $p = [pscustomobject]@{ Name = 'TC'; PartitionNumber = 5; Offset = $Offset; Size = $Size; GptType = '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
-                          Label = ''; IsHidden = $false; NoDefaultDriveLetter = $false; DiskNumber = 0; DriveLetter = 'Q'; AccessPaths = @('Q:\')
+  $type = if ($GptType) { $GptType } else { '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' }
+  $basic = $type -eq '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
+  $p = [pscustomobject]@{ Name = 'TC'; PartitionNumber = 5; Offset = $Offset; Size = $Size; GptType = $type
+                          Label = ''; IsHidden = (-not $basic); NoDefaultDriveLetter = $false; DiskNumber = 0
+                          DriveLetter = $(if ($basic) { 'Q' }); AccessPaths = @($(if ($basic) { 'Q:\' }))
                           Guid = '{55555555-0000-0000-0000-000000000005}' }
-  $global:TF.parts = @($global:TF.parts) + $p; $p }
-function Format-Volume { param($Partition, $FileSystem, $NewFileSystemLabel, $Confirm)
-  Fake "Format-Volume $($Partition.Name)"; $Partition.Label = $NewFileSystemLabel
+  $global:TF.parts = @($global:TF.parts) + $p
+  if ($global:TF.typeBugOnNew) { foreach ($q in $global:TF.parts) { if ($q.Name -eq 'Recovery') { $q.Guid = $p.Guid } } }
   # ...and after a rescan numbers them in disk order: a number kept from before now names the Recovery partition.
   foreach ($q in $global:TF.parts) { if ($q.Name -eq 'TC') { $q.PartitionNumber = 4 } elseif ($q.Name -eq 'Recovery') { $q.PartitionNumber = 5 } }
+  [TcDisk]::Label = ''
+  $p }
+function Format-Volume { param($Partition, $FileSystem, $NewFileSystemLabel, $Confirm)
+  Fake "Format-Volume $($Partition.Name)"; $Partition.Label = $NewFileSystemLabel
   'volume' }
 function Read-Host { param($Prompt) $a = if ($global:TF.answers.Count) { [string]$global:TF.answers[0] } else { '' }
   $global:TF.answers = @($global:TF.answers | Select-Object -Skip 1); Write-Host "$($Prompt): $a"; $a }
@@ -736,6 +771,10 @@ class WindowsFlows(unittest.TestCase):
         (self.here / 'version').write_text('v2\n', encoding='ascii')
         import hashlib
         (self.here / 'SHA256SUMS').write_text(hashlib.sha256(b'kernel').hexdigest() + '  live/vmlinuz\n', encoding='ascii')
+        for name in ('boot-guard.ps1', 'tcdisk.cs'):
+            shutil.copy(WIN / name, self.here / name)
+        self.pf = self.tmp / 'pf'
+        self.pf.mkdir()
         self.pd = self.tmp / 'pd'
         (self.pd / 'ThinClient').mkdir(parents=True)
         self.data = self.tmp / 'tcdata'
@@ -769,6 +808,7 @@ class WindowsFlows(unittest.TestCase):
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $env:ProgramData = '{self.pd}'
+$env:ProgramFiles = '{self.pf}'
 $s = ConvertFrom-Json @'
 {json.dumps(setup)}
 '@
@@ -828,6 +868,9 @@ Write-Host '---- end'
         self.assertFalse([c for c in calls if c.startswith('BY-NUMBER')], 'a partition was named by its number')
         log_path = self.pd / 'ThinClient' / 'install-errors.log'
         log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.exists() else ''
+        self.errors_log = log
+        checks_path = self.pd / 'ThinClient' / 'install-checks.txt'   # routine details, such as "not wiped" (20 Dec 2026)
+        log += checks_path.read_text(encoding='utf-8', errors='replace') if checks_path.exists() else ''
         for line in screen:
             self.assertNotIn(':\\', line, 'no file path on the screen')
             self.assertNotIn('TC_DATA', line, "the screen says the thin client's data")
@@ -985,20 +1028,24 @@ Write-Host '---- end'
         # and the PC started v1 from slot A. Upgrade is offered and writes v2 into slot B again.
         self.record(stage='done', version='v2')
         self.grubenv(slot='A', trial='', tries='0', version_a='v1', version_b='v2', sdboot='on')
-        screen, code_, calls, log = self.install(answers=['1'])
+        screen, code_, calls, log = self.install(answers=['1'], tcType=self.XBOOTLDR)
         self.assertIn('[thin client]   Installed: v1 \u00b7 This bundle: v2', screen)
         self.assertNotIn('nothing to do', '\n'.join(screen))
         self.assertTrue((self.data / 'live-b' / 'vmlinuz').exists(), 'written into slot B, the one not in use')
         self.assertTrue((self.data / 'grubenv').exists())
-        self.assertIn('hidden TC True', calls, 'TC_DATA is hidden again after the look at its boot state')
+        # P305: read and written where it is: never mounted, never another type
+        self.assertFalse([c for c in calls if c.startswith(('mount TC', 'diskpart set id', 'hidden TC'))], calls)
         # The PC starts the bundle's version: nothing to do, and the record is put right.
         self.record(stage='done', version='v1')
         self.grubenv(slot='B', trial='', tries='0', version_a='v1', version_b='v2', sdboot='on')
-        screen, code_, calls, log = self.install(answers=['1'])
+        screen, code_, calls, log = self.install(answers=['1'], tcType=self.XBOOTLDR)
         self.assertEqual(code_, 0, screen)
         self.assertIn('[thin client]   Installed: v2 \u00b7 This bundle: v2', screen)
         self.assertEqual(screen[-1], '[thin client] This PC already has version v2: nothing to do.')
         self.assertEqual(json.loads(self.state.read_text(encoding='utf-8-sig'))['version'], 'v2')
+        # P305 follow-up: a PC brought to this version by the thin client's own update gets the guard here too.
+        self.assertIn('Register-ScheduledTask', calls)
+        self.assertTrue((self.pf / 'ThinClient' / 'boot-guard.ps1').exists(), 'the guard is in Program Files')
 
     def bundle_efi(self):
         efi = self.here / 'efi'
@@ -1011,30 +1058,109 @@ Write-Host '---- end'
         for name in ('shimx64.efi', 'mmx64.efi', 'grubx64.efi'):
             (efi / name).write_bytes(b'efi')
 
-    def test_a_new_tc_data_never_keeps_a_drive_letter(self):
-        # Owner, 18 December 2026: no default letter from the moment it is made, hidden right after the format, and
-        # mounted only for the copy, hidden again in a finally block.
+    XBOOTLDR = '{bc13c2ff-59e6-4262-a352-b275fd6f7172}'
+
+    def test_a_new_tc_data_is_never_a_windows_volume(self):
+        # P305 (owner, 20 December 2026): a laptop whose Windows encrypts every fixed drive encrypted TC_DATA. It is made
+        # with systemd-boot's XBOOTLDR type (no volume, no letter, nothing BitLocker can take), formatted by tcdisk.cs
+        # and written through its partition device; it never gets a letter, a basic data type or Format-Volume.
         self.bundle_efi()
         screen, code_, calls, log = self.install(noTc=True)
         self.assertEqual(code_, 0, screen + [log])
-        self.assertIn('New-Partition letter=False', calls)
-        order = [calls.index(c) for c in ('New-Partition letter=False', 'nodefault TC', 'Format-Volume TC', 'unmount TC Q',
-                                           'hidden TC True', 'mount TC')]
-        self.assertEqual(order, sorted(order), calls)
-        self.assertLess(calls.index('fsutil'), len(calls) - 1 - calls[::-1].index('hidden TC True'),
-                        'hidden again after the last write')
+        self.assertIn('New-Partition letter=False type=' + self.XBOOTLDR, calls)
+        self.assertLess(calls.index('New-Partition letter=False type=' + self.XBOOTLDR),
+                        [i for i, c in enumerate(calls) if c.startswith('TcDisk.FormatFat32')][0])
+        self.assertFalse([c for c in calls if c.split()[0] in ('mount', 'Format-Volume', 'hidden', 'nodefault')
+                          or c.startswith('diskpart')], calls)
         self.assertTrue((self.data / 'vault.img').exists())
+        self.assertTrue((self.data / 'live' / 'vmlinuz').exists())
+        self.assertTrue((self.data / 'loader' / 'entries' / 'tc-z1-good-A.conf').exists())
+        self.assertIn('Register-ScheduledTask', calls)
+        self.assertTrue((self.pf / 'ThinClient' / 'boot-guard.ps1').exists(), 'the guard is in Program Files')
+        checks = (self.pd / 'ThinClient' / 'install-checks.txt').read_text(encoding='utf-8', errors='replace')
+        self.assertIn('guard: ok', checks)
         self.assertIn('[thin client] Done. Restart the PC: it starts the thin client after a few seconds (choose Windows '
                       'in the menu to start Windows).', screen)
 
-    def test_a_setup_that_fails_on_tc_data_hides_it_again_and_is_undone(self):
+    def guard(self, **kw):
+        return self.run_ps(f"& (Join-Path '{self.here}' 'boot-guard.ps1')", **kw)
+
+    def test_the_guard_puts_the_thin_client_first_only_while_tc_data_can_start(self):
+        # P305: the scheduled task's guard. TC_DATA well: the thin client first, as before P305.
+        entry = '{11111111-2222-3333-4444-555555555555}'
+        self.record(stage='done', entry=entry)
+        (self.esp / 'loader' / 'entries').mkdir(parents=True)
+        (self.esp / 'loader' / 'loader.conf').write_text('# thinclient-sdboot\ntimeout 0\n', encoding='ascii')
+        (self.esp / 'EFI' / 'Microsoft' / 'Boot').mkdir(parents=True)
+        (self.esp / 'EFI' / 'Microsoft' / 'Boot' / 'bootmgfw.efi').write_bytes(b'efi')
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR)
+        self.assertEqual(code_, 0, screen)
+        self.assertIn(f'bcdedit /set {{fwbootmgr}} displayorder {entry} /addfirst', calls)
+        self.assertEqual(screen, [], 'nothing on the screen')
+        self.assertFalse((self.esp / 'loader' / 'entries' / 'tc-ow-windows.conf').exists())
+        # Windows encrypted TC_DATA (the laptop of 20 December 2026): Windows first, systemd-boot's Windows line on the
+        # EFI partition (the agreed "Windows" line), the finding logged once; nothing on the screen.
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertEqual(code_, 0, screen)
+        self.assertEqual(screen, [])
+        self.assertIn('bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst', calls)
+        self.assertNotIn(f'bcdedit /set {{fwbootmgr}} displayorder {entry} /addfirst', calls)
+        line = (self.esp / 'loader' / 'entries' / 'tc-ow-windows.conf').read_bytes()
+        self.assertEqual(line.decode('ascii'), tcsdboot.windows_entry(), 'the same line the thin client writes (P249)')
+        self.assertIn('boot-guard: Windows BitLocker has encrypted TC_DATA', log)
+        screen, code_, calls, log2 = self.guard(tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertEqual(log2.count('boot-guard:'), 1, 'logged once per change')
+        # Not XBOOTLDR, unreadable, or gone: Windows first as well.
+        for flags in ({}, {'tcType': self.XBOOTLDR, 'tcLabel': ''}, {'noTc': True}):
+            screen, code_, calls, log = self.guard(**flags)
+            self.assertIn('bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst', calls, flags)
+        # A setup that is not finished (or being changed): the guard does nothing.
+        self.record(stage='efi', entry=entry)
+        screen, code_, calls, log = self.guard(tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertFalse([c for c in calls if c.startswith('bcdedit')], calls)
+
+    def test_an_upgrade_of_an_encrypted_tc_data_stops_and_keeps_windows_reachable(self):
+        # P305 follow-up: a PC set up before P305 whose TC_DATA Windows encrypted (the laptop of 20 December 2026). The
+        # guard goes in and runs before the choice (Windows first), the person is told, and Upgrade changes nothing more.
+        entry = '{11111111-2222-3333-4444-555555555555}'
+        self.record(stage='done', version='v1', entry=entry)
+        self.bundle_efi()
+        screen, code_, calls, log = self.install(answers=['1'], tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertEqual(code_, 0, screen)
+        self.assertIn('[thin client] ' + self.LOCKED, screen)
+        self.assertLess(screen.index('[thin client] ' + self.LOCKED), screen.index('[thin client]   3. Cancel'),
+                        'told before the choice')
+        self.assertEqual(screen[-1], '[thin client] ' + self.LOCKED_UPGRADE)
+        self.assertIn('Register-ScheduledTask', calls)
+        self.assertIn('bcdedit /set {fwbootmgr} displayorder {bootmgr} /addfirst', calls, 'Windows first at once')
+        self.assertNotIn(f'bcdedit /set {{fwbootmgr}} displayorder {entry} /addfirst', calls)
+        self.assertIn('Windows BitLocker has encrypted TC_DATA', log)
+        self.assertFalse([c for c in calls if c.startswith(('TcDisk.FormatFat32', 'Remove-Partition', 'diskpart',
+                                                            'Resize-Partition'))], calls)
+        self.assertFalse((self.data / 'live-b').exists(), 'nothing written on TC_DATA')
+        # Cancel: told the same, nothing else.
+        screen, code_, calls, log = self.install(answers=['3'], tcType=self.XBOOTLDR, tcEncrypted=True)
+        self.assertEqual(code_, 0, screen)
+        self.assertIn('[thin client] ' + self.LOCKED, screen)
+        self.assertEqual(screen[-1], '[thin client] Stopped. Nothing was changed.')
+        # Not encrypted: no such text.
+        self.grubenv(slot='A', trial='', tries='0', version_a='v1', version_b='', sdboot='on')
+        screen, code_, calls, log = self.install(answers=['3'], tcType=self.XBOOTLDR)
+        self.assertNotIn('[thin client] ' + self.LOCKED, screen)
+
+    # P305 follow-up: PLACEHOLDER texts, not agreed (20 December 2026); the installer's $lockedText and $lockedUpgradeText.
+    LOCKED = ("Windows BitLocker has locked the thin client's data, so the thin client cannot start. "
+              'This PC now starts Windows.')
+    LOCKED_UPGRADE = ('The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 '
+                      '(Remove), then run install.cmd again.')
+
+    def test_a_setup_that_fails_on_tc_data_is_undone(self):
         self.bundle_efi()
         screen, code_, calls, log = self.install(noTc=True, fsutilFails=True)
         self.assertEqual(code_, 2, screen)
         self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
                                        '[thin client] Run install.cmd again, or tell IT.'])
-        after = calls[calls.index('fsutil'):]
-        self.assertIn('hidden TC True', after[:after.index('Remove-Partition TC')], 'hidden before the undo')
+        self.assertIn('Remove-Partition TC', calls[calls.index('fsutil'):])
         self.assertFalse(self.state.exists(), 'undone')
 
     def test_a_failed_setup_is_undone_and_says_nothing_was_changed_or_the_removal_did_not_finish(self):
@@ -1063,36 +1189,33 @@ Write-Host '---- end'
         screen, code_, calls, log = self.install(noTc=True)
         self.assertEqual(code_, 0, screen + [log])
         self.assertEqual(self.parts, self.LAYOUT_AFTER_SETUP)
-        self.assertIn('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172', calls)
-        after = calls[calls.index('diskpart set id TC bc13c2ff-59e6-4262-a352-b275fd6f7172'):]
-        self.assertEqual(after[1], 'diskpart attributes TC C000000000000000',
-                         'the same diskpart run puts back hidden and no-letter (it clears the latter)')
-        self.assertFalse([c for c in calls if c.startswith('type ')], 'Set-Partition never changes a type')
+        # P305: TC_DATA has its type from the moment it is made: no type change, no diskpart at all
+        self.assertFalse([c for c in calls if c.startswith(('type ', 'diskpart'))], calls)
         changed = {c.split()[1] for c in calls if c.split()[0] in ('hidden', 'nodefault', 'mount', 'unmount',
                                                                     'Remove-Partition', 'Format-Volume')}
         changed |= {c.split()[3] for c in calls if c.startswith('diskpart set id')}
-        self.assertEqual(changed, {'TC'}, 'only TC_DATA is ever changed')
+        self.assertLessEqual(changed, {'TC'}, 'only TC_DATA is ever changed')
 
     def test_a_disk_whose_numbers_do_not_match_changes_nothing(self):
-        # diskpart's partition 5 is not the partition Windows numbers 5: its type is not changed; the setup stops and
-        # is undone (TC_DATA, still a basic data partition, deleted; C: grown back).
-        self.bundle_efi()
-        screen, code_, calls, log = self.install(noTc=True, diskpartMisnumber=True)
+        # diskpart's partition 5 is not the partition Windows numbers 5: its type is not changed. Since P305 a new
+        # setup never changes a type; an upgrade of a TC_DATA set up before P223 (a basic data partition) does, once:
+        # it stops, and the version in use still starts.
+        self.record(stage='done', version='v1', entry='{11111111-2222-3333-4444-555555555555}')
+        screen, code_, calls, log = self.install(answers=['1'], diskpartMisnumber=True)
         self.assertEqual(code_, 2, screen)
-        self.assertEqual(screen[-2:], ['[thin client] It did not work. Nothing was changed.',
-                                       '[thin client] Run install.cmd again, or tell IT.'])
-        self.assertIn("LAYOUT: diskpart's partition 4 on disk 0 does not report offset", log)
+        self.assertEqual(screen[-2:], ['[thin client] The update did not finish. The thin client still starts its '
+                                       'previous version.', '[thin client] Run install.cmd again, or tell IT.'])
+        self.assertRegex(log, r"LAYOUT: diskpart's partition \d on disk 0 does not report offset")
         self.assertFalse([c for c in calls if c.startswith('diskpart set id')], 'no type is changed')
-        self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
 
     def test_a_disk_that_changes_unexpectedly_stops_everything(self):
         # A change lands on the Recovery partition too (two partitions with one ID, as Set-Partition -GptType did on
         # the virtual PC): the setup stops, and the undo refuses to touch a disk in that state.
         self.bundle_efi()
-        screen, code_, calls, log = self.install(noTc=True, hideBug=True)
+        screen, code_, calls, log = self.install(noTc=True, typeBugOnNew=True)
         self.assertEqual(code_, 2, screen)
         self.assertEqual(screen[-1], '[thin client] The removal did not finish. Run it again to complete it.')
-        self.assertIn("LAYOUT: the disk's partitions changed unexpectedly (two partitions share one ID)", log)
+        self.assertIn("LAYOUT: the disk's partitions changed unexpectedly", log)
         self.assertFalse([c for c in calls if c.startswith('Remove-Partition')], 'nothing is deleted on such a disk')
 
     def test_remove_deletes_tc_data_only_and_keeps_recovery(self):
@@ -1186,6 +1309,7 @@ Write-Host '---- end'
         self.assertNotIn('Wiping', '\n'.join(screen))
         self.assertFalse([c for c in calls if c.startswith('cipher')])
         self.assertIn('TC_DATA has BitLocker (FullyEncrypted, protection Unknown, Locked): not wiped, deleted as it is', log)
+        self.assertNotIn('not wiped', self.errors_log, 'a routine detail, not an error (owner, 20 December 2026)')
         self.assertIn('diskpart delete TC', calls)
         self.assertEqual(self.parts, [p for p in self.LAYOUT_AFTER_SETUP if not p.startswith('TC:')])
         self.assertIn(f'Resize-Partition {self.c_before // self.MB}', calls)
@@ -1215,3 +1339,159 @@ Write-Host '---- end'
         self.assertIn("[thin client] Wiping the thin client's data (4095 MB): its files overwritten with zeros and deleted",
                       screen)
         self.assertIn('Remove-Partition TC', calls)
+
+
+def _bash():
+    """A POSIX bash (Git Bash on a Windows laptop; not Windows' own bash.exe, which starts WSL)."""
+    found = shutil.which('bash')
+    if found and sys.platform == 'win32' and 'system32' in found.lower():
+        return None
+    return found
+
+
+BASH = _bash()
+UUID = 'ABCD-1234'
+CMDLINE = 'BOOT_IMAGE=/live/vmlinuz boot=live components quiet tc_slot=A panic=10'
+
+
+class FirstStartList(unittest.TestCase):
+    """P313 follow-up (21 December 2026): on the PC's own disk every start shows "Thin client (v1.N)", Windows, "Reset this
+    thin client" and "Make a new stick" (owner, 20 December 2026). Before, the installers wrote only the thin client's
+    line on TC_DATA, and the two tool lines came a minute after the first start (the running thin client's sd_sync), so
+    the first starts showed two lines. Both installers now write the tool lines too, from the bundle, as
+    tcsdboot.desktop_entries writes them, under the same names: sd_sync then has nothing to add or remove."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bundle = self.tmp / 'bundle'
+        (self.bundle / 'live').mkdir(parents=True)
+        (self.bundle / 'efi').mkdir()
+        (self.tmp / 'cmdline').write_text(CMDLINE + '\n', encoding='utf-8')
+        with mock.patch.dict('os.environ', {'TC_MENU_SECONDS': '5'}):
+            self.assertEqual(tcsdboot.main(['tcsdboot.py', 'desktop', str(self.tmp / 'sd'), '20261221-new', 'X',
+                                            str(self.tmp / 'cmdline')]), 0)
+        shutil.move(str(self.tmp / 'sd' / 'loader' / 'entries'), str(self.bundle / 'efi' / 'entries'))
+        (self.bundle / 'live' / 'short-version').write_text('v1.14 test\n', encoding='utf-8')
+        self.base = tcsdboot.base_cmdline(CMDLINE)
+
+    def wanted(self, state, versions, shorts):
+        # wait 0: the bundle's lines carry no tc_wait (tcsdboot.main); with the admin's wait above 0, sd_sync adds it to
+        # the thin client's lines in place (the same file names), the tool lines carry none
+        return tcsdboot.desktop_entries(state, {'A': self.base, 'B': self.base}, 'X', UUID, versions, wait=0,
+                                        shorts=shorts)
+
+    def test_the_bundle_carries_both_tool_lines_for_slot_a(self):
+        names = sorted(p.name for p in (self.bundle / 'efi' / 'entries').iterdir())
+        self.assertEqual(names, ['tc-m0-makestick.conf', 'tc-m1-reset.conf', 'tc-z1-good-A.conf'])
+        reset = (self.bundle / 'efi' / 'entries' / 'tc-m1-reset.conf').read_text(encoding='utf-8')
+        self.assertIn(f'title {tcsdboot.TITLE_RESET}\n', reset)
+        self.assertIn(' tc_check=A ', reset)
+        self.assertNotIn('tc_slot', reset)
+
+    # ---- the Linux installer (also the stick's install): its own functions, run by bash
+    def run_sh(self, body):
+        script = (MODULE / 'linux' / 'install-thinclient.sh').read_text(encoding='utf-8')
+        funcs = '\n'.join(re.search(r'(?ms)^' + name + r'\(\) \{.*?^\}$', script).group(0)
+                          for name in ('sd_entry', 'sd_title', 'sd_tools'))
+        path = self.tmp / 'check.sh'
+        path.write_text('set -euo pipefail\nbundle=$1; out=$2\n' + funcs + '\n' + body + '\n', encoding='utf-8',
+                        newline='\n')
+        out = self.tmp / 'out'
+        out.mkdir()
+        run = subprocess.run([BASH, str(path), self.bundle.as_posix(), out.as_posix()], capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return out
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_a_new_setup_writes_the_whole_list(self):
+        out = self.run_sh(f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z1-good-A.conf"\n'
+                          f'sd_tools A {UUID} "$out"')
+        wanted = self.wanted({'slot': 'A'}, {'A': '20261221-new'}, {'A': 'v1.14 test'})
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ['tc-m0-makestick.conf', 'tc-m1-reset.conf', 'tc-z1-good-A.conf'])
+        self.assertIn('title Thin client (v1.14 test)\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):
+            self.assertEqual((out / f'{entry_id}.conf').read_text(encoding='utf-8'), wanted[entry_id][1], entry_id)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [], 'sd_sync later finds the same files: nothing to change')
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_an_upgrade_points_the_tools_at_the_good_slot_b(self):
+        old = self.tmp / 'live-b'
+        old.mkdir()
+        (old / 'short-version').write_text('v1.13\n', encoding='utf-8')
+        out = self.run_sh(f'sd_entry B {UUID} 20261220-old "$(sd_title "{old.as_posix()}")" > "$out/tc-z1-good-B.conf"\n'
+                          f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z2-trial-A+2-0.conf"\n'
+                          f'sd_tools B {UUID} "$out"')
+        wanted = self.wanted({'slot': 'B', 'trial': 'A'}, {'A': '20261221-new', 'B': '20261220-old'},
+                             {'A': 'v1.14 test', 'B': 'v1.13'})
+        reset = (out / 'tc-m1-reset.conf').read_text(encoding='utf-8')
+        self.assertIn('linux /live-b/vmlinuz\n', reset)
+        self.assertIn(' live-media-path=/live-b ', reset)
+        self.assertIn(' tc_check=B ', reset)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    @unittest.skipUnless(BASH, 'no POSIX bash here')
+    def test_linux_without_a_short_number_or_tool_lines(self):
+        (self.bundle / 'live' / 'short-version').write_text('20261221-new\n', encoding='utf-8')   # not a short number
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):   # a bundle from before P313
+            (self.bundle / 'efi' / 'entries' / f'{entry_id}.conf').unlink()
+        out = self.run_sh(f'sd_entry A {UUID} 20261221-new "$(sd_title "$bundle/live")" > "$out/tc-z1-good-A.conf"\n'
+                          f'sd_tools A {UUID} "$out"')
+        self.assertEqual([p.name for p in out.iterdir()], ['tc-z1-good-A.conf'])
+        self.assertIn('title Thin client\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+
+    def test_linux_both_paths_write_the_tools(self):
+        sh = (MODULE / 'linux' / 'install-thinclient.sh').read_text(encoding='utf-8')
+        self.assertIn('sd_tools A "$data_uuid" "$tc_mnt/loader/entries"', sh, 'a new setup')
+        self.assertIn('sd_tools "$good" "$uuid" "$tc_mnt/loader/entries"', sh, 'an upgrade (after its rm of tc-*.conf)')
+        upgrade = sh[sh.index('upgrade_setup() {'):]
+        self.assertLess(upgrade.index('rm -f "$tc_mnt"/loader/entries/tc-*.conf'), upgrade.index('sd_tools "$good"'))
+
+    # ---- the Windows installer: its own functions, run by PowerShell
+    def run_ps(self, body):
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        funcs = '\n'.join(ps_function(install, name) for name in ('Sd-Entry', 'Sd-Title', 'Write-SdTools', 'Write-Text'))
+        out = self.tmp / 'out'
+        out.mkdir()
+        path = self.tmp / 'check.ps1'
+        path.write_text(f"$ErrorActionPreference = 'Stop'\n$here = '{self.bundle}'\n$out = '{out}'\n" + funcs + '\n'
+                        + body + '\n', encoding='utf-8')
+        run = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                              str(path)], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return out
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_windows_a_new_setup_writes_the_whole_list(self):
+        out = self.run_ps(f"Write-Text \"$out\\tc-z1-good-A.conf\" (Sd-Entry 'A' '{UUID}' '20261221-new' "
+                          "(Sd-Title (Join-Path $here 'live')))\n"
+                          f"Write-SdTools 'A' '{UUID}' \"$out\"")
+        wanted = self.wanted({'slot': 'A'}, {'A': '20261221-new'}, {'A': 'v1.14 test'})
+        self.assertIn('title Thin client (v1.14 test)\n', (out / 'tc-z1-good-A.conf').read_text(encoding='utf-8'))
+        for entry_id in (tcsdboot.RESET_ID, tcsdboot.MAKESTICK_ID):
+            self.assertEqual((out / f'{entry_id}.conf').read_bytes().decode('ascii'), wanted[entry_id][1], entry_id)
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    @unittest.skipUnless(POWERSHELL, 'PowerShell is not installed here; GitHub runners have pwsh')
+    def test_windows_an_upgrade_points_the_tools_at_the_good_slot_b(self):
+        old = self.tmp / 'live-b'
+        old.mkdir()
+        (old / 'short-version').write_bytes(b'v1.13\r\n')
+        out = self.run_ps(f"Write-Text \"$out\\tc-z1-good-B.conf\" (Sd-Entry 'B' '{UUID}' '20261220-old' "
+                          f"(Sd-Title '{old}'))\n"
+                          f"Write-Text \"$out\\tc-z2-trial-A+2-0.conf\" (Sd-Entry 'A' '{UUID}' '20261221-new' "
+                          "(Sd-Title (Join-Path $here 'live')))\n"
+                          f"Write-SdTools 'B' '{UUID}' \"$out\"")
+        wanted = self.wanted({'slot': 'B', 'trial': 'A'}, {'A': '20261221-new', 'B': '20261220-old'},
+                             {'A': 'v1.14 test', 'B': 'v1.13'})
+        self.assertIn(' tc_check=B ', (out / 'tc-m0-makestick.conf').read_text(encoding='utf-8'))
+        self.assertEqual(tcsdboot.plan(str(out), wanted), [])
+
+    def test_windows_both_paths_write_the_tools(self):
+        ps1 = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn("Write-SdTools 'A' $uuid \"$d\\loader\\entries\"", ps1, 'a new setup')
+        self.assertIn('Write-SdTools $good $uuid "$d\\loader\\entries"', ps1, 'an upgrade')
+        self.assertLess(ps1.index("Filter 'tc-*.conf' -File | ForEach-Object { Remove-Item"),
+                        ps1.index('Write-SdTools $good'))

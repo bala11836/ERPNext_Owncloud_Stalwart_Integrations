@@ -13,7 +13,12 @@ contents.
 
 P281: in a desk VM it carries the sign-in page's asks for the PC's shared Bluetooth ("bluetooth": want, done) to
 thinclient-desk (/run/thinclient/desk-bt.sock, the kiosk user's group) and gives back its answer (ready, wait, busy,
-unavailable). Anywhere else there is no such socket and the answer is "none": the page goes on as before."""
+unavailable). Anywhere else there is no such socket and the answer is "none": the page goes on as before.
+
+20 December 2026 (owner: "pl move that to within user menu. Also add TS ver. in user menu"): "tc-info" gives the Desk's
+page (the extension asks for the Desk's origin only) tc_desk, the desk's number when the PC runs two or more desks
+(else ""), and tc_version, the thin client's short number (tcshort.running: "v1.13", "v1.14 test"; "" when not
+known). The page shows them in its user menu; the sway bar's "D1" label is gone."""
 import json
 import os
 import socket
@@ -24,6 +29,7 @@ import time
 
 sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True
+import tcshort  # noqa: E402  the short number (tc_version)
 import tcweb  # noqa: E402  P258: thinclient-profile-ctl's socket
 
 SOCK = os.environ.get('THINCLIENT_CONSENT_SOCK', '/run/thinclient/consent.sock')
@@ -53,6 +59,25 @@ def update_answer(msg, call=None):
     keep = ('ready', 'version', 'text', 'show', 'pending', 'restart', 'later_seconds')
     out = {k: answer[k] for k in keep if k in answer}
     return dict(out, type='update-restart', ok=True) if kind == 'update-restart' else dict(out, type='update')
+
+
+def tc_info(line=None, medium=None):
+    """{"type": "tc-info", "tc_desk", "tc_version"} for the Desk page's user menu (20 December 2026)."""
+    if line is None:
+        try:
+            with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8', errors='replace') as f:
+                line = f.read()
+        except OSError:
+            line = ''
+    words = dict(w.split('=', 1) for w in line.split() if '=' in w)
+    desk, desks = words.get('tc_desk', ''), words.get('tc_desks', '2')   # 2 when an older host did not say
+    many = desks.isdigit() and int(desks) >= 2
+    desk = desk if desk.isdigit() and 1 <= int(desk) <= 9 and many else ''
+    try:
+        short = tcshort.running(line, medium or os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium'))
+    except (OSError, ValueError):
+        short = ''
+    return {'type': 'tc-info', 'tc_desk': desk, 'tc_version': short}
 
 
 def bluetooth_answer(msg, sock_path=None):
@@ -165,6 +190,8 @@ def main():
             write_native(out, bluetooth_answer(msg), lock)
         elif isinstance(msg, dict) and msg.get('type') == 'web-token':
             write_native(out, {'type': 'web-token', 'token': web_token()}, lock)
+        elif isinstance(msg, dict) and msg.get('type') == 'tc-info':   # the Desk page's user menu (20 December 2026)
+            write_native(out, tc_info(), lock)
         elif isinstance(msg, dict) and msg.get('type') in ('answer', 'end') and joined.get('gate'):
             joined['gate'].sendall((json.dumps({k: msg[k] for k in ('type', 'id', 'answer') if k in msg}) + '\n').encode())
 

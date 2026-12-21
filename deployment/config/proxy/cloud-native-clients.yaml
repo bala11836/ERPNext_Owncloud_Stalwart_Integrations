@@ -186,6 +186,19 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P321 (inside P297's scope): the send-only token of a locked key phone (send_token.py, `X-Unformat-Send-Token`),
+    # without the sign-in gate: the ERP checks the token itself (send_token.authenticate) and refuses any other call.
+    # Exactly the paths of send_token.CALLS (a test keeps the two equal), only with the token and with no Authorization,
+    # no cookie and no `cmd` in the query.
+    cloud-native-send-token:
+      rule: Host(`erp.example.com`) && (Path(`/api/method/erpnext_drive_integrations.custom_hr.api.self_check_in`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.self_check_out`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.face_api.face_sync`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.self_correct`) || Path(`/api/method/erpnext_drive_integrations.team_tasks.api.add`) || Path(`/api/method/erpnext_drive_integrations.team_tasks.api.act`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.phone_heartbeat`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.fence_event`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.request_status`) || Path(`/api/method/erpnext_drive_integrations.custom_hr.api.send_token_revoke`) || Path(`/api/method/erpnext_drive_integrations.phone_app.api.number_check_receive`) || Path(`/api/method/erpnext_drive_integrations.phone_app.api.number_check_receiver_beat`) || Path(`/api/method/erpnext_drive_integrations.notifications.api.waiting`)) && HeaderRegexp(`X-Unformat-Send-Token`, `^[A-Za-z0-9_-]{1,200}$`) && !HeaderRegexp(`Authorization`, `.*`) && !HeaderRegexp(`Cookie`, `.*`) && !QueryRegexp(`cmd`, `.*`)
+      entryPoints:
+      - https
+      priority: 330
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

@@ -4,6 +4,31 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The same thing never rings again: a late Google alert for it is shown quietly, a repeat of one
+  Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it waits anew.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS`, only with the token, never
+  with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
+
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 
 (numbered P309 before 21 December 2026)

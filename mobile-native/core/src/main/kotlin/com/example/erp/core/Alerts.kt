@@ -143,6 +143,72 @@ object Alerts {
         data class Of(val value: Long) : Seq
     }
 
+    /**
+     * A4 (approval alerts under server load, 17 Dec 2026): the server's fixed id of one alert, the same in every resend
+     * of it (asked of the owner; its name is ours until he names it).
+     */
+    const val ALERT_ID = "alert_id" // the owner's name (P292, renamed from event_id)
+
+    /** A4: how many arrivals are remembered to drop a repeat; older ones may show again (an alert too many, never one lost). */
+    const val SEEN_ALERTS = 200
+
+    private val ALERT_ID_TEXT = Regex("[A-Za-z0-9_.:-]{1,100}")
+    private val KIND_TEXT = Regex("[a-z_]{1,40}")
+
+    /**
+     * A4: what a repeat of one push has in common: its kind with the server's [ALERT_ID]; until the server sends it, the
+     * kind, mark and `seq` together (one waiting record's one alert). Null: never taken for a repeat (no usable kind, a
+     * damaged id, no `seq`).
+     */
+    fun repeatKey(data: Map<String, String>): String? {
+        val kind = data["kind"]?.takeIf(KIND_TEXT::matches) ?: return null
+        val id = data[ALERT_ID]
+        if (id != null) return id.takeIf(ALERT_ID_TEXT::matches)?.let { "id:$kind:$it" }
+        val seq = seq(data) as? Seq.Of ?: return null
+        return "$kind:${mark(data) ?: return null}:${seq.value}"
+    }
+
+    /** A4: the remembered arrivals after [key] came, or null when it came already (a repeat: nothing is done). */
+    fun firstArrival(seen: List<String>, key: String): List<String>? = if (key in seen) null else (seen + key).takeLast(SEEN_ALERTS)
+
+    /** A1: the words of the backup alert (it rings once, P321). Counts only. */
+    fun missedWords(count: Int): String = "$count waiting for you"
+
+    /**
+     * A1: the background check read [listed] ("what waits for me", by mark). Something in it that no shown alert stands
+     * for and that was not in the last list read ([seen], by this check or by Inbox) was missed: the words for one
+     * alert, with the count of all that waits; null when nothing new is there.
+     */
+    fun missed(listed: Set<String>, state: AlertState, seen: Set<String>): String? =
+        if ((listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
+
+    /**
+     * P321: the marks of the background check's answer. Under the send-only token the server answers only
+     * `{count, items: [{mark}]}` (P297); null when it is not a list or any row has no usable mark (fail closed).
+     */
+    fun listedMarks(items: Any?): Set<String>? =
+        (items as? List<*>)?.map { row -> ((row as? Map<*, *>)?.get("mark") as? String)?.takeIf(MARK::matches) ?: return null }?.toSet()
+
+    /**
+     * P321: an alert for a [mark] in the last list read ([listed], by the background check or by Inbox) was already rung
+     * or seen: a late Google alert for it is shown quietly (its state still counts). Anything else as [action] says.
+     */
+    fun counted(action: AlertAction, mark: String?, listed: Set<String>): AlertAction =
+        if (action is AlertAction.Show && mark != null && mark in listed) action.copy(strength = Strength.QUIET) else action
+
+    /**
+     * P321: the last list read after a removal ([data]) came: without its mark, so the same document rings again when it
+     * waits anew (a new record). Null: unchanged (not a removal, not listed, a damaged `seq`, or a late removal of an
+     * alert still shown: [AlertAction.Ignore] for a mark [before] knows).
+     */
+    fun unlisted(data: Map<String, String>, handled: AlertAction, before: AlertState, listed: Set<String>): Set<String>? {
+        if (data["kind"] != "remove") return null
+        val mark = mark(data)?.takeIf { it in listed } ?: return null
+        if (seq(data) == Seq.Damaged) return null
+        val known = mark in before.deciding || mark in before.rejected || mark in before.work || mark == before.several
+        return if (handled == AlertAction.Ignore && known) null else listed - mark
+    }
+
     fun seq(data: Map<String, String>): Seq {
         val text = data["seq"] ?: return Seq.None
         if (text.isEmpty() || text.length > 19 || !text.all { it in '0'..'9' }) return Seq.Damaged

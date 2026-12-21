@@ -308,7 +308,7 @@ fun ServerInboxScreen(
         // a mark known before: it may be newer.
         // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
         // of things that still wait on another page; never on a kept copy.
-        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet())) }
+        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet(), listed = items.map { it.mark }.toSet())) }
         // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
         val kept = items == null && list != null
         stale = kept

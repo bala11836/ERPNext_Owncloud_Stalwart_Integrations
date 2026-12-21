@@ -90,6 +90,17 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
   `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".
+- **Google's alert is lost altogether** (Google down, the phone's address replaced, the tries ran out) (P321): the key
+  phone asks "what waits for me" by itself every 15 minutes with the send-only token (count and marks only), also with
+  the app closed, and once more when Google reports it dropped this phone's messages. Something new without an alert
+  rings once: "2 waiting for you" (count only, no name, amount or number); it never rings again for the same thing, and
+  a late Google alert for it is shown quietly. Phones with the app force-stopped, or with the maker's battery saving
+  on ("deep sleeping", autostart off), get neither until the app is opened: set the app's battery to Unrestricted (the
+  Alerts screen shows how per maker). To stop every phone's check: take `notifications.api.waiting` out of
+  `send_token.CALLS`; each phone stops at its next start. The gateway lets the token through only on route
+  `cloud-native-send-token` (`deployment/config/proxy/cloud-native-clients.yaml`): exactly the paths of
+  `send_token.CALLS`, with the token header and without `Authorization`, a cookie or `cmd`; a call added to `CALLS`
+  needs the same path there (a test keeps them equal). Without the route a token request is sent to the sign-in page.
 
 ## 4. The rules
 

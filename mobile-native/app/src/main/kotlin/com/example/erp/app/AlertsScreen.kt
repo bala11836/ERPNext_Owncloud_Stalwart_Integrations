@@ -27,6 +27,8 @@ data class KnownAlerts(
     val marks: Set<String> = emptySet(), val generation: Long = 0L, val seqs: Map<String, Long> = emptyMap(),
     /** P183: the mark of the Several alert, if it is shown; it goes when `phone_pending` reads empty. */
     val several: String? = null,
+    /** A1: every mark of a whole `waiting` reading (null: not one), for the background check to count from. */
+    val listed: Set<String>? = null,
 )
 
 /** Every tap on the Alerts screen. All are required. */

@@ -13566,3 +13566,26 @@ check themselves in keep their existing workflows.
   20.6); the module README; tests `tests/test_thinclient_desktop.py`, `tests/test_thinclient_desks_windows.py`,
   `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_desks_1221.py`, `tests/test_thinclient_sway.py`,
   `tests/test_thinclient_consent.py`. AI-assisted by Claude Code.
+
+### Thin clients: the hardware clock read as local time where Windows is present, and the time from our server (22 December 2026)
+
+- **Decided (owner):** 21 December 2026, "detect and correct time to local in next update", after a laptop with the
+  thin client next to Windows stamped its reports about 5.5 hours ahead; the approach agreed 22 December 2026, with
+  "1=keep the clock left to the user icon" for the visible clock (that screen is not part of this change).
+- **What:** on a PC where Windows is present (a Microsoft reserved or Windows recovery partition, NTFS or BitLocker on
+  the PC's own disks), the thin client reads the hardware clock as local time (the image's time zone) and never writes
+  it: `/etc/adjtime` says `LOCAL` before systemd-timesyncd starts, which keeps the kernel from copying the time into the
+  hardware clock. On a PC with the thin client only, UTC as before. Then, at every start, the usual internet time; when
+  it has not arrived within `clock.server_wait_seconds` (default 30, 5 to 600, signed settings), the Date of an HTTPS
+  answer from our own server (settings file, Desk or updates address; certificate checked). No screen text.
+- **Why:** Windows keeps the hardware clock in local time and expects to find it so; reading it as UTC put the thin
+  client hours off, and writing UTC into it would put Windows off. Offices that block the internet time still reach
+  our server over HTTPS.
+- **Alternatives:** keeping the hardware clock in UTC and letting the thin client write it (Windows' clock would be
+  off after every thin-client start); chrony instead of systemd-timesyncd (a new tool for the same job; timesyncd
+  already never writes the clock in LOCAL mode); asking Windows to keep UTC (`RealTimeIsUniversal`, a change inside
+  Windows, not ours to make).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcclock.py`, `rootfs/usr/local/sbin/thinclient-clock`,
+  `thinclient-clock-rtc.service`, `thinclient-clock-net.service`, `tcsettings.py`, `thinclient.py`, `thinclient-settings`,
+  `thinclient-support-report`, `customize.sh`; guide `docs/guides/thin-clients.md`, section 21; register
+  THINCLIENT-18; tests `tests/test_thinclient_clock.py`. AI-assisted by Claude Code.

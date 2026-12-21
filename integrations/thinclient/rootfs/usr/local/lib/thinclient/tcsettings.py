@@ -145,6 +145,13 @@ DEFAULTS = {
     'update': {
         'remind_hours': 4,
     },
+    # The PC's clock (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
+    # 22 December 2026): at every start the usual internet time is waited for this long; when it has not arrived, the
+    # time comes from our own server's HTTPS answer (thinclient-clock net, tcclock.py). Read once per start. Left out of
+    # the signed file at its default, so images built before it still take the file.
+    'clock': {
+        'server_wait_seconds': 30,
+    },
     # P279 (owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make
     # use of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; then "set switchon
     # as default. admin is the only person using this anyway. setup strict mechanism only admin can access it. also
@@ -278,6 +285,7 @@ LIMITS = {
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
+    'clock.server_wait_seconds': (5, 600),
     'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
     'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
     'builds.host_reserve_mb': (1024, 16384), 'builds.give_back_minutes': (1, 15),
@@ -291,11 +299,12 @@ LIMITS = {
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds', 'admin', 'host', 'localsend', 'usb')
+          'builds', 'admin', 'host', 'localsend', 'usb', 'clock')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
 UPDATE_NOTICE_FILE = '/etc/thinclient/update-notice.json'   # P258: what thinclient-profile-ctl reads at "Later"
+CLOCK_FILE = '/etc/thinclient/clock.json'      # what thinclient-clock net reads at every start
 BUILDS_FILE = '/etc/thinclient/builds.json'   # P279: what thinclient-buildvm reads at every start
 BUILD_MACHINE = re.compile(r'^([a-z][a-z0-9-]{0,30}-)?[0-9a-f]{6}$')   # thinclient-1a2b3c, or 1a2b3c
 ADMIN_KEYS_FILE = '/etc/thinclient/admin_authorized_keys'   # P287: sshd's AuthorizedKeysFile (thinclient-ssh)
@@ -581,6 +590,7 @@ def check(raw, ignored=None):
     for key in ('screen_off_minutes', 'poweroff_minutes'):     # P251
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
+    _int(errors, 'clock.server_wait_seconds', s['clock']['server_wait_seconds'])     # the clock
     errors.extend(builds_errors(s))     # P279
     errors.extend(admin_errors(s))     # P287
     errors.extend(host_errors(s['host']))     # P281
@@ -1160,6 +1170,8 @@ def files(s, build=None):
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
         UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
+        # The clock: thinclient-clock net reads it once per start: nothing restarts.
+        CLOCK_FILE.lstrip('/'): (json.dumps(s['clock'], indent=2) + '\n', 'clock'),
         # P279: the build VM. thinclient-settings restarts thinclient-buildvm when this changes (it reads it at start).
         BUILDS_FILE.lstrip('/'): (json.dumps(s['builds'], indent=2) + '\n', 'builds'),
         # P287: the admins' SSH keys (sshd reads the file at every connection); thinclient-settings restarts thinclient-ssh

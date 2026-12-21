@@ -2415,7 +2415,7 @@ re-checked on the test site from main before that release, and again for the fin
   (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
   stand-in page).
 
-- **"Send to…" in Drive's right-click menu for LocalSend (P308, owner, 20 December 2026; made against oCIS 9.0.0-rc.3,
+- **"Send to…" in Drive's right-click menu for LocalSend (P326, owner, 20 December 2026; made against oCIS 9.0.0-rc.3,
   Web of that release; not yet tried on the test site):** ownCloud Web's extension point for file actions
   (`registerExtension` / the `action` extensions of an app) needs an app package built and registered in `apps` of
   the Web configuration; the item is only for thin clients and is switched on by the Desk at run time, so it is drawn
@@ -2579,21 +2579,21 @@ re-checked on the test site from main before that release, and again for the fin
 - **Tests:** `tests/test_chat_files.py` (Drive stood in for).
 - **Workaround to retire:** no.
 
-### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P308)
+### DRIVE-7f A file received through LocalSend saved into Personal, Downloads, after the virus scan (P326)
 
-- **What and why:** a file a person accepts on a thin client (LocalSend, P308) is saved by our Drive page script
+- **What and why:** a file a person accepts on a thin client (LocalSend, P326) is saved by our Drive page script
   (`saveDownload`, asked as `ls-save`) exactly as DRIVE-7a, into the same folder `Downloads`, and the answer waits for oCIS's
   virus scan (DRIVE-10; owner, 20 December 2026, "go, both into this build"): the Desk says "Saved" only once the scan
   passed. It relies on oCIS answering a file still in postprocessing with **425 Too Early**, an upload the antivirus
   step deleted with **404**, a clean one with **200**, to `HEAD` under `/dav/spaces/<id>/Downloads/<name>` (asked every 2
   s for 30 s, then "still being checked"). A name answering 425 counts as taken, so a file being scanned is never
-  overwritten. P311 (owner, 20 December 2026, the LocalSend transfer record): the answer also carries the upload's
+  overwritten. P329 (owner, 20 December 2026, the LocalSend transfer record): the answer also carries the upload's
   `OC-FileId` response header, when oCIS sends one, and the Desk turns it into the link `<Drive>/f/<id>` (ownCloud
   Web's private link) for the record.
 - **Upgrade:** **re-check** on the test site with a made-up person: a clean PDF ends "clean" within 30 s; the EICAR
   test file ends "infected" and is gone; with the scanner stopped the answer is "pending". **Silent** if oCIS answers a
   processing file with 200 (the Desk would say "Saved" before the scan) or an infected one with something other than
-  404 (it would say "Could not save"). P311: the upload's answer still has `OC-FileId` and `<Drive>/f/<id>` opens the
+  404 (it would say "Could not save"). P329: the upload's answer still has `OC-FileId` and `<Drive>/f/<id>` opens the
   file for its owner; **silent** if not (the record then keeps the path only, without a link).
 - **Tests:** `tests/test_desk_localsend.py` (`VirusScan`).
 

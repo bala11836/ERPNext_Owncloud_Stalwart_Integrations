@@ -34,7 +34,11 @@ discussion that led to a decision is not repeated here.
   or the MD's decision). These are phase 2.
 - **Where:** `custom_hr/app_settings.py`, `custom_hr/face_settings.py`, `phone_app/signup_rules.py`,
   `team_tasks/rules.py`, `custom_hr/face_offline.py`, `phone_app/number_check.py`; the app's `AppSettings`, `Tasks`,
-  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables. AI-assisted by Claude Code.
+  `FacePicks`, `NumberReceiver` and its face engine; README and API.md settings tables; guides
+  [field attendance](guides/field-attendance.md), [team tasks and the Inbox](guides/team-tasks-and-inbox.md) and
+  [checking a mobile number](guides/number-verification.md); SOPs
+  [field face enrolment and consent](sop/field-face-enrolment-and-consent.md) and [team capture](sop/team-capture.md).
+  AI-assisted by Claude Code.
 
 ### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
 

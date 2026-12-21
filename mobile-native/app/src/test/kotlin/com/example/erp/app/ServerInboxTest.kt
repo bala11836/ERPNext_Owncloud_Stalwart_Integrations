@@ -293,7 +293,7 @@ class ServerInboxTest {
 
     private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false, exceptions: Boolean = false) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         compose.setContent {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
@@ -320,7 +320,7 @@ class ServerInboxTest {
 
     /** P315: the signed-in server's contract (none: not known). */
     @Volatile
-    private var bootContract: String? = null
+    private var signedContract: String? = null
 
     /** b125 (R9): a row returned before 1 December carries its state word, never "Needs fix"; the calm foot says nothing else waits, and reads again. */
     @Test
@@ -382,7 +382,7 @@ class ServerInboxTest {
     /** M1 (T9): only Frappe's own "no such call" means none; a bare 404 or a 403 is unreadable. */
     @Test
     fun t9_teamRequestsNoneOnlyForFrappesNoSuchCall() {
-        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         teamReply = Reply.Answer(417, "Failed to get method for command erpnext_drive_integrations.custom_hr.api.team_requests", frappe = true)
         assertEquals(emptyList<Any>(), server.teamRequests())
         teamReply = Reply.Answer(404, "Not found", frappe = true)
@@ -396,7 +396,7 @@ class ServerInboxTest {
     /** S4: "more may wait" only after a full answer read now; an unreadable or absent list resets it. */
     @Test
     fun s4_moreMayWaitIsResetWhenTheListIsNotReadFull() {
-        val server = ServerInbox(reader, writer, Tracer(), contract = { bootContract }) { null }
+        val server = ServerInbox(reader, writer, Tracer(), contract = { signedContract }) { null }
         teamReply = Reply.Answer(200, fields = mapOf("value" to (1..com.example.erp.core.TeamDecisions.MOST).joinToString(",", "[", "]") {
             """{"name": "FTR-$it", "employee": "EMP-$it", "employee_name": "Worker $it", "kind": "Setup", "machine_required": 0, "version": 1, "can_decide": false}"""
         }))
@@ -543,7 +543,7 @@ class ServerInboxTest {
     /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
     @Test
     fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
-        bootContract = "0d1b73eaf3e8"
+        signedContract = "0d1b73eaf3e8"
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -561,7 +561,7 @@ class ServerInboxTest {
     /** P315 (the owner's agent, 20 Dec 2026): a server before the one-step sheet, or one not read: each entry on its own page. */
     @Test
     fun p315_noOneStepSheetFromAnOlderServer() {
-        bootContract = "020a21ee72f5"
+        signedContract = "020a21ee72f5"
         show()
         goTo = Place.INBOX
         compose.waitForIdle()

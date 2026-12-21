@@ -166,13 +166,13 @@ class ServerInbox(
      * The person's sites with their names and shifts (`bootstrap` `sites[]`), for the words of the detail and the
      * fingerprint question. Unreadable: none, and the site's and the shift's IDs are said instead.
      */
-    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { contract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
+    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.also { bootContract = it["contract"] }?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
 
     /** The contract of the last live `bootstrap` read by [sites]: no extra call. */
-    @Volatile private var contract: String? = null
+    @Volatile private var bootContract: String? = null
 
     /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
-    fun takesCause(): Boolean = Exceptions.takesCause(contract)
+    fun takesCause(): Boolean = Exceptions.takesCause(bootContract)
 
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =

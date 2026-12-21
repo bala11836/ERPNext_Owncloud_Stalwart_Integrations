@@ -23,9 +23,13 @@ discussion that led to a decision is not repeated here.
 - **View-only is the baseline** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate or
   execute any commands in the remote session. thats the baseline"). The administrator starts the viewer with
   `/viewonly`. That switch belongs to the viewer and can be turned off from its menu, so it is not the lock: the thin
-  client itself refuses keys and clicks (wayvnc with its input disabled) from the next thin-client update, which is
-  where the baseline is enforced. Until that update is on a thin client, the viewer's switch is the only thing that
+  client itself refuses keys and clicks (wayvnc with its input disabled, carried by P347, the thin-client part of live
+  Screen help) from the next thin-client update, which is where the baseline is enforced. Until that update is on a thin client, the viewer's switch is the only thing that
   keeps input off an accepted session.
+- **With P347 (live Screen help):** P347 opens the same support screen from the ERP (noVNC on the computer page, through
+  an ERP bridge that passes the asking administrator's name to the gate over one private-network rule, `tag:erp` to
+  the thin clients' VNC port). UltraVNC is the desktop path that P347's plan keeps for administrators on the private
+  network. Both go through the same gate and the same consent; neither is a second way round it.
 - **No VNC password, "None" security** (as decided for P194 on 7 December 2026): the thin client's gate asks the
   person to accept and has no VNC password. UltraVNC's viewer accepts the "None" security type and first asks whether
   to trust a server without a password; the administrator answers yes. The session runs inside the private network,

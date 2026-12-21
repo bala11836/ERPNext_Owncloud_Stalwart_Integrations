@@ -464,7 +464,8 @@ class CasesTest(unittest.TestCase):
         run = self.run_with()
         run.cfg['TC_MEMORY_HOLD'] = 'never'
         with mock.patch.object(tclib, 'resource_problems', return_value=[]), \
-                mock.patch.object(tclib, 'mem_available_mb', return_value=100):
+                mock.patch.object(tclib, 'mem_available_mb', return_value=100), \
+                mock.patch.object(tclib, 'qemu_unused_mb', return_value=0):   # not the build machine's own PCs
             run.run_case('q2-menu-uefi')
         line = Path(run.results).read_text()
         self.assertIn('\tnot run\tmemory: 100 MB available', line)
@@ -558,6 +559,17 @@ class CasesTest(unittest.TestCase):
             body = src.split(case)[1].split('\ndef ')[0]
             self.assertIn('GRUB_LIST(', body, case)
         self.assertNotIn("[thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']]", src)
+
+    def test_the_boot_screens_are_read_once_drawn_whole(self):
+        """Rounds 20261221-bdadd81 and -1354dea: a shot taken as soon as "Windows" was drawn held two lines (systemd-boot
+        and GRUB draw line by line), read as "Reset this thin client" and "Make a new stick" missing."""
+        src = (TESTING / 'tccases.py').read_text()
+        boot = src.split('def bootscreen_windows(')[1].split('\ndef ')[0]
+        for label in ("'first'", "'screen'"):
+            check = boot.index(f"p.screen_check({label}")
+            self.assertIn("p.wait(re.escape(run.texts['MAKESTICK']), 5)", boot[check - 400:check], label)
+        grub = src.split('def grub(')[1].split('\ndef ')[0]
+        self.assertIn("re.search(r'automatically', txt)", grub)
 
     def test_addon_off_is_in_the_full_round_and_needs_the_addon(self):
         self.assertIn('addon-off', tccases.expand(tccases.FULL_ORDER))

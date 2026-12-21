@@ -690,14 +690,31 @@ div {
                 /* Cap (P61 g): never add a view to a sheet that already has MAX_VIEWS views; the
                    person then works in the sheet's normal view. An existing own view is still used. */
                 var MAX_VIEWS = 20;
+                /* Owner (22 December 2026, replacing "every person is kept in their own view" of 23 November 2026): a
+                   person's own view is made (or named) only when they first filter or sort on that sheet, not at every
+                   visit. A visit only moves them into their own view when they already have one. Their filters still
+                   never reach other people: a filter or sort asked for outside their own view is held, their own view
+                   is made, and the filter or sort is applied there. When it cannot be made within 20 s (another person
+                   has View manager open), the filter or sort is not applied and the notice says so; the view is still
+                   tried for in the background, as before.
+                   A sheet at the cap or a protected sheet keeps the earlier rule: the person works in the normal view. */
+                var FILTER_CALLS = ['asc_applyAutoFilter', 'asc_applyAutoFilterByType', 'asc_reapplyAutoFilter', 'asc_sortColFilter',
+                                    'asc_clearFilter', 'asc_clearFilterColumn', 'asc_sortCells', 'asc_setSortProps'];
                 var makePrivateViewKeeper = function (api, name, w) {
                     var MAX_TRIES = 10, RETRY_MS = 4000;
-                    var busy = false, created = {}, tries = {}, pending = null;
+                    var busy = false, created = {}, tries = {}, pending = null, wanted = {}, touched = {}, failed = {};
+                    var HOLD_MS = 20000;                            /* the longest a filter or sort waits for the view */
+                    var held = null, heldTimer = null;
                     var views = function () { return api.asc_getNamedSheetViews() || []; };
                     var mineIn = function (list) { return list.filter(function (v) { return v.asc_getName() === name; })[0]; };
                     var sheetKey = function () {
                         try { return String(api.asc_getActiveWorksheetIndex ? api.asc_getActiveWorksheetIndex() : 'sheet'); }
                         catch (e) { return 'sheet'; }
+                    };
+                    var isMine = function (v) { return v.asc_getName() === name || v === created[sheetKey()]; };
+                    var inOwn = function () {
+                        var active = views().filter(function (v) { return v.asc_getIsActive(); })[0];
+                        return !!(active && isMine(active));
                     };
                     var later = function (ms) {
                         if (pending) w.clearTimeout(pending);
@@ -709,6 +726,7 @@ div {
                             if (api.asc_isProtectedSheet && api.asc_isProtectedSheet()) return;
                             var list = views(), mine = mineIn(list), key = sheetKey();
                             if (mine) { delete created[key]; if (!mine.asc_getIsActive()) api.asc_setActiveNamedSheetView(name); return; }
+                            if (!wanted[key]) return;                   /* no filter or sort yet on this sheet: no view */
                             if ((tries[key] || 0) >= MAX_TRIES) return;
                             tries[key] = (tries[key] || 0) + 1;
                             var own = created[key];
@@ -743,12 +761,55 @@ div {
                             }, 250);
                         } catch (e) { busy = false; }
                     };
+                    /* The held filter or sort runs once the person is in their own view; it is dropped when the sheet
+                       changes or the retries are used up, never applied in a view that is not theirs. */
+                    var release = function () {
+                        if (heldTimer) { w.clearInterval(heldTimer); heldTimer = null; }
+                        var go = held; held = null; return go;
+                    };
+                    var hold = function (key, go) {
+                        release();
+                        held = go; wanted[key] = true; delete failed[key];
+                        if ((tries[key] || 0) >= MAX_TRIES) tries[key] = 0;   /* a new filter or sort: a fresh round */
+                        run();
+                        var since = Date.now();
+                        heldTimer = w.setInterval(function () {
+                            try {
+                                if (sheetKey() !== key) { release(); return; }
+                                if (inOwn()) { var go = release(); if (go) go(); return; }
+                                if (Date.now() - since > HOLD_MS || ((tries[key] || 0) >= MAX_TRIES && !busy)) { release(); failed[key] = true; }
+                            } catch (e) { release(); }
+                        }, 250);
+                    };
+                    var passes = function () {
+                        if (api.asc_isProtectedSheet && api.asc_isProtectedSheet()) return true;
+                        if (inOwn()) return true;
+                        var list = views();
+                        return !mineIn(list) && list.length >= MAX_VIEWS;   /* the cap (P61 g): the normal view */
+                    };
+                    FILTER_CALLS.forEach(function (method) {
+                        var original = api[method];
+                        if (typeof original !== 'function' || original.cloudHeld) return;
+                        var wrapped = function () {
+                            var self = this, args = arguments;
+                            if (method === 'asc_setSortProps' && args[1]) return original.apply(self, args);   /* a cancel */
+                            var key = sheetKey();
+                            touched[key] = true;
+                            if (passes()) return original.apply(self, args);
+                            hold(key, function () { original.apply(self, args); });
+                            return undefined;
+                        };
+                        wrapped.cloudHeld = true;
+                        api[method] = wrapped;
+                    });
                     return {
                         run: run,
                         schedule: function () { later(300); },
                         /* "Back to my view": a fresh round of attempts on this sheet */
-                        back: function () { tries[sheetKey()] = 0; run(); },
-                        isMine: function (v) { return v.asc_getName() === name || v === created[sheetKey()]; }
+                        back: function () { var key = sheetKey(); tries[key] = 0; wanted[key] = true; delete failed[key]; run(); },
+                        isMine: isMine,
+                        touched: function () { return !!touched[sheetKey()]; },
+                        failed: function () { return !!failed[sheetKey()]; }
                     };
                 };
                 /* A notice while the person works in a view that is not their own (the shared Default view or
@@ -784,6 +845,8 @@ div {
                     var check = function () {
                         try {
                             if (api.asc_isProtectedSheet && api.asc_isProtectedSheet()) return hide();
+                            if (keeper.failed()) return show('Your filter or sort was not applied: your own view could not be made just now. Try again in a moment.');
+                            if (!keeper.touched()) return hide();   /* only after the person filters or sorts here */
                             var active = (api.asc_getNamedSheetViews() || []).filter(function (v) { return v.asc_getIsActive(); })[0];
                             if (active && keeper.isMine(active)) return hide();
                             if (++misses < 3) return;

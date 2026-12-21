@@ -2762,6 +2762,13 @@ on the pinned image 26 November 2026).
   swallows the Alt release that follows (else ONLYOFFICE's key tips come up). **Re-apply** with the page;
   **re-check** that the keys still move between file tabs and no key tips appear; **silent** if the frame's name
   (`frameEditor`) or the editor path (`spreadsheeteditor`) change.
+- **A private view from the first filter or sort** (owner, 22 December 2026): the page wraps eight of the editor's
+  filter and sort calls on its API object (`asc_applyAutoFilter`, `asc_applyAutoFilterByType`,
+  `asc_reapplyAutoFilter`, `asc_sortColFilter`, `asc_clearFilter`, `asc_clearFilterColumn`, `asc_sortCells`,
+  `asc_setSortProps`, names from sdkjs `cell/api.js` at v10.0.0.169; web-apps does not use their return values).
+  A call outside the person's own view is held until the view exists, then applied there. **Re-check** at every
+  upgrade that these are still the calls the filter menu, the filter window, the sort buttons and Custom sort make;
+  **silent** if one goes or a new one is added: that action then works in the current view, as before P61.
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the
@@ -2847,8 +2854,9 @@ on the pinned image 26 November 2026).
 
 - **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
   makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
-  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
-  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) created one on every sheet
+  visited until 22 December 2026, so with it opening such a file was enough; since then it creates one at the
+  person's first filter or sort. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
 - **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
   `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
   becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.

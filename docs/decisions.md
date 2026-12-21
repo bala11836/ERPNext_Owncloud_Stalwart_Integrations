@@ -8285,6 +8285,10 @@ the biometric and the location fence, no selfie" above).
 *Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Private sheet views isolate filters; every person is kept in their own view (P61)
+
+**Replaced in part (owner, 22 December 2026):** the view is made at the person's first filter or sort on a sheet,
+not at every visit; see "A private sheet view only from the first filter or sort" below.
+
 - **Decision:** a private sheet view exists only to keep each person's filters and sorting out of everyone
   else's work. Others may see the views, and other people's cursors stay visible (they only show where someone
   is working; data is shared, the last value entered in a cell wins). The editor keeps every person in their own
@@ -13577,4 +13581,22 @@ check themselves in keep their existing workflows.
 - **Where:** `portal/site_locale.py`, `portal/patches/locale_defaults.py`, Desk Web Settings, `www/place_holder.*`,
   `integrations/drive/workspace.js`, `integrations/onlyoffice/editor-wopi.ejs`, `onboarding/respond.py` and our page
   scripts; register FRAPPE-40 and OFFICE-10; guide `docs/guides/office-editor.md`; tests `tests/test_site_locale.py`.
+  AI-assisted by Claude Code.
+
+### A private sheet view only from the first filter or sort (P61 change, owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "yes" to the recommended change. Replaces P61's "every person is kept in
+  their own view" (owner, 23 November 2026) with "own view from the first filter or sort".
+- **What:** opening a spreadsheet or moving between sheets makes no view; a person who already has their own view on
+  the sheet is moved into it. The first filter or sort a person asks for outside their own view is held: their view
+  is made (or named), and the filter or sort is applied in it. Their filters and sorting still never reach other
+  people. When the view cannot be made within 20 seconds (another person has View manager open), the filter or sort
+  is not applied and the notice says "Your filter or sort was not applied: your own view could not be made just now.
+  Try again in a moment." At the cap (20 views on a sheet) and on a protected sheet the earlier rule stays: the
+  person works in the normal view. The notice about working outside one's own view shows only after the person
+  filtered or sorted on that sheet.
+- **Why:** a view for every sheet anyone opened filled workbooks with views nobody used, showed ONLYOFFICE's Sheet
+  View tip on every first visit, and with a date filter on a sheet made the save fail (OFFICE-8) just by opening it.
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`makePrivateViewKeeper`, `FILTER_CALLS`, `makeViewNotice`),
+  register OFFICE-1, guide `docs/guides/office-editor.md`, tests `tests/test_onlyoffice_private_views.py`.
   AI-assisted by Claude Code.

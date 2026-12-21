@@ -58,10 +58,16 @@ saves and recovers stuck files.
   2. `unstick` (forced save and rescue);
   3. `unstick --yes` (closes the file for everyone);
   4. `sheetview_sanitize.py` for an unreadable sheet view, or restore an earlier version in Drive.
+- **A person's own view is made at their first filter or sort on a sheet** (owner, 22 December 2026). Opening a file
+  or moving between sheets makes no view; a person who already has a view on that sheet is moved into it. The filter
+  or sort waits until the own view exists and is applied there.
 - **Another person has View manager open,** so a private view can't be made: the editor tries again every 4 s (at
-  most 10 times per sheet and visit). A notice "Back to my view" shows when a person stays in a view that isn't
-  their own.
-- **A sheet already has 20 views:** no view is added, and the person works in the normal view.
+  most 10 times per sheet and visit). A filter or sort waits at most 20 s; then it is not applied and the notice
+  says "Your filter or sort was not applied: your own view could not be made just now. Try again in a moment.", with
+  "Back to my view" to try again. After a person filtered or sorted on a sheet, the notice also shows when they stay
+  in a view that isn't their own.
+- **A sheet already has 20 views:** no view is added, and the person works in the normal view (their filter or sort
+  is applied there, as before).
 - **A planned host reboot:** stop the editor first (`docker stop -t 300`), because Docker gives containers only
   15 seconds at shutdown.
 
@@ -83,8 +89,11 @@ saves and recovers stuck files.
   modified** (owner, 3 December 2026; P61). It never links to the vendor. ~~At the far right, with no action~~ (P42).
   About also stays in the side strip.
 - **Phones use the desktop editor,** because the free edition's touch editor is view-only (P42; register OFFICE-6).
-- **Private sheet views isolate filters; every person is kept in their own view** (owner, 23 November 2026;
-  decision "Private sheet views isolate filters", P61).
+- **Private sheet views isolate filters; a person's own view is made at their first filter or sort** (owner,
+  22 December 2026; decision "A private sheet view only from the first filter or sort"). Their filters and sorting
+  never reach other people. ~~Every person is kept in their own view, made at every sheet visit~~ (owner,
+  23 November 2026; decision "Private sheet views isolate filters", P61; replaced 22 December 2026: a view on every
+  sheet anyone opened).
 - **One header row in every editor; a new view is recognised by being new** (owner, 28 November 2026; decision
   "One header row in every office editor", P117). The "Editing" mode button of text documents is hidden, and
   Track changes stays on the Collaboration tab.
@@ -92,7 +101,7 @@ saves and recovers stuck files.
   decision "Editor file safety", P61).
 - **The editor stays registered with Drive after every Drive restart** (decision of 25 November 2026, P80).
 - **Filters are cleared before a spreadsheet is uploaded** (owner, 3 December 2026; P61). Why: with an active date
-  filter on a sheet, a new sheet view makes the save fail, and private views are made automatically.
+  filter on a sheet, a new sheet view makes the save fail, and private views are made at the first filter or sort.
 - **File name at the bottom** (owner, 4 December 2026): the file name is in the bottom bar, left of "Filter mode" in
   spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
   ⋮ and the ✕ on every screen size.

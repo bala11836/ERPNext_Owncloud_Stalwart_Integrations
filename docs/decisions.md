@@ -13681,3 +13681,34 @@ check themselves in keep their existing workflows.
   `tcdeskroom.py`, `thinclient-menu`, `tcsettings.py`; the module README's settings table; guide
   `docs/guides/thin-clients.md` section 21; tests `tests/test_thinclient_start_key.py`, `tests/test_thinclient_verify.py`,
   `tests/test_thinclient_deskroom.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+## Thin client: the session lock, unlocked with the person's passkey (22 December 2026)
+
+- **Decision (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again";
+  "setup win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off
+  time and switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say
+  1hr?"; screens agreed 22 December 2026, "agree all eight screens and option a", with the first name shown and no
+  sign-out button):** Win+L locks at once; the screen locks by itself after `lock.idle_minutes` (15, 1 to 120) without
+  input while someone is signed in; nobody signed in: Win+L does nothing. The lock shows the organization's logo,
+  "Locked. <first name> is signed in." and "Unlock"; only the same person's passkey unlocks. The session ends after
+  `web.idle_minutes` without input, now 60 (was 15; range 5 to 240 kept). Screen off and power off unchanged. Each
+  desk locks on its own.
+- **How "same person" is checked:** the lock window (a second Chromium, empty profile in memory) runs the sign-in
+  service's own passkey flow and ends on its "who am I"; the root service takes that browser's cookies and asks the
+  sign-in service itself; its e-mail must equal the session's user (the business system's user, made from that e-mail at
+  sign-in), case ignored. Why this way: the business system's own sign-in from a second browser would end the person's
+  Desk (one second device at a time, P172), and a check inside the page could be changed by the page. The control pipe
+  is browser level only (Chromium refuses page access under the kiosk's DevTools policy; checked with Chromium 156).
+- **Never unlocked by a failure:** the lock window ending or missing, or the lock service restarting while locked, ends
+  the session (the kiosk starts again on the sign-in page). While locked, sway is on an empty workspace in a binding
+  mode with no acting binding, the lock is full screen over every monitor, and other services' sway commands leave out
+  focus, full screen and workspace switches.
+- **Phone-app unlock (Decision 2, owner, 22 December 2026: "build but dont apply until mobile app is ready"):** only the
+  thin-client hook, switched off (`lock.phone_unlock`, default false); its texts are not agreed
+  (`tclock.TEXT_PENDING_OWNER`); no server part.
+- **Alternatives considered:** the compositor's own lock protocol (ext-session-lock: the safest for showing nothing, but
+  its client cannot run the browser's passkey check); a lock drawn inside the kiosk browser by its extension (the page
+  and the Web window are other windows, and the lock would share the Desk's sign-in session).
+- **Where:** `thinclient-lock`, `tclock.py`, `pages/lock.html`, `thinclient-lock.service`, sway config, `tcwindow.py`,
+  the consent extension and helper (`tc-name`), `tcsettings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`
+  ("The session lock"); tests in `tests/test_thinclient_lock.py`. AI-assisted by Claude Code.

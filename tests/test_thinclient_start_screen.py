@@ -219,7 +219,7 @@ class Image(unittest.TestCase):
             logo = Path(d, 'rootfs/usr/share/thinclient/pages/default-logo.svg')
             self.assertEqual(logo.read_bytes(), (ROOT / 'branding/unformat/logo.svg').read_bytes())
             self.assertEqual(sorted(p.name for p in logo.parent.iterdir()),
-                             ['config.js', 'default-logo.svg', 'logo.js', 'start.html', 'wifi.js'])
+                             ['config.js', 'default-logo.svg', 'lock.html', 'logo.js', 'start.html', 'wifi.js'])
 
     def test_a_refused_page_goes_back_to_the_desk(self):
         manifest = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))

@@ -70,6 +70,8 @@ RESTART = {                # what each group of changed files needs
     # Chromium and the services read /etc/localtime, so nothing restarts. A new language changes the browser's flags
     # (the kiosk group above).
     'locale': [],
+    # The session lock: thinclient-lock reads its file at every round: nothing restarts (a lock on the screen stays).
+    'lock': [],
 }
 
 

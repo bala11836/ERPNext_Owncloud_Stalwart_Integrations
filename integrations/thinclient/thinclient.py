@@ -176,6 +176,9 @@ DEFAULTS = {
     # The clock: how long each start waits for the internet time before it asks our server (5 to 600 s). Defaults in
     # tcsettings.
     'clock': copy.deepcopy(tcsettings.DEFAULTS['clock']),
+    # The session lock: Win+L, the lock after lock.idle_minutes without input (1 to 120, default 15), the time an
+    # unlock may take, and the phone-app unlock switch (off). Defaults and ranges in tcsettings.
+    'lock': copy.deepcopy(tcsettings.DEFAULTS['lock']),
     # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
     'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
     # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
@@ -316,7 +319,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb', 'clock'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -614,6 +617,7 @@ def operational(s):
         'power': dict(s['power']),
         'update': dict(s['update']),
         'clock': dict(s['clock']),
+        'lock': dict(s['lock']),
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
@@ -809,6 +813,14 @@ def leave_out_defaults(out):
             out['clock'] = clock
         else:
             del out['clock']
+    # The session lock (22 December 2026): the same, so images built before it (and before P222, which refuse names they
+    # do not know) still take the file while it holds its defaults.
+    if 'lock' in out:
+        lock = {k: v for k, v in out['lock'].items() if v != tcsettings.DEFAULTS['lock'][k]}
+        if lock:
+            out['lock'] = lock
+        else:
+            del out['lock']
     # The build VM (P279, 16 December 2026): the same, so images built before P279 still take the file while it is off
     # with its defaults.
     if 'builds' in out:

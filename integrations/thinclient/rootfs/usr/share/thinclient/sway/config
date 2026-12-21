@@ -6,7 +6,8 @@
 # another app is in front; thinclient-web-ctl places, shows and hides it over sway's IPC socket (tcwindow.py), when
 # the person presses "Web" or another app on the Desk bar. No bar of sway's own.
 #
-# There are no key bindings at all: no key switches workspaces, reloads this file or ends sway, and no mode exists.
+# One key binding only, Win+L (the session lock, below): no key switches workspaces, reloads this file or ends sway.
+# While the screen is locked sway is in the lock's own mode, which has no binding at all.
 # Written with AI assistance (Claude).
 
 # No X11 programs (the image has no Xwayland); no sway messages or dialogs on the screen.
@@ -145,6 +146,17 @@ bar {
   }
 }
 exec /usr/local/sbin/thinclient-host onedesk-watch
+
+# The session lock (owner, 21 December 2026: "setup win+L for locking"; screens agreed 22 December 2026). Win+L asks
+# thinclient-lock to lock now; it does nothing while nobody is signed in. While locked, thinclient-lock puts sway in the
+# mode "thinclient-lock", in which no key binding does anything (Win+L does nothing there; sway makes a mode only from
+# a binding in it, so it holds Win+L doing nothing, "nop"), shows the empty workspace "thinclient-lock" and the lock
+# window above everything; it puts sway back in the default mode at unlock. --to-code: the same key whatever the
+# keyboard layout.
+bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now
+mode "thinclient-lock" {
+  bindsym --to-code Mod4+l nop
+}
 
 # The kiosk browser, as before. When it ends, sway ends, and thinclient-kiosk.service starts both again.
 exec sh -c '/usr/local/bin/thinclient-browser; swaymsg exit'

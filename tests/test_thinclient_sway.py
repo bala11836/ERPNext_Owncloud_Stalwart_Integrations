@@ -64,8 +64,13 @@ def config_lines(top_level=False):
 
 class Config(unittest.TestCase):
     def test_no_key_binding_reload_exit_or_mode(self):
+        # The session lock (22 December 2026): Win+L, and the lock's mode, whose only binding does nothing
+        # (tests/test_thinclient_lock.py). Nothing else.
+        lock = ('bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now', 'mode "thinclient-lock" {')
         for line in config_lines(top_level=True):
             word = line.split()[0]
+            if line in lock:
+                continue
             self.assertNotIn(word, ('bindsym', 'bindcode', 'bindswitch', 'bindgesture', 'mode', 'include', 'set'),
                              line)
             self.assertNotRegex(line, r'\breload\b')

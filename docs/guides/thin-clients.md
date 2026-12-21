@@ -1247,8 +1247,10 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 - Saved downloads stay in the folder until Close or the wipe, so a site can take a file back (owner, 10 December 2026).
 - Unsaved downloads are deleted at the next start after a browser restart without the sign-out button (owner,
   10 December 2026).
-- Idle: no key or mouse in the Web window for `web.idle_minutes` (15) ends the Web session after the Desk has saved
-  the downloads (owner, 10 December 2026). The time counts from the last input.
+- Idle: no key or mouse in the Web window for `web.idle_minutes` ends the Web session after the Desk has saved
+  the downloads (owner, 10 December 2026). The time counts from the last input. 15 minutes until the session lock,
+  60 since (owner, 21 December 2026: "15min is too short. when we're planning a locked session, make it something
+  bigger, say 1hr?"; replaced value kept here for the record); see "The session lock".
 - No extra keyboard shortcut: the Desk bar switches (owner, 10 December 2026; the Web bar's "← Desk" is gone since
   P231). sway has no key bindings at all: no key switches workspaces, reloads sway, ends it or switches to another
   console (design). **Changed** by P276 (owner, 16 December 2026, "agreed, go"): Alt+PageUp / Alt+PageDown move
@@ -1332,7 +1334,7 @@ Refusal codes of the helper: `not-allowed` (403: wrong host, origin, user or tok
 `no-room` (507, the folder is full), `not-running` (503), `failed` (500).
 
 Settings (in the signed file; who changes them: the operator, with the owner's approval for sites):
-`web.sites` (`[]`, 0 to 20 sites, 1 to 20 hosts each, 100 in all), `web.idle_minutes` (15, 5 to 240),
+`web.sites` (`[]`, 0 to 20 sites, 1 to 20 hosts each, 100 in all), `web.idle_minutes` (60, 5 to 240; 15 until the session lock),
 `web.save_seconds` (60, 10 to 300), `web.handover_mb` (256, 32 to 1024), `web.memory_max_mb` (1200, 400 to 3000),
 `web.ports` (`[80, 443]`, 1 to 10 ports), `web.pdf_download` (`true`).
 
@@ -4080,7 +4082,6 @@ others have no number to set.
 - **Code:** `integrations/thinclient/versions.txt`; `stick_manifest.py` (`release_short`, `short_problems`,
   `check_short`, `--release`, `--check-short`). Test: `tests/test_thinclient_menu.py` (`ShortNumbers`).
 
-
 ### 20.6 Texts agreed for this update (owner, 22 December 2026)
 
 Agreed by the owner on 22 December 2026 ("agree all eight screens and option a"); Table 3 is option B (a short text,
@@ -4444,5 +4445,106 @@ in dd-mmm-yy format as far as possible".
 1. India: nothing to set.
 2. Elsewhere: `locale` in the profile or the signed settings; `timezone` or `language` only for an exception.
 3. After a new image: the Desk bar shows the local time, and Chromium's own screens are in English.
+
+## 25. The session lock, unlocked with the person's passkey (owner, 21 December 2026; screens agreed 22 December 2026)
+
+The owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey again"; "setup
+win+L for locking / also, make 15min as autolock interval / this is not changing our already setup screen off time and
+switch off timers"; "15min is too short. when we're planning a locked session, make it something bigger, say 1hr? if
+someone want it desparately, they just can restart pc". Screens (Table 6) agreed 22 December 2026 ("agree all eight
+screens and option a"), with the first name shown and no sign-out button. Decision 2 the same day: the phone-app unlock
+"build but dont apply until mobile app is ready".
+
+### Workflow
+
+- **Locking.** A signed-in person presses Win+L, or nobody touches the keyboard, mouse or touchpad for 15 minutes
+  (`lock.idle_minutes`). The screen shows the organization's logo, "Locked. <first name> is signed in." and **Unlock**.
+  Nothing of the Desk or the Web window is visible, and no key does anything but type into the lock.
+- **Unlocking.** The person presses **Unlock**: the sign-in service's passkey page opens, as at sign-in (phone or
+  key). With their own passkey they are back exactly where they were; nothing was closed.
+- **Someone else.** Another person's passkey: "Only <first name> can unlock this screen. To use this PC now, restart
+  it." Restarting the PC ends the session; nothing of it is shown.
+- **It did not work.** Cancelled, timed out or failed: "Unlock did not work. The screen is still locked." and
+  **Unlock** again. On a PC with several desks where the phone cannot be used now: "Phone sign-in is not available on
+  this PC right now. Ask your administrator." (agreed 18 December 2026, shown by the sign-in page as at sign-in).
+- **An hour away.** One hour without input (`web.idle_minutes`, 60): the session ends. The Web window is saved and
+  wiped (as before, now at 60 minutes), and the sign-in page shows, with no extra text.
+- **Nobody signed in.** Win+L does nothing and nothing locks by itself.
+- **Several desks.** Each desk locks on its own; the others are not affected.
+- The monitor still goes off after `power.screen_off_minutes` (10) and the PC powers off at the sign-in page after
+  `power.poweroff_minutes` (60), as before.
+
+| Situation | Text shown | What the person can do |
+|---|---|---|
+| Signed in, Win+L, or 15 min without input | the organization's logo, "Locked. <first name> is signed in." and "Unlock" | press Unlock |
+| Unlock pressed | the sign-in service's passkey prompt, as at sign-in | use the phone or key |
+| The same person's passkey | back exactly where they were | work |
+| Another person's passkey | "Only <first name> can unlock this screen. To use this PC now, restart it." | restart the PC |
+| Passkey cancelled, timed out or failed | "Unlock did not work. The screen is still locked." and "Unlock" | press Unlock again |
+| Phone sign-in not available (desks, Bluetooth) | "Phone sign-in is not available on this PC right now. Ask your administrator." | ask the administrator |
+| 1 hour without input | the session ends; the sign-in page | sign in |
+| Nobody signed in | Win+L does nothing; no lock | none |
+
+### Logic
+
+- **Who may unlock** (owner, 21 December 2026: "unlocking by the passkey again"): only the person whose session is open.
+  Checked by `thinclient-lock` itself, never by a page: after the passkey the lock window is on the sign-in service's
+  "who am I" (`/api/v3/core/users/me/`); the service takes that browser's cookies and asks the sign-in service; the
+  answer's e-mail must equal the session's user (the business system's user, which the business system makes from the
+  sign-in service's e-mail at sign-in), compared without regard to case. No answer, an inactive user or any other
+  e-mail keeps the screen locked. The lock browser's cookies are deleted after every answer.
+- **The lock never signs in to the business system.** A second sign-in of the same person from another browser on a
+  second device ends the first (one second device at a time, P172, `portal/sso.py`), so the lock window talks only to
+  the sign-in service. Its address is found by following the Desk's own redirects without cookies (the gateway sends a
+  stranger to the sign-in service, which names its sign-in flow); the flow is the one the Desk's sign-in uses. The
+  sign-in service's login stage does not end other sessions (`terminate_other_sessions: false` in the blueprint), so
+  the passkey check leaves the Desk's sign-in as it was (live sign-in service: not checked).
+- **Never unlocked by a failure** (owner's rule for this build): the lock browser ending, its window missing for 3
+  seconds (or not there 30 seconds after the lock), or the lock service starting while the screen was locked all end
+  the session: the kiosk starts again on the sign-in page. Until then the empty lock workspace stays, with no binding.
+- **Nothing else comes forward.** While locked, sway is in a binding mode without any acting binding (Win+L does
+  nothing there), the lock window is full screen over every monitor with the keyboard and is put back in front at
+  once if anything else gets it, and every other service's sway commands leave out focus, full screen and workspace
+  switches. Alt+Tab is not a sway binding: in the lock window it reaches only the lock page. Ctrl+W or Alt+F4 in the
+  lock window closes the lock browser, which ends the session (as a restart would), never an unlock.
+- **The first name** is the first word of the full name the Desk shows on its user button (handed over by the kiosk's
+  extension, for the Desk's own address only), else the part of the e-mail address before "@".
+- **The session's end after an hour** replaces "the session never ends by idle on the thin client" (before this
+  build only the Web window ended, after 15 minutes). `web.idle_minutes` 15 -> 60, range 5 to 240 kept.
+- **Phone-app unlock** (Decision 2): built switched off (`lock.phone_unlock`, default false). Table 9's texts are not
+  agreed (`tclock.TEXT_PENDING_OWNER`); with the switch on, the lock page shows the pending line with two digits and
+  nothing answers it yet. It is switched on only after the phone app and its server part exist and the owner has
+  agreed the texts.
+
+### Code
+
+| Where | What |
+|---|---|
+| `rootfs/usr/local/sbin/thinclient-lock`, `thinclient-lock.service` | The root service: `now` (Win+L), `name`, `status` on `/run/thinclient/lock.sock` (kiosk user and root); the idle lock and the session's end; the lock window, its control pipe and the unlock check; the watchdog |
+| `rootfs/usr/local/lib/thinclient/tclock.py` | The texts (`TEXTS`, `TEXT_PENDING_OWNER`), `same_person`, `signin_url`, `whoami`, `due`, the lock state for `tcwindow` (`locked_pid`, `while_locked`), `Cdp` |
+| `rootfs/usr/share/thinclient/pages/lock.html` | The lock page: logo, text, Unlock |
+| `rootfs/usr/share/thinclient/sway/config` | `bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now`; the mode `thinclient-lock` |
+| `rootfs/usr/local/lib/thinclient/tcwindow.py` | `Sway.locked`, `is_lock_window`; `command` filtered while locked |
+| `consent-extension/content.js`, `background.js`, `sbin/thinclient-consent-host` | `tc-name`: the Desk's full name and user to the lock |
+| `tcsettings.py` (`DEFAULTS['lock']`, `LIMITS`, `lock_settings`, `files`), `thinclient.py` (`leave_out_defaults`) | The settings and `/etc/thinclient/lock.json` (group `lock`: nothing restarts) |
+
+Settings (in the signed file; who changes them: the company's administrator):
+
+| Setting | Default | Range |
+|---|---|---|
+| `lock.idle_minutes` | 15 | 1 to 120 |
+| `lock.unlock_seconds` | 120 | 30 to 600 |
+| `lock.phone_unlock` | false | true or false (keep false until the phone app exists) |
+| `web.idle_minutes` (the session's end) | 60 | 5 to 240 |
+
+Tests: `tests/test_thinclient_lock.py`; `tests/test_thinclient_sway.py` (the one binding); `tests/test_thinclient_web.py`.
+
+### Setup checklist
+
+1. Nothing to set: the lock is in the image and on by default (Win+L and 15 minutes).
+2. A different idle time: `"lock": {"idle_minutes": 10}` in the company's settings profile, then sign the file.
+3. After the update, on a real PC (cannot be tested without one): sign in, press Win+L, unlock with the own passkey;
+   try another person's passkey; cancel the passkey prompt; leave the lock for 2 minutes on the passkey page; wait 15
+   minutes without input; on a PC with two desks, lock one desk and use the other.
 
 Written with AI assistance (Claude).

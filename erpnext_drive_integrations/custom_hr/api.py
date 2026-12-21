@@ -231,6 +231,7 @@ def approvals(site,shift=None):
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
         'photo',  # P315: read only for the `has_photo` flag below; the file path is never sent
+        'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -340,7 +341,7 @@ def review_many(names, decision=None, remarks='', request_id=None, site=None):
     content = dict(names=data(names), decision=decision, remarks=remarks)
     if site:
         content['site'] = site  # only when sent: an older app's request is the same as before
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, site),
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks, site=site),
                             content=content)
 
 

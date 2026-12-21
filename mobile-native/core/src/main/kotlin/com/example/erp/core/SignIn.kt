@@ -422,11 +422,24 @@ object SignIn {
         "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119",
         // 20 Dec 2026 (additive): 020a21ee72f5, P291 (#419) on #391 at cd31e40f (the owner's main 83b6feab); both sides kept.
         "020a21ee72f5",
+        // 20 Dec 2026, P302 (additive): 2d87382645f9, corner points in the edge walk (`start` `way`, a typed corner, `boundary_corner_min_stood`; BoundaryWalk.CORNER_CONTRACTS).
+        "2d87382645f9",
+        // 20 Dec 2026, P302 (additive): fe2180b24980, the corner points merged with the owner's main 399fd2dd (#419 020a21ee72f5); settings B79-B82.
+        "fe2180b24980",
+        // 21 Dec 2026, P302 (additive): 1311a1388d16, the corner walk's own crossing sentence (owner, #430) on the owner's main e91e0b61.
+        "1311a1388d16",
+        // 20 Dec 2026 (additive): 490ec160f0ec, P313 on the owner's main 83b6feab: `approvals` also sends `checkout_outside_fence`.
+        // 21 Dec 2026 (additive): b1d0ba18307e, P313 on the owner's main 08b55513; both sides kept.
+        "490ec160f0ec", "b1d0ba18307e",
+        // 21 Dec 2026 (additive): 72a591ce189d, P313 on the owner's main a08b3f49 (#430 1311a1388d16); both sides kept.
+        "72a591ce189d",
         // 20 Dec 2026 (additive): e48a71ca195e, P315 (a decision per entry in review_many, has_photo) on the owner's main a64b2fc5;
         // 43c4b34fe2cb, P315 on his main 399fd2dd (#391, #419).
         "e48a71ca195e", "43c4b34fe2cb",
         // 0d1b73eaf3e8, P315 with `site` on `review_many` (mixed_sites), on his main 08b55513.
         "0d1b73eaf3e8",
+        // 21 Dec 2026 (additive): e793d4c20318, P315 merged with the owner's main 8bcfa2bb (#447, #452 P313 72a591ce189d); both sides kept.
+        "e793d4c20318",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -85,10 +85,11 @@ Editor (this module, `editor-wopi.ejs`):
 - **Open another file (P275, owner, 16 December 2026):** Drive's ⋮ → Open shows Drive's file list over the
   editor at about 75% of the screen; Esc closes it like Cancel; its left pane lists the person's ten files changed
   recently (Drive's `workspace.js`, register DRIVE-1).
-- **Sheet keys (P275):** Alt+Home / Alt+End previous and next sheet; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down
-  lists, pick from list, filter); Alt+PageUp / Alt+PageDown no longer switch sheets and are told to the page around the
-  editor for its file tabs (P277; thin clients only since 18 December 2026, on a PC they do nothing); Ctrl+PageUp / Ctrl+PageDown unchanged. In the "Visible cells" plugin (`scripts/sheetkeys.js`),
-  not in ONLYOFFICE; guide `docs/guides/visible-cells.md`.
+- **Sheet keys (P275, 20 December 2026):** Alt+PageUp / Alt+PageDown are ONLYOFFICE's own previous and next sheet
+  again; Alt+↑ / Alt+↓ stay ONLYOFFICE's own (drop-down lists, pick from list, filter); the "Visible cells" plugin
+  (`scripts/sheetkeys.js`) only keeps ONLYOFFICE's key tips away after them and no longer takes Alt+Home / Alt+End or
+  posts file-tab messages. After Alt+; the plugin shows "N visible rows selected" for about 3 seconds. Guide
+  `docs/guides/visible-cells.md`.
 
 Drive (`integrations/drive/workspace.js`, while `/external-onlyoffice/` is open):
 - Drive's top bar is hidden; its ⋮ (file menu) and ✕ (close) float in the
@@ -113,8 +114,10 @@ and within seconds of closing (`deployment/config/onlyoffice-local-production-li
 The start page always tells Drive when the document's changes are saving and when they are saved
 (`{source: 'cloud-editor-ui', type: 'saving', value}`), from ONLYOFFICE's `onDocumentStateChange`. The Desk closes
 a file from its tab row only once its changes are saved ("Saving… the file closes when it's saved."). Alt+PageUp / Alt+PageDown
-are sent to the Desk (`window.top`) as `{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`: in
-spreadsheets by the editor add-on (P275), in the other editors by the start page (`cloudFileTabKeys`). See `docs/guides/desk-portal.md`, "Files open at once".
+are sent to the Desk (`window.top`) as `{source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}`: in the
+other editors by the start page (`cloudFileTabKeys`); in spreadsheets the add-on no longer sends them (P275, 20 December
+2026: Alt+PageUp / Alt+PageDown are ONLYOFFICE's sheet keys again; the file tabs move to Ctrl+PageUp / Ctrl+PageDown,
+P277). See `docs/guides/desk-portal.md`, "Files open at once".
 
 ## Contents
 

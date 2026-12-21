@@ -48,6 +48,10 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
    wired cable or Wi-Fi; a Bluetooth adapter (built in or USB) for the phone sign-in.
 6. **Check:** the PC shows the Desk full-screen, a passkey sign-in from a phone works, a test page prints on each
    printer, and after a restart the browser is empty again.
+7. **An office PC set up next to Windows** (P305): nothing to set, also on a PC whose Windows encrypts every drive.
+   After `install.cmd`, `C:\ProgramData\ThinClient\install-checks.txt` ends with "guard: ok"; a line from
+   `boot-guard` in `install-errors.log` means the thin client's data cannot start (the PC then starts Windows by itself):
+   run `install.cmd`, Remove, then `install.cmd` again.
 
 ## 3. The workflow
 
@@ -393,6 +397,51 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   it as it is (a conversion in progress is paused first) and grows C: back; C:'s own BitLocker is never touched beyond
   the one-restart suspend. Without BitLocker the wipe skips Windows' own folders (`System Volume Information`,
   `$RECYCLE.BIN`) and a file Windows holds open (named in the log).
+  **TC_DATA is never a Windows volume; the PC always reaches Windows** (P305, owner, 20 December 2026: "you find the
+  fix and include the fix in next build", after a Lenovo IdeaPad Slim 3 whose Windows encrypts every fixed drive
+  encrypted TC_DATA with BitLocker; systemd-boot then showed "No loader found" and, with the thin client first in the
+  start order, the PC did not reach Windows by itself). *Replaces* the P296 protection above for the setup and the
+  upgrade (hidden, no letter, mounted for a step): it left TC_DATA a basic data partition with a drive letter for the
+  minutes of the copy, and again at every upgrade and every look at its version.
+  - *Why it works:* BitLocker (device encryption, an "encrypt all fixed drives" policy, a person) encrypts volumes
+    Windows' mount manager knows, and only a basic data partition becomes one (Microsoft, `PARTITION_INFORMATION_GPT`:
+    "Only partitions of this type can be assigned drive letters, receive volume GUID paths ... and be enumerated by
+    FindFirstVolume"). A partition of systemd-boot's XBOOTLDR type has no volume: on the Windows 11 24H2 virtual PC it
+    is in neither `Get-Volume`, `mountvol` nor BitLocker's `Win32_EncryptableVolume` list, while its partition device
+    (`\Device\HarddiskN\PartitionM`) still exists and Windows' FAT driver reads and writes files on it.
+  - *The setup:* TC_DATA is made with the XBOOTLDR type (`New-Partition -GptType`), the disk checked after as before;
+    `windows/tcdisk.cs` writes its FAT32 file system (Windows' own format refuses such a partition; Microsoft's FAT
+    layout, label TC_DATA, a random volume ID; the virtual PC's copy passed Linux's `fsck.fat`), and the files go in
+    through `\\?\GLOBALROOT\Device\HarddiskN\PartitionM`, the device found by TC_DATA's byte offset. No drive letter, no
+    `Format-Volume`, no type change, at any moment. The upgrade, the look at the running version and making TC_DATA
+    larger (P222) work the same way; a TC_DATA set up before P223 (a basic data partition) becomes XBOOTLDR once, at
+    its upgrade.
+  - *If it happens anyway* (a TC_DATA encrypted before this fix, or anything else that makes it unusable): the
+    scheduled task `ThinClientBootOrder` runs the start-order guard (`windows/boot-guard.ps1`, copied to
+    `Program Files\ThinClient`, run as SYSTEM at every Windows start, every 15 minutes and whenever BitLocker logs an
+    event). It puts the thin client first only while TC_DATA is at its place, XBOOTLDR, not BitLocker (its first
+    sector does not read `-FVE-FS-`) and readable as TC_DATA. Otherwise Windows Boot Manager goes first, systemd-boot's
+    Windows line (`tc-ow-windows`, the "Windows" line P249 agreed) is written on the EFI partition so systemd-boot
+    starts Windows by itself when someone picks "Thin Client" in the firmware's menu, and the finding goes to
+    `install-errors.log` once per change. Nothing new is shown on the screen by the guard. Remove (P296) deletes an
+    encrypted TC_DATA without a wipe, and a new setup makes it afresh.
+  - *The guard reaches PCs set up before P305* (follow-up, 20 December 2026): every run of `install.cmd` on a PC with
+    the thin client puts the guard in place and runs it once at once (`Run-Guard`): at the start of an upgrade (before
+    anything on the disk changes, so a step that stops still leaves the start order guarded), on "This PC already has
+    version ...: nothing to do" (a PC brought to the version by the thin client's own update), and when TC_DATA is
+    found encrypted. Before P305 the task put the thin client first whatever it found, which is what kept the laptop
+    from Windows.
+  - *`install.cmd` on a PC whose TC_DATA Windows encrypted* (follow-up, 20 December 2026; it replaces "an upgrade of an
+    encrypted TC_DATA stops with the agreed text", whose words "still starts its previous version" were not true there).
+    Found before the choice (`Test-TcEncrypted`: the first sector reads `-FVE-FS-`); the guard runs (Windows first);
+    the texts below are agreed by the owner (20 December 2026: "yes"; see section 18.9):
+
+    | Situation | Text shown | What the person can do next |
+    |---|---|---|
+    | `install.cmd` finds TC_DATA encrypted (before the usual choice) | Windows BitLocker has locked the thin client's data, so the thin client cannot start. This PC now starts Windows. | The usual choice: 1 Upgrade, 2 Remove, 3 Cancel |
+    | Upgrade chosen on encrypted TC_DATA | The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again. | Remove, then a new setup |
+
+    Upgrade changes nothing more on the disk; Remove and Cancel work as before.
   **Partitions by place, never by number** (P296, 19 December 2026, after a Windows 11 virtual PC lost C: when
   TC_DATA's type was set by its number): both Windows scripts find a partition by its offset, check the whole disk
   before and after every change, and change its type only with diskpart at a number confirmed by its offset; a disk that
@@ -992,6 +1041,7 @@ client](../sop/thin-client-approval.md).
 | `thinclient.py` (`WIFI_PACKAGES`) | P248: `usb-modeswitch` and `usb-modeswitch-data` in every image with Wi-Fi |
 | `rootfs/etc/systemd/system/thinclient-vault.service` | Opens the stick's vault at the start, before Wi-Fi and the node |
 | `windows/install.cmd` | One click: the Windows installer as administrator with the build's fingerprint |
+| `windows/tcdisk.cs` (`Find`, `Info`, `Volume`, `BitLocker`, `FormatFat32`), `windows/install-thinclient.ps1` (`TcData-Path`, `TcData-Volume`, `New-TcData`, `Format-TcData`, `Copy-Tree`, `Install-Guard`, `Guard-Check`, `Run-Guard`, `Test-TcEncrypted`, `$lockedText`, `$lockedUpgradeText`), `windows/boot-guard.ps1` | P305: TC_DATA made, formatted and written as systemd-boot's XBOOTLDR partition through its partition device, never a Windows volume BitLocker could encrypt; the start-order guard (the task `ThinClientBootOrder`) puts Windows first when TC_DATA cannot start; refusals `LAYOUT:` (no device at TC_DATA's place, another type, a format that would change the disk) and `BITLOCKER:` in `install-errors.log` |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `templates/desktop-grub.cfg`, `windows/`, `linux/` | An office desktop without a stick: the bundle (built by `build_stick.sh` onto the stick's TC_INSTALL since P218), the menu that finds every system, and the Windows and Linux install and uninstall scripts (P195; SOP "Office desktop without a stick", and its part "A Linux PC": TC_DATA only in unallocated space, never a shrink; `--from-stick` and `--record` for the stick's install mode) |
 | `build_stick.sh`, `stick_in_container.sh`, `stick_manifest.py`, `templates/stick-grub.cfg` | The stick image, the one download (P218): partition 6 TC_INSTALL with the bundle, `install.tar` for the update list, the hidden menu with "Install on this PC" and "Remove from this PC" |
@@ -1124,12 +1174,16 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   from Drive"); while a Desk menu or dialog is open the Web window is hidden. A file from Drive ("Use in the web
   browser") lands in the Web app's folder, where the site's upload dialog finds it; a download from a site is saved to
   the person's Drive (Personal, Downloads) by the Desk.
-- **Keys and windows (P276):** Alt+PageUp / Alt+PageDown move to the previous / next tab of the strip (the tiles,
-  then the open sites in their order, round). The Desk bar always keeps the screen's full width: nothing is ever placed
+- **Keys and windows (P276):** Ctrl+PageUp / Ctrl+PageDown (Alt+PageUp / Alt+PageDown until 20 December 2026, section
+  18.12.3) move to the previous / next tab of the strip (the tiles, then the open sites in their order, round). The Desk bar always keeps the screen's full width: nothing is ever placed
   beside the Desk. A window a site opens (a payment or sign-in page) shows under the strip, in its site's tab, without
   tabs or an address bar of Chromium's own. A link to our own ERP, from a site or from a Desk application's "open in
   new tab", opens in the Desk (the Desk loads that place; any app open there starts again), never in a second window
   and never in the Web browser.
+- **Passkeys by phone on a site (owner, 20 December 2026):** when a site in the Web app (or a page in the Desk) asks
+  for a passkey, Chromium's own prompt offers "Use a phone or tablet": it shows a QR code, the person scans it with the
+  phone that holds the passkey, the phone must be near (Bluetooth), and the site goes on. A site that does not ask for
+  a passkey shows nothing new.
 - **Ending:** there is no Close. Signing out of the Desk asks about unsaved downloads, then wipes. If the Web browser
   ends by itself (its last window closed, Ctrl+W), the session is wiped once every download is saved, and the next
   "Web" starts a new one. No input in the Web window for `web.idle_minutes`: the Desk gets
@@ -1196,6 +1250,8 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
   console (design). **Changed** by P276 (owner, 16 December 2026, "agreed, go"): Alt+PageUp / Alt+PageDown move
   between the Web browser's tabs, the same keys the Desk's editor uses for its file tabs (P275, P277). They are the Web
   extension's own keys (Chromium `commands`), so sway still has no binding and the Desk keeps the keys for itself.
+  **Changed** again on 20 December 2026 (owner: "keep Ctrl+Pg.up/down on image to change between tabs of one app"):
+  Ctrl+PageUp / Ctrl+PageDown, read by the Web extension's `keys.js` (section 18.12.3); sway still has no binding.
 - The Desk bar always keeps its full width, whatever app runs; any window the Web browser opens stays under the Desk
   bar in our tab strip, never tiled beside the Desk; the kiosk's own windows never tile either (owner, 16 December
   2026, P276, after photos of a thin client on 20261215: the Desk bar on the left half, and an ordinary browser window
@@ -1216,6 +1272,19 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 - The support report has the Web app's window and link log: each new and closed window with who opened it (the Desk,
   a page the Desk opened, the strip, a site's window) and its host, every window placed again, every address handed to
   the Desk; never a window's title, an address's path or a page's contents (owner, 16 December 2026, P276).
+- Passkeys by phone work on the sites too (owner, 20 December 2026: "pl make sure the user gets passkey prompt on the
+  Bluetooth if the website supports"). Chromium on Linux has no setting or flag for it: it offers the phone whenever it
+  finds a Bluetooth adapter (Chromium's `device/fido/fido_request_handler_base.cc`: without an adapter the phone option
+  is dropped). The Web browser's sandbox hid the system bus (`/run/dbus`), where Chromium asks BlueZ for the adapter, so
+  its prompt had no phone option; it now sees the system bus (Debian's BlueZ answers any user there; nothing else
+  changes). Tried with Chromium 156 in a Debian 13 container with a virtual Bluetooth adapter (20 December 2026): with
+  the bus hidden the prompt went to "no way to sign in" (`kErrorNoAvailableTransports`); with it, the QR code step
+  (`kCableV2QRCode`) and the Bluetooth scan started. Finishing it needs a real phone, on a thin client. No flag or
+  policy of either window turns passkeys off (tested). The
+  phone and the PC meet through the phone maker's tunnel server over `wss` on 443, one of the Web app's ports. On a PC
+  shared by several desks (P281) the desk has the PC's Bluetooth only while its own sign-in page borrows it; a site in
+  the Web app borrows it the same way since P328 (owner, 20 December 2026; see "The PC's Bluetooth, lent to one desk at
+  a time"). Bitwarden is not in the image (P306's Bitwarden branch is not used).
 - Copy and paste works both ways (owner, 10 December 2026).
 - The Web browser connects through its own Wayland socket with a security context, so it cannot take screenshots, type
   into the Desk or read the clipboard in the background; part of the first version (owner, 10 December 2026).
@@ -1241,12 +1310,13 @@ Drive's "Use in the web browser") has its own guide; this part is what the thin 
 | `rootfs/usr/share/thinclient/consent-extension/background.js` | A keyboard window (Ctrl+N) beside the Desk is closed whatever the Desk window's type |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` | A support request brings the Desk to the front first, so the consent prompt is seen |
 | `rootfs/etc/systemd/system/thinclient-web.service`, `rootfs/usr/local/bin/thinclient-web-browser` | The sandbox (user `tcweb`, its own policy folder, only the session's folders, no home, no printers, no settings) |
+| `rootfs/etc/systemd/system/thinclient-web.service` (`InaccessiblePaths` without `/run/dbus`) | Passkeys by phone on the Web app's sites (20 December 2026): Chromium finds the Bluetooth adapter through BlueZ; tests `test_no_flag_or_policy_turns_off_passkeys_by_phone`, `test_the_web_browser_finds_the_bluetooth_adapter_for_passkeys_by_phone` |
 | `rootfs/usr/share/thinclient/web-extension/` (`background.js`, `tabs.html`, `tabs.js`, `tabs.css`) | P257: the tab strip (the Web browser's first window: Sites and one tab per open site, its title `tcweb-tabs ACTIVE HEIGHT OPEN` for tcwindow); one app window per open site, one second window to an allowed address per site, any other window closed, blocked pages go back; closing the strip ends the Web browser |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` (P257: `activate`, `expect`, `is_open`, `reset_tabs`, `on_open`, `STRIP_APP`, `STRIP_TITLE`, `STRIP_MIN` 24 and `STRIP_MAX` 200 screen pixels) | The strip under the Desk bar (its row high while a site is in front), the site in front under the row, the other sites in the scratchpad; the strip believed only from its own window (its app id); a new site window belongs to the site just opened, or to the site with the same app id, or to the site in front |
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P257: `open_site`, `open_from_strip`), `rootfs/usr/local/bin/thinclient-web-browser` | The Web browser starts on the strip (`#open=SITE` for the Desk's site); a site's window is `chromium --app=<its address>`; an open site comes to the front instead of opening again |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` (P276: `keep_desk_alone`, `_under_bar`, `refuse_fullscreen`, `label`, `app_host`, `desk_path`, `take_desk_link`, `on_desk`, `DESK_PATH_MAX` 2000) | The Desk is the only tiled window; a kiosk window other than the Desk floats under the Desk bar before its full screen and when it leaves it; a Web window found tiled is placed again; "window: ..." log lines (who, host only); the strip title's fifth word `SEQ:PATH` (base64url) hands an address of the Desk over once |
 | `rootfs/usr/local/sbin/thinclient-web-ctl` (P276: `open_in_desk`, `System.open_in_desk`, `desk_origin`) | An address of the Desk from the Web browser: only a path on the Desk's origin (`/etc/thinclient/desk-origin`); the Web window hidden; the kiosk browser (as the kiosk user, without `--kiosk`) hands it to the running Desk browser; "link: ..." log lines |
-| `rootfs/usr/share/thinclient/web-extension/` (P276: `manifest.json` `commands`, `background.js` `step`, `toDesk`, `deskPath`; `tabs.js` the title's fifth word) | Alt+PageUp / Alt+PageDown between the strip's tabs; a site's second window moved out of an ordinary window; an address of the Desk handed over (`sites.json` `desk`), at most once per address in 5 seconds |
+| `rootfs/usr/share/thinclient/web-extension/` (P276: `keys.js` (was `manifest.json` `commands`), `background.js` `step`, `toDesk`, `deskPath`; `tabs.js` the title's fifth word) | Ctrl+PageUp / Ctrl+PageDown between the strip's tabs (Alt until 20 December 2026); a site's second window moved out of an ordinary window; an address of the Desk handed over (`sites.json` `desk`), at most once per address in 5 seconds |
 | `rootfs/usr/share/thinclient/consent-extension/background.js` (P276: `deskTarget`, `toDesk`), `thinclient-consent-host` (`link_line`) | An address of the Desk in an ordinary new kiosk window loads in the Desk's own window (`?thinclient=1`, `#open:` for a page of the business system) and the window closes; the event goes to the system log as `thinclient-links` (a fixed text and the Desk's host only) |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py` (P276: `desk_host`, `desk_origin`, `web_policy`) | The Desk's host in the Web browser's `URLBlocklist`; the Desk's origin in the Web extension's `sites.json` |
 | `rootfs/usr/local/sbin/thinclient-support-report` (P276) | The section "The Web app's windows and links": the last 150 `window:`/`link:` lines of thinclient-web-ctl and the last 50 `thinclient-links` lines |
@@ -1271,7 +1341,7 @@ Settings (in the signed file; who changes them: the operator, with the owner's a
    upload dialog, another app and "Web" again (the page kept), sign-out with an unsaved download.
 5. P257: three sites open as tabs, switched with the tabs (a typed text stays), one closed with its × and opened again
    from the Desk's menu, sign-out (every tab gone).
-6. P276: Alt+PageUp / Alt+PageDown switch the tabs; a Desk application's "open in new tab", then "Web": the Desk bar
+6. P276: Ctrl+PageUp / Ctrl+PageDown switch the tabs; a Desk application's "open in new tab", then "Web": the Desk bar
    keeps the full width and the place opens in the Desk; the support report shows the window and link lines.
 
 **Tried in the virtual PC for P231 (12 December 2026):** see the pull request and the private release record.
@@ -1420,7 +1490,7 @@ the single update; its name is **Universal Client** ("no, lets call it Universal
 |:--|:--|:--|
 | `code-format` | The enrolment code has 24 letters and digits. | Type the whole code (dashes and spaces may be left out). |
 | `code-typo` | The enrolment code has a typing mistake. | Check each character against the sheet. Nothing was fetched. |
-| `server` | The server address is not a plain address. | Type only the address, such as `vpn.example.com`. |
+| `server` | The server address is not a plain address. | Type only the address (a host name, no `https://` and no path). |
 | `unreachable` | The server could not be reached. | The PC has a network (P248 checks that first): check the address, and that the company's server is up and reachable from this network. |
 | `not-found` | This server has no enrolment for thin clients. | The address is wrong, or the company has not published `enrol.json` (SOP, step 1). |
 | `not-settings-server` | This address is not the company's settings server. | Type the settings server's address from the sheet (often the private-network server), not the ERP's, or scan the QR code. |
@@ -1488,8 +1558,9 @@ QR code on the page ("A new PC" in the workflow above, and "The code proves the 
 **Workflow**
 
 - **A new PC (or one that was reset):** after the start screen (and, without a cable, the Wi-Fi page) it shows **"Set
-  up this Universal Client"** with one field, **Company server address** (the company's private-network server, such
-  as `vpn.example.com`). The person types it and presses "Set up". The PC then shows **"This PC needs your company
+  up this Universal Client"** with one field, **Company server address** (the company's private-network server). The
+  empty field shows the organization's own address greyed when the PC knows it, else nothing (section 18.11; before,
+  the sample `vpn.example.com`). The person types it and presses "Set up". The PC then shows **"This PC needs your company
   administrator's approval"**, the address typed and **one approval code**. The company's administrator approves that
   code (page "Thin clients waiting", or `approve-thinclient.sh` on the control server; SOP "Approving a thin client").
   The PC joins, keeps its company, gets its settings and logo, and the Desk opens.
@@ -2302,6 +2373,14 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   the dongle would take the PC's Wi-Fi, and every desk's network goes through the PC; owner's PCs, 18 December 2026).
   A Bluetooth-only USB adapter on a desk's seat still goes to that desk whole. USB sound goes the same way. The PC's
   own sound goes to desk 1 only where the image has sound drivers (the default profile drops them).
+- **USB devices and the USB block (P327, section 19):** a desk is given a USB device whole (QEMU `usb-host`) only when
+  every interface of it is sound (01), HID (03), smart card (0b) or Bluetooth (e0), or vendor-specific for a device in
+  `usb.allow_ids`, and none of its interfaces was blocked on the PC (`tcusb.desk_may_take`): a stick, a disk, a phone, a
+  camera, or a headset or token with a storage part never reaches a desk. Signature tokens go to the desk of their seat
+  like a headset (kind `token`): a smart-card (CCID) token, a vendor token in `usb.allow_ids`, and a HID-only token or
+  FIDO key (HID raw devices and no keyboard or mouse part); a key with a typing part (a YubiKey's OTP keyboard) goes
+  through its keyboard only, so its FIDO part stays with the PC in this version. Each desk VM runs the same image, so
+  it applies the same USB rule inside too. Keyboards and mice go as before (their input devices).
 - **The PC's Bluetooth, lent to one desk at a time** (owner, 18 December 2026: one network connection per PC;
   "password sign-in is NOT acceptable"; only one Bluetooth adapter per PC; "we need to find a way to switch BT to the
   desk that requires login"; back after the sign-in or after 2 minutes; `tcbt.py`). Replaces "desks need their own
@@ -2323,6 +2402,33 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
     controller is on (usually within 2 seconds); when the prompt ends (signed in, cancelled or failed) the page says
     `{"bluetooth": "done"}` and the host takes it back. The host takes it back anyway after
     `host.bluetooth_hold_seconds` (120), and when the desk stops, sleeps or restarts.
+  - **Also a website's passkey, in the Desk and in the Web app** (P328; owner, 20 December 2026, "all go": lend the
+    PC's Bluetooth to the desk whose website asks for a passkey, the same way as for our own sign-in, and give it back
+    after the passkey step or after 2 minutes). Chromium decides whether "Use a phone or tablet" is offered when the
+    request starts, so the page's own call waits until the desk has the Bluetooth, as for our sign-in:
+    - the same `bluetooth-main.js` wraps `navigator.credentials.get` and `navigator.credentials.create` (a site making
+      a passkey), each with `publicKey`, never the passkey suggestions (`mediation: "conditional"`);
+    - it runs in every frame (`all_frames`, `match_origin_as_fallback`): a site whose sign-in sits in another site's
+      frame borrows it too; the agreed texts are drawn in the page's top frame (the background sends them there);
+    - the Web app's extension carries the same two files (a test keeps them equal). Its browser's sandbox hides
+      `/run/thinclient`, so it has its own route: the extension -> its one native helper `thinclient-web-bt-host` (the
+      Web browser's policy allows this helper only; its folder `/etc/thinclient-web/native-messaging-hosts` is shown
+      to the sandbox in place of the kiosk's) -> `thinclient-desk run` on `/run/thinclient-webbt/desk-bt.sock` (the
+      `tcweb` group only) -> the host, as above;
+    - the Desk's page and a Web app site of the same desk share one loan: the host hears "done" when both are done
+      (or a page that went away without it has held it for `host.bluetooth_hold_seconds`).
+  - **Only a real passkey call asks, and the desks take turns** (P328 review, 20 December 2026):
+    - `bluetooth-main.js` (the page's world) and `bluetooth.js` (the extension's world) meet on a private element
+      (`thinclient-bt-link`) before any script of the page runs, and talk only by events on it; the page's own
+      messages and events are not listened to, and an element still on the page is never obeyed. The wrapper asks
+      only for a request with a challenge (and, to make a passkey, the site and the person), never for the passkey
+      suggestions.
+    - `tcbt.Broker`: desks turned away wait in the order they were first turned away and keep their place while they
+      ask again within `tcbt.WAIT_FRESH` (10 s); a desk whose hold ran out (`host.bluetooth_hold_seconds`) gives way
+      to every desk that asked within `tcbt.COOLDOWN` (30 s). With no other desk asking it gets it again at once.
+    - No page may use Web Bluetooth: `DefaultWebBluetoothGuardSetting` 2 in the Desk's and the Web app's policies
+      (the system bus is visible to both). Passkeys by phone do not use it: Chromium's `device/fido` asks the adapter
+      directly (`device::BluetoothAdapterFactory`, `fido_request_handler_base.cc`, read 20 December 2026).
   - One desk at a time: a second desk asking meanwhile gets "busy" and its page asks again every 3 seconds. A desk
     with its own Bluetooth-only USB adapter does not ask the host. On a PC with one desk (not a host) nothing changes:
     there is no desk socket, the answer is "none" and the prompt opens at once.
@@ -2362,7 +2468,7 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 |---|---|---|
 | Started from a stick, on a PC that could run several desks (virtualization + enough memory) | one extra line on the first-start page: "This PC can run more desks. Ask your administrator to install the thin client on it." | none |
 | A host's first start (or its approval ran out): monitor 1 before the desks start | the existing first-start and approval-code pages, with a small label "This PC" in the top corner | as today |
-| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus ~~a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner~~ (replaced 19 December 2026, owner: "go, iii and iv as proposed": it covered the page's user icon) a small label "D1" / "D2" (… "D4") at the top right, to the left of the page's user icon, only when the PC runs two or more desks; with one desk, nothing | as today |
+| Every desk's screens in host mode (sign-in, Desk, and a desk's own approval-code page until it is approved; since P295 no first-start page on a desk) | same as today, plus ~~a small label "Desk 1" / "Desk 2" (… "Desk 4") in the top corner~~ (replaced 19 December 2026, owner: "go, iii and iv as proposed": it covered the page's user icon) ~~a small label "D1" / "D2" (… "D4") at the top right, to the left of the page's user icon~~ (replaced 20 December 2026, owner: "pl move that to within user menu. Also add TS ver. in user menu": section 18.12.5) the desk's number in the Desk page's user menu, only when the PC runs two or more desks; with one desk, nothing | as today |
 | ~~A desk waits for its key from the PC (P295, 18 December 2026; only with `host.desk_keys: true`)~~ (removed 19 December 2026 with the desks' keys service) | ~~nothing new~~ | |
 | A desk that has not joined shows its approval page (owner, 19 December 2026, "texts fine"; replaces the stick's wording on a desk) | "This desk needs an administrator's approval." "Send this code to your administrator." and the code | the admin approves it once |
 | A desk VM is starting | "Desk 2 is starting…" (with its number) | none |
@@ -2402,7 +2508,12 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host`: `bt_ask`, `bt_round`, `bt_controller`, `bt_text` (the report's "Bluetooth" line).
 - Consent extension: `bluetooth-main.js` (the page's world: waits for the Bluetooth before the passkey prompt),
   `bluetooth.js` (the agreed texts, in a line at the bottom of the page: the browser's passkey prompt opens at the
-  top centre), `background.js` (type `bluetooth`); its helper `thinclient-consent-host` (`bluetooth_answer`).
+  top centre), `background.js` (type `bluetooth`; a frame's text to the top frame, `bluetooth-show`); its helper
+  `thinclient-consent-host` (`bluetooth_answer`). P328: the Web app's extension (`web-extension/`) has the same
+  `bluetooth-main.js` and `bluetooth.js`, its `background.js` (`askBluetooth`) and helper `thinclient-web-bt-host`
+  (`answer`; `in.unformat.thinclient_webbt.json`, `tcsettings.WEB_BT_HOST`); `thinclient-desk`: `WEB_BT_SOCK`,
+  `Bluetooth.ask(what, who)`; `thinclient-web.service` (`BindReadOnlyPaths` of the helpers' folder). Tests
+  `tests/test_thinclient_bt_share.py` (`WebHelper`, `Page`, `DeskSide`).
 - `rootfs/usr/local/sbin/thinclient-host`: `mode` (thinclient-host-mode.service), `kiosk-allowed` (the kiosk's
   condition), `screen-allowed` (the host screen's), `run` (thinclient-host.service: the PC's own page or the host
   screen, desks, seats over QMP, bars, the desks' channel, wake, power-off, the kept settings), `desk N`
@@ -2606,6 +2717,9 @@ Tests: `tests/test_thinclient_journal.py`.
 
 ### 15.2 The start menu (P296)
 
+**Replaced in part (P330, 20 December 2026):** systemd-boot's one line on the PC's own disk and on a stick, and
+GRUB's on a stick, are gone; see section 18.12.7. The menu's lines below are unchanged.
+
 Owner, 18 December 2026: "agreed, add it to next update" and "agreed, add both to next update", with the texts agreed
 the same day (below, exact). It replaces the menus of section 11 (P265, P266, the P274 update) and P293's line name.
 Before, the menu was systemd-boot's (or GRUB's) own list, written at the stick's normal starts: a stick showed what the
@@ -2748,7 +2862,7 @@ PC it last started on had, the words were long, and an old PC installed on its o
 | `rootfs/usr/local/lib/thinclient/tcsdboot.py` | `stick_entries`, `desktop_entries`: the one line (`HEADING_STICK`, `HEADING_DISK`) and the trial's way back; no tool lines |
 | `templates/stick-grub.cfg` | GRUB: the one line (`$tctitle`), Space straight to our menu (`tc_menu=1`), `tc_once=own` |
 | `build_stick.sh` (`early.cfg`), `rootfs/etc/systemd/system/thinclient-stick-good.service` | The BIOS loader reads the menu once, as the top menu, so a menu opened by a key stays; the boot files are written as soon as a start is marked good (`ExecStartPost`); tests `tests/test_thinclient_menu.py` (`test_on_an_old_bios_pc_a_menu_opened_by_a_key_stays_until_a_line_is_picked`), `tests/test_thinclient_boot_files.py` (`test_the_bios_loader_reads_the_menu_once`, `test_the_boot_files_follow_the_good_mark_at_once`) |
-| `templates/desktop-grub.cfg` | a desktop's GRUB: the one line (`$tcstarted`) as a submenu on Space, the other systems after it |
+| `templates/desktop-grub.cfg` | a desktop's GRUB: hidden (wait 0), the one line (`$tcstarted`) as a submenu on Space, the other systems after it; shown for a wait (P330), "Thin client (v1.N)", the other systems, "Reset this thin client", "Make a new stick" (section 18.12.7) |
 | `rootfs/usr/local/sbin/thinclient-install` | hands over to the menu when the mark is there and no `tc_mode`; `thinclient-install.service` starts on the mark too |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged`), `thinclient-stick-staged.service` | the installed thin client takes a version written from a stick |
 | `rootfs/usr/local/sbin/thinclient-stick` (`staged_note`, `STAGED_OK`, in `good`), `thinclient-menu` (`can_finish`, in `lines` and `update_installed`) | the boot state's `staged_ok=1`: the update line only where the installed thin client can finish it |
@@ -2875,6 +2989,72 @@ These are build-time constants, not settings: they follow the owner's decisions 
 4. The nightly full round: install its timer as the testing README says; it stays off until the owner agrees the
    schedule.
 
+### The full round keeps its promise (P306, step 1)
+
+Owner, 20 December 2026 ("go, all three"): the build kept its promise (6 minutes) but the full round took 2 h 7 min
+against about 50. The harness now runs the round on two runners, never skips silently, waits less in four cases, and
+says at the end whether the round kept its promise.
+
+**Workflow**
+
+- **The tester** runs `testing/tc-round.sh full VERSION_DIR` as before. The cases go to `TC_RUNNERS` runners (default
+  2), each with its own work folder, tools container and disks; the log names each runner's cases and its estimate.
+- **At the end** the round prints its own counts, the cases that failed or were not run by name, and its time against
+  `TC_TARGET_MIN` (default 50). Within the target with no FAIL and nothing not run it prints
+  `Target met: P306 step 3 is due (working-agreements rule).`; the tester then raises step 3 with the owner.
+- **A setting that is missing** makes its case FAIL, naming the setting. When the owner agrees a case is not run on
+  this machine, its name goes in `TC_OPT_OUT` and the agreement in the private records.
+- **Before deleting a folder** on the build machine, the operator runs `testing/tc-delete-check FOLDER`; it lists what
+  still depends on the folder and deletes nothing.
+
+**Logic**
+
+- **No silent skips** (owner, 20 December 2026; replaces "a case without its setting is not run" of P303): three
+  groups were "not run" for want of a setting and looked like passes in the totals. "Not run" now means only that a
+  resource was not there in time (KVM, memory, disk, a place, the Windows PC), or an opt-out by name.
+- **Parallel by default:** the units (the full round's groups, or the names given to `run`) are split over the
+  runners by recorded time, longest first, each to the runner with the least so far. A group stays on one runner. The
+  disk guard stays: a case waits for the disk to fall under its limit (another runner's disks go when its case ends),
+  then is "not run".
+- **Less waiting, the same checks:** a wait ends when a final state rules out what it waits for (no Linux start began;
+  the firmware found nothing more to start; make-stick's "no stick found" or "could not be made"); the third-level
+  try in `desk-windows` comes before the long wait for desks that cannot start in a virtual PC; a fixed sleep became
+  the console line it stood for; a menu line is picked by its number and its screen checked. The testing README has
+  the table, case by case.
+- **The build lock is for builds only** (20 December 2026, after two rounds at once waited on each other there): the
+  Windows case holds the one Windows PC's own lock; the desk cases and the multi-desk PC take a virtual-PC place with
+  their memory (the memory holder grows the memory when it is short); the desk chroot works in the run's own folder.
+- **The target line** counts an opt-out as not run: a round that left cases out has not shown the whole set.
+
+**Code and settings**
+
+| Where | What |
+|:--|:--|
+| `testing/tccases.py` | `Run.run_units` (runners), `split_units`, `recorded_secs`/`save_secs` (`TC_WORK/case-times.json`), `NEEDS` and `Run.missing` (FAIL naming the setting), `Run.opted_out`, `Run.wait_for_disk`, `round_verdict` and `summary_lines`, `started_then`, `third_level`, `EXTERNAL_LOCKS` |
+| `testing/tcpc.py` | `PC.wait_screen_any`; a missing older version from the disk step is `tclib.Missing` |
+| `testing/tclib.py` | `Missing`; the new settings' defaults |
+| `testing/tc-delete-check` | what still depends on a folder (processes and mounts, git alternates, settings, scripts and links, the harness's records) |
+
+| Setting | Default | Range and who sets it |
+|:--|:--|:--|
+| `TC_RUNNERS` | 2 | 1 and up; the tester, by the machine's processors and memory |
+| `TC_TARGET_MIN` | 50 | the round's promise in minutes; changed only with the owner |
+| `TC_DISK_WAIT` | 1800 | seconds; 0 = no wait |
+| `TC_OPT_OUT` | empty | case or group names; only with the owner's agreement, recorded privately |
+| `TC_RESOURCE_WAIT` | 3600 | seconds the Windows case waits for the Windows PC |
+| `TC_DESK_MEMORY_MB` | 4096 | the desk cases' memory (plus `TC_MEM_MARGIN_MB`) |
+| `TC_DELETE_CHECK_ROOTS` | empty | the machine's working folders for `tc-delete-check` (private records) |
+
+Tests: `tests/test_thinclient_testing.py` (no silent skips and the opt-out, the split and the runners' own folders,
+the disk guard, the end-of-round lines, the outside cases' locks, `tc-delete-check`).
+
+**Setup checklist**
+
+1. In the machine's settings: `TC_RUNNERS`, `TC_PLACES` at least as many, and the private case settings; any case
+   the owner agreed to leave out in `TC_OPT_OUT`.
+2. `TC_DELETE_CHECK_ROOTS`: the machine's working folders.
+3. Not yet measured: a full round with these changes on the build machine (step 2 of P306).
+
 ## 17. Build once: the release is the files that were tested (P303)
 
 Owner, 19 December 2026 ("go, all six as recommended", decisions 1 and 2 of the fast-builds design; built on the
@@ -2982,9 +3162,8 @@ Written with AI assistance (Claude Code).
 
 ## 18. The next thin-client update after 20261219-635a278 (owner, 20 December 2026)
 
-Points the owner added to the next thin-client update on 20 December 2026, each with the owner's words. Placeholder
-texts (marked so in the code) are not agreed: they are shown until the owner agrees the exact words, and are listed
-in section 18.9.
+Points the owner added to the next thin-client update on 20 December 2026, each with the owner's words. Their
+texts were agreed by the owner on 20 December 2026 and are listed in section 18.9.
 
 ### 18.1 The stick's menu with a thin client installed has no "Erase this PC and install the thin client only"
 
@@ -3029,9 +3208,9 @@ in section 18.9.
 - **Workflow:**
   - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, when the disk has no
     1 GB free: **"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"**
-    (placeholder, not agreed). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
+    (agreed, 20 December 2026). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
     right after TC_DATA. No, or a C: that cannot give it (**"Windows (C:) cannot give 1 GB for desks: the thin client
-    runs without desks."**, placeholder, not agreed): the setup goes on as before, and the PC runs one desk.
+    runs without desks."**, agreed, 20 December 2026): the setup goes on as before, and the PC runs one desk.
   - *A PC that has the thin client already (an upgrade from Windows):* the same question, before anything changes;
     C: gives the 1 GB at the end of the upgrade, once the new version is in place. `-Desks Yes` or `-Desks No` answer
     it without asking. Not asked when the disk already has 1 GB free, or when the room was given before.
@@ -3096,8 +3275,8 @@ in section 18.9.
   systemd-boot (one change at a time). After the person presses Enter:
   - an installed version with the staged step: as before (section 15; one restart);
   - an older version that systemd-boot starts (for example 20261214-e36ef8f): the PC restarts into the version it
-    has, once, then restarts into the new one at the restart after. The done screen says so (placeholder, not
-    agreed: **"Done. The new version starts after the PC has restarted twice. Press Enter to restart."**);
+    has, once, then restarts into the new one at the restart after. The done screen says so (agreed, 20 December 2026:
+    **"Done. The new version starts after the PC has restarted twice. Press Enter to restart."**);
   - an older version that GRUB starts: the new version is the next start's trial, as an update over the network.
 - **Logic** (owner, 20 December 2026, "go"; replaces 19 December's "only where the installed version can finish
   it"):
@@ -3119,7 +3298,7 @@ in section 18.9.
     start gives way to the version before (`thinclient-stick giveup`; the stick's line is removed, so the good line is
     the default again) and leaves the marker `update-gave-way.json` beside the boot state (version, slot, when, why).
     The support report shows it (`thinclient-stick status`: "A NEW VERSION GAVE WAY: ..."); the stick's menu, on that
-    PC, shows above its lines (placeholder, not agreed): **"The update could not start on this PC. It is still on the
+    PC, shows above its lines (agreed, 20 December 2026): **"The update could not start on this PC. It is still on the
     previous version; nothing was changed."** The marker goes when that version starts there later, or when the stick
     writes a new update.
   - If the line itself never starts (three starts that fail), systemd-boot's boot counting gives it up and the good
@@ -3138,9 +3317,9 @@ in section 18.9.
   the reset mark (any version without the staged step; 20261214 does not know it), the screen shows the agreed
   "Updating the installed thin client from this stick… Don't remove the stick." while the stick writes its own
   version into the installed thin client (section 18.6), and that version does the reset at its first start. Done:
-  the agreed done text, or, where the PC must restart twice (placeholder, not agreed): **"Done. The PC restarts now;
-  the company is removed after the PC has restarted twice, and the first-start page follows."** When it cannot be
-  done, the mark is taken away again and the screen says (placeholder, not agreed): **"The reset could not be done
+  the agreed done text, or, where the PC must restart twice (agreed, 20 December 2026): **"Done. The PC restarts now;
+  the organization is removed after the PC has restarted twice, and the first-start page follows."** When it cannot be
+  done, the mark is taken away again and the screen says (agreed, 20 December 2026): **"The reset could not be done
   on this PC. Nothing was changed."**
 - **Logic** (owner, 20 December 2026, "go"): what the reset removes lives in the vault (the company's enrolment and
   its settings key, the private-network identity), which only the installed thin client's own start opens. So the
@@ -3153,6 +3332,9 @@ in section 18.9.
   Tests `tests/test_thinclient_enrol.py`.
 
 ### 18.8 The 5-second start screen next to another system
+
+**Replaced in part (P330, 20 December 2026):** the list now shows on every PC's own disk, with or without another
+system, and holds "Reset this thin client" and "Make a new stick"; see section 18.12.7.
 
 - **Workflow:** a PC with the thin client next to Windows or Linux shows systemd-boot's screen for 5 seconds at every
   start: **"Thin client"** (first, highlighted, the default) and one line for each other system found, **"Windows"** or
@@ -3179,25 +3361,461 @@ in section 18.9.
     is found (`menu_wait`). An admin's 0 is now written into the signed file: images from 20261214 on take 0 to 30; an
     image from before P249 (1 to 30) would refuse the file.
   - GRUB: a PC with the thin client next to Windows that still starts GRUB (UEFI, before its move to systemd-boot)
-    shows the same lines for the same wait (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
-    have the thin client next to another system (the BIOS install takes the whole disk).
+    shows the same lines for the same wait (since P330 the whole list, section 18.12.7) (`menu_wait` in its `grubenv`; "Thin client" when shown). Old BIOS PCs never
+    have the thin client next to another system (the BIOS install takes the whole disk). Enter on GRUB's shown "Thin
+    client" line starts the thin client at once (`templates/desktop-grub.cfg`, the `thinclient` submenu sets a wait of
+    0 when the screen was shown): GRUB drops its wait at a key press, and the hidden submenu then waited for a key for
+    ever (found on the virtual PC, 20 December 2026).
 - **Code:** `tcsettings.py` and `thinclient.py` (`boot_menu.seconds` default 5); `rootfs/usr/local/sbin/thinclient-stick`
   (`MENU_DEFAULTS`, `menu_wait`, `others_found`, `menu`, `sd_conf`, `sd_wanted`, `sd_write`: the other systems' lines
   on the EFI partition when the wait is above 0); `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`TITLE_SHOWN`,
   `desktop_entries`); `templates/desktop-grub.cfg`. README settings row `boot_menu.seconds`. Tests
   `tests/test_thinclient_install.py` (`test_the_start_screen_waits_only_where_another_system_is_found`).
 
-### 18.9 Placeholder texts in this update (not agreed)
+### 18.9 Texts agreed for this update
 
-Shown until the owner agrees the words; each is marked `PLACEHOLDER, not agreed` in the code, and tests list them.
+Agreed by the owner on 20 December 2026 ("3= go to all = 5th point change company to organization"); they replace
+the placeholders of the same day.
 
-| Where | Situation | Placeholder |
+| Where | Situation | Text |
 |---|---|---|
 | Windows installer | the disk has no 1 GB free for desks | "Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no" |
 | Windows installer | C: cannot give 1 GB | "Windows (C:) cannot give 1 GB for desks: the thin client runs without desks." |
 | Stick menu, update | an older installed version: two restarts | "Done. The new version starts after the PC has restarted twice. Press Enter to restart." |
 | Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
-| Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the company is removed after the PC has restarted twice, and the first-start page follows." |
+| Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
 | Stick, reset | the reset cannot be done | "The reset could not be done on this PC. Nothing was changed." |
+| Windows installer (P305) | `install.cmd` finds the thin client's data locked by BitLocker | "Windows BitLocker has locked the thin client's data, so the thin client cannot start. This PC now starts Windows." (agreed by the owner, 20 December 2026: "yes") |
+| Windows installer (P305) | Upgrade chosen on locked data | "The update cannot go on locked data. To use the thin client again: run install.cmd, choose 2 (Remove), then run install.cmd again." (agreed, 20 December 2026) |
+
+Where the uninstaller skips the wipe of the thin client's data ("not wiped, deleted as it is"), the line now goes to
+`install-checks.txt`, not `install-errors.log`: it is a routine detail, not a failure (owner, 20 December 2026: "yes").
+
+### 18.10 Short version numbers and "Update this stick from the installed thin client" (P296 follow-up)
+
+Owner, 20 December 2026: "the one menus change we saved for next build. include that as well. lets finish everything
+in one". The lines below were agreed before and saved for the next build; this update carries them.
+
+- **Workflow:**
+  - Every published update gets the next short number, **v1.N** (N counts the published updates). A build that is not
+    published (a test build) shows **"v1.N test"**, N the last published number plus one. The long build ID (for
+    example 20261220-ff8daed) is in the support report only.
+  - The start menu's heading carries the number of what runs: "Started from: this PC (installed thin client) (v1.11)",
+    "Started from: USB stick (v1.12)".
+  - A stick's menu with a thin client installed: "Thin client (from this stick) (v1.10)", "Thin client (installed on
+    this PC) (v1.11)". At most one update line: **"Update the installed thin client from this stick (v1.10 → v1.12)"**
+    when the stick is newer (as before, with the numbers), or **"Update this stick from the installed thin client
+    (v1.10 → v1.11)"** when the stick is older. Neither when both have the same version. The other lines are
+    unchanged (Check this PC, Reset the installed thin client, Remove the installed thin client, Remove Windows (keep
+    the thin client), Make a new stick).
+  - The 5-second screen next to Windows (18.8): **"Thin client (v1.11)"** and "Windows".
+  - "Update this stick from the installed thin client": while copying "Updating this stick from the installed thin
+    client… Don't remove the stick."; done "Done. This stick now has v1.11, the same as this PC. Press Enter to
+    restart."; failed "The stick could not be updated. Nothing was changed. Press Enter to go back." After Enter the
+    PC restarts from the stick (UEFI: BootNext to the stick's own firmware entry when it has one); the stick's start
+    seals its vault for the new version and restarts into it, as the installed thin client does after an update from
+    a stick (18.6).
+- **Logic:**
+  - **The list of published updates** is `integrations/thinclient/versions.txt`: one line per published update,
+    "<build ID> v1.N", in the order they were published; the image carries a copy (`/usr/local/lib/thinclient/
+    versions.txt`). It was seeded on 20 December 2026 from the release records with the twelve updates published up to
+    then (20261209-f6000dd v1.1 to 20261219-635a278 v1.12); the update now being built is therefore "v1.13 test" until
+    it is published as v1.13.
+  - **The release step adds the line** (`python3 integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py add
+    <build ID>`) before it signs the update's list, and commits it with the release record. An image cannot carry its
+    own line (its build ID names the commit it was built from), so the number reaches the PCs with the release:
+    `stick_manifest.py` writes it into the signed list (`latest.json`, key `short`, covered by the signature; images
+    from before ignore it), and `build_stick.sh` and `build_desktop.sh` write it beside the build ID (`short-version`).
+  - **Where a slot's number comes from**, first that applies: its signed list, when it is for the slot's version; the
+    running image's `versions.txt`; the slot's `short-version`; for the version that runs here only, "v1.N test". A
+    number that cannot be told is left out (the line without its brackets). "Update this stick from the installed thin
+    client" is offered only when the installed thin client's number is known (its "done" text names it).
+  - **`short-version` is never required** (20 December 2026): an online update brings only what the signed list names,
+    so a slot it wrote has no `short-version` (its number comes from that list). The install bundle's `SHA256SUMS`
+    therefore does not list `live/short-version` (`build_desktop.sh`); `thinclient-stick` (`fill_install`, the stick's
+    install drive) and `thinclient-make-stick` (`write_stick`, also used by Erase) copy the file when the slot has it.
+    A bundle built earlier that day listed it, and the install drive was refused on every "Make a new stick", Erase
+    and refresh.
+  - **"Update this stick from the installed thin client"** is offered only when the installed version is newer than the
+    stick's (the same comparison as the update the other way), this stick finishes a staged update itself (its boot
+    state says `staged_ok=1`) and is not trying a version now. The installed thin client's good slot (its version file
+    must match its boot state) is copied into the stick's idle slot, read back, checked (`tc-verify-slot`), and marked
+    on the stick's TC_DATA (`update-staged.json`); the stick's next start (`thinclient-stick staged`) takes it. A
+    release stick stays one (the new slot gets the mark), so a slot without its signed list is refused there.
+  - Only sticks with this update show the new line: an older stick's menu does not have it.
+- **Code:** `integrations/thinclient/versions.txt`; `rootfs/usr/local/lib/thinclient/tcshort.py` (`parse`, `for_build`,
+  `of_folder`, `suffix`, `add`); `rootfs/usr/local/sbin/thinclient-menu` (`own_short`, `installed_short`, `lines`,
+  `arrow`, `stick_takes`, `heading_of`, `update_stick`, `do_update_stick`); `rootfs/usr/local/lib/thinclient/tcsdboot.py`
+  (`desktop_entries` with `shorts`, `shown_title`); `rootfs/usr/local/sbin/thinclient-stick` (`slot_short`,
+  `short_note`: `short_a` and `short_b` in a GRUB desktop's `grubenv`); `templates/desktop-grub.cfg`;
+  `stick_manifest.py` (`short`); `build_stick.sh`, `build_desktop.sh` (`short-version`); `thinclient.py` (the image's
+  copy of the list); `linux/install-thinclient.sh` (copies `short-version`). Tests `tests/test_thinclient_menu.py`
+  (`ShortNumbers`, `UpdateThisStick`), `tests/test_thinclient_sdboot.py`. The Windows installer copies the bundle's
+  `live\*`, `short-version` with it.
+
+### 18.11 Round findings on image 20261220-ff8daed (v1.13)
+
+Owner, 20 December 2026: "go, 1 & 3 as proposed, v1.13. 2 is acceptable."
+
+- **When one restart is enough after "Update the installed thin client from this stick"** (finding 1; the agreed
+  text stays). The menu already picks the done text by how the installed thin client takes the new version
+  (`update_way`, `do_update`); no change:
+  - **staged** (the installed version had a good start with the staged step, `staged_ok=1`): the person's one restart
+    starts the installed version, which seals its vault for the new one and restarts into it by itself. Text:
+    "Done. The new version starts at the next restart. Press Enter to restart."
+  - **trial** (an older version GRUB starts): the new version is the next start's trial. Same text.
+  - **sealed** (an older version systemd-boot starts, without the staged step): the next start is the version the PC
+    had, once (`LoaderEntryOneShot`), so its good mark seals the vault for the new line; nothing restarts it by
+    itself, so the new version starts at the restart after. Text: "Done. The new version starts after the PC has
+    restarted twice. Press Enter to restart." A vault that does not open for the new line gives way to the version
+    before (section 18.6), so one restart is never enough here.
+  - The test case `update-old` saw the new version at the first start because its disk was an older install that had
+    never started (no vault, no firmware entry): the restart after "Done" went to the stick, whose systemd-boot took
+    the one-time start, and the new version made the vault at its first start. A PC in use has started, so this does
+    not happen there. The case `update` (an older install with a good start) shows the staged path: "first start
+    20261219-635a278, then 20261220-ff8daed", after one restart.
+- **The first-start page's sample address** (finding 3): the field **Company server address** showed the sample
+  `vpn.example.com`. Now its greyed hint (placeholder) is the organization's own address when the PC knows it: from
+  the signed settings it kept (thinclient-settings' last good copy on TC_DATA, `tailnet.login_server`), else the
+  image's own private-network settings (`/etc/thinclient/tailnet.json`, from the profile). Otherwise the field is
+  empty. A Universal Client image carries no organization, so a new PC shows an empty field. The hint is only shown,
+  never used: the person types or confirms the address and the approval decides. The address typed before (or named
+  by the earlier system) still fills the field itself, as before. After a reset the kept settings are gone, so no
+  hint.
+- **Code:** `rootfs/usr/local/sbin/thinclient-enrol` (`known_address`, `page_status`'s `address`, `page_html`,
+  `PAGE`'s `placeholder=""`); `rootfs/usr/local/sbin/thinclient-menu` (`update_way`, `do_update`, unchanged). Tests
+  `tests/test_thinclient_enrol.py` (`Device`: `test_the_field_shows_the_organizations_address_or_nothing`),
+  `tests/test_thinclient_menu.py` (`UpdateFromTheStick`: `test_the_done_text_follows_the_way`).
+
+### 18.12 Changes the owner ordered for this build (20 December 2026)
+
+Owner, 20 December 2026: "ALL GOES INTO THIS BUILD ... FULL SPEED". Each change below names its code and tests.
+
+#### 18.12.1 Num Lock is on when the session starts
+
+- **Workflow:** the person can type numbers on the number pad at once, on the sign-in page and in the Desk.
+- **Logic:** sway turns Num Lock on for every keyboard when the session starts (`xkb_numlock enabled`, sway-input(5),
+  sway 1.10.1 in Debian 13). The person can still turn it off with the Num Lock key; a new session starts with it on.
+- **Code:** `rootfs/usr/share/thinclient/sway/config` (`input type:keyboard xkb_numlock enabled`); test
+  `tests/test_thinclient_sway.py` (`Config.test_locked_down`).
+
+#### 18.12.2 The first-start page's error texts have no sample address
+
+- **Logic** (texts decided by the coordinating agent for the owner, 20 December 2026; the owner can still object):
+  the page shows no sample address (`vpn.example.com`) in its errors. "The server address is not a plain address.";
+  "... from your administrator's sheet (often the private-network server), or hold the sheet's QR code in front of
+  the camera."; "... Type the address of your organization's private-network server." The rest of each text is
+  unchanged.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcenrol.py` (`REFUSALS`: `server`, `not-settings-server`,
+  `other-login-server`); test `tests/test_thinclient_enrol.py` (`test_no_sample_address_on_the_page`).
+
+#### 18.12.3 Ctrl+PageUp / Ctrl+PageDown switch the Web app's tabs
+
+- **Logic** (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image to change between tabs of one app"): in every
+  window of the Web app (a site's page, in any frame, and the tab strip with the tiles), Ctrl+PageUp / Ctrl+PageDown
+  move to the previous / next tab of the strip (the tiles, then the open sites, round). Replaces P276's Alt+PageUp /
+  Alt+PageDown, which no longer do anything there.
+- **Why a content script, not an extension command:** Chromium never assigns an extension command a key that is one of
+  its own shortcuts (Ctrl+PageUp selects the previous tab), so the key is read in the page. In an app window
+  (`--app`, every Web window) Chromium gives the page keys first; `keys.js` takes the key (only a real press,
+  `isTrusted`) before the site's own script and asks the background for `step`.
+- **Code:** `rootfs/usr/share/thinclient/web-extension/keys.js` (new), `manifest.json` (`content_scripts`, no
+  `commands`), `background.js` (`step` message), `tabs.html`; tests `tests/test_thinclient_web.py` (`WebKeys`,
+  `WebExtensionWindows` scenario `p276`).
+
+#### 18.12.4 "Thin client menu" on the 5-second screen next to another system
+
+**Replaced (P330, 20 December 2026):** the line is gone; the list holds the tools itself (section 18.12.7).
+
+- **Workflow:** on a PC with the thin client next to Windows or Linux, systemd-boot's screen shown for the wait (section
+  18.8) now has three kinds of line: "Thin client" (the default, as before), "Windows" or "Linux", and last "Thin
+  client menu". Choosing "Thin client menu" opens our start menu (thinclient-menu) in that start, as Space on the
+  hidden screen does on a PC with the thin client only. "Boot in 5 s." (systemd-boot's own countdown) stays.
+- **Logic** (text decided by the coordinating agent for the owner, 20 December 2026; the owner can still object): the
+  line starts the good slot with `tc_menu=1` and without `tc_wait=`; thinclient-menu-generator opens the menu for
+  `tc_menu=1` whichever loader started it (it logs "the start menu opens (menu-line)"). The line has no version, so
+  systemd-boot shows the words alone; its id `tc-n-menu` sorts after the thin client's (`tc-z*`) and the other
+  systems' (`tc-o*`) lines, so it is the last one and never the default. "Thin client" chosen on the screen still never
+  opens the menu (section 18.8). Not on a stick and not on a hidden screen (a wait of 0): there Space already opens it.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `TITLE_MENU`, `MENU_ID`),
+  `rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator`; tests `tests/test_thinclient_sdboot.py`
+  (`test_the_screen_shown_for_a_wait_has_the_thin_client_menu_line`), `tests/test_thinclient_menu.py`
+  (`test_the_thin_client_menu_line_opens_it_even_with_a_wait`).
+
+#### 18.12.5 The desk's number and the thin client's version in the Desk page's user menu
+
+- **Workflow:** the person opens the user menu (the user icon, top right of the Desk page) and sees which desk this is
+  (on a PC running two or more desks) and the thin client's short version (for example "v1.13"). The "D1" / "D2" label
+  over the page is gone. The host's own pages keep "This PC".
+- **Logic** (owner, 20 December 2026: "pl move that to within user menu. Also add TS ver. in user menu"): two values
+  reach the Desk page, `tc_desk` (the desk's number, "1" to "9", only when the PC runs two or more desks, else "") and
+  `tc_version` (the short number as the start menu shows it: "v1.13", or "v1.14 test" for a build not published;
+  "" when not known). The page decides the words and the place in its user menu (the Desk page's part, built in the
+  ERP app).
+- **How they reach the page** (the same way as P219's Web app token, through the kiosk's own extension; not the
+  `?thinclient=1` mark in the address, which the sign-in drops and the page stores): the consent extension's content
+  script asks its background for `tc-info`; the background answers only a page of the Desk's own origin (as for the
+  token) and asks the helper `thinclient-consent-host` over native messaging; the helper reads `tc_desk` and `tc_desks`
+  from the kernel line and the short number with `tcshort.running` (in a desk VM the host's, which the host puts on the
+  desk's kernel line as `tc_short=`, for example `tc_short=v1.14-test`; on a PC the running slot's signed list, then
+  versions.txt, then `short-version`). `web-token.js`, in the page's own world, sets
+  `window.thinclientInfo = {tc_desk, tc_version}` (frozen) and fires the event `thinclient-info` on `window`. The page
+  reads `window.thinclientInfo` if set, else waits for the event. The values are display text only, never a
+  permission.
+- **Code:** `rootfs/usr/local/sbin/thinclient-consent-host` (`tc_info`), `rootfs/usr/local/lib/thinclient/tcshort.py`
+  (`running`, `kernel_form`), `tchost.py` (`desk_cmdline` `short`, `HOST_ONLY_KEYS`), `thinclient-host`,
+  `thinclient-desk` (`label_text`), `rootfs/usr/share/thinclient/consent-extension/` (`background.js`, `content.js`,
+  `web-token.js`), `sway/config`; tests `tests/test_thinclient_desk_screens.py` (`DeskLabel`),
+  `tests/test_thinclient_host.py` (`Screen`).
+
+#### 18.12.6 Alt+Tab between the Desk's apps and the Web window
+
+- **Workflow:** Alt+Tab switches between the apps, most recent first, as on Windows: hold Alt, press Tab to move
+  through the list, release Alt to switch. The list is the Desk page's own switcher (built in the Desk page, the ERP
+  app); it includes "Web" while the Web window is open. Alt+Tab pressed while the Web window is in front opens the same
+  switcher on the Desk, with "Web" as the app just left.
+- **How the windows are shown (sway):** one workspace, `desk`. The Desk (the kiosk browser) fills it; the Web app's
+  windows (the tab strip and one app window per open site) float above it, under the Desk bar, and wait in sway's
+  scratchpad while another app is in front. The Desk bar's "Web" button calls the thin client's helper
+  (`POST http://127.0.0.1:8768/web/show {"top": px}`), which shows them; any other app on the Desk bar calls
+  `POST /web/hide`. sway has no key bindings at all, so Alt+Tab reaches the window that has the keyboard: the Desk page
+  when the Desk is in front, a Web window when the Web window is.
+- **The bridge** (one switcher, the Desk page's; no second one in sway):
+  - Desk to Web: the Desk page's switcher shows "Web" when `GET /web/status` says `open: true`; choosing it does what
+    the "Web" button does (`POST /web/show` with `top`, and the page marks Web as the app in front).
+  - Web to Desk: the Web extension's `keys.js` takes Alt+Tab (and Alt+Shift+Tab) in every Web window and asks its
+    background for `to-desk`; the count goes into the strip's title (its sixth word); tcwindow sees the new number and
+    thinclient-web-ctl hides the Web window (pages kept) and adds one to `switched` in `GET /web/status`. sway gives the
+    keyboard to the Desk, Alt still held.
+  - **What the Desk page must do:** keep the last `switched` it saw (the first answer after the page loads is only
+    the start value). When a later `GET /web/status` (the page already asks again on `focus`, which the Desk window
+    gets at that moment) answers a higher `switched`, the Web window was left by Alt+Tab: mark Web as no longer in
+    front (as `appShown` does), put "Web" first in the most-recent list and open the switcher with the next app
+    selected, as if Alt+Tab had been pressed in the Desk; the Tab presses while Alt is still held and the Alt release
+    then reach the Desk page as usual. If Alt is already up when the answer comes, switch straight to the selected app.
+- **Code (image side):** `rootfs/usr/share/thinclient/web-extension/keys.js`, `background.js` (`to-desk`, `st.sw`),
+  `tabs.js` (the title's sixth word), `rootfs/usr/local/lib/thinclient/tcwindow.py` (`STRIP_TITLE`, `take_switch`,
+  `on_switch`), `rootfs/usr/local/sbin/thinclient-web-ctl` (`switch_to_desk`, `status` `switched`),
+  `thinclient-web-helper` (`/web/status` `switched`); tests `tests/test_thinclient_web.py` (`WebKeys`,
+  `test_alt_tab_in_the_web_window_goes_to_the_desk`, `test_the_whole_contract`), `tests/test_thinclient_sway.py`
+  (`test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press`).
+
+#### 18.12.7 The start list on the PC's own disk, and "Press Space for the start menu" on a stick (P330)
+
+Owner, 20 December 2026: "go, add it to this build" (the PC's own disk) and "go with B, add it to this build" (sticks).
+**Replaces**, for the PC's own disk, P296's one line on systemd-boot's screen ("Started from: this PC (installed thin
+client)", Enter opening our menu; section 15.2), section 18.8's "a PC with the thin client only shows no screen" and
+section 18.12.4 ("Thin client menu"); for sticks, P296's one line on systemd-boot's and GRUB's screens (section 15.2).
+
+- **Workflow, the PC's own disk** (an office desktop next to Windows or Linux, or the thin client only on the PC's
+  disk, started through systemd-boot): every start shows the whole list at once, for 5 seconds, with no key needed:
+
+  | Line | Shown | What it does |
+  |---|---|---|
+  | **Thin client (v1.13)** | always, first; chosen after the wait | starts the thin client |
+  | **Windows** / **Linux** | one line for each other system found, named as found | starts that system |
+  | **Reset this thin client** | always | starts the thin client straight into the reset screens (no second menu) |
+  | **Make a new stick** | always | starts the thin client straight into the make-a-stick screens |
+
+  Below the list systemd-boot's own countdown ("Boot in 5 s."). The arrow keys and Enter pick another line; any key
+  stops the countdown (systemd-boot's own behaviour). During a trial the trial's line and the way back stay, as
+  before (two "Thin client" lines with their numbers). The admin's `boot_menu.seconds` (default 5, 0 to 30) is the
+  wait; with 0 the thin client starts at once and holding Space shows the same list. `boot_menu.default` "other"
+  still starts Windows (or the first other system) after the wait.
+- **Workflow, a stick** (UEFI and old BIOS PCs): the loader shows no screen. While the thin client starts, the console
+  shows **"Starting the thin client… Press Space for the start menu"** for 3 seconds (`boot_menu.stick_seconds`,
+  0 to 10). Space (or a Space held from before) opens our start menu (thinclient-menu) straight away, with only the
+  lines that fit this PC, as it did after the one line. No key, or no keyboard: the start carries on to the sign-in
+  page. A start straight into a tool (`tc_mode=`) and a desk VM on a multi-desk PC never show it. With 0 the screen is
+  not shown (the start menu is then not reachable from that stick).
+- **Logic:**
+  - systemd-boot sorts lines by their file names, highest first, so the names give the order: `tc-z*` (the thin
+    client's, the default `tc-z*`), `tc-ow-windows`, `tc-o-<folder>` (Linux), `tc-m1-reset`, `tc-m0-makestick`. Boot
+    counting is unchanged: a trial line that has used its tries goes to the end and the good line is the default.
+  - The thin client's lines on that list carry `tc_list=1` (and `tc_wait=` above 0): `thinclient-menu-generator` never
+    opens our menu for them; the tools are lines of the list. The tool lines start the good slot with `tc_mode=reset`
+    or `tc_mode=makestick` and `systemd.unit=thinclient-install.target` and no `tc_slot` (no slot helpers, no vault,
+    no network), as the tool lines before P296 did. They carry `tc_check=<the good slot>` instead (20 December 2026):
+    only the start-up image's check (`0031-thinclient-verify`) reads it, when there is no `tc_slot`, so a tool starts
+    only a checked image and a refused one is handled as at a normal start (the other slot, else the PC turns off).
+    Before this a tool line started its image unchecked; before P330 the tools ran from a checked start (our menu).
+    The same holds for the BIOS list's tool lines (`templates/stick-grub.cfg`) and the desktop GRUB menu's "Remove"
+    lines (`templates/desktop-grub.cfg`).
+  - Windows' own line (`tc-ow-windows`) is written whenever `\EFI\Microsoft\Boot\bootmgfw.efi` is on the EFI
+    partition (before: only with a wait or "start Windows by default"), and the install bundle carries it again
+    (`efi/esp-entries/`), so the list shows "Windows" from the first start. The build's `--menu-seconds` default is 5.
+  - Every good start, every update and every change of the settings rewrites the list for the case the PC is in
+    (`thinclient-stick` `sd_sync`; `thinclient-stick menu` now also on a stick and the PC's own disk). A disk written
+    by "Erase this PC and install the thin client only" or "Make a new stick" onto a fixed disk has the list from its
+    first start (`thinclient-make-stick` `efi_files`).
+  - **The installers write the whole list too** (follow-up of 21 December 2026, under the owner's go for P330; found by
+    the test round on 20261220-dc49514: the first start after an install next to Windows showed only "Thin client"
+    and "Windows"). Before, `linux/install-thinclient.sh` (also the stick's "Install on this PC") and
+    `windows/install-thinclient.ps1` wrote only the thin client's line on TC_DATA, and an upgrade through them removed
+    every `tc-*.conf` there first; "Reset this thin client" and "Make a new stick" came only when the running thin
+    client rewrote the list (`sd_sync`, at its good mark, about a minute after the kiosk was up). Now both write, on a
+    new setup and on an upgrade, the bundle's two tool lines (`efi/entries/tc-m1-reset.conf`,
+    `tc-m0-makestick.conf`, made by `tcsdboot.main` with `desktop_entries`) with the PC's TC_DATA ID, pointed at the
+    good slot (`/live` or `/live-b`, `tc_check=<the good slot>`, no `tc_slot`), and the thin client's lines read
+    "Thin client (v1.N)" from the slot's `short-version` ("Thin client" without one). The names are `sd_sync`'s, so
+    its later rewrite replaces the same files and never adds a second copy (the bundle's lines carry no `tc_wait`;
+    with the admin's wait above 0 `sd_sync` adds it to the thin client's lines in place). Old BIOS PCs and desktops
+    that still start through GRUB are not affected: their GRUB menus list the tools themselves. Functions:
+    `sd_title`, `sd_tools` (Linux), `Sd-Title`, `Write-SdTools` (Windows).
+  - A stick: `loader.conf` says `timeout menu-disabled`, so systemd-boot shows no screen even when a key is held;
+    GRUB's stick menu (old BIOS PCs) starts at once (`timeout=0`, no Space line). The stick's lines carry
+    `tc_keywait=N` (the admin's `boot_menu.stick_seconds`; GRUB reads it from the stick's `grubenv` `stick_wait`, 3
+    without it). `thinclient-start-key.service` runs before `basic.target` (before the kiosk, the network and the
+    vault): it opens the console itself (a console that cannot be opened is skipped), shows the line in the middle,
+    reads keys one by one for the wait, and on Space writes `/run/thinclient-menu` and isolates
+    `thinclient-install.target`, which hands over to thinclient-menu as before. The unit is bounded (20 s) whatever
+    happens.
+  - **An old BIOS PC with the thin client on its own disk** (coordinator for the owner, 20 December 2026: the go
+    covers every PC with the thin client installed) shows the same list in GRUB (`templates/stick-grub.cfg`,
+    `tc_case=disk`): "Thin client (v1.N)" (the default; `short_a`/`short_b` in its `grubenv`), "Windows" only when
+    another disk holds Windows' Boot Manager (`/bootmgr` found on `hd1`; started through `drivemap`, as `tc_once`),
+    "Reset this thin client", "Make a new stick", for `boot_menu.seconds` (`grubenv` `menu_wait`, 5 without it). A
+    Linux on another disk is not listed (GRUB cannot tell it reliably on a BIOS PC). With a wait of 0 GRUB keeps the
+    list hidden and shows it on Shift or Esc (GRUB's hidden wait answers no other key). Our start menu (section 15.2's
+    first row) is therefore no longer reached from the PC's own disk; a stick reaches it.
+  - **An office desktop next to Windows that still starts through GRUB** (UEFI, `templates/desktop-grub.cfg`; follow-up
+    of 21 December 2026, found by the test round on 20261220-5fa348b: its 5-second screen showed only "Thin client" and
+    "Windows") shows the same list on the screen shown for a wait: "Thin client (v1.N)" (the default; `short_a`/`short_b`
+    in its `grubenv`), each other system found ("Windows", "Linux"), "Reset this thin client", "Make a new stick", the
+    same words as systemd-boot's list (`tcsdboot.TITLE_RESET`, `TITLE_MAKESTICK`, `shown_title`). The thin client's line
+    carries `tc_list=1`; the two tools start the good slot as systemd-boot's tool lines on a desktop do (`toram`,
+    `live-media-path=/$tcgood`, `tc_mode=reset` or `tc_mode=makestick`, `tc_check=$tccheck`, no `tc_slot`). No line
+    on that screen has a hotkey: Space starts nothing there (before, Space was the "Thin client" line's hotkey and
+    started the thin client). The hidden screen (a wait of 0) is unchanged: Space opens our start menu
+    (`tc_menu=1`), Shift or Esc show "Started from: this PC (installed thin client)" and the other systems.
+- **Not proven on a real PC yet:** the timing of a held Space through the firmware and loader on real keyboards, and
+  `menu-disabled` on every firmware.
+- **Code:** `rootfs/usr/local/lib/thinclient/tcsdboot.py` (`desktop_entries`, `stick_entries`, `_tools`,
+  `list_marks`, `RESET_ID`, `MAKESTICK_ID`, `LIST_MARK`, `STICK_SECONDS`, `loader_conf(menu=False)`, `main`),
+  `rootfs/usr/local/sbin/thinclient-stick` (`list_wait`, `sd_wanted`, `sd_conf`, `sd_write`, `menu`,
+  `stick_wait_state`, `menu_settings`), `thinclient-make-stick` (`efi_files`), `thinclient-start-key` (new),
+  `rootfs/etc/systemd/system/thinclient-start-key.service` (new), `thinclient-menu-generator` (`tc_list`),
+  `templates/stick-grub.cfg`, `tcsettings.py` and `thinclient.py` (`boot_menu.stick_seconds`, default 3, 0 to 10),
+  `build_desktop.sh` and `build_stick.sh` (`--menu-seconds` 5), `customize.sh`, `templates/desktop-grub.cfg`
+  (`tc_tools`, the shown screen's list); test tool `integrations/thinclient/testing/tccases.py` (`GRUB_LIST`: the
+  cases grub-enter, grub-other and bootscreen-windows read the four lines; grub-space uses the hidden screen); tests
+  `tests/test_thinclient_sdboot.py`, `tests/test_thinclient_start_menu.py`, `tests/test_thinclient_install.py`,
+  `tests/test_thinclient_menu.py`, `tests/test_thinclient_make_stick.py`, `tests/test_thinclient_start_key.py`.
+
+## 19. USB ports: keyboards, mice, printers, sound, network, Bluetooth and signature tokens only (P327)
+
+The owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle. usb.sticks are
+specifically restricted", then "go, both into this build" for the agreed table; later the same day: "let digital
+signature keys (usb) work".
+
+| Device | Allowed |
+|---|---|
+| Keyboard, mouse | yes |
+| Printer | yes |
+| Wi-Fi / Bluetooth dongle, network adapter | yes |
+| USB digital signature token (smart card / CCID, HID, or a vendor token listed by ID), FIDO security key | yes (its storage part, a driver CD, stays blocked); pcscd, libccid and OpenSC's PKCS#11 module are in the image for Chromium's certificate store |
+| USB stick, USB disk, phone as storage, camera, anything else | blocked, in the session and on every desk |
+
+Exceptions: (1) the stick the PC starts from keeps working (it is the system); (2) "Make a new stick" in the start
+menu, before anyone signs in, can still use a new stick; (3) USB sound devices (headsets) are allowed. A blocked device
+shows nothing to the person; it is noted in the PC's report for the administrator.
+
+### Workflow
+
+- **Person at the PC:** plugs in a keyboard, mouse, printer, headset, network or Wi-Fi/Bluetooth dongle or signature
+  token: it works as before. A stick, disk, phone (as storage) or camera does nothing; no message appears.
+- **Making a new stick** (start menu, before sign-in): "Make a new stick" lists sticks as before; while its screen is
+  open, sticks work; when it ends (done, back, failed), they are blocked again.
+- **Administrator:** sees each blocked device in the support report and in `tc-diag` (section "USB devices (P309)",
+  and `tc-diag usb` for every interface), by port, vendor:product, name and interface class, with the journal's lines
+  (`journalctl -t thinclient-usb`). To allow more classes or a token by ID: the signed settings' `usb` group (below).
+
+### Logic
+
+- **By USB interface class**, per interface, so a keyboard with a card reader keeps its keys and loses the card reader:
+  - allowed: 01 audio, 02 communications, 03 HID, 07 printer, 09 hub, 0a CDC data, 0b smart card (CCID), e0 wireless
+    controller (Bluetooth, RNDIS): `usb.allow_classes`;
+  - vendor-specific (ff): only when the kernel has a network or Bluetooth driver for that interface (its modalias
+    matches a module under `drivers/net/` or `drivers/bluetooth/`: USB Wi-Fi such as the TP-Link 0bda:c820 (rtw88),
+    USB Ethernet such as r8152 or ax88179), or when the device's ID is in `usb.allow_ids` (a signature token without a
+    class of its own). Otherwise blocked (phones' MTP and ADB, card readers, fingerprint readers);
+  - a Wi-Fi adapter in its "driver CD" mode (an ID that usb_modeswitch's own udev rules list, such as Realtek's
+    0bda:1a2b): its storage interface is authorized without a driver, so usb_modeswitch can switch it (P248 keeps
+    working); usb-storage is never bound by us;
+  - blocked: mass storage 08 and still image 06 (cameras, phones' PTP/MTP), which no class setting can allow; video
+    0e and everything else not listed.
+- **A storage driver bound by ID is taken off again** (review, 20 December 2026): usb-storage and uas (and their
+  `ums-*` helpers) also bind by vendor and product ID, whatever class an interface declares (a device that says it is a
+  smart card with a storage maker's ID), and a driver-CD interface authorized for usb_modeswitch must never become a
+  disk. A udev rule on the driver's "bind" de-authorizes that interface (`thinclient-usb bound`, `tcusb.bound`) and
+  notes it for the report, except on the system stick, while "Make a new stick" runs, or with `usb.block_storage` off.
+- **Interfaces that arrive already authorized are decided too** (review, 20 December 2026): on a bus that appears
+  after the start (a USB-C or Thunderbolt dock), devices can show before the bus is closed; the udev rule decides every
+  new interface and de-authorizes a blocked one (the system stick kept).
+- **The stick the system runs from** is never blocked: the USB device under live-boot's medium (`/run/live/medium`),
+  P274's note of the start device, and any USB disk mounted or held at the time (only the system's can be). It is
+  remembered by its port and device number, so another stick later put into the same port is blocked.
+- **"Make a new stick"** opens a window (`thinclient-usb open <pid>`) that allows mass storage while that process runs;
+  it is refused outside the start menu (`/run/thinclient-menu`) or a `tc_mode=makestick` start, and for any other
+  program. It closes when "Make a new stick" ends, however it ends, and again before the session starts
+  (`thinclient-usb-session.service` runs `apply --close`).
+- **Desks:** a blocked class never reaches a desk (section 14, "USB devices and the USB block"); the desk VM applies
+  the same rule inside.
+- **Mechanism (chosen 20 December 2026):** the kernel's own USB interface authorization, not usbguard. Each USB bus is
+  set to leave new interfaces unauthorized (`usbN/interface_authorized_default` = 0), so no driver binds; a udev rule
+  authorizes each new interface the rule allows and gives it its driver (`/sys/bus/usb/drivers_probe`). Why: it works
+  per interface (usbguard allows or blocks whole devices), needs no package (usbguard is a C++ daemon with its own
+  policy language), and the exceptions (the system stick by its device, the new-stick window, network drivers by
+  modalias, usb_modeswitch's devices) are ours, in Python, and tested. usbguard's "keep the devices present at start"
+  would also have kept any stick plugged in at start.
+- **The smart-card software** (owner, 20 December 2026: "all go"): the image carries pcscd (the smart-card service,
+  started by its socket; polkit gives access to the active session only, which the kiosk's session is), libccid (its
+  driver for CCID tokens and readers) and OpenSC's PKCS#11 module (`opensc-pkcs11`, not the OpenSC tools). At every
+  kiosk start the launcher makes Chromium's certificate store fresh (`~/.pki/nssdb`, NSS) from
+  `/usr/share/thinclient/nssdb/pkcs11.txt`, which lists the OpenSC module beside NSS's own; NSS makes its databases
+  beside it (tried with Debian 13's NSS on the build VM: the module is listed and loaded). So a token's certificates
+  are offered where a site uses the browser's own certificate store: client-certificate sign-in (TLS) and signing
+  through it. A desk is a thin client of its own: the same software runs in the desk VM for a token passed to it.
+- **Not covered:** tokens OpenSC has no driver for (they need the maker's own middleware, a separate question), and
+  sites that sign through their own local signing program rather than the browser's store. **Signing on a real
+  government site is not checked.**
+- **Known limits:** a token or headset with a storage part works on the PC but is not passed to a desk: QEMU (10.2,
+  `usb_host_claim_interfaces`) must claim every interface of a device, and the kernel refuses a claim on an
+  unauthorized one, so such a device would fail to start in the desk (read from QEMU's source, not tried). A device
+  that pretends to be a switch-mode adapter (one of usb_modeswitch's IDs) has its storage interface authorized,
+  though never given a driver by us.
+
+### Code
+
+- `rootfs/usr/local/lib/thinclient/tcusb.py` (`decide`, `net_driver`, `switch_ids`, `system_sticks`, `apply`, `udev`,
+  `open_window`, `desk_may_take`, `report`); `rootfs/usr/local/sbin/thinclient-usb` (`apply [--close]`, `udev`,
+  `open`, `close`, `report`; never fails a start); `rootfs/etc/udev/rules.d/70-thinclient-usb.rules`;
+  `thinclient-usb.service` (early in every start, the menu and tool modes included, before `sysinit.target`, the
+  install screens, the kiosk and the host) and `thinclient-usb-session.service` (before the session); enabled in
+  `customize.sh`. Smart cards: `CORE_PACKAGES` in `thinclient.py` (`pcscd`, `libccid`, `opensc-pkcs11`),
+  `pcscd.socket` enabled in `customize.sh`, `rootfs/usr/share/thinclient/nssdb/pkcs11.txt` and the kiosk launcher
+  (`templates/thinclient-browser.template`).
+- `thinclient-make-stick` (`usb_window`), `tchost.usb_devices` (kind `token`, `tcusb.desk_may_take`),
+  `thinclient-support-report` (section "USB devices (P309)"), `tc-diag` (section `usb`), `thinclient-settings`
+  (`usb` group: `thinclient-usb apply`, nothing restarts).
+- **Settings** (signed file, `usb` group; `tcsettings.usb_errors`; left out of the signed file at its defaults, so
+  images built before P327 take it):
+
+  | Setting | Default | Range | Who |
+  |---|---|---|---|
+  | `usb.block_storage` | `true` | true or false; false = every USB device works, as before P327 | owner only |
+  | `usb.allow_classes` | `["01", "02", "03", "07", "09", "0a", "0b", "e0"]` | 2 to 16 classes, two lower-case hex digits; must keep 03 and 09; never 00, 06, 08 or ff | admin |
+  | `usb.allow_ids` | `[]` | 0 to 32 IDs `vvvv:pppp` (lower-case hex): their vendor-specific interfaces are allowed (storage stays blocked) | admin |
+
+- Tests: `tests/test_thinclient_usb.py` (the rule, the kernel's lists, the system stick, the new-stick window, udev,
+  the desks, the settings, the report, the units); the virtual-PC case `usb-block` (an extra USB stick is no disk in
+  the session, the system stick works).
+
+### Setup checklist
+
+1. Nothing to set: the block is on by default in every image from P327.
+2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
+   a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
+3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
 
 Written with AI assistance (Claude Code).

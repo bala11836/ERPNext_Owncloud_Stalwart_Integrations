@@ -53,6 +53,7 @@ import tcdesks  # noqa: E402  the PC's enrolment (P295) and its node name, for i
 import tchost  # noqa: E402
 import tcown  # noqa: E402
 import tcpower  # noqa: E402
+import tcshort  # noqa: E402  the short number the desks show in their user menu
 
 RUN = tchost.RUN
 SETTINGS_KEPT = 'host-settings.json'   # on TC_DESKS: this PC's own host settings as last applied (for the next start)
@@ -378,7 +379,8 @@ def cmd_desk(desk):
     cmd = tchost.qemu_command(
         desk, mem_mb=info['desk_memory_mb'], cpus=tchost.desk_cpus(info.get('threads', 2), desk), slot_device=slot,
         kernel=kernel, initrd=initrd, system_cache=cache,
-        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2)), disk=paths['disk'],
+        line=tchost.desk_cmdline(tchost.cmdline(), desk, gl, info.get('desks', 2), tcshort.running()),
+        disk=paths['disk'],
         ids=tchost.desk_ids(secret, desk),
         gl=gl, agent=paths['agent'], qmp=paths['qmp'], bt=paths['bt'],
         # The PC's own sound for desk 1, only where the image kept sound drivers (the default profile drops them)

@@ -43,8 +43,8 @@ object SheetReview {
     const val MOST = 200
 
     /**
-     * The fields the entry page's warnings ([Approvals.cautions]) are read from. `approvals` does not send all of
-     * them today (cleanup row 3.52): an entry without one has warnings that are not known.
+     * The fields the entry page's warnings ([Approvals.cautions]) are read from. `approvals` sends all of them since
+     * P313 (20 Dec 2026); from an older server an entry without one has warnings that are not known.
      */
     val WARNING_FIELDS = listOf(
         "verification_flagged", "location_missing", "face_chosen_by", "hand_photo_check", "captured_by_removed",
@@ -89,7 +89,7 @@ object SheetReview {
     const val MOVED_SITE = "This worker moved to another site. Nothing was decided for this worker. Read the sheet again."
 
     /** P315: servers that take a decision per entry and check `site` (0d1b73eaf3e8 on; 43c4b34fe2cb had no site check); an unknown, newer one is tried. */
-    val CONTRACTS = setOf("0d1b73eaf3e8")
+    val CONTRACTS = setOf("0d1b73eaf3e8", "e793d4c20318")
 
     /** The one-step sheet is offered only to a server that takes it; an older one keeps each entry's own page. */
     fun served(contract: String?): Boolean = contract != null && contract !in SignIn.KNOWN_CONTRACTS - CONTRACTS

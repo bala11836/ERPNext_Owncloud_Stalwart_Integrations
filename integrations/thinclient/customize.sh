@@ -21,7 +21,7 @@ chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thincl
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
 # P296: the log kept across restarts; the start menu (Space) and the switch that opens it in the same start
-chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" \
+chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" "$root/usr/local/sbin/thinclient-start-key" \
   "$root/usr/lib/systemd/system-generators/thinclient-menu-generator"
 chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 # P266: "Remove Windows from this PC"; P265: the uninstaller an office desktop uses from its own start menu.
@@ -35,6 +35,12 @@ fi
 # messaging only (a web page cannot), and the helper talks to the VNC gate over a socket only the kiosk user opens.
 mkdir -p "$root/etc/chromium/native-messaging-hosts"
 cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/chromium/native-messaging-hosts/"
+# P310: the Web app's browser sees its own folder of helpers in their place (its sandbox's unit), with one helper:
+# a site's passkey prompt borrows the PC's shared Bluetooth on a PC with several desks.
+mkdir -p "$root/etc/thinclient-web/native-messaging-hosts"
+cp "$root/usr/share/thinclient/in.unformat.thinclient_webbt.json" "$root/etc/thinclient-web/native-messaging-hosts/"
+chmod 644 "$root/etc/thinclient-web/native-messaging-hosts/in.unformat.thinclient_webbt.json"
+chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
 # 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here
@@ -59,6 +65,10 @@ in_root useradd --system --user-group --no-create-home --home-dir /home/tcweb --
   --groups video,render tcweb
 chmod 644 "$root/etc/thinclient-web/hosts"
 in_root systemctl enable thinclient-web-ctl.service thinclient-web-helper.service
+
+echo "== LocalSend (P308): files to and from LocalSend apps while a person is signed in (its port closed otherwise)"
+chmod 755 "$root/usr/local/sbin/thinclient-localsend"
+in_root systemctl enable thinclient-localsend.service
 
 echo "== Work and Personal (P236): the personal profile's user (no home on disk, no shell), its services"
 chmod 755 "$root/usr/local/sbin/thinclient-profile-ctl" "$root/usr/local/sbin/thinclient-personal-dns" \
@@ -107,7 +117,17 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhos
 echo "== services"
 # P296: the log kept across restarts on TC_DATA (thinclient-journal), at a normal start and in the menu's tool modes
 in_root systemctl enable thinclient-journal.service
+# P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only (sticks blocked), early in every
+# start (the menu's tool modes too) and again just before the session; the udev rule decides each new device.
+# Its program must be executable: without this line it came out 0644 (cp -a keeps the rendered mode), so the
+# service, the udev rule and "Make a new stick" (its USB window) all failed with "Permission denied" (virtual-PC
+# round of 20 December 2026: early-stick-uefi restarted the PC instead of showing "Make a new stick").
+chmod 755 "$root/usr/local/sbin/thinclient-usb"
+in_root systemctl enable thinclient-usb.service thinclient-usb-session.service
+# P309: the smart-card service for signature tokens, started when a program asks (its socket)
+in_root systemctl enable pcscd.socket
 in_root systemctl enable thinclient-stick-staged.service   # P296: a version written from a stick
+in_root systemctl enable thinclient-start-key.service   # P313: a stick's "Press Space for the start menu"
 in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then

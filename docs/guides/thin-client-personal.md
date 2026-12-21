@@ -141,6 +141,7 @@ history records who changed what and when):
 | `extensions_allowed`, `extensions_blocked` | empty | at most 200 IDs each; none in both |
 | `retention_days` | 90 | 30 to 365 |
 | `log_reader_roles` | empty | existing roles |
+| `ticket_max_hours` (P350) | 24 | 1 to 24: shorter, never longer |
 
 The role: **Personal profile on thin clients** (no Desk access). Refusal codes when saving: `tc_setting_out_of_range`,
 `tc_setting_not_a_number`, `tc_bad_time`, `tc_bad_days`, `tc_bad_level`, `tc_bad_site`, `tc_duplicate_site`,

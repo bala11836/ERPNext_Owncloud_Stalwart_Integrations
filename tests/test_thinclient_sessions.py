@@ -224,6 +224,8 @@ class Settings(unittest.TestCase):
             self.assertEqual(self.code({key: low - 1}), 'tc_setting_out_of_range', key)
             self.assertEqual(self.code({key: high + 1}), 'tc_setting_out_of_range', key)
             self.assertEqual(self.code({key: 'soon'}), 'tc_setting_not_a_number', key)
+        rules.check({'ticket_max_hours': 24})
+        self.assertEqual(self.code({'ticket_max_hours': 25}), 'tc_setting_out_of_range')   # P350: never past 24
         rules.check({'short_sessions': 0})
         rules.check({'short_sessions': True})
         self.assertEqual(self.code({'short_sessions': 2}), 'tc_setting_out_of_range')

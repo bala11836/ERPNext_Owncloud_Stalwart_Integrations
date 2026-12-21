@@ -204,7 +204,8 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
   often (the protocol's 20 a minute) or not being the protocol's. **Nobody signed in** and **outside the
   organization** are rare in practice: the firewall closes the port when nobody is signed in and, with `peers:
   organization`, keeps it open on the private network only; and a report made with nobody signed in has no session
-  ticket, so it waits for one and is dropped after 30 days.
+  ticket, so it waits for one; the thin client drops it after 30 days, but once a ticket is attached the 24-hour
+  limit below applies.
 - **Who and where:** the service asks `thinclient-profile-ctl` (verb `work-ticket`, root only) for the open Work
   session's ticket, person and thin client name every 2 seconds, and adds them to each report as it is made, so a
   report keeps the session it happened in (also across a sign-out). A report made before the Desk's ticket came
@@ -212,7 +213,10 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
 - **Kept until the ERP has it:** the reports wait in `reports.json` (0600) under `localsend/` on the data partition
   (TC_DATA, `/run/thinclient-data`; in memory, `/run/thinclient/localsend-reports`, when the PC has none), so a
   restart or a power cut loses nothing. At most 2000 (the oldest go first); a report not sent within 30 days is
-  dropped. They are sent in order to the ERP's `erpnext_drive_integrations.thinclient_sessions.localsend_api.report`
+  dropped. **P350:** the ERP refuses a report whose session ticket is more than 24 hours (`ticket_max_hours`) past the
+  session's start (`tc_old_ticket`, 403), and the thin client drops it on that 403. So a thin client that cannot
+  reach the ERP for more than 24 hours (a weekend outage, for example) loses its queued LocalSend reports and session
+  events for good. They are sent in order to the ERP's `erpnext_drive_integrations.thinclient_sessions.localsend_api.report`
   (POST, JSON, the report with `ticket`, `user`, `device`), from the Desk's own address (`/etc/thinclient/desk-origin`);
   while the ERP does not answer, the wait grows from 15 seconds to 5 minutes. A refusal (400, 403, 404, 409) drops the
   report; anything else is tried again. The ERP's id check makes a resend harmless.

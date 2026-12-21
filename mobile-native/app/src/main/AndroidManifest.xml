@@ -22,6 +22,11 @@
          only while the app is in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- P288: location "Allow all the time", asked on This phone after a page that says what is noted, only where the
+         company switched it on. The phone's own geofencing then reports only when the key phone enters or leaves the
+         circle of the person's own site; the app keeps the time and the accuracy, during the shift only, never a
+         position or a route. Not given: nothing is noted. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- The in-app camera for the selfie and the worker's photo, asked for when first needed; photos stay in memory
          until they are sent. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -139,6 +144,14 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- P288: the phone's geofencing reporting a crossing of the person's own site circle (this app's own explicit intent),
+             and the phone restarted or the app updated (the circles are registered again). Not open to other apps. -->
+        <receiver android:name=".fence.FenceReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- The number-check receiver's SMS listener (S6): off on every phone; on only while the server lists this phone as
              a receiver (ReceiverInbox). Only the phone's telephony can reach it (BROADCAST_SMS). -->
         <receiver
@@ -187,5 +200,10 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer" tools:node="remove" />
+        <!-- b120: Firebase's automatic start looks for a google-services settings file, which this project does not have, and
+             only logs "Default FirebaseApp failed to initialize". The alerts start their own FirebaseApp with the build's
+             private values (AlertCenter.connect, from ErpApp.onCreate, before any alert service runs), so the automatic
+             start is removed, as Firebase documents for apps that initialise it themselves. -->
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />
     </application>
 </manifest>

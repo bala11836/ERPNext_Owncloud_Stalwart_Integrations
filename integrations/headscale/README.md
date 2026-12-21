@@ -83,6 +83,13 @@ the sign-in service (authentik) client for the optional sign-in section.
 3. Make a user, then a **single-use, short-lived, tagged key**:
    `headscale users create <name>` and `headscale preauthkeys create --user <id> --expiration 10m --tags tag:phone`
    (add `--ephemeral` for a phone's node). The key is handed to the app's own sign-in step, never typed by a person.
+   **A thin client's build VM (P279)** joins as its own machine with its own key, never ephemeral (it keeps its node
+   state on its data disk and comes back after every on-demand start): `headscale preauthkeys create --user <id>
+   --expiration 1h --tags tag:builder`, written straight to a root-only file on the admin's machine (never printed or
+   pasted into a chat), then `ssh root@<thin client> thinclient-buildvm join < keyfile` over the private network (P287's
+   admin SSH) and the file deleted. The thin client keeps it, root only, until the VM's next start, gives it to the VM
+   once and deletes it; the VM is named `builder-<last six hex digits of the thin client's wired card>`. The policy lets
+   only `tag:admin-builder` reach `tag:builder:22`; a build VM reaches nothing. See `docs/sop/private-network-devices.md`.
 4. Join a trial node with a Tailscale client and `--login-server <server_url> --auth-key <key>`; check that it gets
    an address inside `prefixes.v4`, and that the policy allows only what `policy.hujson` lists.
 
@@ -153,6 +160,16 @@ of the admin's page are in the pull request of P234 (stand-in thin clients annou
 match, a wrong match and another machine key refused) and the typed code (`approve-thinclient.sh`) approved one. All
 removed afterwards, with the temporary key expired. Found: Docker's published port reaches the container's own
 address, which the firewall drop-in must allow.
+
+## The desks' keys (P295): removed
+
+**Removed completely (owner, 19 December 2026: "remove it completely").** A service here once made single-use keys
+for the desks of a multi-desk PC, so a desk would join without its own approval code. It needed a Headscale API key
+with full control of the private network kept on the server, so the owner chose a one-time approval per desk instead
+and then had the service taken out: no service, no unit, no sign-in gate port 8088 and no policy line for it remain.
+Each desk of a multi-desk PC shows its own approval code once and is approved as any thin client; the administrator
+deletes the node of a removed desk in the node list (SOP `docs/sop/thin-client-approval.md` section C2). Decision log
+"Desk screens and the desks' keys removed" (19 December 2026).
 
 ## Backup, probe and drift check (P201)
 

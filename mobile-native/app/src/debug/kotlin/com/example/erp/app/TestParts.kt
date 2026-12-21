@@ -23,6 +23,9 @@ object TestParts {
     /** b102: test builds also make the sign-in key from an administrator's first-enrolment invitation (cleanup list). */
     const val invitations = true
 
+    /** b122: a refused enrolment key logs the phone's own check of it (KeyFlow.keyCheck; lengths and true/false only; cleanup list). */
+    const val keyChecks = true
+
     /** The settings a test build starts from when no server sent any. */
     val serverSettings: Map<String, Any?> get() = STAND_IN_SERVER
 

@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties
 import android.util.Log
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.Asserted
+import com.example.erp.core.AttestationCheck
 import com.example.erp.core.Attendance
 import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
@@ -183,6 +184,7 @@ sealed interface LateAnswer {
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
  * | PK34 | a sign-in's counter (the owner's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
  * | PK35 | sign a `signed` document for one of its fixed purposes (the signed check-in of P172, a boundary, and the four late-save signatures of BG-6) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, the owner 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key, or (b109) not the one the sign-up names as this person's enrolled key: Gone, no fingerprint asked; cancelled: nothing signed |
+ * | PK36 | the key's attestation (b122) | checked before it is kept or sent: a signature in loose DER whose r and s verify is re-encoded (lossless, "der fixed"); one that does not verify with x5c[0], or x5c[0] not the key in authData: the key deleted, one new key with one more fingerprint question; a second failure: Trouble SELF_CHECK, nothing kept or sent |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -217,7 +219,7 @@ class AppKey internal constructor(
 
     /** One fingerprint makes the key and signs its attestation. The route calls [confirmed] once the server took it. */
     fun makeCredential(activity: FragmentActivity, request: CreateRequest, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) =
-        makeCredential(request, asker(activity), title, done)
+        makeCredential(request, asker(activity), title, { what -> asker(activity, what) }, done)
 
     /**
      * One fingerprint signs one sign-in. [route]: the app's own sign-in on this phone ([Route.OWN], an odd counter), or
@@ -384,11 +386,13 @@ class AppKey internal constructor(
         if (kept) Count.Next(next) else Count.NotKept
     }
 
-    private fun asker(activity: FragmentActivity): AskFingerprint = { title, signature, done, onMatch ->
-        PhoneLock(app).sign(activity, title, signature, done, onMatch)
+    /** [what]: the question's second line (PK36's remake says why it asks again). */
+    private fun asker(activity: FragmentActivity, what: String? = null): AskFingerprint = { title, signature, done, onMatch ->
+        PhoneLock(app).sign(activity, title, signature, done, onMatch, what)
     }
 
-    internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) {
+    /** [remake]: how PK36's one remake asks, given its second line ([MAKE_AGAIN_WHAT]; the phone shows it under the title). */
+    internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, remake: (what: String) -> AskFingerprint = { ask }, done: (KeyOutcome<Created>) -> Unit) {
         // PK25 again, here: only this build's sign-in host, before any chip call or fingerprint question.
         val scope = scope()
         if (scope == null || request.rpId != scope.rpId || !request.aaguid.contentEquals(scope.aaguid)) return done(KeyOutcome.Trouble(WRONG_SERVICE))
@@ -403,6 +407,17 @@ class AppKey internal constructor(
         val excludedHere = stored().filter { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }
         val ownReKey = request.enrolment && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
         if (excludedHere.isNotEmpty() && !ownReKey) return done(KeyOutcome.AlreadyRegistered)
+        makeChecked(request, ask, title, remake, done)
+    }
+
+    /**
+     * PK36 (b122): one key made and its attestation checked by the app itself before anything is kept or sent
+     * ([AttestationCheck], the server's signature and leaf-key checks). A signature in loose DER whose r and s verify is
+     * re-encoded (lossless). One that does not verify: the key is deleted and, while [again] is set, a new key is made
+     * once through it (a new name, one more fingerprint question, [MAKE_AGAIN]); a second failure stops with
+     * [SELF_CHECK], nothing kept.
+     */
+    private fun makeChecked(request: CreateRequest, ask: AskFingerprint, title: String, again: ((what: String) -> AskFingerprint)?, done: (KeyOutcome<Created>) -> Unit) {
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
         val alias = PREFIX + WebAuthn.b64url(credentialId)
@@ -417,17 +432,37 @@ class AppKey internal constructor(
             return
         }
         var made: Created? = null
+        var failedCheck = false
         ask(title, signer, { result ->
             val value = made
             if (result is LockResult.Confirmed && value != null) {
                 done(KeyOutcome.Done(value))
             } else {
                 deleteKey(alias)
-                done(outcome(result))
+                when {
+                    failedCheck && again != null -> {
+                        Log.w(TAG, "key self-check: failed, remade once")
+                        // PhoneLock opens the new question one main-loop pass later, never inside this answer.
+                        makeChecked(request, again(MAKE_AGAIN_WHAT), MAKE_AGAIN, null, done)
+                    }
+                    failedCheck -> {
+                        Log.w(TAG, "key self-check: failed again, nothing sent")
+                        done(KeyOutcome.Trouble(SELF_CHECK))
+                    }
+                    else -> done(outcome(result))
+                }
             }
         }) { matched ->
             matched.update(WebAuthn.signedBytes(authData, hash))
-            val created = Created(credentialId, request.clientData.json, authData, matched.sign(), chain)
+            val signed = matched.sign()
+            // PK36: never an attestation the app cannot verify itself; loose DER of the same r and s is re-encoded.
+            val fixed = AttestationCheck.canonical(signed)
+            val created = fixed?.let { Created(credentialId, request.clientData.json, authData, it, chain) }
+            if (created == null || !AttestationCheck.of(created, hash).passes) {
+                failedCheck = true
+                return@ask LockResult.Trouble(SELF_CHECK)
+            }
+            if (!fixed.contentEquals(signed)) Log.w(TAG, "key self-check: der fixed")
             // Kept beside any older key, marked new, until the route reports the server took it ([confirmed]).
             // Made-at only grows (the clock may be set back): the newest key is always the last one made.
             val madeAt = maxOf(now(), (stored().maxOfOrNull { it.madeAt } ?: 0) + 1)
@@ -624,6 +659,11 @@ class AppKey internal constructor(
         private const val ID_BYTES = 32 // the contract's recommendation (16 to 1023 allowed)
         private const val TAG = "AppKey"
         const val MAKE = "Make your sign-in key"
+
+        /** PK36: the one remake's question, when the first key failed the app's own check. */
+        const val MAKE_AGAIN = "Make your key again"
+        const val MAKE_AGAIN_WHAT = "The first key did not come out right. Touch the sensor once more to make a new one."
+        const val SELF_CHECK = "This phone made a sign-in key that did not pass its own check, twice, so nothing was sent. Tap Make my key to try again. If it happens again, ask your admin."
         const val SIGN = "Sign in with your fingerprint"
         const val SIGN_ON_COMPUTER = "Sign in on the computer"
 

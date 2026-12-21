@@ -53,7 +53,13 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
    reconnect; the server matches it then and counts it by its capture time. One it cannot match goes to an approver.
    While it waits, the phone shows it with its requests, and it counts.
 3. After the grace window (default 60 minutes from the shift start), a person without a check-in cannot submit,
-   verify, approve or pay.
+   verify, approve or pay. **One exception (P290, owner 17 December 2026):** deciding a waiting **first** face
+   registration (`face_registration_decide`, Confirm or Reject) needs no check-in while the person deciding has an
+   employee record but no confirmed face of their own, so a new site's project manager can confirm its first faces.
+   The key phone, the signature and every other rule stay; once their own face is confirmed, the check-in is needed
+   again, and every other decision keeps it. No exemption for a first registration that looked like another
+   employee's face (registered as a look-alike), nor for a decider whose own face was found wrong or a registration
+   of whose own face (any kind, any of their employee records) was rejected.
 
 **At a desk:** the laptop, desktop or thin client signs in by the phone's QR code (one at a time). There the person
 views, drafts and submits; verify, approve and pay say "on your phone". The second device is signed out after 30
@@ -115,7 +121,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 
 **Where verify, approve and pay are checked:** the attendance calls (`verify`, `review`, `review_many`,
 `hr_confirm`, `attendance_exception_review`, `attendance_exception_record_day`), face registration confirm, the face queue, team requests, the phone
-sign-up decisions, P118's `approval_decide`, the incident decision; every save that moves a workflow state by a
+sign-up decisions, P118's `approval_decide`, P238's `approval_amend`, the incident decision; every save that moves a workflow state by a
 decision and every submit of a payment document (Payment Entry, Payment Order, Payroll Entry, Salary Slip, a bank or
 cash Journal Entry), whatever route saves it (Desk, `frappe.client`, REST v1 and v2, `run_doc_method`, the workflow's
 mail links); Frappe's bulk workflow approval and its submission queue in the request that queues them; an Auto Repeat

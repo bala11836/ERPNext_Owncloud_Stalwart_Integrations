@@ -284,9 +284,10 @@ class WalkScreenTest {
         type("Name of the zone", "Camp")
         fixes += listOf(fix(0), fix(1), fix(2))
         tap("Start the walk")
-        assertEquals("Camp", sent.first { it.method == BoundaryWalk.START }.args["zone"])
         shown("Points: 3")
+        // b120 (slower build machine): the start is sent off the main thread; read once its answer is on screen.
         shown("All points are sent.")
+        assertEquals("Camp", sent.first { it.method == BoundaryWalk.START }.args["zone"])
         tap("Finish the walk")
         answers += Reply.Answer(409, "taken", mapOf("ok" to "false", "code" to "zone_label_taken", "walk_open" to "true"))
         tap("Save with your fingerprint")
@@ -648,5 +649,284 @@ class WalkScreenTest {
         shown(BoundaryWalk.CANCELLED)
         assertEquals(mapOf("session" to "FSBS-1"), sent.single { it.method == BoundaryWalk.CANCEL }.args)
         assertNull(stored)
+    }
+
+    // ---- P302: corner points.
+
+    private fun cornerServer(on: String = "yes", max: Int = 50, minStood: Int = 3) {
+        contract = BoundaryWalk.CORNER_CONTRACTS.first()
+        bootstrap = Reply.Answer(200, fields = mapOf("user" to "walker@example.com", "contract" to contract,
+            "settings" to """{"boundary_corner_points": "$on", "boundary_corner_offset_max_m": $max, "boundary_corner_min_stood": $minStood}"""))
+    }
+
+    private fun sentRows(): List<JSONObject> = sent.filter { it.method == BoundaryWalk.ADD_POINTS }.flatMap { s -> JSONArray(s.args["points"]).let { a -> (0 until a.length()).map(a::getJSONObject) } }
+
+    @Test
+    fun theCornerWayIsOfferedOnlyWhereTheServerTakesItAndTheAdminAllows() {
+        show()
+        shown(WALK_WHAT)
+        compose.waitForIdle()
+        absent("Tap the corners")
+    }
+
+    @Test
+    fun theCornerWayIsNotOfferedWhileTheAdminSwitchedItOff() {
+        cornerServer(on = "no")
+        show()
+        shown(WALK_WHAT)
+        compose.waitForIdle()
+        absent("Tap the corners")
+    }
+
+    private fun cornersAndSave() {
+        cornerServer()
+        show()
+        shown(BoundaryWalk.CORNERS_WHAT)
+        tap("Tap the corners")
+        shown(BoundaryWalk.CORNER_STAND)
+        shown("No corner yet.")
+        assertEquals("corners", sent.first { it.method == BoundaryWalk.START }.args["way"])
+        tapTargets("tapping the corners")
+        // Nothing by itself: a fix is read only for a tap.
+        give(fix(0))
+        compose.waitForIdle()
+        shown("Corners: 0")
+        tap("This is a corner")
+        shown("Corner 1 recorded, within 5 m.")
+        // A rough place is said and never taken silently.
+        fixes += fix(5, accuracyM = 35.0)
+        tap("This is a corner")
+        shown("This phone's place is known only within 35 m; a corner needs 20 m. Not used.")
+        shown("Corners: 1")
+        fixes += fix(5)
+        tap("This is a corner")
+        shown("Corner 2 recorded")
+        // A corner nobody can reach: typed from here, the direction picked (no compass in the test phone).
+        tap("This corner cannot be reached")
+        shown(BoundaryWalk.CORNER_TYPED_WHAT)
+        shown(BoundaryWalk.NO_COMPASS)
+        shown("Type a distance from 1 to 15 m.")
+        type("Distance to the corner, in metres", "60")
+        shown("A corner may be at most 50 m from where you stand. Go nearer and try again.")
+        type("Distance to the corner, in metres", "20")
+        shown("Without the compass, a corner may be at most 15 m away. Go nearer and try again.")
+        type("Distance to the corner, in metres", "12.5")
+        tap("South-west")
+        shown("Direction: south-west, chosen by you.")
+        tapTargets("typing a corner")
+        fixes += fix(5)
+        tap("Record this corner")
+        shown("Corner 3 recorded: about 12.5 m to the south-west of where you stood. Your place was known within 5 m.")
+        shown("All points are sent.")
+        val rows = sentRows()
+        assertEquals(3, rows.size)
+        assertEquals(12.5, rows[2].getDouble("offset_m"), 0.0)
+        assertEquals(225.0, rows[2].getDouble("offset_bearing"), 0.0)
+        assertEquals("hand", rows[2].getString("offset_by"))
+        assertTrue(!rows[0].has("offset_m"))
+        // W34: 2 corners stood on, 3 needed: the typed one does not count.
+        shown(BoundaryWalk.stoodTooFew(3))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+        fixes += fix(10)
+        tap("This is a corner")
+        shown("Corner 4 recorded")
+        absent(BoundaryWalk.stoodTooFew(3))
+        tap("All corners are done")
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.CLOSED)
+        val doc = JSONObject(String(java.util.Base64.getUrlDecoder().decode(signedDocs.single()), Charsets.UTF_8))
+        val signedRows = doc.getJSONArray("points")
+        assertEquals(5, signedRows.getJSONArray(0).length())
+        assertEquals(8, signedRows.getJSONArray(2).length())
+        assertEquals(225.0, signedRows.getJSONArray(2).getDouble(6), 0.0)
+    }
+
+    @Test
+    fun cornersAreTappedATypedCornerIsSentWithItsDistanceAndDirectionAndSignedOnce() = cornersAndSave()
+
+    @Test
+    @Config(fontScale = 2.0f)
+    fun cornersAtDoubleFontSize() = cornersAndSave()
+
+    @Test
+    fun aKeptCornerWalkGoesOnAsCorners() {
+        cornerServer()
+        keptWalk()
+        stored = JSONObject(stored!!).put("corners", true).apply {
+            getJSONArray("points").put(JSONArray().put(12.9719).put(77.5946).put(5.0).put("2026-12-10 09:00:03").put(10.0).put(90.0).put("compass"))
+        }.toString()
+        show()
+        shown("Corners kept on this phone: 4.")
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "session_open", "yours" to "true", "session" to "FSBS-1", "count" to "3"))
+        tap("Go on with the corners")
+        shown("Corners: 4")
+        shown("All points are sent.")
+        val rows = sentRows()
+        assertEquals(1, rows.size)
+        assertEquals(10.0, rows[0].getDouble("offset_m"), 0.0)
+    }
+
+    @Test
+    fun theAdminSwitchedTheCornersOffMeanwhile() {
+        cornerServer()
+        show()
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "corner_points_off"))
+        tap("Tap the corners")
+        shown(BoundaryWalk.CORNERS_OFF)
+    }
+
+    @Test
+    fun onlyTheCornersTheServerNamesAreRecordedAgainInTheirPlaces() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5))
+        tap("This is a corner")
+        shown("Corner 1 recorded")
+        tap("This is a corner")
+        shown("Corner 2 recorded")
+        shown("All points are sent.")
+        // Corner 3 typed; the admin lowered the limit meanwhile: the server names it, the others stay.
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "offset_too_far", "count" to "2", "bad" to "[3]"))
+        tap("This corner cannot be reached")
+        type("Distance to the corner, in metres", "12")
+        tap("North-east")
+        fixes += fix(10)
+        tap("Record this corner")
+        shown("Corner 3 is now too far for the admin's limit. Record it again.")
+        shown("Corners: 2")
+        absent("Cancel this walk")
+        // Recorded again in its place, stood on this time, and sent from walking number 3.
+        fixes += fix(15)
+        tap("This is a corner")
+        shown("Corner 3 recorded, within 5 m.")
+        shown("Corners: 3")
+        shown("All points are sent.")
+        absent("Corner 3 is now too far")
+        val last = sent.last { it.method == BoundaryWalk.ADD_POINTS }
+        assertEquals("3", last.args["seq"])
+        val rows = JSONArray(last.args["points"])
+        assertEquals(1, rows.length())
+        assertTrue("the corner recorded again stood on, not typed", !rows.getJSONObject(0).has("offset_m"))
+    }
+
+    @Test
+    fun aKeptWalkGoesOnInTheWayTheServerStartedIt() {
+        cornerServer()
+        keptWalk()
+        serverCount = 3
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "session_open", "yours" to "true", "session" to "FSBS-1", "count" to "3", "way" to "corners"))
+        show()
+        tap("Go on with the walk")
+        shown("Corners: 3")
+        shown("This is a corner")
+    }
+
+    @Test
+    fun aTypedCornerRefusedByAnEdgeWalkStopsWithItsOwnSentence() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += fix(0)
+        tap("This is a corner")
+        shown("All points are sent.")
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "way_mismatch"))
+        tap("This corner cannot be reached")
+        type("Distance to the corner, in metres", "12")
+        tap("North-east")
+        fixes += fix(5)
+        tap("Record this corner")
+        shown(BoundaryWalk.WAY_MISMATCH)
+        absent("Record it again.")
+    }
+
+    @Test
+    fun theAdminsFewestCornersStoodOnIsShownBeforeFinishing() {
+        cornerServer(minStood = 4)
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10))
+        repeat(3) { tap("This is a corner") }
+        shown("Corners: 3")
+        shown(BoundaryWalk.stoodTooFew(4))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+    }
+
+    @Test
+    fun aCloseRefusedForTooFewCornersStoodOnGoesBackToTheCornersAndIsSignedAgain() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10))
+        repeat(3) { tap("This is a corner") }
+        shown("All points are sent.")
+        tap("All corners are done")
+        // The admin raised the number meanwhile: the server's own number is said, and the walk goes on.
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_few_stood", "least" to "4"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.stoodTooFew(4))
+        fixes += fix(15)
+        tap("This is a corner")
+        shown("Corner 4 recorded")
+        shown("All points are sent.")
+        tap("All corners are done")
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.CLOSED)
+        assertEquals("signed again over the 4 corners", 2, signedDocs.size)
+        assertEquals(4, JSONObject(String(java.util.Base64.getUrlDecoder().decode(signedDocs.last()), Charsets.UTF_8)).getJSONArray("points").length())
+    }
+
+    @Test
+    fun theServersHigherNumberHoldsTheFinishUntilEnoughCornersAreStoodOn() {
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += listOf(fix(0), fix(5), fix(10), fix(15))
+        repeat(4) { tap("This is a corner") }
+        shown("All points are sent.")
+        tap("All corners are done")
+        // The admin raised the number from 3 to 5 meanwhile: 4 stood on is not enough.
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "too_few_stood", "least" to "5"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.stoodTooFew(5))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
+        assertEquals("no second signature before a 5th corner", 1, signedDocs.size)
+        fixes += fix(20)
+        tap("This is a corner")
+        shown("Corner 5 recorded")
+        shown("All points are sent.")
+        tap("All corners are done")
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.CLOSED)
+        assertEquals(2, signedDocs.size)
+    }
+
+    @Test
+    fun standingOnOneSpotAgainAndAgainCountsOnceAsOnTheServer() {
+        // #430: tap at A, type, tap at A, type, tap at A is one corner stood on, not three.
+        cornerServer()
+        show()
+        tap("Tap the corners")
+        fixes += fix(0)
+        tap("This is a corner")
+        shown("Corner 1 recorded")
+        for (n in listOf(2, 4)) {
+            tap("This corner cannot be reached")
+            type("Distance to the corner, in metres", "12")
+            tap("East")
+            fixes += fix(0)
+            tap("Record this corner")
+            shown("Corner $n recorded")
+            fixes += fix(0)
+            tap("This is a corner")
+            shown("Corner ${n + 1} recorded")
+        }
+        shown("Corners: 5")
+        shown(BoundaryWalk.stoodTooFew(3))
+        tap("All corners are done")
+        absent("Save with your fingerprint")
     }
 }

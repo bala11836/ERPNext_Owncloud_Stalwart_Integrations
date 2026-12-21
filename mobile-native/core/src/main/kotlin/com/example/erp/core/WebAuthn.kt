@@ -120,9 +120,12 @@ object WebAuthn {
         return rpIdOk(host) && rpIdOk(rpId) && (host == rpId || host.endsWith(".$rpId"))
     }
 
-    /** PK6: the client data the app writes itself, serialised exactly as WebAuthn Level 3 section 5.8.1.1 says. */
-    fun clientData(type: String, challenge: ByteArray, origin: String): ByteArray =
-        ("{\"type\":" + ccd(type) + ",\"challenge\":" + ccd(b64url(challenge)) + ",\"origin\":" + ccd(origin) + ",\"crossOrigin\":false}")
+    /**
+     * PK6: the client data the app writes itself, serialised exactly as WebAuthn Level 3 section 5.8.1.1 says.
+     * [challengeText]: the challenge's text as the server sent it (FL2: sent back as received, never re-encoded).
+     */
+    fun clientData(type: String, challenge: ByteArray, origin: String, challengeText: String = b64url(challenge)): ByteArray =
+        ("{\"type\":" + ccd(type) + ",\"challenge\":" + ccd(challengeText) + ",\"origin\":" + ccd(origin) + ",\"crossOrigin\":false}")
             .toByteArray(Charsets.UTF_8)
 
     /** CCDToString (WebAuthn Level 3 section 5.8.1.2). */
@@ -210,9 +213,16 @@ class KeyScope private constructor(val rpId: String, val aaguid: ByteArray) {
 class ClientData private constructor(val json: ByteArray?, val hash: ByteArray) {
     companion object {
         /** PK2, PK3, PK6: the app writes it (it signs in for itself). */
-        internal fun own(type: String, rpId: String, origin: String, challenge: ByteArray): ClientData? {
+        internal fun own(type: String, rpId: String, origin: String, challenge: ByteArray, challengeText: String = WebAuthn.b64url(challenge)): ClientData? {
             if (!WebAuthn.ownOriginOk(origin, rpId) || challenge.size !in 16..1024) return null
-            return WebAuthn.clientData(type, challenge, origin).let { ClientData(it, WebAuthn.sha256(it)) }
+            // FL2: the text sent back must be the challenge itself (base64url, padded or not).
+            val same = try {
+                java.util.Base64.getUrlDecoder().decode(challengeText).contentEquals(challenge)
+            } catch (e: IllegalArgumentException) {
+                false
+            }
+            if (!same) return null
+            return WebAuthn.clientData(type, challenge, origin, challengeText).let { ClientData(it, WebAuthn.sha256(it)) }
         }
 
         /** PK2, PK7: a caller Android verified hands its hash and its origin, which must be the relying party's. */
@@ -252,8 +262,8 @@ class CreateRequest private constructor(
          */
         fun own(
             scope: KeyScope, rpId: String, origin: String, challenge: ByteArray, userHandle: ByteArray,
-            algorithms: List<Long>, excluded: List<ByteArray>,
-        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded, enrolment = true) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge) }
+            algorithms: List<Long>, excluded: List<ByteArray>, challengeText: String = WebAuthn.b64url(challenge),
+        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded, enrolment = true) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge, challengeText) }
 
         /** A caller Android verified handed the client data's hash and its origin (PK7). */
         fun supplied(
@@ -311,6 +321,83 @@ class Created(
     val chain: List<ByteArray>,
 ) {
     val attestationObject: ByteArray = WebAuthn.attestationObject(authenticatorData, signature, chain)
+}
+
+/**
+ * b122: the signature and leaf-key checks of py_webauthn's `verify_android_key` (its ECDSA check is OpenSSL's, strict
+ * DER), redone on the phone over the very bytes sent; the chain and extension checks are not redone here. Facts only:
+ * three true/false answers and three lengths, never a value. [verifies]: [Created.signature] verifies over authData ||
+ * the client data's hash with x5c[0]'s public key and ES256. [sameKey]: x5c[0]'s public key is the COSE key in
+ * authData. [strictDer]: the signature is canonical DER (minimal, positive integers, nothing after).
+ * `AppKey.makeCredential` sends no attestation that fails it (b122: Samsung StrongBox, about half the tries refused).
+ */
+class AttestationCheck private constructor(
+    val verifies: Boolean, val sameKey: Boolean, val strictDer: Boolean, val authDataBytes: Int, val clientDataBytes: Int, val attestationBytes: Int,
+) {
+    /** All three hold: the server's signature and leaf-key checks pass on these bytes. */
+    val passes: Boolean get() = verifies && sameKey && strictDer
+
+    /** The one log line: fixed words, lengths and true/false only. */
+    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes verifies=$verifies sameKey=$sameKey strictDer=$strictDer"
+
+    companion object {
+        /** [clientDataHash]: the hash the key signed (the client data's when the app wrote it; a caller's otherwise). */
+        fun of(created: Created, clientDataHash: ByteArray? = created.clientDataJson?.let(WebAuthn::sha256)): AttestationCheck {
+            val leaf = try {
+                java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(created.chain.first().inputStream()).publicKey
+            } catch (e: Exception) { // an unreadable leaf is a fact too (false, false), never a crash of the enrolment
+                null
+            }
+            val verifies = leaf != null && clientDataHash != null && try {
+                java.security.Signature.getInstance("SHA256withECDSA").run {
+                    initVerify(leaf)
+                    update(WebAuthn.signedBytes(created.authenticatorData, clientDataHash))
+                    verify(created.signature)
+                }
+            } catch (e: Exception) {
+                false
+            }
+            val sameKey = (leaf as? ECPublicKey)?.let { key -> runCatching { WebAuthn.coseKey(key) }.getOrNull() }
+                ?.contentEquals(coseKeyIn(created.authenticatorData)) == true
+            val strict = canonical(created.signature)?.contentEquals(created.signature) == true
+            return AttestationCheck(verifies, sameKey, strict, created.authenticatorData.size, created.clientDataJson?.size ?: 0, created.attestationObject.size)
+        }
+
+        /** The COSE key of registration authData (PK8): after rpIdHash, flags, counter, AAGUID, the ID length and the ID. */
+        private fun coseKeyIn(authData: ByteArray): ByteArray? {
+            if (authData.size < 55) return null
+            val start = 55 + (((authData[53].toInt() and 0xFF) shl 8) or (authData[54].toInt() and 0xFF))
+            return if (start < authData.size) authData.copyOfRange(start, authData.size) else null
+        }
+
+        /**
+         * The same r and s as canonical DER (SEQUENCE { INTEGER r, INTEGER s }, minimal positive integers), read leniently:
+         * a long-form length, needless leading zeros, or a missing 0x00 before a high bit (r and s are never negative, so
+         * the bytes are read as unsigned). Lossless: the values do not change. Null when it is not two integers of
+         * 1 to 256 bits with nothing after.
+         */
+        fun canonical(sig: ByteArray): ByteArray? {
+            var at = 0
+            fun length(): Int? {
+                if (at >= sig.size) return null
+                val first = sig[at++].toInt() and 0xFF
+                if (first < 0x80) return first
+                if (first != 0x81 || at >= sig.size) return null
+                return sig[at++].toInt() and 0xFF
+            }
+            if (sig.isEmpty() || sig[at++] != 0x30.toByte()) return null
+            if (length() != sig.size - at) return null
+            val values = List(2) {
+                if (at >= sig.size || sig[at++] != 0x02.toByte()) return null
+                val n = length() ?: return null
+                if (n < 1 || at + n > sig.size) return null
+                java.math.BigInteger(1, sig.copyOfRange(at, at + n)).also { at += n }
+            }
+            if (at != sig.size || values.any { it.signum() <= 0 || it.bitLength() > 256 }) return null
+            val body = values.fold(ByteArray(0)) { all, v -> v.toByteArray().let { all + byteArrayOf(0x02, it.size.toByte()) + it } }
+            return byteArrayOf(0x30, body.size.toByte()) + body
+        }
+    }
 }
 
 /** One sign-in, as the server receives it. [clientDataJson] is null when a verified caller wrote the client data. */

@@ -72,6 +72,35 @@ class VisibleCellsPlugin(unittest.TestCase):
         self.assertIn('${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/' + entry['path'] + ':' + TARGET + ':ro', volumes)
         self.assertEqual(runtime_mounts.source_of(entry), 'integrations/onlyoffice/plugins/visiblecells')
 
+    def test_empty_value_clears_contents_only(self):
+        # P272: Clear() would also drop formatting, comments, validation and conditional formatting
+        code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
+        self.assertIn('.ClearContents()', code)
+        self.assertNotRegex(code, r'\.Clear\(\)')
+
+    def test_p272_scripts_loaded_after_their_logic(self):
+        page = (PLUGIN / 'index.html').read_text(encoding='utf-8')
+        order = re.findall(r'src="scripts/([^"]+)"', page)
+        self.assertEqual(order, ['core.js', 'filterkeys.js', 'frozenview.js', 'sheetkeys.js', 'code.js'])
+        code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
+        self.assertIn('VisibleCellsFilterKeys.attach(editor)', code)
+        self.assertIn('watchFrozenView(editor)', code)
+        # P275: no key tips after Alt with ONLYOFFICE's own sheet, list and filter keys
+        self.assertIn('VisibleCellsSheetKeys.attach(editor', code)
+
+    def test_p275_note_after_alt_semicolon_changes_nothing_in_the_file(self):
+        # owner, 20 December 2026: "N visible rows selected" for about 3 seconds, in the page only
+        code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
+        self.assertIn('showNote(core.visibleRowsNote(rows));', code)
+        self.assertIn('var NOTE_MS = 3000;', code)
+        self.assertIn("note.setAttribute('aria-live', 'polite');", code)
+        note = code[code.index('function showNote(text)'):code.index('/** Paste a table of text')]
+        for writes in ('callCommand', 'run(', 'SetFillColor', 'SetValue', 'executeMethod'):
+            self.assertNotIn(writes, note)
+        keys = (PLUGIN / 'scripts/sheetkeys.js').read_text(encoding='utf-8')
+        self.assertNotIn('postMessage', keys)
+        self.assertNotIn('asc_showWorksheet', keys)
+
     def test_register_entry(self):
         register = (ROOT / 'docs/upstream-customizations.md').read_text(encoding='utf-8')
         self.assertIn('Visible cells', register)

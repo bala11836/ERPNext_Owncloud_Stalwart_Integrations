@@ -46,7 +46,7 @@ EXEMPTION = 'Promoter Exemption'
 OPEN, SUSPENDED, CLEARED, LIFTED = 'Open', 'Suspended', 'Cleared', 'Lifted'
 # Payment documents: submitting one pays (owner: "pay only on the phone"). A Journal Entry pays when it is a bank or
 # cash entry.
-PAY_DOCTYPES = ('Payment Entry', 'Payment Order', 'Payroll Entry', 'Salary Slip')
+PAY_DOCTYPES = rules.PAY_DOCTYPES
 PAYING_JOURNALS = ('Bank Entry', 'Cash Entry')
 # Document methods that pay (called through run_doc_method or REST v2), per document type.
 PAY_METHODS = {'Payroll Entry': ('submit_salary_slips', 'make_bank_entry', 'make_payment_entry'),
@@ -371,10 +371,12 @@ def cleared_today(user, day):
 
 # ---------- the guard ----------
 
-def guard(action, doctype=None, name=None, amount=None):
+def guard(action, doctype=None, name=None, amount=None, check_in=True):
     """Every verify, approve, pay and submit of a person's request: the key not suspended; not away today (else the
     day is flagged and their sessions end); the key phone for verify, approve and pay; a check-in today after the
-    grace window. Each action is checked once per request."""
+    grace window. Each action is checked once per request. `check_in` False (P290, only `face_registration_decide` on
+    a first registration while the person deciding has no confirmed face of their own) leaves out only the check-in
+    today; every other rule and the signature stay, and the pass is not remembered for the rest of the request."""
     if not applies():
         return
     from erpnext_drive_integrations.custom_hr import send_token
@@ -403,7 +405,7 @@ def guard(action, doctype=None, name=None, amount=None):
         else:  # nobody to check in as: the fallback hour, and never a check-in (HR links the employee record)
             day = now.date()
             started = rules.day_start(day, None, setting('presence_day_start_hour'))
-        if rules.grace_over(started, now, setting('check_in_grace_minutes')) and not (
+        if check_in and rules.grace_over(started, now, setting('check_in_grace_minutes')) and not (
                 employee and checked_in(employee, day)):
             refuse(_('Check in with your phone first: without a check-in today you cannot submit, verify, approve '
                      'or pay.') if employee else _('Your user has no active employee record to check in with, so '
@@ -416,8 +418,9 @@ def guard(action, doctype=None, name=None, amount=None):
         # P183: decided on the phone: a request the person started on a computer for this document is done.
         from erpnext_drive_integrations.custom_hr import phone_requests
         phone_requests.done(user, doctype, name)
-    done.add(action)
-    _set_local('p172_passed', done)
+    if check_in:
+        done.add(action)
+        _set_local('p172_passed', done)
 
 
 # ---------- a decision signed by the phone key (P217, S10; MDD-2) ----------
@@ -506,7 +509,19 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
     once_only(signature, user, sent['request_id'], window, resend, strict)
     if late:
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
+        _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+MADE_OFFLINE_LOCAL = 'p217_made_offline'
+
+
+def made_offline_at():
+    """Q8 (owner's answer on #383): when the phone made the decision of this request, as `YYYY-MM-DD HH:MM` in the
+    site's time, if the app sent it late (kept without signal or after a lost answer, its fingerprint older than
+    `decision_signature_seconds`); else None."""
+    moment = _local(MADE_OFFLINE_LOCAL)
+    return moment.strftime('%Y-%m-%d %H:%M') if moment else None
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
@@ -519,8 +534,9 @@ def decides(doctype, name, field=None, protective=False):
     """The document this request decides, for the late-resend check (`stale_check`), set by the call before its guard.
     Kept apart from the guard's own document, which also routes a computer's request to the phone (P183). `field`: the
     document's field whose value the call's list hands out as `version` (fifth review, 4), else `revision` or
-    `modified`. `protective`: a call that only takes access away (an Undo) is never stale, so a late automatic resend
-    of it always goes through (fifth review, Q; the signature, its one use and the resend window still apply)."""
+    `modified`. `protective`: a call that only takes access away (an Undo), or a create that overwrites nothing (HR's
+    leave request and marked day, custom_hr/hr_writes.py), is never stale, so a late automatic resend of it always goes
+    through (fifth review, Q; the signature, its one use and the resend window still apply)."""
     _set_local(DECIDES_LOCAL, (doctype, name, field, protective))
 
 

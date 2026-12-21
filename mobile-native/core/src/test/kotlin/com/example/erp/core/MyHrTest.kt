@@ -319,7 +319,7 @@ class MyHrTest {
         assertFalse("an older known one", LeaveSend.served("2fcbbe845df8"))
         assertFalse("none", LeaveSend.served(null))
         // b118 (14 Dec 2026): #359 (leave) merged before #364, #360, #362, so the owner's main after each has the leave calls.
-        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d")) assertTrue(main, LeaveSend.served(main) && main in LeaveSend.CONTRACTS && main in SignIn.KNOWN_CONTRACTS)
+        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "a3beb9083b9d")) assertTrue(main, LeaveSend.served(main) && main in LeaveSend.CONTRACTS && main in SignIn.KNOWN_CONTRACTS)
         // my_leave answers are kept for reading offline, as Frappe HR's list was; leave never goes with the send-only token.
         assertTrue(LeaveSend.MINE in OfflineCopies.KEPT)
         val kept = Pending("R-1", MyHr.APPLY, LeaveSend.applyArgs(form(dec2), "R-1"), "Leave", "leave|new|R-1", "leave|new|R-1", "u@example.com", 0)

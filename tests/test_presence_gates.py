@@ -572,6 +572,27 @@ class NoCheckInNoWork(Site):
         self.sign_in('phone')
         self.refused('no_check_in', presence.guard, 'approve')
 
+    def test_p290_leaves_out_only_the_check_in_and_is_not_remembered(self):
+        # P290: face_registration_decide on a first registration, while the deciding person has no confirmed face.
+        self.sign_in('phone')
+        presence.checked_in.return_value = False
+        presence.guard('approve', check_in=False)
+        self.refused('no_check_in', presence.guard, 'approve')  # the next approve of the request is checked again
+        self.sign_in('qr', sid='s2')
+        self.refused('phone_only', presence.guard, 'approve', None, None, None, False)
+
+    def test_p290_keeps_the_suspension_and_the_away_day(self):
+        presence.checked_in.return_value = False
+        fake.db.incidents['INC-9'] = Incident(name='INC-9', user='pm@x', day=datetime.date(2026, 12, 2), state='Suspended')
+        self.sign_in('phone')
+        self.refused('key_suspended', presence.guard, 'approve', None, None, None, False)
+        fake.db.incidents.clear()
+        fake.cache = Cache()  # the suspension is cached for a few minutes
+        presence.away_today.return_value = 'on_leave'
+        self.sign_in('phone', sid='sid-2')
+        self.refused('away_today', presence.guard, 'approve', None, None, None, False)
+        self.assertEqual(len(fake.db.incidents), 1, 'the day is flagged as for any approve')
+
 
 class QueuedCheckIn(Site):
     """D1: an own check-in waiting to sync on the key phone counts, when the phone shows it signed."""
@@ -835,7 +856,7 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_service.py': {'confirm_registration': 'approve'},
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},
-        'notifications/approvals.py': {'decide': 'approve'},
+        'notifications/approvals.py': {'decide': 'approve', 'amend': 'approve'},  # P238: amend from the phone
         'phone_app/signup.py': {'confirm_identity': 'verify', 'approve': 'approve', 'refuse_request': 'approve',
                                 'confirm_rekey': 'approve'},  # P174's re-key: the project manager's confirmation
         # the independent review (H1): vendor onboarding, KYC and bank changes, profile requests, face phone rights
@@ -849,9 +870,15 @@ class WhereItIsChecked(unittest.TestCase):
         'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
         # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
         'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
+        # P2xx (R29): HR's writes for other people from the key phone
+        'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
+                                   'attendance_correct': 'approve', 'contact_save': 'approve',
+                                   'leave_allocate': 'approve', 'allocation_decide': 'approve'},
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
+        # Q6 on #383: HR's requests for other people from the key phone
+        'custom_hr/hr_requests.py': {'make': 'approve', 'decide': 'approve', 'cancel': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
@@ -859,8 +886,11 @@ class WhereItIsChecked(unittest.TestCase):
         'attendance_exception_record_day', 'team_request_decide',
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide',
         # needs 8, 9, 10 on #225 (admin_phone; save_site and create_shifts only on the key phone's path)
-        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts')} | {
-        ('notifications/api.py', 'approval_decide')} | {
+        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
+        # Q5/Q6 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide) and another
+        # HR person's decision on a request (hr_requests.decide)
+        'hr_leave_allocation_decide', 'hr_request_decide')} | {
+        ('notifications/api.py', 'approval_decide'), ('notifications/api.py', 'approval_amend')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
     def test_no_whitelisted_decision_is_left_out(self):
@@ -869,7 +899,7 @@ class WhereItIsChecked(unittest.TestCase):
         import re
         decision = re.compile(r'^(approve|reject|refuse|decide|review|verify|hr_confirm|confirm_identity|lift|'
                               r'.*_decide|.*_review|.*_lift|.*unblock|.*_resolve|.*_reject|.*_approve|.*_confirm|'
-                              r'confirm_.*|review_.*|approve_.*|reject_.*)$')
+                              r'confirm_.*|review_.*|approve_.*|reject_.*|amend|.*_amend)$')
         app = ROOT / 'erpnext_drive_integrations'
         for path in sorted(app.rglob('*.py')):
             if 'test' in path.name:
@@ -1452,6 +1482,20 @@ class SignedDecisions(Site):
         presence.decides('Phone Sign-up Request', 'PSU-1')
         self.refused('stale_decision', presence.require_signed_decision, 'approve')
 
+    def test_a_late_resend_says_when_it_was_made_offline_Q8(self):
+        # Owner's answer Q8 on #383: a decision sent past the window carries the moment the phone made it.
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        fake.local.p217_made_offline = None
+        self.late()
+        presence.decides('Employee', 'EMP-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.assertEqual(presence.made_offline_at(), '2026-12-02 10:59')  # signed at 10:59:30
+        fake.local.p217_made_offline = None
+        NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+        self.app_request(header=self.header())  # within the window: not made offline
+        presence.require_signed_decision('approve')
+        self.assertIsNone(presence.made_offline_at())
+
     def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
         # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.
         import re
@@ -1683,6 +1727,11 @@ class SignedDecisions(Site):
         with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'
                                and filters == {'request_id': 'r' * 20, 'user': 'pm@x'}):
             presence.guard('verify')
+
+    def test_p290_an_exempt_decision_is_still_signed(self):
+        presence.checked_in.return_value = False
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'approve', None, None, None, False)
 
     def test_unsigned_is_refused_and_submit_is_never_signed(self):
         self.app_request()

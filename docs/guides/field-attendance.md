@@ -13,7 +13,7 @@ can be minimized", with "a small allowance ... to avoid workers suffering from a
 | Role | In the system | Does | Never |
 |:--|:--|:--|:--|
 | Admin | System Manager (the user Administrator approves nothing) | sets up sites, members, settings, the approval screen | approves attendance, confirms faces, confirms a project manager's away check-in |
-| HR Head | HR Manager, every project | approves team requests (per the screen), confirms a project manager's away check-in, removes and lifts phones | marks attendance |
+| HR Head | HR Manager, every project | approves team requests (per the screen), confirms a project manager's away check-in, removes and lifts phones; P290's one narrow exception to "only the project manager confirms faces" (P159): confirms or rejects the first face of a site's **only** project manager, checked in, on the key phone, signed | marks attendance; confirms any other face |
 | HR Exec | HR User named "HR Exec" on a site's member list, that project only | asks for teams and team changes, registers faces, may mark a few support employees | approves; registers their own face |
 | Project manager | the site's Approver member | approves or rejects attendance, decides the face queue, confirms every face registration, reviews exceptions | marks anyone, registers or removes faces, moves workers, at any site |
 | Engineer | Verifier member | marks their team (may lead one), checks supervisors' marks where the site asks | checks their own marks |
@@ -110,6 +110,15 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   re-registering a face => HR Exec => pm ONLY"), every kind, the first included (P156: a worker starts work only
   after the confirmation). Kept on 2 December 2026 (5.8): no engineer registers at a remote site; the HR Exec
   registers the worker there once they arrive, and the worker starts after the confirmation.
+- **Staff faces are registered the same way** (P285, owner's go, 16 December 2026; face check-in for everyone, K6/D3,
+  2 December 2026): the people list (`face_people`) shows the registrars (the HR Exec of the project, the HR Head, the
+  admin) the project's staff members too (enabled Supervisor, Verifier, HR Exec and Approver members of its enabled
+  sites, with an active Employee), marked `staff`, never the person asking. A staff member's face belongs to the site
+  where they serve (the first by name when several): its HR Exec registers it and its project manager confirms it,
+  as for a worker. An HR person's face is still registered by the HR Head or the admin; nobody registers their own.
+  Code: `face_service.staff_of`, `staff_site` (used by `worker_site` when the person has no team), `staff_entry`,
+  `registrar_gap` (shared by `require_registrar` and the list's `may_enrol`). Found on the test site on 16 December
+  2026: before, no supervisor or engineer could ever be registered.
 - **Who asks for a re-registration** (owner, 2 December 2026, 5.9): the worker's own team (supervisor, assigned
   engineer, an engineer who leads the team) and, flagged for the project manager, a supervisor or engineer of another
   team of the worker's department at the site; never across departments. The team screen offers the request only on
@@ -196,9 +205,15 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   work-from-home entry is corrected by the same rule as its check-in; one whose day is no longer approved cannot be
   approved (`wfh_not_approved`; rejected, the day is put right in its attendance exception). Every own-face check (a site that requires it, without a location, from home)
   refuses a photograph without a live reading. No delegation is needed
-  for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
-  approver, or who may edit their department's approvers, gets work from home only once someone else sets their
-  leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of
+  for it. An approver the person set themselves does not count. **Changed by #391 (P283, 17 December 2026; the owner's rule that the approver on record decides):** who is a
+  person's leave approver on record is now read as Frappe HR's `get_approvers` reads it, and only the person's own
+  hand is skipped. (1) A leave approver the person set themselves in their own field is skipped, and their
+  department's leave approver rows then count (before: nobody, so HR decided). (2) An HR person's own leave goes to
+  their department's leave approver rows (before: HR write on Departments made it nobody, so HR decided). (3) The rows
+  are dropped (HR decides) only when the person had a hand in them: added, changed or removed a row, disabled or
+  moved their department or one above it, disabled a listed approver, or put themselves in the department. (4)
+  Departments above count, disabled departments and users do not. One who shaped who approves never decides
+  (`work_from_home.who_shaped`). The approved check-in is linked to Frappe HR's "On Leave" attendance of
   the day, so the day stays leave (an open point for the owner and HR). Why: legitimate work away from the site,
   while nobody works in the system on a day they are absent. The
   work-from-home SOP is P172's (`docs/sop/work-from-home.md`, in the records pull request).

@@ -40,7 +40,7 @@ class BoundaryWalkTest {
         for (join in listOf("d0428a2c64e4", "669353f820fe", "ec963aa6c1ef", "1e27474ad5a5", "2fcbbe845df8", "11477f79132f", "b584ec7f6d4e")) assertTrue(join, BoundaryWalk.takesSeq(join) && join in SignIn.KNOWN_CONTRACTS)
         for (s10 in listOf("af73aa097477", "08feda27490c")) assertFalse(s10, BoundaryWalk.takesSeq(s10))
         // b118 (14 Dec 2026): the owner's main after #364, #360 and #362 takes `seq`.
-        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d")) assertTrue(main, BoundaryWalk.takesSeq(main) && main in SignIn.KNOWN_CONTRACTS)
+        for (main in listOf("3d64c8d6d057", "29d3a1b6e527", "215c6c8cbc7d", "a3beb9083b9d")) assertTrue(main, BoundaryWalk.takesSeq(main) && main in SignIn.KNOWN_CONTRACTS)
         assertFalse(BoundaryWalk.takesSeq(null))
         assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))
         assertEquals(mapOf("site" to "SITE-A", "token" to "FSBT-1"), BoundaryWalk.startArgs("SITE-A", "FSBT-1"))
@@ -357,5 +357,140 @@ class BoundaryWalkTest {
         assertFalse("base64url without padding", '=' in signed || '+' in signed || '/' in signed)
         // What the key signs: the boundary prefix and these JSON bytes (AppKey's Purpose.BOUNDARY).
         assertEquals("unformat-boundary-v1\n$json", String(Attendance.signatureInput(signed, "unformat-boundary-v1\n")!!, Charsets.UTF_8))
+    }
+
+    // ---- P302: corner points.
+
+    @Test
+    fun w27TheCornerWayIsOfferedOnlyWhereTheServerTakesIt() {
+        val corners = BoundaryWalk.CORNER_CONTRACTS.first()
+        assertEquals(BoundaryWalk.CornerLimits(50, 15), BoundaryWalk.cornerWay(corners, AppSettings.DEFAULTS))
+        assertEquals(BoundaryWalk.CornerLimits(30, 20), BoundaryWalk.cornerWay(corners, AppSettings.parse(mapOf("boundary_corner_offset_max_m" to 30, "boundary_corner_offset_manual_max_m" to 20)).settings))
+        assertEquals("never above the main limit", BoundaryWalk.CornerLimits(10, 10), BoundaryWalk.cornerWay(corners, AppSettings.parse(mapOf("boundary_corner_offset_max_m" to 10, "boundary_corner_offset_manual_max_m" to 20)).settings))
+        assertEquals(null, BoundaryWalk.cornerWay(corners, AppSettings.parse(mapOf("boundary_corner_points" to "no")).settings))
+        assertEquals("an older server drops `way` and the typed distance", null, BoundaryWalk.cornerWay("04853b047267", AppSettings.DEFAULTS))
+        assertEquals(null, BoundaryWalk.cornerWay(null, AppSettings.DEFAULTS))
+        assertTrue(BoundaryWalk.CORNER_CONTRACTS.all {
+            it in SignIn.KNOWN_CONTRACTS && it in BoundaryWalk.SEQ_CONTRACTS && it in Zones.ZONE_CONTRACTS && it in AdminPhone.ADMIN_CONTRACTS &&
+                it in LeaveSend.CONTRACTS && it in HrWrites.CONTRACTS
+        })
+        assertEquals("corners", BoundaryWalk.startArgs("SITE-A", corners = true)["way"])
+        assertFalse("way" in BoundaryWalk.startArgs("SITE-A"))
+    }
+
+    @Test
+    fun w28ACornerTap() {
+        val limits = BoundaryWalk.DEFAULT_LIMITS
+        val kept = BoundaryWalk.tapCorner(12.97160004, 77.5946, 4.51, false, "t1", null, limits) as BoundaryWalk.Heard.Kept
+        assertEquals(BoundaryWalk.Point(12.9716, 77.5946, 4.6, "t1"), kept.point)
+        assertEquals("Corner 1 recorded, within 5 m.", BoundaryWalk.cornerKept(1, kept.point))
+        assertEquals(
+            BoundaryWalk.Heard.Left("This phone's place is known only within 31 m; a corner needs 20 m. Not used. Step into the open, away from walls and trees, and tap again."),
+            BoundaryWalk.tapCorner(12.9716, 77.5946, 30.01, false, "t", null, limits),
+        )
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.MADE_UP), BoundaryWalk.tapCorner(12.9716, 77.5946, 4.0, true, "t", null, limits))
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.NO_ACCURACY), BoundaryWalk.tapCorner(12.9716, 77.5946, 0.0, false, "t", null, limits))
+        // A double tap (about 2 m on) is said and left out; the next corner 11 m on is kept.
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.CORNER_NEAR), BoundaryWalk.tapCorner(12.97162, 77.5946, 4.0, false, "t", p1, limits))
+        assertTrue(BoundaryWalk.tapCorner(12.9717, 77.5946, 4.0, false, "t", p1, limits) is BoundaryWalk.Heard.Kept)
+    }
+
+    @Test
+    fun w29ATypedCorner() {
+        val limits = BoundaryWalk.DEFAULT_LIMITS
+        val kept = (BoundaryWalk.tapCorner(12.9716, 77.5946, 6.0, false, "t1", p1, limits, offsetM = 12.5, bearing = 225.0, by = BoundaryWalk.HAND) as BoundaryWalk.Heard.Kept).point
+        assertEquals(BoundaryWalk.Point(12.9716, 77.5946, 6.0, "t1", 12.5, 225.0, "hand"), kept)
+        assertEquals("Corner 4 recorded: about 12.5 m to the south-west of where you stood. Your place was known within 6 m.", BoundaryWalk.cornerKept(4, kept))
+        assertEquals(
+            "[{\"latitude\":12.9716,\"longitude\":77.5946,\"accuracy_m\":6,\"offset_m\":12.5,\"offset_bearing\":225,\"offset_by\":\"hand\",\"device_captured_at\":\"t1\"}]",
+            BoundaryWalk.addArgs("FSBS-1", listOf(kept), 1, seq = true)["points"],
+        )
+        assertThrows(IllegalArgumentException::class.java) { BoundaryWalk.addArgs("FSBS-1", listOf(kept.copy(by = "map")), 1, seq = true) }
+        val json = String(java.util.Base64.getUrlDecoder().decode(BoundaryWalk.signed("w", "S", "F", listOf(p1, kept), "c")), Charsets.UTF_8)
+        assertTrue(json, "[[1,12.9716,77.5946,4.5,\"2026-12-10 09:00:01\"],[2,12.9716,77.5946,6.0,\"t1\",12.5,225.0,\"hand\"]]" in json)
+        // The distance: a number from 1 to the admin's limit, to 0.1 m; by hand only to its own shorter limit.
+        val corner = BoundaryWalk.CornerLimits(50, 15)
+        assertEquals(12.3, BoundaryWalk.typedDistance(" 12,34 ", corner, byHand = false))
+        assertEquals(50.0, BoundaryWalk.typedDistance("50", corner, byHand = false))
+        assertEquals(15.0, BoundaryWalk.typedDistance("15", corner, byHand = true))
+        assertEquals(null, BoundaryWalk.typedDistance("15.1", corner, byHand = true))
+        for (bad in listOf("", "x", "0.5", "-3", "50.1")) assertEquals(bad, null, BoundaryWalk.typedDistance(bad, corner, byHand = false))
+        assertEquals("Type a distance from 1 to 50 m.", BoundaryWalk.distanceProblem("", corner, byHand = false))
+        assertEquals("Type a distance from 1 to 15 m.", BoundaryWalk.distanceProblem("0", corner, byHand = true))
+        assertEquals("A corner may be at most 50 m from where you stand. Go nearer and try again.", BoundaryWalk.distanceProblem("60", corner, byHand = false))
+        assertEquals("Without the compass, a corner may be at most 15 m away. Go nearer and try again.", BoundaryWalk.distanceProblem("20", corner, byHand = true))
+        assertEquals(null, BoundaryWalk.distanceProblem("20", corner, byHand = false))
+        assertEquals(null, BoundaryWalk.distanceProblem("12", corner, byHand = true))
+    }
+
+    @Test
+    fun w30TheDirection() {
+        assertEquals(0.0, BoundaryWalk.trueBearing(359.7, 0.0), 0.0)
+        assertEquals(1.0, BoundaryWalk.trueBearing(359.7, 1.2), 0.0)
+        assertEquals(359.0, BoundaryWalk.trueBearing(-1.2, 0.0), 0.0)
+        assertEquals(90.0, BoundaryWalk.trueBearing(90.4, -0.4), 0.0)
+        assertEquals(listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"), BoundaryWalk.DIRECTIONS.map { BoundaryWalk.direction(it.second) })
+        assertEquals("north", BoundaryWalk.direction(355.0))
+        assertEquals("north-east", BoundaryWalk.direction(22.5))
+        assertEquals("Direction: 245°, south-west, from the phone's compass.", BoundaryWalk.compassLine(245.0))
+        assertEquals("Direction: north-east, chosen by you.", BoundaryWalk.chosenLine(45.0))
+    }
+
+    @Test
+    fun w31TheCornerRefusals() {
+        assertEquals(BoundaryWalk.CORNERS_OFF, BoundaryWalk.sentence("corner_points_off"))
+        assertEquals(Next.Stop(BoundaryWalk.CORNERS_OFF), BoundaryWalk.afterStart(refused("corner_points_off"), true, 0, null))
+        assertEquals(Next.Stop(BoundaryWalk.WAY_INVALID), BoundaryWalk.afterStart(refused("way_invalid"), true, 0, null))
+        assertEquals(BoundaryWalk.WAY_INVALID, BoundaryWalk.sentence("way_invalid"))
+    }
+
+    @Test
+    fun w32OnlyTheCornersTheServerNamesAreRecordedAgain() {
+        assertEquals(
+            Next.Redo("FSBS-1", 3, listOf(5 to "Corner 5 is now too far for the admin's limit. Record it again.", 7 to "Corner 7 is now too far for the admin's limit. Record it again.")),
+            BoundaryWalk.afterAdd(refused("offset_too_far", "count" to "3", "bad" to "[7, 5]"), true, "FSBS-1", 4, 4, 8),
+        )
+        assertEquals(
+            Next.Redo("FSBS-1", 3, listOf(4 to "Corner 4 could not be read. Record it again.")),
+            BoundaryWalk.afterAdd(refused("offset_invalid", "count" to "3", "bad" to "[4]"), true, "FSBS-1", 4, 1, 4),
+        )
+        // Damaged: no `bad`, a kept corner named, one the phone does not hold, no count.
+        for (more in listOf(arrayOf("count" to "3"), arrayOf("count" to "3", "bad" to "[3]"), arrayOf("count" to "3", "bad" to "[9]"), arrayOf("bad" to "[4]"), arrayOf("count" to "3", "bad" to "[x]"), arrayOf("count" to "3", "bad" to "[]"))) {
+            assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "FSBS-1"), BoundaryWalk.afterAdd(refused("offset_too_far", *more), true, "FSBS-1", 4, 4, 8))
+        }
+    }
+
+    @Test
+    fun w33TheOpenWalkGoesOnInTheServersWay() {
+        assertEquals(true, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4", "way" to "corners")))
+        assertEquals(false, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4", "way" to "walk")))
+        assertEquals("an older server names no way", null, BoundaryWalk.resumedWay(refused("session_open", "yours" to "true", "session" to "FSBS-1", "count" to "4")))
+        assertEquals("someone else's walk", null, BoundaryWalk.resumedWay(refused("session_open", "yours" to "false", "way" to "corners")))
+        assertEquals(null, BoundaryWalk.resumedWay(ok("session" to "FSBS-1", "way" to "corners")))
+        assertEquals(Next.Stop(BoundaryWalk.WAY_MISMATCH, "FSBS-1"), BoundaryWalk.afterAdd(refused("way_mismatch", "count" to "3"), true, "FSBS-1", 4, 1, 4))
+    }
+
+    @Test
+    fun w34TypedCornersDoNotCountTowardsTheFewestStoodOn() {
+        val stood = BoundaryWalk.Point(17.4, 78.4, 5.0, "2026-12-20 09:00:00")
+        val typed = stood.copy(offsetM = 10.0, bearing = 90.0, by = "compass")
+        val east = { m: Double -> stood.copy(longitude = stood.longitude + m / (111_195.0 * kotlin.math.cos(Math.toRadians(stood.latitude)))) }
+        assertEquals(false, BoundaryWalk.enoughStood(listOf(stood, east(20.0), typed, typed), 3))
+        assertEquals(true, BoundaryWalk.enoughStood(listOf(stood, east(20.0), east(40.0), typed), 3))
+        assertEquals(false, BoundaryWalk.enoughStood(listOf(typed, typed, typed, typed), 3))
+        // #430: tap at A, type, tap at A, type, tap at A counts once, as on the server; 5 m apart counts.
+        assertEquals(1, BoundaryWalk.stoodCorners(listOf(stood, typed, stood, typed, stood)))
+        assertEquals(2, BoundaryWalk.stoodCorners(listOf(stood, east(4.9), east(10.0))))
+        assertEquals(3, BoundaryWalk.stoodCorners(listOf(stood, east(5.1), east(10.2))))
+        assertEquals("Stand on at least 4 corners. Type a corner only when you cannot reach it.", BoundaryWalk.stoodTooFew(4))
+        assertEquals(Next.MoreCorners("FSBS-1", 5), BoundaryWalk.afterClose(refused("too_few_stood", "least" to "5"), "FSBS-1"))
+        assertEquals(4, BoundaryWalk.cornerWay(BoundaryWalk.CORNER_CONTRACTS.first(), AppSettings.parse(mapOf("boundary_corner_min_stood" to 4)).settings)?.minStood)
+    }
+
+    @Test
+    fun `W35 a corner walk whose corners cross is told in its own words, an edge walk as before`() {
+        assertEquals(Next.Stop("The corners cross over each other. Tap them in order around the site."),
+            BoundaryWalk.afterClose(refused("boundary_crosses"), "FSBS-1", corners = true))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("boundary_crosses")), BoundaryWalk.afterClose(refused("boundary_crosses"), "FSBS-1"))
     }
 }

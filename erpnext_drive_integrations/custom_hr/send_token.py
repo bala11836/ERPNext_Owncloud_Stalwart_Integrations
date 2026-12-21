@@ -14,8 +14,10 @@ person, but only for the calls in `CALLS`:
 * `self_check_out` with `offline: true` only (BG-S1, as the check-in);
 * `face_sync`; the late saves `self_correct`, `team_tasks.add` (only a task for the person themselves) and
   `team_tasks.act` (only `start`, `wait` and `done` on a task the person is responsible for: BG-S4);
-  `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`;
-  a number-check receiver's `number_check_receive` and `number_check_receiver_beat` (RV-S1).
+  `phone_heartbeat`; `fence_event` (P288: a site fence entry or exit, not signed: nobody is at the phone);
+  `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`;
+  a number-check receiver's `number_check_receive` and `number_check_receiver_beat` (RV-S1); the Inbox's
+  `waiting`, which under the token answers only the count and each item's mark.
 
 **A signature per late save (BG-S6).** Under the token, `self_correct`, `self_check_out`, `team_tasks.add` and
 `team_tasks.act` each carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when the entry was
@@ -96,6 +98,9 @@ CALLS = {
     _P + 'team_tasks.api.add': 'team_tasks.add',
     _P + 'team_tasks.api.act': 'team_tasks.act',
     _P + 'custom_hr.api.phone_heartbeat': None,
+    # P288 (owner, 17 December 2026): a fence crossing happens with nobody at the phone, so it is sent by the job; not
+    # signed by the phone key (a signature needs a fingerprint), like the heartbeat (fence_times.record).
+    _P + 'custom_hr.api.fence_event': 'fence_event',
     _P + 'custom_hr.api.request_status': None,
     _P + 'custom_hr.api.send_token_revoke': None,
     # RV-S1 (10 December 2026): a receiver phone hands over the SMS it got and checks in while it is locked. Both
@@ -104,6 +109,9 @@ CALLS = {
     # 10 December 2026, option A), so a copied token alone marks nothing. The key is registered with the session only.
     _P + 'phone_app.api.number_check_receive': 'number_check_receive',
     _P + 'phone_app.api.number_check_receiver_beat': None,
+    # P297 (MD, 18 December 2026): the locked phone's background check reads how many decisions wait and their marks
+    # only; `waiting` answers nothing more under this token. The app home (`app_home`) needs the open app.
+    _P + 'notifications.api.waiting': None,
 }
 LOGGED = frozenset(name for name in CALLS.values() if name)
 # P241 (3d): the reasons that also remove the person's phone nodes from the private network.

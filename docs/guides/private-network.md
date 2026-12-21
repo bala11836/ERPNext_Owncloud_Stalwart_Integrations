@@ -113,7 +113,7 @@ and the settings-signing key (it stays on the production host, root-only).
   (no own relay yet); the sign-in client secret is read from a file and never written in the template. These are
   deployment settings, set by the operator; they are not admin-panel settings.
 - `integrations/headscale/policy.hujson`: the six tags (phone, thin client, server, admin, build VM, developer PC) and
-  the deny-by-default rules. Thin clients reach each other only on LocalSend's port 53317 (P308; owner, 20 December
+  the deny-by-default rules. Thin clients reach each other only on LocalSend's port 53317 (P326; owner, 20 December
   2026); see [LocalSend on thin clients](thin-client-localsend.md).
 - `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
   secret, the policy is deny-by-default.

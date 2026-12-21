@@ -1,4 +1,4 @@
-# Sharing files with LocalSend on thin clients (P308)
+# Sharing files with LocalSend on thin clients (P326)
 
 **State:** the thin client's side is built on branch `p308/localsend` (20 December 2026) and tested against a fake
 peer on one machine; not yet in an image, not yet tried with real LocalSend apps or on the test site. The Desk page's side (the questions, the search box, the Drive uploads) is built
@@ -20,7 +20,7 @@ sends to them.
 
 ## 2. Setting it up from scratch
 
-1. An image with `thinclient-localsend` (P308 or later). Nothing to install on the thin client.
+1. An image with `thinclient-localsend` (P326 or later). Nothing to install on the thin client.
 2. The settings (optional; the defaults are the owner's): `localsend.*` in the deployment profile, signed with the
    other thin-client settings (see [Thin clients](thin-clients.md)).
 3. The other side: the LocalSend app from its official store or <https://localsend.org>. In its settings, keep
@@ -53,24 +53,24 @@ sends to them.
 
 | Rule | Who decided, when, why | Decision log |
 |:--|:--|:--|
-| The thin client speaks LocalSend's protocol (version 2), as a configurable item, to share files on the office network with people who are not on thin clients, and over the private network. | Owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item ... i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also possible?"; "get this in the current build". | "Thin client: sharing files with LocalSend (P308)" |
+| The thin client speaks LocalSend's protocol (version 2), as a configurable item, to share files on the office network with people who are not on thin clients, and over the private network. | Owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item ... i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also possible?"; "get this in the current build". | "Thin client: sharing files with LocalSend (P326)" |
 | Defaults: receive on, send on, 10 MB, documents and images, from everyone on the office network. | Owner, 20 December 2026: "lets accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within organization / both this will be an admin setting". | same |
 | Any file the person can open in Drive may be sent; there is no setting for the folders it comes from. | Owner, 20 December 2026: the restriction to remove is "send only from Downloads" (an earlier draft had `localsend.send_folders`, default Downloads; never released). | same |
 | Only the file types in `localsend.allowed_types` are taken or sent (default documents and images), an admin setting. | Owner, 20 December 2026, correcting a draft that had dropped the type limit: "i didn't say this". | same |
 | The recipient list marks our own: a colleague on one of our thin clients, reached over the private network, is verified (green tick, hover "verified"); anyone else is unverified (yellow question mark, hover "unverified"); no extra confirmation step. A verified row shows the person's full name. | Owner, 20 December 2026: the recipient list must show whether a person is really ours. | same |
 | The private network lets a thin client reach another thin client on port 53317 (LocalSend) and nothing else of it; no other kind of device gets a rule for it. The verified mark depends on it. | Owner, 20 December 2026: "LocalSend between thin clients only"; "go, both as recommended". | same |
-| `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P308): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
-| The name is LS_ plus the sign-in name up to "@". | Design (P308) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
-| Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P308), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
-| Every send and receive is reported to the ERP: the time, from, to, the file's name, size and SHA-256 fingerprint, the result and the receiver's copy in Drive; never a copy of the file; admins only; kept 1 year by default (an ERP setting). Transfers between two devices that are not ours are not seen. | Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; "copy not requried", "only admin", then "go, add it to this build". | "LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311" |
-| The thin client reports with the Work session's ticket (P236), which proves the person and the thin client; reports wait on TC_DATA while the ERP cannot be reached. | Design (P311): the ticket is the ERP's own signature for who and where; the service runs as long as the PC, so a report made just before a sign-out or a restart still goes. | same |
-| A PIN (LocalSend's optional "PIN required") is not offered: the Desk's Accept question stands in for it. Sending to a device that asks for a PIN fails with a message. | Design (P308): keeps the first version small. | same |
+| `peers: "organization"` means the private network only: devices whose address is a peer in this thin client's private-network list. Devices on the office network are ignored whatever they call themselves. | Design (P326): a LocalSend name is chosen by whoever runs the app, so "LS_" plus a colleague's name proves nothing; a private-network address does, because only the company's enrolled devices get one. | same |
+| The name is LS_ plus the sign-in name up to "@". | Design (P326) on the owner's "LS_<signed-in user>": the office network should not learn mail addresses. | same |
+| Received files are never written to the thin client's disk; the Desk saves them in Drive. One incoming transfer at a time; files over the limit are refused before anything is sent. | Design (P326), from the owner's "held in memory"; one at a time keeps memory bounded and the question simple. | same |
+| Every send and receive is reported to the ERP: the time, from, to, the file's name, size and SHA-256 fingerprint, the result and the receiver's copy in Drive; never a copy of the file; admins only; kept 1 year by default (an ERP setting). Transfers between two devices that are not ours are not seen. | Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; "copy not requried", "only admin", then "go, add it to this build". | "LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P329" |
+| The thin client reports with the Work session's ticket (P236), which proves the person and the thin client; reports wait on TC_DATA while the ERP cannot be reached. | Design (P329): the ticket is the ERP's own signature for who and where; the service runs as long as the PC, so a report made just before a sign-out or a restart still goes. | same |
+| A PIN (LocalSend's optional "PIN required") is not offered: the Desk's Accept question stands in for it. Sending to a device that asks for a PIN fails with a message. | Design (P326): keeps the first version small. | same |
 
 ## 5. In the code
 
 **Files:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-localsend` (the service),
 `rootfs/usr/local/lib/thinclient/tclocalsend.py` (the protocol's messages, names, the peer list, the firewall rule),
-`rootfs/etc/systemd/system/thinclient-localsend.service`; P311's reports: `tclocalsend.Journal`, `post_report`,
+`rootfs/etc/systemd/system/thinclient-localsend.service`; P329's reports: `tclocalsend.Journal`, `post_report`,
 the service's `Reporter`, `thinclient-profile-ctl`'s `work-ticket`; settings in `tcsettings.py` (`localsend` group). Tests:
 `tests/test_thinclient_localsend.py`.
 
@@ -139,11 +139,11 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 
 | Call | Answer |
 |:--|:--|
-| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed], "refused_not_recorded": n}` (P311: refused offers over the per-sender limit, counted since the service started). The Desk asks every 2 seconds while signed in. |
+| `GET /localsend/status` | `{"available": true, "signed_in": bool, "alias": "LS_name" or "", "fingerprint": hex, "receive": bool, "send": bool, "max_mb": 10, "allowed_types": ["documents", "images"], "peers": "all" or "organization", "full_name": text, "incoming": [offer], "received": [file], "sending": [transfer], "save_failed": [failed], "refused_not_recorded": n}` (P329: refused offers over the per-sender limit, counted since the service started). The Desk asks every 2 seconds while signed in. |
 | `POST /localsend/incoming/<id>/accept` | `{"id": id, "state": "accepted"}`; the files arrive in `received` |
 | `POST /localsend/incoming/<id>/decline` | `{"id": id, "state": "declined"}` |
 | `GET /localsend/received/<file_id>` | the bytes (`application/octet-stream`, `Content-Length`) |
-| `POST /localsend/received/<file_id>/saved` `{"result": "accepted", "drive_path": text, "drive_link": "https://…"}` or `{"result": "virus"}` (P311; an empty body counts as accepted without a path) | `{"id": file_id, "saved": true}`: Drive stored it (or found a virus and deleted it); the bytes are dropped, and the transfer record gets the result and the receiver's copy in Drive |
+| `POST /localsend/received/<file_id>/saved` `{"result": "accepted", "drive_path": text, "drive_link": "https://…"}` or `{"result": "virus"}` (P329; an empty body counts as accepted without a path) | `{"id": file_id, "saved": true}`: Drive stored it (or found a virus and deleted it); the bytes are dropped, and the transfer record gets the result and the receiver's copy in Drive |
 | `POST /localsend/received/<file_id>/failed` `{"reason": text}` | `{"id": file_id, "failed": true}`: Drive did not store it; the bytes are forgotten at once (nothing stays held) and the file is listed in `save_failed`, so the Desk shows "Could not save the file. Nothing was saved." `reason` (up to 200 characters) is for the log, never shown |
 | `POST /localsend/me` `{"full_name": text}` | `{"full_name": text}`: the signed-in person's full name, which the Desk knows (never a mail address: one with "@" is refused, `bad-request`); sent once after sign-in, forgotten at sign-out. Our other thin clients see it, never the office network |
 | `GET /localsend/peers` | `{"peers": [peer]}`, newest first, only those `localsend.peers` allows; the Desk filters for its search box |
@@ -179,7 +179,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
 The Desk's own side: Accept and Decline, then `GET /localsend/received/<file_id>` and the upload into Drive,
 Personal, Downloads, then `POST .../saved` (or `POST .../failed` when Drive refused it); the search box and the send dialog. The thin client never talks to Drive.
 
-### The transfer record (P311)
+### The transfer record (P329)
 
 Owner, 20 December 2026: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
 requried", "only admin", then "go, add it to this build". The ERP's side (the record, who may read it, the retention)
@@ -221,7 +221,7 @@ is in `erpnext_drive_integrations/thinclient_sessions/README.md`, "The LocalSend
 
 **Settings** (in the signed settings, group `localsend`; checked when signed and again when applied, written to
 `/etc/thinclient/localsend.json`, which the service reads every few seconds: nothing restarts. Left out of the signed
-file while all hold their defaults, so images built before P308 still take the file):
+file while all hold their defaults, so images built before P326 still take the file):
 
 | Setting | Default | Allowed | What it does |
 |:--|:--|:--|:--|
@@ -237,4 +237,4 @@ file while all hold their defaults, so images built before P308 still take the f
 - **Guides:** [Thin clients](thin-clients.md), [The Web app on thin clients](thin-client-web.md), [The Desk](desk-portal.md).
 - **Open source:** LocalSend's protocol is implemented by us from its published description; no LocalSend code is
   copied (see `docs/open-source.md`).
-- **Work item:** P308.
+- **Work item:** P326.

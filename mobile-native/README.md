@@ -1485,6 +1485,14 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
 edit, and with Gradle's downloads kept between runs.
 
+**The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
+this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app
+under test stays the regular one (no face add-on; `erpFaceModels` still means a field build with the models inside, and
+is used by the test when the new setting is not given). With the folder set, a missing `strangers.bin` or one whose
+SHA-256 is not the app's own pin (`STRANGERS_SHA256` in `face/Trial.kt`) fails the test; without it the test is skipped and says "SKIPPED".
+The other files in that folder are pinned in the repository too: `deployment/face-models.json` (each file's
+SHA-256) and, for the two `.tflite` files, `face/FaceFiles.kt`; a build machine's folder is checked against those sums.
+
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the
 attendance cards), in two waves of at most 2 on their way at once each (b58's lanes); the sign-in's own start answer at an unlock is 1 more (`AccountTest`

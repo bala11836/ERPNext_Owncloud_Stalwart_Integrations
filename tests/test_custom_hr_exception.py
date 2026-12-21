@@ -195,6 +195,7 @@ class Base(unittest.TestCase):
         self.patched, self.exceptions, self.bells = [], {}, []
         self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
+        self.newest = {}  # P332: an entry's row as the locking read sees it, when newer than the plain one
         self.employees = {'EMP-1': None}
         f.enqueue = lambda *a, **k: None
         f.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
@@ -225,7 +226,15 @@ class Base(unittest.TestCase):
                 return [Row(d) for d in self.exceptions.values() if matches(d, filters)]
             if doctype == RECORD:
                 return [Row(d) for d in self.records.values() if matches(d, filters)]
+            if doctype == 'Field Attendance Entry':  # P332: the plain read of the employees before a batch locks
+                return [Row(name=d['name'], employee=d.get('employee')) for d in self.entries.values() if matches(d, filters)]
             return []
+
+        def sql(query, values=None, **kw):
+            self.locked.append((query, values) if values is not None else (query,))
+            if query.startswith('SELECT verification_flagged'):  # P332: the locking read of an entry's warnings
+                name = values[0]
+                return [Row(self.newest.get(name) or self.entries[name])] if name in self.entries else []
 
         def get_doc(arg, name=None):
             if isinstance(arg, dict):
@@ -255,7 +264,7 @@ class Base(unittest.TestCase):
                 else any(matches(d, name) for d in self.records.values()) if doctype == RECORD else False),
             get_singles_dict=lambda doctype, cast=False: dict(self.singles),
             set_value=set_value,
-            savepoint=lambda name: None, rollback=lambda **k: None, sql=lambda *a, **k: self.locked.append(a))
+            savepoint=lambda name: None, rollback=lambda **k: None, sql=sql)
         f.get_all, f.get_doc = get_all, get_doc
         f.db.escape = lambda value: f"'{value}'"
         # P159: the project managers of SITE-1 hold the approver role; the HR Exec of SITE-1 holds HR User; the HR
@@ -447,6 +456,134 @@ class DecisionCodes(Base):
         self.assertEqual((result['ok'], result['code'], result['rule'], result.get('skipped')),
                          (False, 'refused', 'not_approver', None), result)
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+
+
+class BatchSafety(Base):
+    """P332 (owner, 21 Dec 2026): M1, every warning the app shows keeps an entry out of a batch approval, read on the
+    server under the entry's lock; M2, every batch locks in (employee, entry) order and answers in the request's."""
+
+    # W1 to W10 of the plan: (fields set on the entry, the warning field the server names).
+    WARNED = [({'verification_flagged': 1}, 'verification_flagged'), ({'location_missing': 1}, 'location_missing'),
+              ({'face_chosen_by': 'by_hand'}, 'face_chosen_by'), ({'face_chosen_by': 'picked'}, 'face_chosen_by'),
+              ({'hand_photo_check': 'Does not match'}, 'hand_photo_check'),
+              ({'captured_by_removed': 1}, 'captured_by_removed'), ({'other_team_mark': 1}, 'other_team_mark'),
+              ({'outside_zones': 1, 'outside_fence': 1}, None), ({'outside_fence': 1}, 'outside_fence'),
+              ({'checkout_outside_fence': 1}, 'checkout_outside_fence')]
+
+    def setUp(self):
+        super().setUp()
+        self.frappe.session.user = 'pm@x'
+        self.order = []
+        s = self.m.service
+
+        def lock(name):  # the real one reads the employee, then locks it; unknown: refused before any lock
+            if name not in self.entries:
+                s.stop('Attendance entry was not found.', 'not_found')
+            self.order.append((self.entries[name].employee, name))
+            return self.entries[name]
+        self.patch(s, 'lock_entry_for_submission', lock)
+
+    def test_each_warning_keeps_its_entry_out_and_the_rest_goes_through(self):
+        s = self.m.service
+        for fields, warning in self.WARNED:
+            with self.subTest(fields=fields):
+                self.entries.clear()
+                self.entry('FAE-1', **fields)
+                self.entry('FAE-2')
+                warned, clean = s.review_many(['FAE-1', 'FAE-2'], 'Approve')
+                want = [warning] if warning else ['outside_fence', 'outside_zones']
+                self.assertEqual((warned['ok'], warned['code'], warned['rule'], warned['skipped'], warned['warnings']),
+                                 (False, 'review_one_by_one', 'review_one_by_one', True, want))
+                self.assertEqual((clean['ok'], clean['code'], 'warnings' in clean), (True, 'done', False))
+                self.assertEqual(self.entries['FAE-1'].state, 'Submitted')
+                self.assertNotIn('warnings', self.frappe.local.response, 'never at the top of a batch')
+                self.assertEqual(s.review_entry('FAE-1', 'Approve')['state'], 'Approved', 'on its own it is approved')
+
+    def test_the_zone_and_check_out_sentences_stay(self):
+        s = self.m.service
+        self.entry('FAE-1', outside_zones=1, outside_fence=1)
+        self.entry('FAE-2', checkout_outside_fence=1)
+        self.entry('FAE-3', hand_photo_check='Does not match')
+        self.assertEqual([r['error'] for r in s.review_many(['FAE-1', 'FAE-2', 'FAE-3'], 'Approve')],
+                         ['Outside every zone of the site: open it and approve it on its own.',
+                          'Checked out away from the site: open it and approve it on its own.',
+                          'This entry has a warning: open it and approve it on its own.'])
+
+    def test_what_is_no_warning_is_approved(self):
+        s = self.m.service
+        for fields in ({'face_chosen_by': 'matched'}, {'hand_photo_check': 'Matches'},
+                       {'hand_photo_check': 'Not checked'}, {'hand_photo_check': ''}, {'outside_fence': 0},
+                       {'face_registration_unconfirmed': 1}):
+            with self.subTest(fields=fields):
+                self.entries.clear()
+                self.entry('FAE-1', **fields)
+                self.assertEqual(s.review_many(['FAE-1'], 'Approve')[0]['code'], 'done')
+
+    def test_a_mixed_batch_answers_each_on_its_own(self):
+        s = self.m.service
+        self.entry('FAE-1')
+        self.entry('FAE-2', location_missing=1)
+        self.entry('FAE-3')
+        self.entry('FAE-4', state='Draft')
+        self.entry('FAE-5', hr_confirmation_required=1)
+        results = s.review_many(['FAE-1', 'FAE-2', {'name': 'FAE-3', 'revision': 1}, 'FAE-4', 'FAE-5'], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['code'], r['rule'] if not r['ok'] else None, r.get('warnings'))
+                          for r in results],
+                         [('FAE-1', True, 'done', None, None),
+                          ('FAE-2', False, 'review_one_by_one', 'review_one_by_one', ['location_missing']),
+                          ('FAE-3', False, 'changed', 'changed', None), ('FAE-4', False, 'refused', 'not_ready', None),
+                          ('FAE-5', False, 'not_allowed', 'not_allowed', None)])
+        self.assertEqual([self.entries[n].state for n in ('FAE-1', 'FAE-2')], ['Approved', 'Submitted'])
+        self.assertEqual({'code', 'warnings'} & set(self.frappe.local.response), set())
+
+    def test_a_batch_rejection_of_warned_entries_is_done(self):
+        self.entry('FAE-1', hand_photo_check='Does not match')
+        self.entry('FAE-2', other_team_mark=1)
+        self.assertEqual([r['code'] for r in self.m.service.review_many(['FAE-1', 'FAE-2'], 'Reject')], ['done', 'done'])
+
+    def test_the_newest_row_decides_never_an_older_read(self):
+        # The photo check, a background job, marks the entry after the sheet was read and without a new revision.
+        self.entry('FAE-1')
+        self.newest['FAE-1'] = dict(self.entries['FAE-1'], hand_photo_check='Does not match')
+        result, = self.m.service.review_many([{'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual((result['code'], result['warnings']), ('review_one_by_one', ['hand_photo_check']))
+        query = next(q for q, *v in self.locked if q.startswith('SELECT verification_flagged'))
+        self.assertTrue(query.endswith('FOR UPDATE'), query)
+
+    def test_overlapping_batches_lock_in_one_order(self):
+        # Worker X owns e1 and e3, worker Y e2: in the phone's order batch 1 would hold X and wait for Y while batch 2
+        # holds Y and waits for X.
+        s = self.m.service
+        self.entry('e1').employee = 'EMP-X'
+        self.entry('e2').employee = 'EMP-Y'
+        self.entry('e3').employee = 'EMP-X'
+        s.review_many(['e1', 'e2', 'e3'], 'Reject')
+        first, self.order = self.order, []
+        s.review_many(['e2', 'e3'], 'Reject')
+        self.assertEqual(first, [('EMP-X', 'e1'), ('EMP-X', 'e3'), ('EMP-Y', 'e2')])
+        self.assertEqual(self.order, [('EMP-X', 'e3'), ('EMP-Y', 'e2')], 'X before Y in both')
+
+    def test_the_answer_keeps_the_requests_order(self):
+        for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):
+            self.entry(name).employee = employee
+        results = self.m.service.review_many(['FAE-3', 'FAE-1', 'FAE-2'], 'Approve')
+        self.assertEqual([r['name'] for r in results], ['FAE-3', 'FAE-1', 'FAE-2'])
+        self.assertEqual([n for _, n in self.order], ['FAE-2', 'FAE-3', 'FAE-1'])
+
+    def test_duplicates_and_unknown_names(self):
+        s = self.m.service
+        self.entry('FAE-1')
+        results = s.review_many(['FAE-1', 'nope', {'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['rule'] if not r['ok'] else None) for r in results],
+                         [('FAE-1', True, None), ('nope', False, 'not_found')])
+        self.assertEqual(self.order, [('EMP-1', 'FAE-1')], 'the unknown name took no lock')
+        self.assertEqual(self.code(lambda: s.review_many(['x%d' % i for i in range(201)], 'Approve')), 'selection_size')
+
+    def test_the_server_refuses_exactly_the_warnings_the_app_reads(self):
+        # Drift guard: a new warning in the app (SheetReview.WARNING_FIELDS) needs its server rule here too.
+        app = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
+        self.assertEqual(sorted(self.m.service.BATCH_WARNINGS), sorted(fields))
 
 
 class RejectWithoutReason(Base):

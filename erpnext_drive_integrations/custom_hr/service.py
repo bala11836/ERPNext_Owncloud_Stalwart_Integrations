@@ -1197,8 +1197,8 @@ def review_many(names,decision,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
-    every zone of its site (P313: or checked out away from it) is not approved in a batch (`review_one_by_one`,
-    `skipped`); it is approved on its own."""
+    every zone of its site (P313: or checked out away from it; P332: or with any warning the app shows) is not
+    approved in a batch (`review_one_by_one`, `skipped`, P332: `warnings`); it is approved on its own."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1208,19 +1208,27 @@ def review_many(names,decision,remarks=''):
         given=item if isinstance(item,dict) else {'name':item}
         if given.get('name'):seen.setdefault(str(given['name']),given.get('revision'))
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
-    results=[]
-    for name,revision in seen.items():
+    # P332 (M2, owner, 21 Dec 2026): every batch locks in one order, (employee, entry), so two overlapping batches never
+    # wait for each other (Employee rows are locked before entry rows). One plain read of the employees, before any
+    # lock; the answer stays in the request's order.
+    employee={r['name']:r['employee'] for r in frappe.get_all('Field Attendance Entry',filters={'name':['in',list(seen)]},
+                                                             fields=['name','employee'])}
+    results={}
+    for name in sorted(seen,key=lambda n:(employee.get(n) or '',n)):
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done'))
+            results[name]=dict(review_entry(name,decision,remarks,seen[name],batch=True),ok=True,code='done')
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
+            warnings=frappe.local.response.pop('warnings',None)
             result=dict(name=name,ok=False,error=str(exc),**refusal(name,exc))
             result['rule']=rule or result['code']  # P158: the rule's own code, as `review` answers it at the top
-            if rule=='review_one_by_one':result.update(code=rule,skipped=True)  # P215: approved on its own
-            results.append(result)
-    return results
+            if rule=='review_one_by_one':
+                result.update(code=rule,skipped=True)  # P215: approved on its own
+                if warnings:result['warnings']=warnings  # P332: which warnings, by field name
+            results[name]=result
+    return [results[name] for name in seen]
 
 
 def existing_attendance(doc):
@@ -1287,6 +1295,27 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
+# P332 (owner, 21 Dec 2026): the fields of every warning the app shows on an entry (Approvals.cautions; the app's
+# SheetReview.WARNING_FIELDS, tied to this list by a test). Each keeps the entry out of a batch approval.
+BATCH_WARNINGS=('verification_flagged','location_missing','face_chosen_by','hand_photo_check','captured_by_removed',
+                'other_team_mark','outside_fence','checkout_outside_fence','outside_zones')
+WARNING_VALUES={'face_chosen_by':('by_hand','picked'),'hand_photo_check':('Does not match',)}  # the rest: yes/no
+
+
+def batch_warnings(row):
+    """P332: the fields of BATCH_WARNINGS that carry a warning on this entry's row, as the app reads them."""
+    return [f for f in BATCH_WARNINGS if (row.get(f) in WARNING_VALUES[f] if f in WARNING_VALUES else cint(row.get(f)))]
+
+
+def locked_warnings(name):
+    """P332: the entry's warnings from its newest row, read with a lock (the entry is already locked). A plain read
+    could answer from the request's older snapshot and miss a mark a background job made since (the photo check)."""
+    rows=frappe.db.sql(f"SELECT {', '.join(BATCH_WARNINGS)} FROM `tabField Attendance Entry` WHERE name=%s FOR UPDATE",
+                       (name,),as_dict=True)
+    if not rows:stop('Attendance entry was not found.','not_found')
+    return batch_warnings(rows[0])
+
+
 def review_entry(name,decision,remarks='',revision=None,batch=False):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
@@ -1301,12 +1330,13 @@ def review_entry(name,decision,remarks='',revision=None,batch=False):
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
-    if batch and decision=='Approve' and doc.get('outside_zones'):
-        # P215: outside every zone of the site: approved one by one, never in a batch; read under the entry's lock.
-        stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
-    if batch and decision=='Approve' and doc.get('checkout_outside_fence'):
-        # P313 (owner, 20 Dec 2026): a check-out away from the site, the same rule as P215, kept on the server too.
-        stop('Checked out away from the site: open it and approve it on its own.','review_one_by_one')
+    if batch and decision=='Approve' and (found:=locked_warnings(doc.name)):
+        # P215, P313, P332 (owner, 21 Dec 2026): an entry with any warning the app shows is approved one by one, never
+        # in a batch; read under the entry's lock, never from the phone.
+        frappe.local.response['warnings']=found
+        stop('Outside every zone of the site: open it and approve it on its own.' if 'outside_zones' in found
+             else 'Checked out away from the site: open it and approve it on its own.' if 'checkout_outside_fence' in found
+             else 'This entry has a warning: open it and approve it on its own.','review_one_by_one')
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,

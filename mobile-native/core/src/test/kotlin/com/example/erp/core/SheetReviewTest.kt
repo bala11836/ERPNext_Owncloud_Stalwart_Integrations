@@ -139,6 +139,19 @@ class SheetReviewTest {
     }
 
     @Test
+    fun s13_aServerThatNamesTheWarningsGetsThePlainWords() {
+        // P332: the server keeps an entry out for any warning and names them in `warnings`; an older server sends none.
+        val skipped = mapOf("name" to "A", "ok" to false, "error" to "x", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
+        for (warnings in listOf(listOf("hand_photo_check"), listOf("outside_fence", "outside_zones"))) {
+            assertEquals(
+                SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true),
+                SheetReview.results(listOf(skipped + ("warnings" to warnings)), listOf("A")).single(),
+            )
+        }
+        assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped), listOf("A")).single().sentence)
+    }
+
+    @Test
     fun s14_aKnownServerWithoutZonesNeverSendsOutsideZones() {
         val row = SheetReview.WARNING_FIELDS.associateWith { null as Any? }.minus("outside_zones") +
             mapOf("name" to "A", "employee_name" to "Worker A", "site" to "SITE-A", "attendance_date" to "2026-12-11", "state" to "Pending")

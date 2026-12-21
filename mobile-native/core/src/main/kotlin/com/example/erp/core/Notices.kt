@@ -18,7 +18,6 @@ object Notices {
     const val HEADING = "For my information"
     const val OPEN = "Open the problem"
     const val READ_ALL = "Mark all as read"
-    const val UNREAD = "Your notices could not be read. ${Recovery.BY_ITSELF}"
     const val EACH = "Tap to see each one."
 
     /** `exception_rules.HR_CLOSED_REASON` on the server. */

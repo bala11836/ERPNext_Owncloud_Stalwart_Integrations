@@ -297,11 +297,11 @@ fun ServerInboxScreen(
     // until a live reading of the list gives the row as the server says it now.
     var openFrom by remember { mutableStateOf<Long?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
-    // P325: "For my information", the worked days of single closed days, the folded rows opened, and a failed reading.
+    // P325: "For my information", the worked days of single closed days and the folded rows opened. Unreadable (or a
+    // server without the call): the notices as last read stay; they are information only and read again with the list.
     var notices by remember { mutableStateOf<List<InfoNotice>>(emptyList()) }
     var noticeDays by remember { mutableStateOf<Map<String, LocalDate>>(emptyMap()) }
     var unfolded by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var noticesFailed by remember { mutableStateOf(false) }
     val noticeScope = rememberCoroutineScope()
     fun readNotices(keys: List<String>) {
         notices = notices.filter { it.key !in keys }
@@ -379,7 +379,6 @@ fun ServerInboxScreen(
         // P325: the notices, read after the list shows; a single closed day's line reads its worked day.
         launch {
             val read = withContext(Dispatchers.IO) { server.notices() }
-            noticesFailed = read == null
             if (read == null) return@launch
             notices = read
             val single = Notices.fold(read).filter { it.size == 1 && Notices.opens(it[0]) == Lead.EXCEPTIONS && it[0].reason == Notices.SUPERVISOR_MISTAKE }.mapNotNull { it[0].name }
@@ -533,8 +532,7 @@ fun ServerInboxScreen(
             // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
             if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed && listAsOf == null }, { version++ })
         }
-        if (notices.isNotEmpty() || noticesFailed) SectionHeader(Notices.HEADING, count = notices.size.takeIf { it > 0 }?.toString(), bucket = true)
-        if (noticesFailed && listAsOf == null) Notice(StatusKind.NONE, Notices.UNREAD)
+        if (notices.isNotEmpty()) SectionHeader(Notices.HEADING, count = notices.size.toString(), bucket = true)
         for (row in Notices.fold(notices)) {
             val first = row.first()
             val folded = row.size > 1

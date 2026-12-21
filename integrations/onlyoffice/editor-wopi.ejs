@@ -890,6 +890,11 @@ div {
                 };
                 neutralHeaders();
                 window.__cloudSkin = neutralHeaders;
+                /* cloud-integrations (owner, 22 December 2026: "when we open a file first time in editor, it shows a
+                   dialogue on private views and it repeats if not clicked on it ... make this goaway"): ONLYOFFICE's
+                   "You are in Sheet View mode" tip is off for everyone, as its own ✕ does for one visit. Key checked in
+                   web-apps v10.0.0.169, controller/Statusbar.js (InternalSettings 'sse-hide-sheet-view-tip'). */
+                try { w.Common.Utils.InternalSettings.set('sse-hide-sheet-view-tip', true); } catch (e) {}
                 ensure();
                 api.asc_registerCallback && api.asc_registerCallback('asc_onActiveSheetChanged', keeper.schedule);
                 var notice = makeViewNotice(api, keeper, doc);

@@ -13600,3 +13600,16 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/onlyoffice/editor-wopi.ejs` (`makePrivateViewKeeper`, `FILTER_CALLS`, `makeViewNotice`),
   register OFFICE-1, guide `docs/guides/office-editor.md`, tests `tests/test_onlyoffice_private_views.py`.
   AI-assisted by Claude Code.
+
+### ONLYOFFICE's "Sheet View mode" tip is off for everyone (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "when we open a file first time in editor, it shows a dialogue on private
+  views and it repeats if not clicked on it. if possible make this goaway. we dont need it first time neither want
+  it to annoy users"; then "yes" to the recommended fix.
+- **What:** the editor's start page sets ONLYOFFICE's own switch for that tip (`sse-hide-sheet-view-tip`, the one its
+  ✕ sets for a visit) before the person's view is entered, so the tip never shows. Nothing else of the editor's
+  messages changes.
+- **Alternatives:** hide the tip with CSS (it would still take the focus); keep it and set it once per browser
+  (it would still show to everyone once).
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs`, register OFFICE-1, guide `docs/guides/office-editor.md`, tests
+  `tests/test_onlyoffice_editor.py`. AI-assisted by Claude Code.

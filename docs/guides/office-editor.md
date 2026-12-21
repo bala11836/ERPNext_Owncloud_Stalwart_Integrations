@@ -112,6 +112,9 @@ saves and recovers stuck files.
   "changed by" either, so the list holds the files the person can reach (own, shared and spaces) that changed last,
   by whoever. It is read from Drive's own search (`mtime:"last 7 days"`, widened to 30 days, this year and last year
   until ten are found). Opening uses Drive's own link `/f/<file id>` in a new tab, as a pick in the dialog does.
+- **No "Sheet View mode" tip** (owner, 22 December 2026: "when we open a file first time in editor, it shows a
+  dialogue on private views and it repeats if not clicked on it. if possible make this goaway. we dont need it first
+  time neither want it to annoy users"). ONLYOFFICE's tip "You are in Sheet View mode ..." never shows, for anyone.
 - **Sheet keys** (owner, 16 December 2026, P275): see [visible cells](visible-cells.md).
 
 - **Locale: India by default, set once for the ERP and the editor** (owner, 22 December 2026: "build 'locale' as

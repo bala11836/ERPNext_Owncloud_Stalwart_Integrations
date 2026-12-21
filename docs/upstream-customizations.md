@@ -2769,6 +2769,10 @@ on the pinned image 26 November 2026).
   A call outside the person's own view is held until the view exists, then applied there. **Re-check** at every
   upgrade that these are still the calls the filter menu, the filter window, the sort buttons and Custom sort make;
   **silent** if one goes or a new one is added: that action then works in the current view, as before P61.
+- **The "Sheet View mode" tip is off** (owner, 22 December 2026): before the first view is entered the page sets the
+  editor's `Common.Utils.InternalSettings` key `sse-hide-sheet-view-tip` to true, as the tip's own ✕ does for one
+  visit (key read in web-apps v10.0.0.169, `controller/Statusbar.js`). Not a documented setting: **re-check** the key
+  at every upgrade; **silent** if it goes (the tip shows again when a person enters their view).
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the

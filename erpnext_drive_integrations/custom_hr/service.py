@@ -1310,11 +1310,13 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,*,site=None)
     presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)
-    if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
-        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))
     if doc.verified_by == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+    # Owner, 1 December 2026: HR or the admin decide it, through hr_confirm. After the permission checks (#457 review),
+    # so a caller who may not decide the entry never learns that it waits for HR.
+    if doc.get('hr_confirmation_required'):
+        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     # P315: read again under the lock (it may have moved since the list was checked); after the permission checks,
     # so a caller who may not decide it hears `not_approver`, never where it is (#457 review).
     if site and doc.get('site')!=site:

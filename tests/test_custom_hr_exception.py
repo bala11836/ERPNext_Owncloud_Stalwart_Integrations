@@ -273,7 +273,10 @@ class Base(unittest.TestCase):
         self.patch(s, 'require_user', lambda: f.session.user)
         self.patch(m.exc, 'require_user', lambda: f.session.user)
         self.patch(s, 'lock_entry_for_submission', lambda name: self.entries[name])
-        self.patch(s, 'approval_access', lambda doc, user: user.startswith('pm'))
+        # #457 review: site-aware; a project manager approves SITE-1, and SITE-2 only when a test says so.
+        self.approves_site2 = set()
+        self.patch(s, 'approval_access', lambda doc, user: user.startswith('pm') and (
+            doc.get('site') == 'SITE-1' or (doc.get('site') == 'SITE-2' and user in self.approves_site2)))
         self.patch(s, 'save', lambda doc: self.saved_entries.append(dict(doc)))
         self.patch(s, 'notify', lambda user, title, entry=None: self.bells.append((user, title, entry and entry.name)))
         self.patch(s, 'lock_employee', lambda employee: None)
@@ -488,9 +491,11 @@ class DecisionCodes(Base):
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
 
     def test_a_list_with_an_entry_of_another_site_is_refused_whole_and_changes_nothing(self):
-        # The owner's agent, 20 Dec 2026: with `site`, one site per call is checked on the server too.
+        # The owner's agent, 20 Dec 2026: with `site`, one site per call is checked on the server too; the caller also
+        # approves SITE-2, so the list is refused whole.
         s = self.m.service
         self.frappe.session.user = 'pm@x'
+        self.approves_site2.add('pm@x')
         self.entry('FAE-1')
         self.entry('FAE-2')['site'] = 'SITE-2'
         call = lambda: s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Reject'},
@@ -503,15 +508,31 @@ class DecisionCodes(Base):
         self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')], ['done'])
         self.assertEqual([r['code'] for r in s.review_many([{'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}])], ['done'])
 
-    def test_with_a_site_an_entry_without_one_refuses_the_list_and_a_missing_one_is_answered_alone(self):
+    def test_an_entry_of_a_site_the_caller_does_not_approve_is_refused_alone(self):
+        # #457 review, the main case: pm@x approves SITE-1 only; a SITE-1 sheet carrying a SITE-2 entry decides the
+        # rest and refuses that one alone (`not_approver`), never `mixed_sites`, which would tell where it is.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1')
+        self.entry('FAE-2')['site'] = 'SITE-2'
+        self.entry('FAE-3')
+        results = s.review_many([{'name': n, 'revision': 2, 'decision': 'Approve'} for n in ('FAE-1', 'FAE-2', 'FAE-3')],
+                                site='SITE-1')
+        self.assertEqual([(r['name'], r['ok'], r.get('rule')) for r in results],
+                         [('FAE-1', True, None), ('FAE-2', False, 'not_approver'), ('FAE-3', True, None)])
+        self.assertEqual(self.entries['FAE-2']['state'], 'Submitted')
+
+    def test_with_a_site_an_entry_without_one_and_a_missing_one_are_each_refused_alone(self):
         s = self.m.service
         self.frappe.session.user = 'pm@x'
         self.entry('FAE-1')
         self.entry('FAE-2')['site'] = None
-        call = lambda: s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
-                                      {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
-        self.assertEqual(self.code(call), 'mixed_sites')
-        self.assertEqual(self.saved_entries, [])
+        results = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'},
+                                 {'name': 'FAE-2', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual([(r['name'], r['ok'], r.get('rule')) for r in results],
+                         [('FAE-1', True, None), ('FAE-2', False, 'not_approver')])
+        self.assertEqual(self.entries['FAE-2']['state'], 'Submitted')
+        self.entry('FAE-1')
         # A missing entry passes the site check and is refused on its own (as Frappe's "not found" would be).
         def lock(name):
             if name not in self.entries:
@@ -522,9 +543,11 @@ class DecisionCodes(Base):
         self.assertEqual([(r['name'], r['ok']) for r in result], [('FAE-1', True), ('FAE-404', False)])
 
     def test_the_site_is_read_again_under_the_entrys_lock(self):
-        # The list was checked before the loop; an entry moved to another site since is refused on its own.
+        # The list was checked before the loop; an entry moved to another site since is refused on its own (the
+        # caller approves both sites; one it does not approve gives `not_approver`, as above).
         s = self.m.service
         self.frappe.session.user = 'pm@x'
+        self.approves_site2.add('pm@x')
         self.entry('FAE-1')
         self.entry('FAE-2')
         real = s.lock_entry_for_submission
@@ -567,6 +590,18 @@ class DecisionCodes(Base):
                          [('FAE-1', False, 'review_one_by_one', True), ('FAE-2', False, 'review_one_by_one', True),
                           ('FAE-3', True, 'done', None)])
         self.assertEqual([self.entries[n]['state'] for n in ('FAE-1', 'FAE-2')], ['Submitted', 'Submitted'])
+
+    def test_a_non_approver_never_learns_that_an_entry_waits_for_hr(self):
+        # #457 review: the HR-confirmation refusal comes after the permission checks.
+        s = self.m.service
+        self.frappe.session.user = 'sup2@x'
+        self.entry('FAE-1', checkout_outside_fence=1, hr_confirmation_required=1)
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_approver')
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}])
+        self.assertEqual((result['ok'], result['rule']), (False, 'not_approver'), result)
+        self.frappe.session.user = 'pm@x'  # the approver still hears that HR decides it
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_allowed')
+        self.assertEqual(self.saved_entries, [])
 
     def test_a_check_out_away_from_the_site_never_reaches_a_batch(self):
         # Pins P315 (review): a check-out away sets hr_confirmation_required, which review_entry refuses in a batch

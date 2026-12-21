@@ -440,6 +440,8 @@ object SignIn {
         "0d1b73eaf3e8",
         // 21 Dec 2026 (additive): e793d4c20318, P315 merged with the owner's main 8bcfa2bb (#447, #452 P313 72a591ce189d); both sides kept.
         "e793d4c20318",
+        // 21 Dec 2026 (additive): 670cb2b9816b, the #457 review's review_many docstring on e793d4c20318.
+        "670cb2b9816b",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

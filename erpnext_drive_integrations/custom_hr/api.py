@@ -337,7 +337,8 @@ def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
 def review_many(names, decision=None, remarks='', request_id=None, site=None):
     """P315: `names` is a list of names or of `{name, revision, decision}`; an entry's own decision wins over
     `decision` (the old form, one decision for the list, works unchanged). `site` (optional, the owner's agent, 20 Dec
-    2026): the list is of that site only; an entry of another site refuses the whole call (`mixed_sites`)."""
+    2026): the list is of that site only; an entry of another site that the caller may approve refuses the whole call
+    (`mixed_sites`), any other entry is refused on its own (`not_approver`, #457 review)."""
     content = dict(names=data(names), decision=decision, remarks=remarks)
     if site:
         content['site'] = site  # only when sent: an older app's request is the same as before

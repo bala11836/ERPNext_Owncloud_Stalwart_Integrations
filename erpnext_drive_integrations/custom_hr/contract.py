@@ -35,7 +35,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'e793d4c20318'  # renewed 21 December 2026: P315 (a decision per entry and `site` on `review_many`, `has_photo`, `decided_by_name`) merged with the owner's main 8bcfa2bb (P313 `checkout_outside_fence`, '72a591ce189d'); additive, no minimum raised.
+FINGERPRINT = '670cb2b9816b'  # renewed 21 December 2026: the #457 review's `review_many` docstring (an entry of another site refuses the list only when the caller may approve it), on e793d4c20318 (the owner's main 8bcfa2bb); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

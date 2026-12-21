@@ -4,7 +4,9 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P309 (owner, 20 December 2026)
+### Thin clients: USB ports for keyboards, mice, printers, sound, network, Bluetooth and signature tokens only — P327 (owner, 20 December 2026)
+
+(numbered P309 before 21 December 2026)
 
 - **Decision (owner, 20 December 2026: "usb ports shouldn't work except printer, keyboard, mouse, wifi/bt dongle.
   usb.sticks are specifically restricted", then "go, both into this build" for the agreed table; later the same day:
@@ -35,7 +37,9 @@ discussion that led to a decision is not repeated here.
   `thinclient-usb.service`, `thinclient-usb-session.service`, `thinclient-make-stick`, `tchost.py`, `tcsettings.py`;
   tests `tests/test_thinclient_usb.py`.
 
-### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P310 (owner, 20 December 2026)
+### Thin clients: a website's passkey borrows the PC's Bluetooth on a PC with several desks — P328 (owner, 20 December 2026)
+
+(numbered P310 before 21 December 2026)
 
 - **Decision (owner's go, 20 December 2026, "all go"):** on a PC running several desks, the PC's Bluetooth is lent to
   the desk whose website asks for a passkey, the same way it is already lent for our own sign-in (P281), and given back
@@ -12884,7 +12888,9 @@ check themselves in keep their existing workflows.
   `tabs.js`), `tcwindow.py`, `thinclient-web-ctl`, `thinclient-web-helper`; tests `tests/test_thinclient_web.py`,
   `tests/test_thinclient_sway.py`. AI-assisted by Claude Code.
 
-## Thin client: sharing files with LocalSend (P308, 20 December 2026)
+## Thin client: sharing files with LocalSend (P326, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
 
 - **Decided** (owner, 20 December 2026): "can you build local send within ts.image and make it a configurable item ...
   i think this is useful for sharing files on lan with other non-TS users / they're on vpn so remote sharing also
@@ -12937,7 +12943,9 @@ check themselves in keep their existing workflows.
   `thinclient-localsend.service`, `tcsettings.py`, `thinclient.py`, `customize.sh`; tests
   `tests/test_thinclient_localsend.py`. AI-assisted by Claude Code.
 
-### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P313 (owner, 20 December 2026)
+### Thin clients: the whole start list on the PC's own disk; "Press Space for the start menu" on a stick — P330 (owner, 20 December 2026)
+
+(numbered P313 before 21 December 2026)
 
 - **Decided, the PC's own disk** (owner, 20 December 2026: "go, add it to this build"): on a PC with the thin client
   installed on its own disk (next to Windows, or the thin client only), systemd-boot shows the whole list at every
@@ -12978,7 +12986,9 @@ check themselves in keep their existing workflows.
   `tests/test_thinclient_start_key.py`. AI-assisted by Claude Code.
 - **Renumbered:** Start screens renumbered P312 -> P313 on 20 December 2026: P312 was already used by #448.
 
-## Thin client: LocalSend reports every send and receive to the ERP (P311, 20 December 2026)
+## Thin client: LocalSend reports every send and receive to the ERP (P329, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
 
 - **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not
   requried", "only admin", then "go, add it to this build"):** each thin client reports every LocalSend send and
@@ -13085,7 +13095,9 @@ check themselves in keep their existing workflows.
   Documents' `cloud_session/session.js`, `public/session.js`; tests `tests/test_desk_file_tabs.py`,
   `tests/test_desk_app_switch.py`. AI-assisted by Claude Code.
 
-### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P308 (owner, 20 December 2026)
+### The Desk on a thin client: LocalSend's "Send to…" with a name lookup, Accept / Decline, files saved in Drive → Downloads after the virus scan — P326 (owner, 20 December 2026)
+
+(numbered P308 before 21 December 2026)
 
 - **Decision (owner: "you're building context menu for sending a file. give a small lookup there for the sender to find
   recipient with name ... get this in the current build"; thin clients only):**
@@ -13123,7 +13135,7 @@ check themselves in keep their existing workflows.
      send you report.xlsx (2.1 MB)."; anyone else (also an older thin client without the fields) "LS_<name>" and a
      yellow question mark, hover "unverified". This changes item 2's text for verified senders only.
 - **How:** the Desk calls only the thin client's local API on `127.0.0.1:8770` (its guide
-  `docs/guides/thin-client-localsend.md`, P308's thin-client side), with the token its extension hands the page, as
+  `docs/guides/thin-client-localsend.md`, P326's thin-client side), with the token its extension hands the page, as
   P219's helper. Drive's menu item is drawn by our Drive script, switched on by the Desk; ownCloud Web's extension
   point was set aside because it needs an app package registered in Drive's configuration for every browser, while the
   item exists only on thin clients (register DRIVE-1). The scan result is read from oCIS: 425 while the upload is
@@ -13141,7 +13153,9 @@ check themselves in keep their existing workflows.
   `#ph-ls-send`, `#ph-ls-ask`); `integrations/drive/workspace.js` (block "P308", `saveDownload`, `scanned`); register
   DRIVE-1 and DRIVE-7f; tests `tests/test_desk_localsend.py`. AI-assisted by Claude Code.
 
-### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P311 (owner, 20 December 2026)
+### LocalSend on thin clients: the ERP keeps who sent whom which file, admins only, no copy — P329 (owner, 20 December 2026)
+
+(numbered P311 before 21 December 2026)
 
 - **Decision (owner: "LS: server need to keep a track of who sent whom and what"; on the record: "copy not requried",
   "only admin", then "go, add it to this build"; the agreed table):** every LocalSend send and receive on our thin
@@ -13178,7 +13192,7 @@ check themselves in keep their existing workflows.
   the default of each setting not stored yet (never changing a saved value).
 - **No duplicates:** each event has its own id (32 hex) made by the thin client; the same id again changes nothing;
   an id already used by another person or thin client is refused (`ls_id_taken`).
-- **The Desk's part** (P308's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
+- **The Desk's part** (P326's Desk code, PR #446, carried on this branch): it tells the service where Drive saved a
   received file (`drive_path`, and `drive_link` when Drive gives the file's id) or that Drive found a virus.
 - **Where:** `thinclient_sessions/localsend.py`, `localsend_api.py`, `desk.py` (menu entry "LocalSend transfers"),
   `hooks.py` (daily job); doctype `LocalSend Transfer`; setting in `Thin Client Profile Settings`;
@@ -13229,3 +13243,29 @@ check themselves in keep their existing workflows.
 - **Where:** `custom_hr/api.py` (`approvals`), `custom_hr/service.py` (`review_entry`, `review_many`),
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
+
+### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
+
+- **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused
+  the test VM and the other VMs until old snapshots were deleted.
+- **Why:** TrueNAS's own capacity alert mailed only the NAS's own admin user; nothing reached the admin's alert
+  inbox. The guests had discard available, but Ubuntu's `fstrim.timer` ran weekly at a random time, so the nightly
+  snapshots kept blocks the guests had already deleted.
+- **Decision:**
+  - **A pool-space check reports to the alert inbox** (key `storage-pool`): `integrations/monitoring/truenas_pool_probe.py`,
+    every five minutes from the test VM, through the alert sender. It reads `pool.query` with the upstream watch's
+    read-only NAS key (P130) and the same pinned websocket client (`tools/truenas_versions.py`). A warning at 80%
+    used, critical at 90%: defaults in the probe, settable in `/etc/cloud-monitoring/storage-pools.json` (warning 50
+    to 95, critical above the warning and at most 98). A check that cannot run (no key, NAS unreachable) is a warning.
+  - **TrueNAS's own capacity alert and its mail stay on as the backup:** the check runs in a VM on the pool it
+    watches, so a full pool pauses the check too.
+  - **TRIM daily at 01:30 in every VM guest on the NAS,** before TrueNAS's 02:00 snapshots, with a drop-in for the
+    distribution's `fstrim.timer` (`deployment/vm-guest/fstrim.timer.d/`). Replaces the weekly default.
+- **Alternatives:** read the pools over SSH as the NAS admin (it would put an administrator credential on the test VM); rely on
+  TrueNAS's mail only (it never reached the inbox); run the check on production (it would hold a NAS key on
+  production; the test VM already holds the read-only one); online discard (`discard` mount option) instead of a
+  daily `fstrim` (a cost on every delete, and the daily run already lands before the snapshot).
+- **Where:** `integrations/monitoring/truenas_pool_probe.py`, `cloud-storage-pool-monitor.service`/`.timer`,
+  `integrations/monitoring/README.md`; `deployment/vm-guest/fstrim.timer.d/daily-before-snapshots.conf`; tests
+  `tests/test_truenas_pool_probe.py`; guides `docs/guides/operations-monitoring-and-alerts.md`,
+  `docs/guides/operations-test-site.md`. AI-assisted by Claude Code.

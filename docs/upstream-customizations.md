@@ -1303,6 +1303,77 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (the call answers `leave_refused`), or HRMS renames those fields.
 - **Tests:** `tests/test_custom_hr_leave.py`.
 
+### HRMS-11 The approver's role on the two request doctypes (P291; #391, 17 December 2026)
+
+- **What and why:** an approver on record without an HR role decides and cancels their own people's Compensatory Leave
+  Requests and Attendance Requests (P283); HRMS gives Submit and Cancel there only to HR. Our role `Request Approver`
+  gets read, write, submit and cancel on both (Custom DocPerm), scoped by User Permission rows on Employee
+  (`applicable_for` each doctype, our read-only Check `custom_hr_approver_sync` on User Permission), kept in step with
+  who is on record. No change to ERPNext or HRMS.
+- **Relies on:** Frappe v16 `add_permission` / `update_permission_property` (Custom DocPerm copies the standard rows
+  first); `Document._save` checking write and then submit or cancel, `Document.discard` checking write; User
+  Permissions on a link field with `applicable_for` narrowing only that doctype and adding up with an "apply to all"
+  row (`has_user_permission`, `get_allowed_docs_for_doctype`); the `Has Role` child of User; `frappe.enqueue` with
+  `job_id` and `deduplicate`; HRMS v16.60.1 `AttendanceRequest.on_cancel` cancelling `Attendance` rows with
+  `attendance_request` = the request and `docstatus` 1 (our `cancel_own_attendance` cancels them first for a role
+  holder); `CompensatoryLeaveRequest.on_cancel` and both `on_submit`s writing with no permission check of the caller
+  (`db_set`, `insert(ignore_permissions=True)`).
+- **How:** `custom_hr/approver_role.py` (`install` at migrate, `sync` daily too, `changed` on Employee `on_update` and
+  Department and User `on_update` / `on_trash` with `run` in the background, `cancel_own_attendance` on the Attendance
+  Request's `before_cancel` after `decider_only_cancels`); `permission_query_conditions` and `has_permission` for the
+  two doctypes limit a holder without HR or System Manager to their marked rows and own records (Frappe narrows by
+  `applicable_for` rows only where some exist, and unions them with apply-to-all rows); on their people's requests
+  `has_permission` allows only read, select, write, submit and cancel (`ON_PEOPLE`), whatever HRMS gives the role
+  Employee there.
+- **Upgrade:** **re-check** on test: a project manager who is someone's leave approver, without an HR role, sees only
+  their people's and their own requests in the list, approves, rejects and cancels their people's ones (an Attendance
+  Request's attendance cancelled too), and is refused their own; set someone else as approver and they lose the role
+  and the rows. Compare HRMS's standard DocPerm rows of the two doctypes with their Custom DocPerm rows (made at the
+  first `add_permission`, which Frappe then uses alone) and carry over any HRMS change. **Loud** if HRMS adds a permission check to its submit or cancel side effects (a role holder's
+  approve or cancel is then refused). Our list condition and permission check limit the role whatever Frappe's User
+  Permissions do; **silent** if Frappe stops calling `permission_query_conditions` or `has_permission` for them.
+- **Tests:** `tests/test_custom_hr_approver_role.py`, the P291 tests in `tests/test_custom_hr_hr_requests.py`.
+
+### HRMS-10 HR's requests for other people from the phone (P283; Q6 on #383, 15 December 2026)
+
+- **What and why:** HR makes a Compensatory Leave Request, an Attendance Request or a Shift Assignment for another
+  employee from the key phone, as a draft another HR person submits or rejects (kept with Frappe's Discard, the reason
+  a Comment); HR withdraws or cancels one (calls `hr_request_make`, `hr_request_decide`, `hr_request_cancel`,
+  `hr_request_outcome`). The maker of a Compensatory Leave Request or an Attendance Request never submits it on any
+  path; of a Shift Assignment, only when made on the phone. No change to ERPNext or HRMS: our calls run as the signed-in HR person, and one `doc_events`
+  hook of our app.
+- **Relies on:** the three doctypes being submittable, with no status workflow of their own (a draft is a request, a
+  submit its approval, a deleted draft its rejection, Frappe's Cancel takes it back); their fields: Compensatory Leave
+  Request `employee`, `leave_type`, `work_from_date`, `work_end_date`, `half_day`, `half_day_date`, `reason`;
+  Attendance Request `employee`, `company`, `from_date`, `to_date`, `half_day`, `half_day_date`, `include_holidays`,
+  `reason` (`On Duty` or `Work From Home`), `explanation`; Shift Assignment `employee`, `company`, `shift_type`,
+  `start_date`, `end_date`, `status` (`Active`); `owner` (who made it); HRMS's own checks at the save and the submit
+  (holidays worked and their attendance for compensatory leave, overlapping requests, the shift's limits), refused as
+  `ValidationError` or `PermissionError`; the Salary Slip's `employee`, `docstatus`, `start_date`, `end_date`; Frappe's
+  Activity Log (`reference_doctype`, `reference_name`, `subject`); HR Settings `allow_multiple_shift_assignments`
+  (HRMS's `validate_same_date_multiple_shifts`; on: our duplicate rule leaves overlapping shifts to HRMS).
+- **How:** `custom_hr/hr_requests.py`, the calls in `custom_hr/api.py`; `maker_never_submits` on the three doctypes'
+  `before_submit` in `custom_hr/hooks.py` (every submit path calls `Document.submit`, so `before_submit` runs for the
+  Desk's form, Frappe's bulk `submit_cancel_or_update_docs` and its job, `frappe.client.submit` and imports; Shift
+  Assignments only with our Activity Log line `hr-phone: request made`); `submit_rules` on the Compensatory Leave
+  Request's and Attendance Request's `before_submit`, `owner_only_edits` on their `validate` (Frappe's
+  `get_doc_before_save`); the Version log (`ref_doctype`, `docname`, `owner`, `data` `changed`) and `modified_by` for
+  who shaped a request; `frappe.has_permission` on the Employee; `DocumentLockedError` as the busy answer;
+  `owner_only_edits` on the Shift Assignment's `validate` too; `get_doc_before_save` and `as_dict` at `before_submit`
+  (a change carried by the submit itself); HRMS's Attendance Request `validate_shifts` filling `shift` only when empty (a set
+  one changed counts), and Frappe running `before_validate` before the controller's `validate` (`shift_sent` marks a
+  shift sent over an empty one in `doc.flags`); the Attendance Request's `include_holidays`, the Shift Assignment's `overtime_type` and
+  `shift_location`. **Silent** if Frappe stops loading the document before save at a submit (every submit would then be
+  judged unchanged). Relies on Frappe v16's `Document.discard`
+  (draft only, Write permission, `before_discard` / `on_discard`, `docstatus` 2) and `Document.add_comment`.
+- **Upgrade:** **re-check** on test: as HR make each kind for someone on the phone; the maker cannot submit it on the
+  Desk (`raised_by_you`), another HR person can; a Compensatory Leave Request or Attendance Request made on the Desk
+  cannot be submitted by its maker, also with the list's bulk Submit; a Desk-made shift and the Shift Assignment Tool
+  work as before; a rejected request stays (discarded) with its Comment; a Shift Request's approval
+  still makes and submits its Shift Assignment. **Loud** if Frappe drops `discard`, or HRMS adds a status workflow to these doctypes, renames those
+  fields or `allow_multiple_shift_assignments`, or approves one without a submit.
+- **Tests:** `tests/test_custom_hr_hr_requests.py`.
+
 ### HRMS-9 One mobile and one mail per person, and the maker of a leave never approves it (#383, 15 December 2026)
 
 - **What and why:** the MD's rule "no duplication allowed" (Q13 on #383): a person is matched and their number
@@ -1561,7 +1632,11 @@ clean upload 200, the EICAR test file 400).
   in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
   itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
   1.30.0, has none), so the proxy does it.
-- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+- **The phone app's return address (P147; owner, 6 December 2026, C2 on #225):** the app's client lists one
+  redirect URI, the verified https App Link `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
+  refuses anything else, a private scheme included). MAS compares it exactly. The ERP serves the App Link file and
+  the browser page for it (P134, P148), so MAS itself serves nothing new.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, `APP_REDIRECT`, the listener's resources without `compat`,
   `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
   `tools/prepare_ingress.py` (`chat-auth-registration`).
 - **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
@@ -1569,7 +1644,8 @@ clean upload 200, the EICAR test file 400).
   a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
   register and be refused) or changes the address it returns to after sign-in (today its own address with
   `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
-  they are removed.
+  they are removed. **Loud for the app** if MAS stops accepting an https redirect URI for a public client, or starts
+  matching it loosely (re-check that only the exact address is accepted).
 - **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
   the Desk's chat screen signs in.
 
@@ -2043,8 +2119,19 @@ every authentik upgrade.**
   served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
+- **Tokens for the app (ML-2 on #225; owner, 6 December 2026):** `office-mail` is a public client (no secret on
+  the phone), offers the `offline_access` scope (authentik's managed mapping) and the `refresh_token` grant, and sets
+  its lifetimes explicitly: access token `minutes=5`, refresh token `days=30`, refresh token threshold `days=7`
+  (was `hours=1`). authentik 2026.8.7 issues a new refresh token, and revokes the old one, only when the refresh
+  comes within the threshold of the old one's end (`views/token.py`, `create_refresh_response`), so with one hour a
+  person in practice signed in again every 30 days; with 7 days a weekly user stays signed in. A public client may
+  use the token endpoint and the revocation endpoint (`/application/o/revoke/`) with its client ID alone
+  (`views/token_revoke.py` authenticates only confidential clients; read at 2026.8.7). The test copy gets the same
+  from `configure_test_clients.py`: client type public, `offline_access` added, the password grant dropped from
+  every test client, and the three lifetimes from the profile (`mail_token_lifetimes`, with ranges). The mail server
+  is unchanged: the app's tokens carry the same issuer and audience.
 - **How:** the fresh-install graph above; on the live production instance the provider is changed by hand in the
-  admin with the release batch (promotion plan of #226).
+  admin with the release batch (promotion plan of #226; SOP `mail-in-the-phone-app.md`, step A).
 - **PKCE, closed at the proxy:** authentik 2026.8.7 has no setting that requires PKCE for a public client, and on
   the test sign-in service (read-only, 1 December 2026) it accepted a mail sign-in request with no PKCE, with
   `plain`, with a challenge but no method (it then means `plain`), with S256 but no challenge, as a form POST, and
@@ -2069,10 +2156,13 @@ every authentik upgrade.**
   matches what it forwards (off: `;` becomes `&` in both; on: neither splits, and the two cases with `;` are
   refused), so the rule holds either way.
 - **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly;
-  look for a setting that requires PKCE and switch it on when one appears. On every Traefik upgrade, repeat the
-  proof above with the new image (cases in the record of 2 December). Repeated on Traefik 3.8.2 (P292, 17 December
-  2026, through the test proxy): the good S256 GET and HEAD pass to authentik; no PKCE, `plain`, `s256`, S256 without
-  a challenge, a short challenge, two methods, `;` in the query and POST are refused (403).
+  look for a setting that requires PKCE and switch it on when one appears. **Re-check** the refresh token threshold
+  rule (when a refresh gives a new refresh token) and that the revocation endpoint still takes a public client's ID
+  alone: **loud for people** if either changes (the app is signed out early, or cannot sign out cleanly). On every
+  Traefik upgrade, repeat the proof above with the new image (cases in the record of 2 December). Repeated on Traefik
+  3.8.2 (P292, 17 December 2026, through the test proxy): the good S256 GET and HEAD pass to authentik; no PKCE,
+  `plain`, `s256`, S256 without a challenge, a short challenge, two methods, `;` in the query and POST are refused
+  (403).
 - **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
 
 ### AUTHENTIK-16 The business system makes phone sign-up invitations and reads passkeys through the API (P82)

@@ -113,8 +113,10 @@ object AdminPhone {
     /** AP1: the contracts with the admin's phone calls: `fa6ff30a58d0` (needs 8, 9, 10 after the Opus review, 14 Dec 2026),
      *  and the owner's main after merging #362 `215c6c8cbc7d` (14 Dec 2026; #364's and #360's main did not have them),
      *  and #383 `ca1b57b0b8a3` (HR's writes on that main, 15 Dec 2026), and P299 `4eb884e227ec` (the owner's main with P284, 18 Dec) and `3048e22cb2b4` (P299 on it; `70f315748538` after the P293-to-P299 renumber, 19 Dec) (alert retries, 17 Dec 2026),
-     *  and P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026). */
-    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "490ec160f0ec")
+     *  and P288 (site entry and exit times) `db4e6b1afd16` (the owner's main 28cdbc4b, after P284 `4eb884e227ec`), `8ae66ec98b64` (his mains 916d33b6 and 4304fa58) `3e67820e6eab` (his main d24a8c70, 19 Dec 2026) and `272004e00d84` (P288 on his main b3d1db70, 20 Dec 2026),
+     *  and #391 (HR's requests) `fedeecfdd66f`, `ca564738c547`, `84283ae39460`, `fc2bda881496`, `16a549d1e82a` (on the owner's main 83b6feab, 20 Dec 2026),
+     *  and P291 (#419, the approver's role) on #391: `0fa4b2bb04ff`, `2f58301064fe`, `c6c9bc675119`, `020a21ee72f5`. */
+    val ADMIN_CONTRACTS = setOf("fa6ff30a58d0", "215c6c8cbc7d", "ca1b57b0b8a3", "a3beb9083b9d", "04853b047267", "e364eb40225b", "4eb884e227ec", "3048e22cb2b4", "70f315748538", "b00727192a23", "0a9857c26983", "fd05fb30087d", "d594da4ad1f9", "db4e6b1afd16", "8ae66ec98b64", "3e67820e6eab", "272004e00d84", "fedeecfdd66f", "ca564738c547", "84283ae39460", "fc2bda881496", "16a549d1e82a", "0fa4b2bb04ff", "2f58301064fe", "c6c9bc675119", "020a21ee72f5", "490ec160f0ec", "b1d0ba18307e")
 
     /** AP1: a known contract without them offers nothing; an unknown one may be newer and is tried (the server decides). */
     fun server(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ADMIN_CONTRACTS

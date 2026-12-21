@@ -56,11 +56,11 @@ DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
 # P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
-# of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Money kinds
-# at most a day, payments at most 4 hours; 0 is "only with signal".
-DECISION_WINDOWS = (('attendance', 24, 72, 'attendance'), ('team_marks', 24, 72, 'team marks'),
-                    ('leave', 24, 72, 'leave'), ('tasks', 24, 72, 'tasks'),
-                    ('machinery_hours', 24, 72, 'machinery hours'), ('petty_cash', 4, 24, 'petty cash'),
+# of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
+# at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
+DECISION_WINDOWS = (('attendance', 24, 24, 'attendance'), ('team_marks', 24, 24, 'team marks'),
+                    ('leave', 24, 24, 'leave'), ('tasks', 24, 24, 'tasks'),
+                    ('machinery_hours', 24, 24, 'machinery hours'), ('petty_cash', 4, 24, 'petty cash'),
                     ('purchases', 4, 24, 'purchases'), ('expenses', 4, 24, 'expenses'),
                     ('store_issues', 4, 24, 'store issues'),
                     ('payments', 0, 4, 'payments (bank transfers and payouts)'))

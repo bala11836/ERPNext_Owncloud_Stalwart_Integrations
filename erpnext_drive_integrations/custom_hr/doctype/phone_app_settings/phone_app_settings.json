@@ -599,7 +599,7 @@
    "label": "Hours a signed decision on attendance may arrive late",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -607,7 +607,7 @@
    "label": "Hours a signed decision on team marks may arrive late",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -615,7 +615,7 @@
    "label": "Hours a signed decision on leave may arrive late",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -623,7 +623,7 @@
    "label": "Hours a signed decision on tasks may arrive late",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {
@@ -631,7 +631,7 @@
    "label": "Hours a signed decision on machinery hours may arrive late",
    "fieldtype": "Int",
    "default": "24",
-   "description": "Default 24; allowed 0 to 72 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
+   "description": "Default 24; allowed 0 to 24 (a limit fixed in code). After a lost answer or no signal the app sends the same signed request again by itself; accepted this long after the fingerprint. 0: only with signal (it must arrive within the seconds a signature stays valid). A document of no kind takes the fewest hours of any kind. Security setting (owner only).",
    "permlevel": 1
   },
   {

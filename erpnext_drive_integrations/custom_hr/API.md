@@ -353,11 +353,11 @@ each key by its type and never falls back to its own default for a value it mere
 | `late_signature_kinds` | list of texts | each one of `"correction"`, `"check_out"`, `"tasks"`; never empty (P217, S10: the saves the app may send on their late signature alone; one left out waits for the open app) | `["correction", "check_out", "tasks"]` |
 | `decision_signature_seconds` | whole number | 30 to 600 | `120` |
 | `decision_resend_hours` | whole number | 1 to 72 (P217, S10: how long after the fingerprint the app may still send a signed decision again by itself, after a lost answer or no signal; the app reads it from here and never assumes 24) | `24` |
-| `decision_resend_hours_attendance` | whole number | 0 to 72 (P311: how long after the fingerprint a signed decision on attendance may arrive; 0: only with signal) | `24` |
-| `decision_resend_hours_team_marks` | whole number | 0 to 72 (P311: how long after the fingerprint a signed decision on team marks may arrive; 0: only with signal) | `24` |
-| `decision_resend_hours_leave` | whole number | 0 to 72 (P311: how long after the fingerprint a signed decision on leave may arrive; 0: only with signal) | `24` |
-| `decision_resend_hours_tasks` | whole number | 0 to 72 (P311: how long after the fingerprint a signed decision on tasks may arrive; 0: only with signal) | `24` |
-| `decision_resend_hours_machinery_hours` | whole number | 0 to 72 (P311: how long after the fingerprint a signed decision on machinery hours may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_attendance` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on attendance may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_team_marks` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on team marks may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_leave` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on leave may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_tasks` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on tasks may arrive; 0: only with signal) | `24` |
+| `decision_resend_hours_machinery_hours` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on machinery hours may arrive; 0: only with signal) | `24` |
 | `decision_resend_hours_petty_cash` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on petty cash may arrive; 0: only with signal) | `4` |
 | `decision_resend_hours_purchases` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on purchases may arrive; 0: only with signal) | `4` |
 | `decision_resend_hours_expenses` | whole number | 0 to 24 (P311: how long after the fingerprint a signed decision on expenses may arrive; 0: only with signal) | `4` |

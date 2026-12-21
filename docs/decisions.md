@@ -12858,9 +12858,10 @@ check themselves in keep their existing workflows.
   later for every kind: a leave approval and a bank payment had the same window; the send-only token had no limit
   while the app was not opened (proposal 8 on #225).
 - **Decided (owner, #225, 20 December 2026: "owner-only, within limits fixed in code, because these guard money";
-  the MD's agreement the same day):**
+  the MD's agreement the same day; code limits changed by the owner, 21 December 2026, on #459: "code limits of 0–24
+  hours for every kind and 0–4 for payments, with bank details counted as payments", replacing proposal 8's 0–72):**
   - one owner-only setting per kind, `decision_resend_hours_<kind>`: attendance, team marks, leave, tasks and
-    machinery hours 24 hours (0 to 72); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
+    machinery hours 24 hours (0 to 24); petty cash, purchases, expenses and store issues 4 hours (0 to 24); payments
     0, only with signal (0 to 4). The upper limits are constants in code (`app_settings.DECISION_WINDOWS`);
     `decision_resend_hours` stays for a call of no kind (people, keys, devices, sites, settings); bank-detail approvals
     (`pay_privacy.review_request`, `onboarding.vendor.approve`, `onboarding.amendment.approve`) are payments, since
@@ -12869,7 +12870,8 @@ check themselves in keep their existing workflows.
     the document type it decides (`DOCUMENT_KINDS`); every pay is a payment; a document of no kind, or none named,
     takes the fewest hours of any kind (fail closed); a call of a fixed kind that decides a document of a known kind
     takes the fewer hours of the two; a later guard of the same request (a bulk call, a hook that pays) is checked
-    against its own kind with the same age; the one-use mark lasts the longest any kind may be set to (72 hours);
+    against its own kind with the same age; the one-use mark lasts the longest window that may be set (72 hours: `decision_resend_hours`, a call of no
+    kind);
   - with 0 hours the refusal says the decision needs signal, and a signature from a phone whose clock is ahead says
     so, with `reason`: `clock_ahead` beside the code, so the app keeps that sentence (it tells them apart by the
     field, never by the words); the code stays `signature_expired`;

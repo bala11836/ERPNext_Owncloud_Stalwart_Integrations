@@ -439,8 +439,8 @@ def decision_problem(document, sent, now, window_seconds, zone=None, resend_seco
 # ---------- how late a signed decision may still arrive, by kind (P311; owner and MD, 20 December 2026) ----------
 # The app resends a signed decision by itself after a lost answer or no signal (MD, 11 December 2026). How long after
 # the fingerprint that may still be depends on what is decided: an owner-only setting per kind (Phone App Settings,
-# `decision_resend_hours_<kind>`), within bounds fixed in code (app_settings.DECISION_WINDOWS: at most 72 hours, 24
-# for the money kinds, 4 for payments). 0 means "only with signal": the decision must arrive within
+# `decision_resend_hours_<kind>`), within bounds fixed in code (app_settings.DECISION_WINDOWS: at most 24 hours, 4
+# for payments; owner, 21 December 2026). 0 means "only with signal": the decision must arrive within
 # `decision_signature_seconds`, never as a late resend. A call that is none of these kinds (OTHER) keeps
 # `decision_resend_hours`. Every pay (PAY) is a payment, whatever the call. A document of no kind, or none named, takes
 # the fewest hours of any kind (UNKNOWN: fail closed).

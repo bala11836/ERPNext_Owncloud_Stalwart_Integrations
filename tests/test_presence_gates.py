@@ -1416,8 +1416,8 @@ class SignedDecisions(Site):
         self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
         self.app_request(header=self.header(), version='3')
         self.refused('signature_expired', presence.guard, 'verify')
-        SETTINGS['decision_resend_hours_team_marks'] = 72
-        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours_team_marks', 24)
+        # Its own 24 hours (at most 24 since the owner's limits of 21 December 2026): a minute inside them, accepted.
+        NOW[0] = datetime.datetime(2026, 12, 3, 10, 58, 30)
         self.app_request(header=self.header(), version='3')
         presence.decides('Field Team Request', 'FTR-1')
         presence.guard('verify')

@@ -156,8 +156,9 @@ class WhichKind(unittest.TestCase):
 
 
 class TheSettings(unittest.TestCase):
-    DECIDED = {'attendance': (24, 72), 'team_marks': (24, 72), 'leave': (24, 72), 'tasks': (24, 72),
-               'machinery_hours': (24, 72), 'petty_cash': (4, 24), 'purchases': (4, 24), 'expenses': (4, 24),
+    # Owner, 21 December 2026 (#459): every kind 0 to 24 hours, payments (and bank details) 0 to 4.
+    DECIDED = {'attendance': (24, 24), 'team_marks': (24, 24), 'leave': (24, 24), 'tasks': (24, 24),
+               'machinery_hours': (24, 24), 'petty_cash': (4, 24), 'purchases': (4, 24), 'expenses': (4, 24),
                'store_issues': (4, 24), 'payments': (0, 4)}
 
     def test_each_kind_is_an_owner_setting_with_its_default_and_a_limit_fixed_in_code(self):

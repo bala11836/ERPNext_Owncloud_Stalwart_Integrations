@@ -123,7 +123,7 @@ change is in its version history. The admin alert is resolved and the Inbox item
   person recording it is no HR Exec of the project nor the HR Head, or marked it, or is a project manager. The HR
   Exec or the HR Head records it while the exception is open.
 - **The worker did work, but the exception was closed at the rejection as Supervisor:** HR may still record the day
-  and link it, until payroll for that day is done (P316, proposal, owner to confirm). After payroll it is refused.
+  and link it, until payroll for that day is done (P316; owner, 21 December 2026). After payroll it is refused.
 - **An exception was closed with the wrong cause** (also one closed at the rejection): it cannot be reopened. Write to the admin; they note the
   correction in the private records.
 - **Nobody receives the notices:** check that the site has an enabled project manager (a rejection) and, for a

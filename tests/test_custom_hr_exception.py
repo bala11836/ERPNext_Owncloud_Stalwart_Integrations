@@ -1247,7 +1247,7 @@ class RecordDay(Base):
         self.assertEqual(self.logged[0]['user'], 'hrx@x')
 
     def test_hr_still_records_the_day_of_a_rejection_closed_as_the_supervisors_mistake(self):
-        # P316 (proposal, owner to confirm): "The supervisor's mistake" at Reject closes it at once; HR can still
+        # P316 (owner, 21 December 2026): "The supervisor's mistake" at Reject closes it at once; HR can still
         # record a day the worker really worked, as before P316. Closed with any other cause: refused as before.
         self.paid = False
         self.patch(self.m.exc, '_paid', lambda employee, day: self.paid)

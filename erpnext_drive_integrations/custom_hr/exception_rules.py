@@ -294,7 +294,7 @@ def day_recordable(state, cause, closed_at_reject=False, paid=False):
     """Whether HR may still record a rejection's worked day: never once payroll for that day is done (`paid`: a submitted
     salary slip covers it, hr_writes.payroll_done; #460 review); while it is open; and, once closed, only when it was
     closed at the rejection itself as the supervisor's mistake (`closed_at_reject`, set by the server at that close,
-    never by a later review; P316, proposal, owner to confirm)."""
+    never by a later review; P316; owner, 21 December 2026)."""
     return not paid and (state != CLOSED or bool(closed_at_reject and cause in NO_FOLLOW_UP))
 
 

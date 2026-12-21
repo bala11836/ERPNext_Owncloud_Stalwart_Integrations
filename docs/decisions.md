@@ -13244,6 +13244,28 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### HR is told when a rejected day is closed as the supervisor's mistake; the app's Inbox shows "For my information" (P325, 21 December 2026)
+
+- **Decided:** MD, 21 December 2026 ("yes hr alert ok", #225); owner, 21 December 2026 ("go", #225), to the plan with
+  the owner's agent's text change (the sentence carries the next step), recipients the HR Heads and that site's HR
+  Execs, nothing after that day's payroll, and option B (an information list in the app's Inbox).
+- **What:** when a `Supervisor` cause given with Reject closes the exception at once, the people who may still record
+  that worked day (the HR Heads and the site's HR Execs, as `allows_hr_attendance`) get one silent notice: bell,
+  Inbox "For my information" (reason `supervisor_mistake`) and the 4-hour notice mail. Text: "A rejected day was
+  closed as the supervisor's mistake. If the worker worked that day, record it before payroll." No phone alert, no
+  admin alert, nothing after that day's payroll, never for a later close; a failure to tell never fails the
+  rejection. The Inbox gives a notification the reason of the notification service's record about the same thing.
+  The app's Inbox shows "For my information" under "Waiting for me" (`team_tasks.inbox.items`): such notices of one
+  day fold into one row ("3 rejected days were closed as the supervisor's mistake. Record the days the workers
+  worked, before payroll."), one opens its attendance problem ("Open the problem"); opening or "Mark all as read"
+  marks them read (`team_tasks.inbox.read`).
+- **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
+- **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
+  `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,
+  `team_tasks/inbox_rules.py`, app core `Notices.kt`, app `ServerInbox.kt`; tests in
+  `tests/test_custom_hr_exception.py`, `tests/test_team_tasks_inbox.py`, `NoticesTest.kt`. No contract change.
+  AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused

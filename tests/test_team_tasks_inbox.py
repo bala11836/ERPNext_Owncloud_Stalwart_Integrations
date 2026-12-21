@@ -224,6 +224,7 @@ class Grouping(unittest.TestCase):
         self.assertEqual([(n['key'], n['name']) for n in found],
                          [('record/R2', 'F-1'), ('log/N1', 'L-1')], 'a read notice has cleared')
         self.assertEqual(found[1]['subject'], 'Your leave was approved')
+        self.assertEqual(found[1]['reason'], 'approved', "P325: the log keeps the record's reason (the app's word)")
         read_log = inbox_rules.notices(logs=[{'name': 'N1', 'doctype': 'Leave Application', 'docname': 'L-1',
                                               'read': 1, 'at': stamp(1)}],
                                        records=[{'record': 'R1', 'doctype': 'Leave Application', 'name': 'L-1',

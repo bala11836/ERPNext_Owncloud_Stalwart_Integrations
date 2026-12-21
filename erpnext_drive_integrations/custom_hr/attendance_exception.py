@@ -14,6 +14,9 @@ Two kinds open an exception:
   approval screen names, the same way as a supervisor review; at most one per person in seven days. It has no
   entry.
 
+P325: an exception closed at the rejection as the supervisor's mistake tells HR (`tell_hr_closed`): HR may still
+record that worked day until payroll.
+
 HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
 service, P108, when it is on) and the admin's alert inbox carries it (P72). The texts name no person. `remind`
 (daily) reminds them of an exception still open after the days the admin set. `listing`, `read` and `review` are
@@ -217,6 +220,8 @@ def _insert(values):
     doc.insert(ignore_permissions=True)
     if doc.state != rules.CLOSED:  # P316: one closed at once waits for nobody
         tell_opened(doc)
+    elif doc.get('closed_at_reject'):  # P325: but HR may still record the worked day
+        tell_hr_closed(doc)
     return doc.name
 
 
@@ -323,6 +328,43 @@ def tell_opened(doc):
         from erpnext_drive_integrations.notifications import service as notices
         notices.notify(people, notice_rules.DECIDE, DOCTYPE, doc.name, reason=INBOX_REASON, site=doc.get('site'))
     alert(doc)
+
+
+def hr_to_tell(doc):
+    """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and the site's HR
+    Execs who may record that worked day (`allows_hr_attendance`, payroll left out: `tell_hr_closed` asks it once).
+    So never a project manager, the person who marked it or the worker."""
+    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr.access import HR_EXEC
+    site = doc.get('site')
+    execs = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
+                                                         'team_role': HR_EXEC, 'enabled': 1},
+                           pluck='user') if site else []
+    people = (set(teams.hr_heads()) | set(execs)) - {None, '', 'Administrator', 'Guest'}
+    return sorted(p for p in people
+                  if allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False))
+
+
+def tell_hr_closed(doc):
+    """P325 (owner and MD, 21 December 2026): an exception closed at the rejection as the supervisor's mistake tells
+    HR, who may still record the worked day: their bell and Inbox ("For my information", silent, in the 4-hour mail
+    when unread), once. Nothing when payroll for that day is done. A failure here never fails the rejection: what it
+    wrote is rolled back and logged."""
+    frappe.db.savepoint('hr_closed_notice')
+    try:
+        if _paid(doc.get('employee'), doc.get('attendance_date')):
+            return
+        people = hr_to_tell(doc)
+        for person in people:
+            service.notify(person, rules.HR_CLOSED_TEXT, _link(doc))
+        if _feature('notifications'):
+            from erpnext_drive_integrations.notifications import rules as notice_rules
+            from erpnext_drive_integrations.notifications import service as notices
+            notices.notify(people, notice_rules.INFORM, DOCTYPE, doc.name, reason=rules.HR_CLOSED_REASON,
+                           state=rules.CLOSED, site=doc.get('site'), text=rules.HR_CLOSED_TEXT)
+    except Exception:
+        frappe.db.rollback(save_point='hr_closed_notice')
+        frappe.log_error(title="HR not told of a day closed as the supervisor's mistake")
 
 
 def _alert_key(name):

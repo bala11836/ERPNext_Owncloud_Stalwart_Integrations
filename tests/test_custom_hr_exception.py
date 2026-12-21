@@ -325,6 +325,86 @@ class Base(unittest.TestCase):
         return self.m.service.review_entry(name, 'Reject', remarks)
 
 
+class HrClosedNotice(Base):
+    """P325 (owner and MD, 21 December 2026): a day closed at the rejection as the supervisor's mistake tells the HR
+    Heads and the site's HR Execs, who may still record it before payroll; once, silently, and never failing the
+    rejection."""
+
+    def setUp(self):
+        super().setUp()
+        f, rows = self.frappe, self.frappe.get_all
+        # The HR Execs of SITE-1: every HR User (as `teams.is_hr_exec` in Base); hrx2@x is on the row but not HR.
+        f.roles['hrx2@x'] = {'Employee'}
+        self.patch(f, 'get_all', lambda doctype, filters=None, pluck=None, **kw: (
+            sorted(u for u, held in f.roles.items() if 'HR User' in held) + ['hrx2@x']
+            if doctype == 'Field Site Member' and filters.get('parent') == 'SITE-1' and filters.get('team_role') == 'HR Exec'
+            else rows(doctype, filters=filters, pluck=pluck, **kw)))
+        self.errors, self.rolled = [], []
+        self.patch(f, 'log_error', lambda *a, **kw: self.errors.append(kw.get('title')))
+        self.patch(f.db, 'rollback', lambda **kw: self.rolled.append(kw.get('save_point')))
+
+    def told(self):
+        """[(user, reason, state, subject)] of the HR notices, and [(user, exception)] of their bells."""
+        text = self.m.rules.HR_CLOSED_TEXT
+        notes = sorted((r['user'], r.get('reason'), r.get('state'), r.get('subject')) for r in self.records.values()
+                       if r.get('kind') == 'inform')
+        return notes, sorted((u, n) for u, t, n in self.bells if t == text)
+
+    def reject(self, name='FAE-1', cause='Supervisor'):
+        self.entry(name)
+        self.frappe.session.user = 'pm@x'
+        return self.m.service.review_entry(name, 'Reject', '', cause=cause)
+
+    def test_the_hr_heads_and_the_sites_hr_execs_are_told_once(self):
+        name = self.reject()['exception']
+        text = self.m.rules.HR_CLOSED_TEXT
+        notes, bells = self.told()
+        self.assertEqual(notes, [('hr@x', 'supervisor_mistake', 'Closed', text), ('hrx@x', 'supervisor_mistake', 'Closed', text)],
+                         'not the rejecting PM, the HR Head who is a PM (pmhr@x), nor an HR Exec row without HR')
+        self.assertEqual(bells, [('hr@x', name), ('hrx@x', name)])
+        self.assertEqual(self.raised, [], 'no admin alert')
+        self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
+        self.assertEqual(self.told(), (notes, bells), 'a repeated Reject tells nobody again')
+
+    def test_the_people_it_is_about_are_not_told(self):
+        self.employees['EMP-1'] = 'hr@x'  # the worker is the HR Head
+        self.reject()
+        self.assertEqual([n[0] for n in self.told()[0]], ['hrx@x'])
+
+    def test_other_causes_no_cause_and_a_later_close_tell_hr_nothing(self):
+        for n, cause in enumerate(('Process', 'Technical', 'Other', None)):
+            self.reject(f'FAE-{n}', cause)
+        name = self.exceptions[self.m.exc.exception_of('FAE-3')].name
+        self.frappe.session.user = 'pm@x'
+        self.m.exc.review(name, 'Supervisor', None, 'Closed')
+        self.assertEqual(self.told(), ([], []))
+
+    def test_nothing_after_that_days_payroll(self):
+        self.patch(self.m.exc, '_paid', lambda employee, day: True)
+        self.reject()
+        self.assertEqual(self.told(), ([], []))
+
+    def test_a_failure_to_tell_leaves_the_rejection_saved(self):
+        def broken(*a, **kw):
+            raise RuntimeError('notification service down')
+        self.patch(self.notices, 'notify', broken)
+        answer = self.reject()
+        self.assertEqual((answer['state'], self.exceptions[answer['exception']].state), ('Rejected', 'Closed'))
+        self.assertEqual((self.rolled, len(self.errors)), (['hr_closed_notice'], 1), 'its writes undone, logged')
+
+    def test_reject_all_makes_one_notice_per_day_and_person(self):
+        for n in range(3):
+            self.entry(f'FAE-{n}')
+        self.m.service.review_many(['FAE-0', 'FAE-1', 'FAE-2'], 'Reject', '', cause='Supervisor')
+        notes = self.told()[0]
+        self.assertEqual(([n[0] for n in notes].count('hr@x'), [n[0] for n in notes].count('hrx@x')), (3, 3))
+
+    def test_the_text_names_nobody(self):
+        text = self.m.rules.HR_CLOSED_TEXT
+        for name in NAMES + ('SITE-1', 'PROJ-1', '2026'):
+            self.assertNotIn(name, text)
+
+
 class NoReturn(Base):
     def test_return_is_refused_and_changes_nothing(self):
         self.entry()
@@ -521,13 +601,14 @@ class OneTapClose(Base):
                 self.assertEqual(error.exception.code, 'action_needed')
         self.assertEqual((r.NO_FOLLOW_UP, r.FOLLOW_UP), (('Supervisor',), ('Process', 'Technical', 'Other')))
 
-    def test_supervisor_at_reject_closes_at_once_and_tells_nobody(self):
+    def test_supervisor_at_reject_closes_at_once_and_nobody_waits(self):
         self.entry()
         answer = self.m.service.review_entry('FAE-1', 'Reject', '', cause='Supervisor')
         exc = self.exceptions[answer['exception']]
         self.assertEqual((exc.state, exc.cause, exc.reviewed_by, exc.action_taken or '', exc.closed_at_reject),
                          ('Closed', 'Supervisor', 'pm@x', '', 1), 'marked as closed at the rejection')
-        self.assertEqual((self.inbox, self.raised), ([], []), 'nobody waits for a closed one')
+        self.assertEqual(([i[1] for i in self.inbox], self.raised), (['inform'], []),
+                         'nobody waits for a closed one; HR only learns of it (P325)')
 
     def test_a_follow_up_cause_at_reject_stays_under_review_until_the_action_is_written(self):
         for n, cause in enumerate(('Process', 'Technical', 'Other')):

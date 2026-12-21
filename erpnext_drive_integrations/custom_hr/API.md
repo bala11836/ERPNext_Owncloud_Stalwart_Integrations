@@ -914,9 +914,11 @@ now, also on a repeat, which keeps the first answer: #460 review).
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
-- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
-  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
-  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`.
+  With `Supervisor` the HR Heads and the site's HR Execs get one silent notice (P325, no change to this call's
+  answer; see custom_hr/README.md). The rejection's exception is opened already answered by the one who rejected
+  (`cause`, `reviewed_by`, `reviewed_at`): `Closed` at once for a cause that needs no follow-up (`Supervisor`; no
+  reviewer is told), else `Under review` until
   someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
   is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
   decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.

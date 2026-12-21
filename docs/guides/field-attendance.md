@@ -140,7 +140,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   reject~~), and **opens an attendance exception** (owner, 1 December 2026; P156).
 - **Why, at the rejection** (P316; owner and MD, 20 December 2026): with Reject the project manager may send the
   exception's cause (`cause`: `Supervisor`, `Process`, `Technical` or `Other`; not needed). `Supervisor` needs no
-  follow-up: the exception opens **Closed** at once and nobody is told. The other three open it **Under review** until
+  follow-up: the exception opens **Closed** at once and nobody reviews it; the HR Heads and the site's HR Execs, who
+  may still record that worked day, get one silent notice "A rejected day was closed as the supervisor's mistake. If
+  the worker worked that day, record it before payroll." (P325; owner and MD, 21 December 2026): bell, Inbox "For my
+  information" (web and app), the 4-hour notice mail; none after that day's payroll, and a failure to tell never
+  fails the rejection. The other three open it **Under review** until
   the action taken is written; for `Technical` and `Process` a tapped choice (`action_choice`) may stand for it. A
   `cause` with Approve is refused with `cause_not_for_approve`, an unknown one with `cause_unknown`; nothing is
   decided, and in a batch (`review_many`, the app's **Reject all**) the whole batch is refused before any entry.

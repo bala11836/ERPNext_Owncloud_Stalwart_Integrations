@@ -211,8 +211,14 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
   exception is final. The first review of an open one puts it Under review.
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
-  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
-  written (`Process`, `Technical`, `Other`).
+  `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
+  (`Process`, `Technical`, `Other`).
+- **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
+  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  Heads and the site's HR Execs, as `allows_hr_attendance`): bell plus an `inform` record (reason
+  `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
+  that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
+  failing the rejection.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell

@@ -25,6 +25,7 @@ RFS = MODULE / 'rootfs'
 LIB = RFS / 'usr/local/lib/thinclient'
 UNITS = RFS / 'etc/systemd/system'
 EXTENSION = RFS / 'usr/share/thinclient/consent-extension'
+WEB_EXTENSION = RFS / 'usr/share/thinclient/web-extension'
 sys.path.insert(0, str(LIB))
 sys.dont_write_bytecode = True
 os.environ['THINCLIENT_LIB'] = str(LIB)
@@ -113,6 +114,47 @@ class Rules(unittest.TestCase):
         self.assertTrue(broker.done(2))
         self.assertEqual(broker.want(1, available=False), tcbt.UNAVAILABLE)
         self.assertIsNone(broker.holder)
+
+    def test_a_desk_turned_away_goes_first_and_the_last_holder_waits(self):
+        # P310 review (20 December 2026): a page asking again and again cannot keep the other desks out.
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        self.assertEqual(broker.want(1), tcbt.GRANTED)
+        clock.now += 1
+        self.assertEqual(broker.want(2), tcbt.BUSY)
+        clock.now += 1
+        self.assertEqual(broker.want(3), tcbt.BUSY)
+        for _ in range(39):                                     # desks 2 and 3 keep asking every 3 seconds
+            clock.now += 3
+            broker.want(2)
+            broker.want(3)
+        self.assertEqual(broker.holder, 1)
+        clock.now = 1000.0 + 120
+        self.assertEqual(broker.expired(), 1)
+        self.assertEqual(broker.want(1), tcbt.BUSY)              # its hold ran out: the others go first
+        self.assertEqual(broker.want(3), tcbt.BUSY)              # desk 2 was turned away first
+        self.assertEqual(broker.want(2), tcbt.GRANTED)
+        self.assertTrue(broker.done(2))
+        self.assertEqual(broker.want(1), tcbt.BUSY)              # desk 3 waits, and desk 1 is cooling
+        self.assertEqual(broker.want(3), tcbt.GRANTED)
+        self.assertTrue(broker.done(3))
+        self.assertEqual(broker.want(1), tcbt.GRANTED)
+
+    def test_a_desk_that_stopped_asking_loses_its_place(self):
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        broker.want(1)
+        self.assertEqual(broker.want(2), tcbt.BUSY)
+        broker.done(1)
+        clock.now += tcbt.WAIT_FRESH
+        self.assertEqual(broker.want(3), tcbt.GRANTED)          # desk 2's page went away
+
+    def test_nobody_waiting_no_cooldown(self):
+        clock = Clock()
+        broker = tcbt.Broker(120, clock)
+        broker.want(1)
+        clock.now += 120
+        self.assertEqual(broker.want(1), tcbt.GRANTED)          # no other desk asked: a long sign-in may go on
 
     def test_texts_are_the_agreed_ones(self):
         self.assertEqual(tcbt.TEXT_BUSY, 'Phone sign-in is in use on another desk. It will be free in a moment.')
@@ -295,6 +337,35 @@ class DeskSide(unittest.TestCase):
         self.assertEqual(bt.ask('want'), 'ready')
         self.assertEqual(sent, [])
 
+    def test_the_desk_and_the_web_app_share_one_loan(self):
+        # P310: the Web app's site and the Desk's page of one desk; the host hears "done" only when both are done.
+        local = [{'index': 0, 'virtual': True, 'up': True}]
+        bt, clock, sent = self.make(local)
+        bt.ask('want', 'web')
+        bt.from_host('granted')
+        self.assertEqual(bt.ask('want', 'desk'), 'ready')
+        self.assertEqual(bt.ask('done', 'web'), 'done')
+        self.assertNotIn(('bluetooth', 'done'), sent)
+        self.assertEqual(bt.ask('done', 'desk'), 'done')
+        self.assertEqual(sent[-1], ('bluetooth', 'done'))
+
+    def test_a_holder_that_never_said_done_counts_for_the_hold_time_only(self):
+        local = [{'index': 0, 'virtual': True, 'up': True}]
+        bt, clock, sent = self.make(local)
+        bt.ask('want', 'web')                        # the site's page went away without "done"
+        bt.from_host('granted')
+        clock.now += tcbt.HOLD_SECONDS
+        bt.ask('want', 'desk')
+        self.assertEqual(bt.ask('done', 'desk'), 'done')
+        self.assertEqual(sent[-1], ('bluetooth', 'done'))
+
+    def test_the_web_apps_socket(self):
+        # P310: its own socket, outside /run/thinclient (hidden from the Web browser), for the tcweb group only.
+        self.assertEqual(self.desk.WEB_BT_SOCK, '/run/thinclient-webbt/desk-bt.sock')
+        source = (RFS / 'usr/local/sbin/thinclient-desk').read_text(encoding='utf-8')
+        self.assertIn("(WEB_BT_SOCK, 'tcweb', 'web')", source)
+        self.assertIn("(BT_SOCK, 'kiosk', 'desk')", source)
+
     def test_host_answers(self):
         self.assertEqual(self.desk.host_answer(b'{"bluetooth": "busy"}'), 'busy')
         self.assertIsNone(self.desk.host_answer(b'{"bluetooth": "want"}'))
@@ -404,46 +475,138 @@ class BrowserHelper(unittest.TestCase):
             server.close()
 
 
+class WebHelper(unittest.TestCase):
+    # P310: the Web app's one native helper (thinclient-web-bt-host), started by its browser inside the sandbox.
+    @classmethod
+    def setUpClass(cls):
+        cls.helper = load('thinclient_web_bt_host', RFS / 'usr/local/sbin/thinclient-web-bt-host')
+
+    def test_not_a_desk_and_nothing_else(self):
+        none = {'type': 'bluetooth', 'state': 'none'}
+        self.assertEqual(self.helper.answer({'type': 'bluetooth', 'ask': 'want'}, '/nonexistent/desk-bt.sock'), none)
+        self.assertEqual(self.helper.answer({'type': 'bluetooth', 'ask': 'steal'}), none)
+        self.assertEqual(self.helper.answer({'type': 'web-token'}), none)
+        self.assertEqual(self.helper.SOCK, '/run/thinclient-webbt/desk-bt.sock')
+
+    @unittest.skipUnless(hasattr(socket, 'AF_UNIX') and LINUX, 'Unix sockets')
+    def test_the_desks_answer_through_native_messaging(self):
+        import struct
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'desk-bt.sock')
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(path)
+            server.listen(1)
+            got = []
+
+            def serve():
+                conn, _ = server.accept()
+                got.append(conn.recv(100))
+                conn.sendall(b'{"bluetooth": "ready"}\n')
+                conn.close()
+
+            threading.Thread(target=serve, daemon=True).start()
+            data = json.dumps({'type': 'bluetooth', 'ask': 'want'}).encode()
+            done = subprocess.run([sys.executable, str(RFS / 'usr/local/sbin/thinclient-web-bt-host')],
+                                  input=struct.pack('=I', len(data)) + data, capture_output=True, timeout=10,
+                                  env={**os.environ, 'THINCLIENT_WEB_BT_SOCK': path})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            size = struct.unpack('=I', done.stdout[:4])[0]
+            self.assertEqual(json.loads(done.stdout[4:4 + size]), {'type': 'bluetooth', 'state': 'ready'})
+            self.assertEqual(json.loads(got[0]), {'bluetooth': 'want'})
+            server.close()
+
+    def test_installed_for_the_web_extension_only(self):
+        manifest = json.loads((RFS / 'usr/share/thinclient/in.unformat.thinclient_webbt.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['name'], tcsettings.WEB_BT_HOST)
+        self.assertEqual(manifest['path'], '/usr/local/sbin/thinclient-web-bt-host')
+        self.assertEqual(manifest['allowed_origins'], [f'chrome-extension://{tcsettings.WEB_EXTENSION_ID}/'])
+        customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        self.assertIn('"$root/etc/thinclient-web/native-messaging-hosts/"', customize)
+        self.assertIn('chmod 755 "$root/usr/local/sbin/thinclient-web-bt-host"', customize)
+        unit = (UNITS / 'thinclient-web.service').read_text(encoding='utf-8')
+        self.assertIn('BindReadOnlyPaths=/etc/thinclient-web/native-messaging-hosts:/etc/chromium/native-messaging-hosts',
+                      unit)
+        hidden = ' '.join(line for line in unit.splitlines() if line.startswith('InaccessiblePaths='))
+        self.assertIn('-/run/thinclient ', hidden + ' ')              # the kiosk's sockets stay hidden
+        self.assertNotIn('/run/thinclient-webbt', hidden)
+
+    def test_the_web_browser_may_start_this_helper_only(self):
+        policy = tcsettings.web_policy(tcsettings.check({'desk_url': 'https://desk.example.com/app'}))
+        source = (LIB / 'tcsettings.py').read_text(encoding='utf-8')
+        self.assertIn("'NativeMessagingAllowlist': [WEB_BT_HOST]", source)
+        self.assertEqual(policy['NativeMessagingAllowlist'], ['in.unformat.thinclient_webbt'])
+        self.assertEqual(policy['NativeMessagingBlocklist'], ['*'])
+
+
 PAGE = r"""
 const fs = require('fs'); const vm = require('vm');
-const [mainScript, contentScript, answers] = process.argv.slice(1);
+const [mainScript, contentScript, answers, how] = process.argv.slice(1);
+const inFrame = how === 'frame', useCreate = how === 'create', mainFirst = how === 'main-first';
+const attack = how === 'attack', alone = how === 'alone', noChallenge = how === 'no-challenge';
 const queue = JSON.parse(answers);
-const listeners = [], asked = [], calls = [];
-const body = {children: [], append(...c) { this.children.push(...c); }};
-function el(tag) { const e = {tag, children: [], style: {}, textContent: '', className: '', setAttribute() {},
-  append(...c) { e.children.push(...c); }, remove() { body.children = body.children.filter((x) => x !== e); },
-  attachShadow() { const r = el('#shadow'); e.shadow = r; return r; }}; return e; }
-const document = {body, documentElement: body, createElement: el};
-const window = {addEventListener: (t, f) => listeners.push(f), removeEventListener: (t, f) => {
-    const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); },
-  postMessage: (data) => setImmediate(() => listeners.slice().forEach((f) => f({source: window, data})))};
-const navigator = {credentials: {get: (o) => { calls.push(o.mediation || 'modal'); return Promise.resolve('cred'); }}};
-const chrome = {runtime: {lastError: undefined, sendMessage: (m, cb) => { asked.push(m.ask);
+const asked = [], calls = [];
+class Target { constructor() { this.handlers = {}; }
+  addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
+  removeEventListener(t, f) { const a = this.handlers[t] || []; const i = a.indexOf(f); if (i >= 0) a.splice(i, 1); }
+  dispatchEvent(e) { (this.handlers[e.type] || []).slice().forEach((f) => f(e)); return true; } }
+class Custom { constructor(type, init) { this.type = type; this.d = init && init.detail; } get detail() { return this.d; } }
+let root = null;
+class El extends Target {
+  constructor(tag) { super(); this.tag = tag; this.localName = tag; this.children = []; this.parent = null;
+    this.style = {}; this.textContent = ''; this.className = ''; }
+  setAttribute() {}
+  append(...c) { c.forEach((x) => { x.remove(); x.parent = this; this.children.push(x); }); }
+  remove() { if (this.parent) { this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; } }
+  get isConnected() { let n = this; while (n.parent) n = n.parent; return n === root; }
+  attachShadow() { const r = new El('#shadow'); this.shadow = r; return r; } }
+root = new El('html');
+const body = new El('body');
+root.append(body);
+const document = {documentElement: root, body, createElement: (t) => new El(t)};
+const window = {postMessage: () => {}, addEventListener: () => {}};
+window.top = inFrame ? {} : window;
+const navigator = {credentials: {get: (o) => { calls.push(o.mediation || 'modal'); return Promise.resolve('cred'); },
+  create: (o) => { calls.push('create-' + (o.mediation || 'modal')); return Promise.resolve('made'); }}};
+const chrome = {runtime: {lastError: undefined, onMessage: {addListener: () => {}}, sendMessage: (m, cb) => { asked.push(m.ask);
   const state = m.ask === 'done' ? 'done' : (queue.shift() || 'ready'); setImmediate(() => cb({type: 'bluetooth', state})); }}};
 const text = () => { const find = (n) => { if (n.tag === 'style') return ''; if (n.textContent) return n.textContent;
   for (const c of (n.children || []).concat(n.shadow ? [n.shadow] : [])) { const f = find(c); if (f) return f; } return ''; };
-  return find(body); };
+  return find(root); };
 const shown = [];
-const ctx = {window, document, navigator, chrome, location: {origin: 'https://sign-in.example.com'},
-  setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 5)), clearTimeout, Promise, Date, JSON};
+const ctx = {window, document, navigator, chrome, EventTarget: Target, CustomEvent: Custom,
+  location: {origin: 'https://sign-in.example.com'}, clearTimeout, Promise, Date, JSON};
 ctx.setTimeout = (f, ms) => setTimeout(() => { shown.push(text()); f(); }, Math.min(ms, 5));
-vm.runInNewContext(fs.readFileSync(contentScript, 'utf-8'), ctx);
-vm.runInNewContext(fs.readFileSync(mainScript, 'utf-8'), ctx);
+const scripts = mainFirst ? [mainScript, contentScript] : (alone ? [contentScript] : [contentScript, mainScript]);
+for (const s of scripts) vm.runInNewContext(fs.readFileSync(s, 'utf-8'), ctx);
+const left = root.children.filter((c) => c.localName === 'thinclient-bt-link');
 (async () => {
-  await navigator.credentials.get({publicKey: {}, mediation: 'conditional'});
-  const r = await navigator.credentials.get({publicKey: {}});
+  if (attack || alone) {
+    // A page's own tries: the old message, an event on the page's elements, and the element if it was left behind.
+    window.postMessage({type: 'thinclient-bt-ask', ask: 'want', id: 'x'}, '/');
+    const ev = new Custom('thinclient-bt-ask', {detail: JSON.stringify({ask: 'want', id: 'x'})});
+    root.dispatchEvent(ev); body.dispatchEvent(ev);
+    left.forEach((l) => l.dispatchEvent(ev));
+    await new Promise((res) => setTimeout(res, 20));
+    process.stdout.write(JSON.stringify({asked, left: left.length}));
+    return;
+  }
+  const name = useCreate ? 'create' : 'get';
+  const key = noChallenge ? {} : (useCreate ? {challenge: 1, rp: {}, user: {}} : {challenge: 1});
+  await navigator.credentials[name]({publicKey: key, mediation: 'conditional'});
+  const r = await navigator.credentials[name]({publicKey: key});
+  calls.push(navigator.credentials.get.name, navigator.credentials.create.name);
   const during = text();
   await new Promise((res) => setTimeout(res, 20));
-  process.stdout.write(JSON.stringify({r, asked, calls, shown, during, after: text()}));
+  process.stdout.write(JSON.stringify({r, asked, calls, shown, during, after: text(), left: left.length}));
 })();
 """
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node is not installed')
 class Page(unittest.TestCase):
-    def run_page(self, answers):
-        done = subprocess.run(['node', '-e', PAGE, str(EXTENSION / 'bluetooth-main.js'),
-                               str(EXTENSION / 'bluetooth.js'), json.dumps(answers)],
+    def run_page(self, answers, how='', extension=EXTENSION):
+        done = subprocess.run(['node', '-e', PAGE, str(extension / 'bluetooth-main.js'),
+                               str(extension / 'bluetooth.js'), json.dumps(answers), how],
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
@@ -451,14 +614,14 @@ class Page(unittest.TestCase):
     def test_busy_then_free(self):
         out = self.run_page(['busy', 'busy', 'wait', 'ready'])
         self.assertEqual(out['r'], 'cred')
-        self.assertEqual(out['calls'], ['conditional', 'modal'])       # passkey suggestions never borrow it
+        self.assertEqual(out['calls'], ['conditional', 'modal', 'get', 'create'])   # suggestions never borrow it
         self.assertEqual(out['asked'], ['want', 'want', 'want', 'want', 'done'])
         self.assertIn(tcbt.TEXT_BUSY, out['shown'])
         self.assertEqual(out['after'], '')                              # gone once the sign-in ended
 
     def test_not_available_still_opens_the_prompt(self):
         out = self.run_page(['unavailable'])
-        self.assertEqual(out['calls'], ['conditional', 'modal'])
+        self.assertEqual(out['calls'], ['conditional', 'modal', 'get', 'create'])
         self.assertEqual(out['during'], tcbt.TEXT_UNAVAILABLE)
         self.assertEqual(out['asked'], ['want', 'done'])
 
@@ -467,14 +630,78 @@ class Page(unittest.TestCase):
         self.assertEqual(out['during'], '')
         self.assertEqual(out['asked'], ['want', 'done'])
 
+    def test_a_site_making_a_passkey_borrows_it_too(self):
+        # P310: navigator.credentials.create with publicKey (a site making a passkey), in the Web app's extension too.
+        out = self.run_page(['busy', 'ready'], 'create', WEB_EXTENSION)
+        self.assertEqual(out['r'], 'made')
+        self.assertEqual(out['calls'], ['create-conditional', 'create-modal', 'get', 'create'])
+        self.assertEqual(out['asked'], ['want', 'want', 'done'])
+        self.assertIn(tcbt.TEXT_BUSY, out['shown'])
+
+    def test_a_frame_borrows_it_and_draws_no_text_of_its_own(self):
+        # P310: a site's sign-in inside another site's frame; the text goes to the top frame (the background's
+        # "bluetooth-show"), never drawn inside the frame.
+        out = self.run_page(['busy', 'ready'], 'frame')
+        self.assertEqual(out['r'], 'cred')
+        self.assertEqual(out['asked'], ['want', 'want', 'done'])
+        self.assertNotIn(tcbt.TEXT_BUSY, out['shown'])
+
+    def test_either_script_may_run_first(self):
+        out = self.run_page(['ready'], 'main-first')
+        self.assertEqual(out['asked'], ['want', 'done'])
+        self.assertEqual(out['left'], 0)                   # the private element is off the page before its scripts
+
+    def test_a_page_cannot_ask_by_itself(self):
+        # P310 review (20 December 2026): no message or event of the page's own borrows the Bluetooth; only the
+        # wrapper during a real passkey call does.
+        out = self.run_page([], 'attack')
+        self.assertEqual(out, {'asked': [], 'left': 0})
+
+    def test_an_element_left_on_the_page_is_never_obeyed(self):
+        # bluetooth-main.js never took the element (it did not run): the page could reach it, so it is not listened to.
+        out = self.run_page([], 'alone')
+        self.assertEqual(out, {'asked': [], 'left': 1})
+
+    def test_a_request_without_a_challenge_does_not_borrow_it(self):
+        out = self.run_page(['ready'], 'no-challenge')
+        self.assertEqual(out['asked'], [])
+        self.assertEqual(out['calls'], ['conditional', 'modal', 'get', 'create'])
+
     def test_manifest(self):
-        manifest = json.loads((EXTENSION / 'manifest.json').read_text(encoding='utf-8'))
-        main = [s for s in manifest['content_scripts'] if 'bluetooth-main.js' in s['js']]
-        own = [s for s in manifest['content_scripts'] if 'bluetooth.js' in s['js']]
-        self.assertEqual(main[0].get('world'), 'MAIN')
-        self.assertEqual(main[0]['run_at'], 'document_start')
-        self.assertNotIn('world', own[0])
-        self.assertEqual(own[0]['run_at'], 'document_start')
+        for extension in (EXTENSION, WEB_EXTENSION):
+            manifest = json.loads((extension / 'manifest.json').read_text(encoding='utf-8'))
+            main = [s for s in manifest['content_scripts'] if 'bluetooth-main.js' in s['js']]
+            own = [s for s in manifest['content_scripts'] if 'bluetooth.js' in s['js']]
+            self.assertEqual(main[0].get('world'), 'MAIN')
+            self.assertEqual(main[0]['run_at'], 'document_start')
+            self.assertNotIn('world', own[0])
+            self.assertEqual(own[0]['run_at'], 'document_start')
+            for script in (main[0], own[0]):          # P310: every frame, also cross-origin and about:blank ones
+                self.assertIs(script['all_frames'], True)
+                self.assertIs(script['match_origin_as_fallback'], True)
+            self.assertIn('nativeMessaging', manifest['permissions'])
+
+    def test_one_copy_of_the_page_scripts(self):
+        # P310: the Web app's extension carries the consent extension's two files unchanged.
+        for name in ('bluetooth-main.js', 'bluetooth.js'):
+            self.assertEqual((WEB_EXTENSION / name).read_bytes(), (EXTENSION / name).read_bytes(), name)
+
+    def test_the_backgrounds_draw_a_frames_text_in_the_top_frame(self):
+        for extension in (EXTENSION, WEB_EXTENSION):
+            background = (extension / 'background.js').read_text(encoding='utf-8')
+            self.assertIn("type: 'bluetooth-show'", background)
+            self.assertIn('{frameId: 0}', background)
+        web = (WEB_EXTENSION / 'background.js').read_text(encoding='utf-8')
+        self.assertIn("sendNativeMessage('in.unformat.thinclient_webbt'", web)
+
+
+class Policies(unittest.TestCase):
+    def test_no_page_uses_web_bluetooth(self):
+        # P310 review (20 December 2026): the system bus is visible for passkeys by phone; Web Bluetooth stays off in
+        # the Desk and the Web app (Chromium's phone passkeys ask the adapter directly, not through Web Bluetooth).
+        s = tcsettings.check({'desk_url': 'https://desk.example.com/app'})
+        self.assertEqual(tcsettings.chromium_policy(s)['DefaultWebBluetoothGuardSetting'], 2)
+        self.assertEqual(tcsettings.web_policy(s)['DefaultWebBluetoothGuardSetting'], 2)
 
 
 class Documented(unittest.TestCase):

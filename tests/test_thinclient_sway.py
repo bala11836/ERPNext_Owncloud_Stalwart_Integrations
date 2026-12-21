@@ -77,7 +77,8 @@ class Config(unittest.TestCase):
         lines = config_lines()
         for line in ('xwayland disable', 'swaynag_command -', 'default_border none', 'focus_on_window_activation none',
                      'focus_follows_mouse no', 'floating_modifier none', 'tiling_drag disable',
-                     'workspace desk output *', 'input type:keyboard xkb_options srvrkeys:none'):
+                     'workspace desk output *', 'input type:keyboard xkb_options srvrkeys:none',
+                     'input type:keyboard xkb_numlock enabled'):   # Num Lock on at the start (20 December 2026)
             self.assertIn(line, lines)
 
     def test_one_workspace_and_no_bar_of_its_own(self):
@@ -495,6 +496,22 @@ class TabStrip(unittest.TestCase):
         self.run_events({'change': 'close', 'container': {'id': 8, 'pid': WEB_PID}})
         self.assertEqual(self.sway.groups, {9: 'tax'})
         self.assertEqual(self.opened, ['tax'])
+
+    def test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press(self):
+        # 20 December 2026: the strip's sixth word counts Alt+Tab presses (keys.js); a new number is handed on once
+        switches = []
+        self.sway.on_switch = lambda: switches.append(1)
+        self.sway.shown = True
+        self.screen(tiled=[view(5, DESK_PID, 'chrome-desk')], floating=[view(7, WEB_PID, self.STRIP)])
+        self.run_events(self.event('new', 7, self.STRIP, ''),
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 - - -'),
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 - - 1'),
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 - - 1'),   # the same press: once
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 - -'),     # an older strip: nothing
+                        self.event('title', 7, self.STRIP, 'tcweb-tabs - 40 - - 2'))
+        self.assertEqual(len(switches), 2)
+        self.assertRegex('tcweb-tabs tax 40 tax:3 4:L2Rlc2s 12', tcwindow.STRIP_TITLE)
+        self.assertNotRegex('tcweb-tabs tax 40 tax:3 4:L2Rlc2s x', tcwindow.STRIP_TITLE)
 
     def test_a_site_cannot_be_the_strip(self):
         # a site's page may set any title; only the strip's own window (its app id) is believed

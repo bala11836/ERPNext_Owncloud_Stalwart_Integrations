@@ -376,7 +376,7 @@ class AlertWatchTests(unittest.TestCase):
         STATE['globals'] = {}
         frappe.db.set_global = lambda key, value: STATE['globals'].update({key: value})
         frappe.db.get_global = lambda key: STATE['globals'].get(key)
-        utils.get_datetime = lambda value: value
+        utils.get_datetime = lambda value: datetime.datetime.fromisoformat(value) if isinstance(value, str) else value
         frappe.enqueue = lambda *a, **k: self.fail('the watch must not need a worker')
         frappe.log_error = lambda title, message: STATE['logged'].append((title, message))
         frappe.cache = types.SimpleNamespace(get_value=STATE['cache'].get,
@@ -475,6 +475,29 @@ class AlertWatchTests(unittest.TestCase):
         STATE['paused'] = True
         self.assertEqual(self.run_at(5), 'paused')
         self.assertEqual((next(iter(STATE['rows'].values()))['status'], len(STATE['mails'])), ('Open', 1))
+
+    def test_a_scheduler_left_paused_over_two_hours_is_one_warning_never_mailed(self):
+        """Owner's re-review of #470: a scheduler left off after maintenance is reported once, as a warning."""
+        STATE['paused'] = True
+        paused = lambda: [r for r in STATE['rows'].values() if r['alert_key'] == 'mobile_push:alert-watch-paused']
+        for _ in range(24):                                # two hours of runs every 5 minutes: nothing yet
+            self.assertEqual(self.run_at(5), 'paused')
+        self.assertEqual(paused(), [])
+        for _ in range(3):                                 # past two hours: one warning, kept, never mailed
+            self.assertEqual(self.run_at(5), 'paused')
+        row, = paused()
+        self.assertEqual((row['severity'], row['status'], row['title'], row['detail']),
+                         ('warning', 'Open', self.watch.PAUSED_TITLE, self.watch.PAUSED_TEXT))
+        self.assertEqual((len(STATE['rows']), STATE['mails']), (1, []))
+        STATE['paused'] = False                            # switched on again: resolved, and counted afresh
+        self.beat_now()
+        self.assertEqual(self.watch.check(), 'ok')
+        self.assertEqual(paused()[0]['status'], 'Resolved')
+        STATE['paused'] = True
+        self.assertEqual(self.run_at(5), 'paused')
+        self.assertEqual(paused()[0]['status'], 'Resolved')
+        for text in (self.watch.PAUSED_TITLE, self.watch.PAUSED_TEXT):
+            self.assertNotRegex(text, r'\d{3,}|\.(com|in|internal)\b|@')
 
     def test_a_switched_off_sweep_is_a_stopped_scheduler(self):
         STATE['beat'].stopped = 1

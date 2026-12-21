@@ -292,6 +292,10 @@ class Retrying(unittest.TestCase):
             patch = mock.patch.object(inbox, 'frappe', fake)
             patch.start()
             self.addCleanup(patch.stop)
+        # imports made inside the watchdog get this file's stub, whichever test file was collected last
+        patch = mock.patch.dict(sys.modules, {'frappe': fake, 'frappe.rate_limiter': limiter, 'frappe.utils': utils})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def answer(self, *answers):
         """Google answers these, one per try (an exception for network trouble)."""
@@ -556,6 +560,33 @@ class Retrying(unittest.TestCase):
             site.expiry.clear()
             for _ in range(7):                       # seen missing, then 30 minutes from there
                 self.assertFalse(self.run_dog(alert, 5))
+            self.assertTrue(self.run_dog(alert, 5))
+
+    def test_an_open_stopped_alert_stays_open_until_a_real_check_in(self):
+        """Owner's re-review of #470: the grace after a gap only delays opening; a reboot, a deploy or a flush never
+        closes an open "has stopped" alert (no false [Resolved] mail, no new critical 30 minutes later)."""
+        with mock.patch.object(sender, '_alert') as alert:
+            site.globals[sender.WATCH_INSTALLED] = '1'
+            site.cache[sender.WATCH_LAST_RUN] = str(NOW[0])
+            for _ in range(7):                                             # the first run counts from itself
+                self.assertFalse(self.run_dog(alert, 5))
+            self.assertTrue(self.run_dog(alert, 5))                       # +40: opened
+            site.rows['SA-7'] = dict(alert_key='mobile_push:alert-watch-stopped', status='Open', resolved_at=None)
+            later(minutes=60)                                              # a reboot: the watchdog was off an hour
+            for minute in range(5, 45, 5):
+                self.assertTrue(self.run_dog(alert, 5), f'reboot +{minute}')
+            site.cache.clear()                                             # a flush of every mark
+            site.expiry.clear()
+            self.assertTrue(self.run_dog(alert, 5))
+            site.cache[sender.WATCH_LAST_RUN] = str(NOW[0])                 # a real check-in: resolved
+            self.assertFalse(self.run_dog(alert, 1))
+            site.rows['SA-7'].update(status='Resolved', resolved_at=NOW[0])
+            later(minutes=60)                                              # closed: a new gap has its grace again
+            self.assertFalse(self.run_dog(alert, 5))
+        with mock.patch.object(sender, '_alert') as alert:                 # without the inbox: the logged mark
+            site.rows.pop('SA-7')
+            site.cache[f'{sender.WATCH_KEY}:alert-watch-stopped'] = 'stopped'
+            later(minutes=60)
             self.assertTrue(self.run_dog(alert, 5))
 
     def test_a_reboot_and_a_deploy_never_report_a_stopped_watch_and_a_real_stop_does(self):

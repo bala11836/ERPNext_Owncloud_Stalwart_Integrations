@@ -91,6 +91,25 @@ class HostTests(unittest.TestCase):
         self.assertEqual(run(Docker(health='')), (0, 'ok'))                         # no health check defined
         self.assertEqual(run(Docker(started='garbage'))[0], 1)
 
+    def test_a_backend_that_keeps_restarting_or_stays_unhealthy_is_an_error_after_25_minutes(self):
+        """Owner's re-review of #470: never `starting` for ever, or a dead scheduler behind it is never reported."""
+        error = (1, 'ERROR the ERP backend container has not been ready for 25 minutes')
+        def at(minutes, **kw):
+            return run(Docker(**kw), now=NOW + datetime.timedelta(minutes=minutes))
+        loop = lambda m: (NOW + datetime.timedelta(minutes=m - 2)).strftime('%Y-%m-%dT%H:%M:%S.1Z')  # up 2 minutes
+        for minutes in (0, 10, 20, 24):
+            self.assertEqual(at(minutes, started=loop(minutes)), (0, 'starting'), minutes)
+        self.assertEqual(at(26, started=loop(26)), error)
+        self.assertEqual(at(31, started=loop(31)), error)       # every run fails until it is ready
+        self.assertEqual(at(40), (0, 'ok'))                     # ready: forgotten
+        self.assertEqual(at(41, health='unhealthy'), (0, 'starting'))
+        self.assertEqual(at(65, health='unhealthy'), (0, 'starting'))
+        self.assertEqual(at(67, health='unhealthy'), error)
+        # a mark left from before a reboot counts from now, not from then
+        later = NOW + datetime.timedelta(minutes=200)
+        self.assertEqual(run(Docker(health='starting'), now=later, uptime=60), (0, 'starting'))
+        self.assertEqual(run(Docker(), now=later), (0, 'ok'))
+
     def test_the_timer_waits_ten_minutes_after_boot_and_never_catches_up_at_boot(self):
         timer = (ROOT / 'deployment/alert-watch.timer.example').read_text().splitlines()
         self.assertIn('OnBootSec=10min', timer)

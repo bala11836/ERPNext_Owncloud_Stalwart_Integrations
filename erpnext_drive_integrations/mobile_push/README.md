@@ -75,7 +75,8 @@ details only after the app lock, from ERPNext, as the signed-in person.
   sent at the next (`Partially Sent` counts as sent). While its alert is open, or for 15 minutes after it resolved,
   the watchdog's backlog alert stays a warning (one mail per problem). Each run checks in (cache stamp, one-time DB
   marker); the watchdog raises "The phone alert check has stopped" (critical) when an installed watch has not checked
-  in for 30 minutes, counted from its own return after a gap. `alert_watch.retire` forgets the watch on a site that
+  in for 30 minutes, counted from its own return after a gap; once open it stays open until a real check-in. A
+  scheduler paused on purpose for more than 2 hours: one warning, `alert-watch-paused` (not mailed). `alert_watch.retire` forgets the watch on a site that
   no longer runs it. Not judged while the scheduler is paused on purpose. Installed with `deployment/alert-watch.*` (`docs/production-moves.md`).
 - `api.py`: a removed phone is deleted for good (no copy of its address in Deleted Document), and each person may
   call each of the two calls 30 times an hour; with `cloud_features.mobile_push: false` the calls are refused too.

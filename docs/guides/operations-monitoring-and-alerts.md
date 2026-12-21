@@ -128,7 +128,7 @@ reads, with mail for what is serious.
 
 **Keys and severities:** `boot-check`, `restart-watch`, `https-probe`, `backup`, `editor-check` critical;
 `restore-drill` warning; `erp-mail:outgoing` (the ERP's mail check) critical; `drift` critical, drift itself a warning; `editor-safety` critical; `upstream-watch` warning,
-"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `mobile_push:alert-watch` (P351, host timer) and `alert-watch-run` (its run failed) critical; `storage-pool` warning, a pool at the critical line
+"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `mobile_push:alert-watch` (P351, host timer) and `alert-watch-run` (its run failed) critical, `mobile_push:alert-watch-paused` (scheduler off on purpose for 2 hours) warning; `storage-pool` warning, a pool at the critical line
 critical.
 
 **Settings:**

@@ -41,14 +41,20 @@ discussion that led to a decision is not repeated here.
   cache, plus a one-time DB marker that the watch runs here: a global default clears the whole site cache whenever it
   changes); the P299 watchdog raises "The phone alert check has stopped" (critical) when an installed watch has not
   checked in for 30 minutes, counted from the newer of its stamp and the watchdog's own return after a gap (a reboot,
-  a deploy, a cache flush), so a reboot or deploy never raises it. P299's backlog alert is quiet (a warning) only while
+  a deploy, a cache flush), so a reboot or deploy never raises it; that grace only delays opening it: once open it
+  stays open until a real check-in (owner's re-review of #470), never closed by a gap. Its text ends "Please check the
+  server." as the agreed alert does (for the owner to agree). A backend that keeps restarting or stays unhealthy is
+  `starting` for at most 25 minutes from first seen so (10 settle + 15), then the run fails ("could not run"). A
+  scheduler paused on purpose for more than 2 hours raises one warning (not mailed), "The server's background work is
+  switched off" (`alert-watch-paused`), resolved when it is back on (our choice on the owner's agent's small point).
+  P299's backlog alert is quiet (a warning) only while
   the watch's own alert is open or for 15 minutes after it resolved: the watch does not see unsent decisions and
   works, so its check-in alone never quiets P299. A backend missing for less than 15 minutes (a compose recreate) is
   `starting`; bench runs under `timeout 65` inside the container. `alert_watch.retire` forgets the watch on a site
   that no longer runs it (a restored copy). No names, hosts or counts in the texts. On the test site only
   the push jobs need to run. The numbers are constants (an admin setting when someone needs others).
 - **Where:** `erpnext_drive_integrations/mobile_push/alert_watch.py`, `admin_alerts/api.py` (`upsert`, `notify`),
-  `mobile_push/sender.py` (`watchdog`, `_watch_open`, `_watch_state`), `tools/alert_watch_host.py`,
+  `mobile_push/sender.py` (`watchdog`, `_watch_state`, `_open`, `_watch_quiet`), `tools/alert_watch_host.py`,
   `deployment/alert-watch.service.example` and `.timer.example`,
   tests `tests/admin_alerts/test_api.py` (`AlertWatchTests`), `tests/test_alert_watch_host.py`, `tests/test_send_alert.py`,
   `tests/test_mobile_push_behaviour.py`; install steps and "what to do when it fires" in SOP

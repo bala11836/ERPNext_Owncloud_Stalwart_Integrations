@@ -27,6 +27,11 @@ CLEARED = 'Phone alerts are going out again.'
 LOGGED = 'mobile_push_alert_watch_logged'
 LAST_RUN = sender.WATCH_LAST_RUN     # each run's stamp (cache): the P299 watchdog says when the watch stopped
 INSTALLED = sender.WATCH_INSTALLED   # written once (DB): the watch runs on this site
+PAUSED_HOURS = 2   # the scheduler switched off on purpose this long: one warning (not mailed), never a critical
+PAUSED_SINCE = 'mobile_push_alert_watch_paused_since'   # cache; a flush counts again from the next run
+PAUSED_TITLE = "The server's background work is switched off"
+PAUSED_TEXT = ("The server's background work has been switched off for more than 2 hours, so phone alerts are not "
+               "going out. Please check the server.")
 SENT = ('Sent', 'Partially Sent')   # one refused address among several admins is still a mail that went out
 
 
@@ -102,6 +107,21 @@ def stamp():
         frappe.db.commit()
 
 
+def _paused_too_long(off):
+    """A scheduler left switched off after maintenance (owner's review of #470): one warning-level alert once it has
+    been off for PAUSED_HOURS, resolved when it is back on. Warnings are never mailed."""
+    now = frappe.utils.now_datetime()
+    since = sender._read(PAUSED_SINCE) if off else None
+    if off:   # written again each run, so a long pause never expires and flips
+        sender._stamp(PAUSED_SINCE, since or now)
+    else:
+        frappe.cache.delete_value(PAUSED_SINCE)
+    long = bool(since and since < now - datetime.timedelta(hours=PAUSED_HOURS))
+    sender._alert('alert-watch-paused', PAUSED_TITLE, PAUSED_TEXT if long else '', 'warning', 'paused' if long else '')
+    if off:   # the run ends here; otherwise its own commit below carries this
+        frappe.db.commit()
+
+
 def retire():
     """`bench --site <site> execute erpnext_drive_integrations.mobile_push.alert_watch.retire`: the watch no longer runs
     on this site (its timer removed, or a site restored from another server): forget it, so "The phone alert check has
@@ -123,7 +143,9 @@ def check():
     """The host timer's entry point: 'stuck', 'ok', 'off' or 'paused'. Never a name, a host or a count. Raises when
     the alert mail did not go out (the next run tries again)."""
     stamp()
-    if paused():
+    off = paused()
+    _paused_too_long(off)
+    if off:
         return 'paused'
     problem = stuck()
     if problem is None:

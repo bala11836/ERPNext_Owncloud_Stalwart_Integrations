@@ -103,14 +103,20 @@ timer again brings it back by itself.
   the `default` queue or (while pushes use `short`) a face sync on `short`, can raise it once without anything being
   stopped; it clears by itself. "Going out again" comes when the next run finds everything moving.
 - **"Phone alert watch could not run"** (`alert-watch-run`): the journal of `alert-watch.service` has one line:
-  no backend container in the stack for 15 minutes, more than one, docker not answering, or the check failing (for example the
+  no backend container in the stack for 15 minutes, a backend not ready (restarting or unhealthy) for 25 minutes,
+  more than one, docker not answering, or the check failing (for example the
   alert mail not sent: then the ERP Error Log has "Phone alerts are stuck" with "the alert mail did not go out", and
   the next run mails again). Fix and run it by hand.
 - **"The phone alert check has stopped"** (from the ERP's own 5-minute watchdog): the watch ran here before and has
   not checked in for 30 minutes: the timer is stopped or broken, or the backend has stayed unhealthy. The 30 minutes
   count again from each time the ERP's own scheduler comes back after a stop of more than 10 minutes, so a scheduler
-  that keeps stopping that long, together with a stopped timer, delays this alert. `systemctl status
-  alert-watch.timer alert-watch.service`.
+  that keeps stopping that long, together with a stopped timer, delays this alert. Once open it stays open until the
+  watch really checks in again (a reboot or deploy does not close it). `systemctl status alert-watch.timer
+  alert-watch.service`.
+- **"The server's background work is switched off"** (warning, not mailed): the scheduler has been paused or
+  switched off on purpose (maintenance mode, `bench scheduler pause`, `bench disable-scheduler`, System Settings) for
+  more than 2 hours. If the maintenance is over, switch it back on (`bench --site <site> scheduler resume` or
+  `enable`, and `bench --site <site> set-maintenance-mode off`); it resolves at the next run.
 
 ## When it goes wrong
 

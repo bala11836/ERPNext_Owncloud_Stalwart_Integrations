@@ -97,7 +97,8 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   it) or a long job on `short` while pushes still use `short` (a face sync), without anything being stopped.
   "The phone alert check has stopped" (the watch's own check-in missing for 30 minutes) counts again from each time
   the scheduler comes back after more than 10 minutes, so a scheduler that loses that much in every 30 minutes,
-  together with a stopped timer, delays it.
+  together with a stopped timer, delays it; once open it stays open until a real check-in. A scheduler paused on
+  purpose for more than 2 hours raises one warning, "The server's background work is switched off" (not mailed).
 - **The same alert arrives twice** (Google took a try but its answer was lost): every message carries a fixed
   `alert_id`, so the app shows it once.
 - **A removal is lost:** the phone corrects its own list from `items` in "what waits for me".

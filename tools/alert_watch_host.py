@@ -8,7 +8,8 @@ Installed as /opt/cloud-alerts/alert_watch_host.py and run by `deployment/alert-
 `com.docker.compose.project` label of its containers): the container asked is that stack's own `backend` service,
 never a one-off run or another stack's backend; more than one match is an error. A backend that started, or is not
 healthy, less than SETTLE seconds ago (after a reboot, a restart or a deploy) is not judged yet: one line
-`starting`, exit 0 (if it stays so, the check's last-run stamp grows old and the P299 watchdog says so). It prints
+`starting`, exit 0. A backend missing for GONE seconds, or not ready (restarting, unhealthy) for SETTLE + GONE seconds
+since first seen so, is an ERROR line, so the run fails and "could not run" is raised. It prints
 only the check's word (`ok`, `stuck`, `off`, `paused`), `starting`, or one fixed ERROR line: bench's own output can
 name the site, so it never reaches the journal, the inbox or a mail.
 
@@ -41,10 +42,10 @@ def uptime():
         return float(f.read().split()[0])
 
 
-def gone_since(now, state=None, found=False):
-    """When the backend was first seen missing (kept in the state directory across runs and reboots); cleared once it
-    is back. A file that cannot be written counts as missing just now."""
-    path = os.path.join(state or STATE, 'backend-missing-since')
+def first_seen(name, now, state=None, found=False, boot=None):
+    """When the backend was first seen `name` (missing, or not ready), kept in the state directory across runs;
+    cleared once it is back. A mark from before the host's last boot, or one that cannot be written, counts from now."""
+    path = os.path.join(state or STATE, name)
     if found:
         try:
             os.remove(path)
@@ -53,7 +54,10 @@ def gone_since(now, state=None, found=False):
         return None
     try:
         with open(path, encoding='ascii') as f:
-            return datetime.datetime.fromisoformat(f.read().strip())
+            since = datetime.datetime.fromisoformat(f.read().strip())
+        if boot is None or since >= now - datetime.timedelta(seconds=boot):
+            return since
+        raise ValueError('from before the boot')
     except (OSError, ValueError):
         try:
             with open(path, 'w', encoding='ascii') as f:
@@ -84,24 +88,31 @@ def _main(argv, run, host_uptime, now, state):
         print('ERROR more than one ERP backend container in the stack')
         return 1
     if not names:   # booting, or a compose recreate between the old container and the new one
-        since = gone_since(now, state)
-        if host_uptime() < 2 * SETTLE or (now - since).total_seconds() < GONE:
+        up = host_uptime()
+        since = first_seen('backend-missing-since', now, state, boot=up)
+        if up < 2 * SETTLE or (now - since).total_seconds() < GONE:
             print('starting')
             return 0
         print('ERROR no running ERP backend container in the stack')
         return 1
-    gone_since(now, state, found=True)
-    state = run('inspect', '-f', '{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}',
+    first_seen('backend-missing-since', now, state, found=True)
+    info = run('inspect', '-f', '{{.State.StartedAt}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}',
                 names[0]).stdout.strip()
-    started, _, health = state.partition('|')
+    started, _, health = info.partition('|')
     match = STARTED.match(started)
     if not match:
         print('ERROR the ERP backend container state could not be read')
         return 1
     since = datetime.datetime.strptime(match.group(1), '%Y-%m-%dT%H:%M:%S').replace(tzinfo=datetime.timezone.utc)
     if health not in ('', 'healthy') or (now - since).total_seconds() < SETTLE:
-        print('starting')
-        return 0
+        # a restart loop or a backend that stays unhealthy must not say `starting` for ever (owner's review of #470)
+        unready = first_seen('backend-unready-since', now, state, boot=host_uptime())
+        if (now - unready).total_seconds() < SETTLE + GONE:
+            print('starting')
+            return 0
+        print('ERROR the ERP backend container has not been ready for 25 minutes')
+        return 1
+    first_seen('backend-unready-since', now, state, found=True)
     result = run('exec', names[0], 'timeout', str(INNER), 'bench', '--site', site, 'execute', METHOD, timeout=INNER + 5)
     lines = result.stdout.strip().splitlines()
     word = re.sub('[^a-z]', '', lines[-1]) if lines else ''

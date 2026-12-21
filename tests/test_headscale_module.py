@@ -38,6 +38,14 @@ class HeadscaleModuleTest(unittest.TestCase):
                          "P241: phones reach the ERP only, on 443")
         self.assertEqual([r for r in policy["acls"] if r["src"] == ["tag:thinclient"]][0]["dst"], ["tag:server:443"])
         self.assertEqual(policy["tagOwners"]["tag:erp"], ["group:admins"])
+        # P308 (owner, 20 December 2026): LocalSend between thin clients only, on its port only.
+        to_thin = [r for r in policy["acls"] if any(d.startswith("tag:thinclient:") for d in r["dst"])
+                   and r["src"] == ["tag:thinclient"]]
+        self.assertEqual(to_thin, [{"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]}])
+        self.assertFalse([d for r in policy["acls"] if r["src"] in (["tag:phone"], ["tag:server"], ["tag:erp"])
+                          for d in r["dst"] if d.startswith("tag:thinclient")])
+        self.assertEqual(sorted(d for r in policy["acls"] if r["src"] == ["tag:thinclient"] for d in r["dst"]),
+                         ["tag:server:443", "tag:signin-gate:443", "tag:thinclient:53317"])
         for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server", "tag:erp"):
             self.assertIn(tag, policy["tagOwners"])
 

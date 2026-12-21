@@ -7,6 +7,12 @@
 # instead of the kiosk:
 #   systemd-boot (UEFI) notes the time its menu was shown in the EFI variable LoaderTimeMenuUSec (this start only);
 #   GRUB (old BIOS PCs) starts the line with tc_menu=1 when Space or the line was chosen.
+#   (A line with tc_menu=1 from systemd-boot, "Thin client menu" of 20 December 2026, opens it too; P313 no longer
+#   writes that line.)
+# P313 (owner, 20 December 2026: "go, add it to this build"): on the PC's own disk (an office desktop, or the stick's
+# layout on the PC's disk) systemd-boot shows the whole list at every start (Thin client, Windows or Linux, Reset this
+# thin client, Make a new stick), and Space shows the same list when the wait is 0. Its thin-client lines carry
+# tc_list=1 and never open our menu: the tools are lines of that list, each starting with tc_mode= (below: no menu).
 # A PC with the thin client next to another system shows systemd-boot's screen for a wait at every start
 # (boot_menu.seconds, 5 by default since 20 December 2026: "Thin client", "Windows" or "Linux"): its line carries
 # tc_wait=N and never opens our menu, whether the screen timed out or Enter was pressed on "Thin client" (the agreed
@@ -39,6 +45,10 @@ usec() { [ -r "$EFIVARS/$1-$GUID" ] || return 1; cat "$EFIVARS/$1-$GUID" 2>/dev/
 
 value tc_slot >/dev/null || exit 0
 value tc_mode >/dev/null && exit 0
+if [ "$(value tc_list)" = 1 ]; then
+	say 'the thin client starts: a line of the start list on this PC (the list holds the tools; never our menu)'
+	exit 0
+fi
 why_not() {
 	if [ ! -r "$EFIVARS/LoaderInfo-$GUID" ]; then echo 'no systemd-boot variables (efivarfs not mounted, or not systemd-boot)'
 	elif [ ! -r "$EFIVARS/LoaderTimeInitUSec-$GUID" ]; then echo 'systemd-boot set no times (a virtual machine: no clock)'
@@ -47,6 +57,7 @@ why_not() {
 how=''
 if [ "$(value tc_menu)" = 1 ]; then
 	how=grub
+	[ "$(value tc_loader)" = sdboot ] && how=menu-line
 else
 	shown=$(usec LoaderTimeMenuUSec) || { say "the thin client starts: $(why_not)"; exit 0; }
 	[ -n "$shown" ] || { say 'the thin client starts: LoaderTimeMenuUSec is empty'; exit 0; }

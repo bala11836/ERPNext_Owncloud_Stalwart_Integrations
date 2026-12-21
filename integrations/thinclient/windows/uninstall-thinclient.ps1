@@ -42,6 +42,15 @@ function Log($text) {
     Add-Content -Path $errorsLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
   } catch { }
 }
+# Routine details that are not failures (owner, 20 December 2026: "yes", to moving "not wiped, deleted as it is" out of the
+# errors log) go to install-checks.txt beside it.
+$checksLog = Join-Path $stateDir 'install-checks.txt'
+function Check($text) {
+  try {
+    New-Item -ItemType Directory -Force $stateDir | Out-Null
+    Add-Content -Path $checksLog -Value "$((Get-Date).ToString('s')) uninstall: $text"
+  } catch { }
+}
 # P296: whether this run has changed anything yet (read by install-thinclient.ps1 too, after a failure handed back).
 $global:ThinClientRemoveChanged = $false
 function Changing { $global:ThinClientRemoveChanged = $true }
@@ -324,6 +333,12 @@ if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
   Changing
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 }
+# P305: the start-order guard's files (the task above ran them)
+$guardDir = Join-Path $env:ProgramFiles 'ThinClient'
+if (Test-Path -LiteralPath $guardDir) {
+  Changing
+  Remove-Item -LiteralPath $guardDir -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 if ((Reached 'efi') -and -not $fromStick) {
   Say 'Removing the boot files from the EFI partition'
@@ -424,14 +439,14 @@ function Wipe-TcData($part) {
     Log "TC_DATA at offset $at has the letter $($letter): already; it is used"
   } else {
     $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
-    if (-not $letter) { Log 'no free drive letter for TC_DATA: not wiped, deleted'; return }
+    if (-not $letter) { Check 'no free drive letter for TC_DATA: not wiped, deleted'; return }
     try {
       if ($hidden) { Set-Part $s.disk $at @{ IsHidden = $false } }
       Add-PartPath $s.disk $at "$($letter):\"
       $added = $true
     } catch {
       if ("$_" -like 'LAYOUT:*') { throw }
-      Log "TC_DATA could not be given a letter ($($_.Exception.Message)): not wiped, deleted"
+      Check "TC_DATA could not be given a letter ($($_.Exception.Message)): not wiped, deleted"
       return
     }
   }
@@ -460,7 +475,7 @@ function Wipe-TcData($part) {
     if (-not $why -and (-not $vol -or -not [string]$vol.FileSystem -or -not [int64]$vol.Size)) {
       $why = 'its volume cannot be read (no file system: never formatted, or locked)'
     }
-    if ($why) { Log "$($why): not wiped, deleted as it is"; return }
+    if ($why) { Check "$($why): not wiped, deleted as it is"; return }
     try {
       Say "Wiping the thin client's data ($mb MB): its files overwritten with zeros and deleted"
       $files = Wipe-Files "$($letter):\"

@@ -616,6 +616,25 @@ class CurrentPhone(unittest.TestCase):
         self.run_due(Answer(200, {}))
         self.assertEqual(self.posts[-1]['message']['token'], OTHER)
 
+    def test_registering_the_same_address_again_keeps_the_wait_but_still_counts_it(self):
+        self.deliver(Answer(503))
+        mine = next(iter(site.sends))
+        wait = site.sends[mine]['next_try']
+        later(seconds=2)
+        site.jobs.clear()
+        self.assertEqual(api.register_device(TOKEN), {'ok': True, 'waiting': 1}, 'a cold start of the same phone')
+        self.assertEqual(site.sends[mine]['next_try'], wait, "the growing wait and Google's Retry-After are kept")
+        self.assertEqual(site.jobs, [])
+
+    def test_registering_wakes_the_sends_before_removing_the_old_phone(self):
+        self.deliver(Answer(503))
+        order = []
+        wake, delete = api._wake, site.delete_doc
+        with mock.patch.object(api, '_wake', lambda *a: order.append('wake') or wake(*a)), \
+                mock.patch.object(fake, 'delete_doc', lambda *a, **k: order.append('delete') or delete(*a, **k)):
+            api.register_device(OTHER)
+        self.assertEqual(order[:2], ['wake', 'delete'], 'the same lock order as resend: sends, then phones')
+
     def test_registering_with_nothing_waiting_says_none_and_queues_nothing(self):
         site.jobs.clear()
         self.assertEqual(api.register_device(OTHER), {'ok': True, 'waiting': 0})

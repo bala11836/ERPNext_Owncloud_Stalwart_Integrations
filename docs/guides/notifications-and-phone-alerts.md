@@ -70,7 +70,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 6. **Phones:** each person has one phone. Registering a new phone removes the older one. A disabled user's phones
    are removed. Phones switched off, or not seen for 90 days, are deleted daily.
    An alert that is tried again goes to the person's current phone, so a reinstall or a new phone between two tries
-   still gets it (P352). Registering a phone tries the person's waiting alerts at once and tells the app how many
+   still gets it (P352). Registering a new phone tries the person's waiting alerts at once and tells the app how many
    wait (a count only), and the app reads its Inbox again (P353).
 
 **Exceptions:**

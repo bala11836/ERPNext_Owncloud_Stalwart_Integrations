@@ -72,7 +72,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(h, {'enabled': True, 'min_memory_gb': 8, 'second_desk_memory_gb': 16, 'desks_max': 2,
                              'min_cpu_cores': 4, 'min_monitors': 1, 'zram_percent': 50, 'swap_gb': 32,
                              'desk_memory_mb': 0, 'seats': [], 'bluetooth_hold_seconds': 120,
-                             'localsend_port': 53318})
+                             'localsend_port': 53318, 'desk_room_margin_mb': 512})
         self.assertEqual(tcsettings.LIMITS['host.localsend_port'], (1025, 65532))
         self.assertEqual(tcsettings.LIMITS['host.desks_max'], (1, 4))
         self.assertEqual(tcsettings.LIMITS['host.min_memory_gb'], (8, 64))

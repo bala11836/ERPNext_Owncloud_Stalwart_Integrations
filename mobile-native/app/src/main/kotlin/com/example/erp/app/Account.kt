@@ -387,11 +387,15 @@ class Account(
             if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer) else answer
+        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer)
+        else SignedDecision.onlyWithSignal(answer, SettingsInUse.windows.hours(method, args))
     }
 
     /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */
     private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply): Reply {
+        // P311 (SD15): a kind with 0 hours is never kept; said so in the phone's own words.
+        val hours = SettingsInUse.windows.hours(method, args)
+        if (hours == 0) return SignedDecision.onlyWithSignal(reply, hours)
         if (!outbox.keepDecision(method, args, requestId, header)) return reply
         return when (reply) {
             is Reply.NoConnection -> reply.copy(kept = true)
@@ -950,6 +954,7 @@ class Account(
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).
                 PrivateLink.keep(app, start.settings.settings.let { it.privateNetwork && !it.privateNetworkFallback })
+                SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(answer["decision_windows"]) // P311, SD14
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
                 if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
@@ -1135,6 +1140,7 @@ class Account(
         Crashes.forget(app)
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
+        SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
     }
 
     companion object {
@@ -1241,7 +1247,7 @@ class Account(
                 try {
                     when {
                         value == null -> null
-                        name == "settings" -> settingsMap(JSONObject(value))
+                        name == "settings" || name == "decision_windows" -> settingsMap(JSONObject(value)) // P311: an object too
                         // The lists of `bootstrap` (API.md; P142 `role_words`, M3 `mailboxes`): kept as text, read as lists.
                         name in LISTS -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
                         // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158), `hr_head` (P159) and `has_mailbox`.

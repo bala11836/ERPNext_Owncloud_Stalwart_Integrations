@@ -1422,6 +1422,10 @@ Decided by Claude under the project rule "decide tooling yourself":
   with the old code. Every build that is not a production release says `-test` after it (`1.0.0-test`): test builds
   always, a release built without `-PerpProduction=true` as well. A file whose version ends in `-test` is never
   published. `checkReleaseContents` checks that name and number agree.
+  A test build may carry its own number (owner, 21 Dec 2026): `-PerpVersionCode=<digits, above 10000>` (the caller
+  computes 100000000 + minutes since 1 Jan 2026 UTC) gives a debug build that `versionCode` and the name
+  `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
+  test builds only. A release never reads it.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
@@ -1430,6 +1434,9 @@ Decided by Claude under the project rule "decide tooling yourself":
   their fields (read by name).
   ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
+  Chat's engine (matrix-rust-sdk's uniffi bindings) and JNA ship no rules either (P324): both are kept whole, and the
+  check covers JNA's native library too. The face add-on's MiniFASNet goes in as LiteRT only: its .onnx pair stays out
+  of the APK (`ignoreAssetsPatterns`).
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
   `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>` (RC13): the SDK's

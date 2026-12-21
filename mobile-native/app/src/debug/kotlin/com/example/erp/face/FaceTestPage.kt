@@ -229,7 +229,7 @@ fun FaceTestPage(onBack: () -> Unit) {
             }
             Text("One face per person. Registering a name again (a new beard, a shaved head) asks the PM; the old face stays until the PM approves, then the new one replaces it. A deleted name registered again also asks the PM.", fontSize = 15.sp, color = Look.Ink)
             if (pending.isNotEmpty()) Text("Waiting for the PM", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Look.Ink)
-            for (r in pending) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink)) {
+            for (r in pending) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink), border = androidx.compose.foundation.BorderStroke(Look.LineWidth, Look.Line)) {
                 // Checked again every time it is shown and at approval (audit T-C3): a request that cannot be
                 // approved says why, and its Approve button stays off.
                 val problem = broken ?: Rules.approvalProblem(r, people, removedMarks, pending, failures, System.currentTimeMillis())
@@ -354,7 +354,7 @@ private fun Results(attempts: List<JSONObject>, onBack: () -> Unit) {
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Back", fontSize = 18.sp) }
         }
         items(attempts.reversed()) { a ->
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink)) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink), border = androidx.compose.foundation.BorderStroke(Look.LineWidth, Look.Line)) {
                 Column(Modifier.padding(14.dp)) {
                     Text("${clock(a.optLong("time"))} · ${a.optString("tag")} · ${a.optString("camera")} camera", fontSize = 14.sp)
                     val title = a.optString("title")

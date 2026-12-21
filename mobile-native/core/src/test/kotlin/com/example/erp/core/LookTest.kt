@@ -99,19 +99,18 @@ class PaletteTest {
     @Test
     fun theCameraScreenIsReadableInEveryLook() {
         val c = CameraLook
-        for (look in Palettes.all) {
-            val strong = 10.0
-            // The rear camera's panel: the sentence, the step line, Cancel's words and edge, the time line.
-            assertTrue("${look.name}: camera words on the dark panel", Contrast.ratio(c.INK_ON_DARK, c.DARK_GROUND) >= strong)
-            assertTrue("${look.name}: camera step line on the dark panel", Contrast.ratio(c.MUTED_ON_DARK, c.DARK_GROUND) >= strong)
-            // The front camera's panel (white, on the light ground or the lamp).
-            assertTrue("${look.name}: camera words on the light panel", Contrast.ratio(c.INK_ON_LIGHT, c.LIGHT_PANEL) >= strong)
-            assertTrue("${look.name}: camera step line on the light panel", Contrast.ratio(c.MUTED_ON_LIGHT, c.LIGHT_PANEL) >= strong)
-            // The guide's hint mark above the round window, on each ground it can sit on.
-            assertTrue("${look.name}: hint mark on the dark ground", Contrast.ratio(c.HINT_ON_DARK, c.DARK_GROUND) >= 3.0)
-            assertTrue("${look.name}: hint mark on the light ground", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_GROUND) >= 3.0)
-            assertTrue("${look.name}: hint mark on the lamp", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_PANEL) >= 3.0)
-        }
+        // The pairs do not depend on the look (they follow the camera), so one check covers day, night and Outdoor.
+        val strong = 10.0
+        // The rear camera's panel: the sentence, the step line, Cancel's words and edge, the time line.
+        assertTrue("camera words on the dark panel", Contrast.ratio(c.INK_ON_DARK, c.DARK_GROUND) >= strong)
+        assertTrue("camera step line on the dark panel", Contrast.ratio(c.MUTED_ON_DARK, c.DARK_GROUND) >= strong)
+        // The front camera's panel (white, on the light ground or the lamp).
+        assertTrue("camera words on the light panel", Contrast.ratio(c.INK_ON_LIGHT, c.LIGHT_PANEL) >= strong)
+        assertTrue("camera step line on the light panel", Contrast.ratio(c.MUTED_ON_LIGHT, c.LIGHT_PANEL) >= strong)
+        // The guide's hint mark above the round window, on each ground it can sit on.
+        assertTrue("hint mark on the dark ground", Contrast.ratio(c.HINT_ON_DARK, c.DARK_GROUND) >= 3.0)
+        assertTrue("hint mark on the light ground", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_GROUND) >= 3.0)
+        assertTrue("hint mark on the lamp", Contrast.ratio(c.HINT_ON_LIGHT, c.LIGHT_PANEL) >= 3.0)
         // Android's DarkGray, used here before, fails Outdoor's 10:1 on white; a change back fails by name.
         assertFalse(Contrast.ratio(0x444444, c.LIGHT_PANEL) >= 10.0)
     }

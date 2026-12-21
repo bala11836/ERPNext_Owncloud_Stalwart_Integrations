@@ -190,7 +190,7 @@ fun FaceRegister(
             Text("Waiting for the PM", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Look.Ink)
             Text("TEST: the project manager approves here until the PM's screens exist.", fontSize = 15.sp, color = Look.Muted)
         }
-        for (r in pending) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink)) {
+        for (r in pending) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Look.Surface, contentColor = Look.Ink), border = androidx.compose.foundation.BorderStroke(Look.LineWidth, Look.Line)) {
             val problem = broken ?: Rules.approvalProblem(r, stored, removedMarks, pending, failures, System.currentTimeMillis())
             var answer by remember(r) { mutableStateOf<String?>(null) }
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -381,7 +381,7 @@ internal fun ServerFaceRegister(
             HorizontalDivider()
             // Status = mark + words (audit G): registered, waiting, or not (removed included).
             val kind = when (p.face) { WorkerFace.REGISTERED -> StatusKind.OK; WorkerFace.WAITING_FOR_PM -> StatusKind.WAIT; else -> StatusKind.NONE }
-            Status(kind, "$shown · $what", style = androidx.compose.ui.text.TextStyle(fontSize = 17.sp), weight = FontWeight.Normal)
+            Status(kind, "$shown · $what", style = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
             val blocked = FaceRegistration.blocked(me, p.employee, deletedBefore = false, hrOrAdmin = hrOrAdmin)
             val canSave = online && !busy && status == null && broken == null
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -27,18 +27,38 @@ CLEARED = 'Phone alerts are going out again.'
 LOGGED = 'mobile_push_alert_watch_logged'
 
 
+PUSH_JOBS = {sender.JOB + 'deliver', sender.JOB + 'resend'}
+LOOK = 20   # the first jobs of each queue that are looked at
+
+
 def _queue_late(limit):
-    """Whether the oldest job waiting on the queue pushes use now (`push`, or `short` until it is set up) was queued
-    before `limit` (UTC): the default worker runs the sweep, but no worker takes the pushes. Redis that cannot be
-    asked counts as late: no job runs without it."""
+    """Whether a push job (`sender.deliver` or `sender.resend` of this site) among the first LOOK jobs waiting on
+    `push` (when it is named under `workers`, even while `short` is used: jobs queued there before its worker died) or
+    `short` was queued before `limit` (UTC): the default worker runs the sweep, but no worker takes the pushes. Other
+    jobs (a long face sync on `short`) are not judged. Redis that cannot be asked is logged and not counted: a real
+    outage stops the sweep too, and the heartbeat catches it; a short hiccup must not mail twice."""
     try:
-        from frappe.utils.background_jobs import get_queue
-        queue = get_queue(sender.queue())
-        oldest = queue.get_job_ids(0, 1)
-        job = queue.fetch_job(oldest[0]) if oldest else None
-        return bool(job and job.enqueued_at and job.enqueued_at < limit)
-    except Exception:  # noqa: BLE001 - see above
-        return True
+        from redis.exceptions import RedisError
+    except ImportError:   # redis comes with Frappe; only a bare test run lacks it
+        RedisError = OSError
+    from frappe.utils.background_jobs import get_queue, get_queue_args
+    names = ['short'] + (['push'] if sender.QUEUE in (frappe.conf.get('workers') or {}) else [])
+    try:
+        for name in names:
+            queue = get_queue(name)
+            for job_id in queue.get_job_ids(0, LOOK):
+                job = queue.fetch_job(job_id)
+                args = get_queue_args(job) if job else {}
+                if args.get('job_name') not in PUSH_JOBS or args.get('site') != frappe.local.site:
+                    continue
+                when = job.enqueued_at
+                if when and when.tzinfo is None:   # RQ 2.6.1 always parses UTC-aware; an older one may not
+                    when = when.replace(tzinfo=datetime.timezone.utc)
+                if when and when < limit:
+                    return True
+    except (RedisError, OSError) as error:
+        frappe.logger('mobile_push').warning(f'alert watch: the job queues could not be read ({type(error).__name__})')
+    return False
 
 
 def stuck(now=None):
@@ -76,9 +96,15 @@ def check():
     result = alerts.upsert(sender.ALERT_SOURCE, alerts.validate({
         'key': KEY, 'severity': 'critical', 'title': TITLE, 'detail': STUCK if problem else CLEARED,
         'state': 'open' if problem else 'resolved'}), mail_now=True)
-    frappe.db.commit()   # the mail goes out here (sendmail(now=True) sends after the commit)
     mail = result.get('mail')
-    if mail and frappe.db.get_value('Email Queue', mail, 'status') != 'Sent':
+    try:
+        frappe.db.commit()   # the mail goes out here (sendmail(now=True) sends after the commit)
+        sent = not mail or frappe.db.get_value('Email Queue', mail, 'status') == 'Sent'
+    except Exception:  # noqa: BLE001 - a send that raises (refused, no outgoing account) is a mail not sent
+        if not mail:
+            raise
+        sent = False
+    if not sent:
         # muted, held or refused: put back what the admin was last told, so the next run mails again; fail this run
         frappe.db.set_value(alerts.DOCTYPE, result['name'], {'mailed_state': None if problem else 'open',
                                                              'last_mailed': None}, update_modified=False)

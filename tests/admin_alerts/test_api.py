@@ -347,6 +347,7 @@ class AlertWatchTests(unittest.TestCase):
         self.addCleanup(lambda: (vars(frappe.db).clear(), vars(frappe.db).update(saved[0]),
                                  setattr(self.watch, '_queue_late', saved[1])))
         self.addCleanup(lambda: [delattr(frappe, n) for n in ('enqueue', 'log_error', 'cache') if hasattr(frappe, n)])
+        self.addCleanup(lambda: frappe.conf.pop('workers', None))
 
         def value(doctype, *a, **k):
             if doctype == 'Scheduled Job Type':
@@ -455,28 +456,70 @@ class AlertWatchTests(unittest.TestCase):
         STATE['queue_late'] = True                         # the default worker runs the sweep; no one takes pushes
         self.assertEqual(self.watch.check(), 'stuck')
 
-    def test_the_oldest_queued_push_job_is_judged_by_its_age_and_redis_down_is_late(self):
-        now = datetime.datetime(2026, 12, 21, 10, 0, tzinfo=datetime.timezone.utc)
+    def queues(self, queues):
+        """A fake `frappe.utils.background_jobs` over {queue: [(job_name, site, enqueued_at)]}, as Frappe stores them."""
         jobs = types.ModuleType('frappe.utils.background_jobs')
-        queued = {}
 
         class Queue:
-            def get_job_ids(self, offset, length):
-                return list(queued)[offset:offset + length]
+            def __init__(self, name):
+                self.rows = queues[name]
 
-            def fetch_job(self, name):
-                return Dict(enqueued_at=queued[name])
-        jobs.get_queue = lambda name: Queue() if name == 'short' else self.fail(name)   # no push queue set up
+            def get_job_ids(self, offset, length):
+                return list(range(len(self.rows)))[offset:offset + length]
+
+            def fetch_job(self, i):
+                return Dict(args=Dict(job_name=self.rows[i][0], site=self.rows[i][1]), enqueued_at=self.rows[i][2])
+        jobs.get_queue = lambda name: Queue(name) if name in queues else self.fail(f'{name} is not set up')
+        jobs.get_queue_args = lambda job: job.args
+        if 'frappe.utils.background_jobs' not in sys.modules:
+            self.addCleanup(sys.modules.pop, 'frappe.utils.background_jobs', None)
+            self.addCleanup(lambda: [delattr(frappe, n) for n in ('local', 'logger') if hasattr(frappe, n)])
         sys.modules['frappe.utils.background_jobs'] = jobs
-        self.addCleanup(sys.modules.pop, 'frappe.utils.background_jobs')
-        real = self.real_late
-        self.assertFalse(real(now))                        # nothing waiting
-        queued['j1'] = now - datetime.timedelta(seconds=30)
-        self.assertFalse(real(now - datetime.timedelta(minutes=2)))
-        queued['j1'] = now - datetime.timedelta(minutes=3)
-        self.assertTrue(real(now - datetime.timedelta(minutes=2)))
+        frappe.local = types.SimpleNamespace(site='site-a')
+        frappe.logger = lambda name: types.SimpleNamespace(warning=lambda text: STATE['logged'].append(('log', text)))
+        return jobs
+
+    def test_only_push_jobs_of_this_site_waiting_on_short_or_push_count(self):
+        now = datetime.datetime(2026, 12, 21, 10, 0, tzinfo=datetime.timezone.utc)
+        limit, old, young = now - datetime.timedelta(minutes=2), now - datetime.timedelta(minutes=3), now
+        deliver, resend = 'erpnext_drive_integrations.mobile_push.sender.deliver', \
+            'erpnext_drive_integrations.mobile_push.sender.resend'
+        short = [('frappe.face_sync', 'site-a', old), (deliver, 'site-b', old), (resend, 'site-a', young)]
+        self.queues({'short': short})
+        self.assertFalse(self.real_late(limit))          # a long face sync, another site's push, a young push
+        short.append((resend, 'site-a', old.replace(tzinfo=None)))   # an old push (a naive time is UTC)
+        self.assertTrue(self.real_late(limit))
+        # the push worker died: queue() went back to short, but the jobs already on `push` are still judged
+        frappe.conf['workers'] = {'push': {}}
+        self.queues({'short': [], 'push': [(deliver, 'site-a', old)]})
+        self.assertTrue(self.real_late(limit))
+        self.queues({'short': [], 'push': [(deliver, 'site-a', young)]})
+        self.assertFalse(self.real_late(limit))
+
+    def test_a_redis_hiccup_is_logged_and_not_late_and_a_bad_time_is_not_hidden(self):
+        jobs = self.queues({})
         jobs.get_queue = lambda name: (_ for _ in ()).throw(ConnectionError('redis'))
-        self.assertTrue(real(now))
+        self.assertFalse(self.real_late(datetime.datetime.now(datetime.timezone.utc)))
+        self.assertEqual(STATE['logged'], [('log', 'alert watch: the job queues could not be read (ConnectionError)')])
+        jobs.get_queue = lambda name: (_ for _ in ()).throw(TypeError('a programming error'))
+        with self.assertRaises(TypeError):
+            self.real_late(datetime.datetime.now(datetime.timezone.utc))
+
+    def test_a_send_that_raises_after_the_commit_is_retried(self):
+        STATE['beat'].stopped = 1
+        commits = [0]
+
+        def commit():
+            commits[0] += 1
+            if commits[0] == 1:
+                raise OSError('the mail server refused')   # the after-commit send, as an older Frappe lets it out
+        frappe.db.commit = commit
+        with self.assertRaises(RuntimeError):
+            self.watch.check()
+        row = next(iter(STATE['rows'].values()))
+        self.assertEqual(row['mailed_state'], None)
+        self.assertEqual(self.run_at(5), 'stuck')        # tried again
+        self.assertEqual((len(STATE['mails']), row['mailed_state']), (2, 'open'))
 
     def test_texts_carry_no_names_hosts_or_counts(self):
         STATE['beat'].stopped = 1

@@ -69,8 +69,8 @@ details only after the app lock, from ERPNext, as the signed-in person.
   alert stays open while the `push` queue is not set up. Counts only.
 - **`alert_watch.check` (P351, a host timer every 5 minutes, outside the scheduler):** one critical admin alert,
   "Phone alerts are stuck", mailed at once (not through the mail queue), while the minute sweep has not started for
-  3 minutes or is switched off (the scheduler or its worker stopped), the oldest job on the push queue has waited 2
-  minutes, or a send waits more than 2 minutes past its next try; resolved with "Phone alerts are going out again."
+  3 minutes or is switched off (the scheduler or its worker stopped), a push job (`deliver`, `resend`) has waited 2 minutes
+  on `short` or `push`, or a send waits more than 2 minutes past its next try; resolved with "Phone alerts are going out again."
   Needs no scheduler job and no worker; the inbox row is its state; a mail that did not go out fails the run and is
   sent at the next. While it is open the watchdog's backlog alert stays a warning (one mail per problem). Installed with `deployment/alert-watch.*` (`docs/production-moves.md`).
 - `api.py`: a removed phone is deleted for good (no copy of its address in Deleted Document), and each person may

@@ -24,7 +24,7 @@ package com.example.erp.core
  * | S12 | warned entries (MD, 9 Dec, option A)                    | never in "Approve all" (also "not known"); decided one by one |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
  * |     |                                                         | never counted as refused or approved; the zone words only     |
- * |     |                                                         | for `review_one_by_one`; P332: with `warnings`, the plain words |
+ * |     |                                                         | for `review_one_by_one`; P332: only if outside_zones is the one warning |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
  */
@@ -139,14 +139,19 @@ object SheetReview {
             told[name] = when {
                 code == "done" && r["ok"] != false -> Result(name, true, "Approved.")
                 // S13 (P215): left out of the batch on purpose; its own page approves it. P332: a server that names the
-                // entry's `warnings` keeps it out for any warning, so the zone words would not be right: the plain ones.
-                code == "review_one_by_one" -> Result(name, false, if ("warnings" in r) ON_ITS_OWN_PLAIN else ON_ITS_OWN, onItsOwn = true)
+                // entry's `warnings` keeps it out for any warning: the zone words only when outside every zone is the
+                // one warning (it always carries `outside_fence` too, said once as on the entry page), else the plain ones.
+                code == "review_one_by_one" -> Result(name, false, if (zoneOnly(r["warnings"])) ON_ITS_OWN else ON_ITS_OWN_PLAIN, onItsOwn = true)
                 r["skipped"] == true -> Result(name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
                 else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String))
             }
         }
         return sent.map { told[it] ?: Result(it, false, NOT_TOLD, told = false) }
     }
+
+    /** S13, P332: no `warnings` (an older server), or outside every zone is the only warning. */
+    private fun zoneOnly(warnings: Any?): Boolean =
+        warnings == null || (warnings as? List<*>)?.map { it.toString() }?.minus("outside_fence") == listOf("outside_zones")
 
     private val NO_TRACE = Trace("", "", 0, emptyList())
 

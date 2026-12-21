@@ -541,6 +541,33 @@ class DecisionCodes(Base):
         self.assertEqual(results[1]['error'], 'This worker moved to another site. Nothing was decided for this worker. Read the sheet again.')
         self.assertEqual(self.code(lambda: s.review_entry('FAE-2', 'Approve', '', 2, site='SITE-1')), 'mixed_sites')
 
+    def test_a_non_approver_hears_not_approver_never_where_an_entry_is(self):
+        # #457 review: the site is compared only for entries the caller may approve, and under the lock only after
+        # the permission checks, so `mixed_sites` never tells a non-approver that a name exists at another site.
+        s = self.m.service
+        self.frappe.session.user = 'sup2@x'
+        self.entry('FAE-1')['site'] = 'SITE-2'
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 2, 'decision': 'Approve'}], site='SITE-1')
+        self.assertEqual((result['ok'], result['rule']), (False, 'not_approver'), result)
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2, site='SITE-1')), 'not_approver')
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+        self.assertEqual(self.saved_entries, [])
+
+    def test_the_per_entry_form_still_sends_away_entries_one_by_one(self):
+        # P313 + P215 with P315's `{name, revision, decision}`: a batch Approve of an entry checked out away from the
+        # site, or outside every zone, is skipped (`review_one_by_one`) and nothing of it changes.
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', checkout_outside_fence=1)
+        self.entry('FAE-2', outside_zones=1)
+        self.entry('FAE-3')
+        results = s.review_many([{'name': n, 'revision': 2, 'decision': 'Approve'} for n in ('FAE-1', 'FAE-2', 'FAE-3')],
+                                site='SITE-1')
+        self.assertEqual([(r['name'], r['ok'], r['code'], r.get('skipped')) for r in results],
+                         [('FAE-1', False, 'review_one_by_one', True), ('FAE-2', False, 'review_one_by_one', True),
+                          ('FAE-3', True, 'done', None)])
+        self.assertEqual([self.entries[n]['state'] for n in ('FAE-1', 'FAE-2')], ['Submitted', 'Submitted'])
+
     def test_a_check_out_away_from_the_site_never_reaches_a_batch(self):
         # Pins P315 (review): a check-out away sets hr_confirmation_required, which review_entry refuses in a batch
         # (HR or the admin decide it, through hr_confirm); nothing of the entry changes.

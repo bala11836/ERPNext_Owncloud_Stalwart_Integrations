@@ -1204,12 +1204,13 @@ def review_many(names,decision=None,remarks='',*,site=None):  # P315: site keywo
     `skipped`); it is approved on its own.
     P315 (owner, 20 December 2026): an entry may carry its own `decision` (`{name, revision, decision}`), which wins
     over the call's `decision`; an entry with neither is refused on its own (`refused`, the decision rule). With `site`,
-    an entry of another site refuses the whole call before anything changes (`mixed_sites`); without it, as before.
+    an entry of another site that the caller may approve refuses the whole call before anything changes (`mixed_sites`);
+    any other is refused on its own (`not_approver`); without `site`, as before.
     An entry moved to another site after that first check is refused on its own (`mixed_sites`, read under its lock)."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
-    require_user()
+    user=require_user()
     seen={}
     for item in names if isinstance(names,list) else []:
         given=item if isinstance(item,dict) else {'name':item}
@@ -1218,8 +1219,10 @@ def review_many(names,decision=None,remarks='',*,site=None):  # P315: site keywo
     if site:
         for name in seen:
             row=frappe.db.get_value('Field Attendance Entry',name,['site'],as_dict=True)
-            # An entry with no site, or another one, refuses the list; a missing entry is answered on its own (not_found).
-            if row and row.get('site')!=site:
+            # An entry of another site that the caller may approve refuses the list (#457 review: so the answer never
+            # tells anyone that a name exists at a site they do not approve). Any other entry (no site, a site the caller
+            # does not approve, a missing one) is refused on its own in the loop (`not_approver`, `not_found`).
+            if row and row.get('site')!=site and approval_access(frappe._dict(row),user):
                 stop('This list has workers from another site. Nothing was sent. Read the sheet again.','mixed_sites')
     results=[]
     for name,(revision,chosen) in seen.items():
@@ -1307,13 +1310,15 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,*,site=None)
     presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)
-    if site and doc.get('site')!=site:  # P315: read again under the lock; it may have moved since the list was checked
-        stop('This worker moved to another site. Nothing was decided for this worker. Read the sheet again.','mixed_sites')
     if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
         stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))
     if doc.verified_by == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+    # P315: read again under the lock (it may have moved since the list was checked); after the permission checks,
+    # so a caller who may not decide it hears `not_approver`, never where it is (#457 review).
+    if site and doc.get('site')!=site:
+        stop('This worker moved to another site. Nothing was decided for this worker. Read the sheet again.','mixed_sites')
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     if batch and decision=='Approve' and doc.get('outside_zones'):

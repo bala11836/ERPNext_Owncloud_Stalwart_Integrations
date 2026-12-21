@@ -2088,9 +2088,14 @@ build VM last) for one update.
 - **The person at the PC:** nothing changes, nothing is shown. While a build runs the PC may be a little slower; the
   person always comes first: signing in takes the VM's memory back (or stops it, mid-build). A PC that offers the
   build VM never powers itself off (the monitor still goes dark).
-- **The person setting up a PC next to Windows:** `install.cmd` asks whether this PC also runs the build VM (not on a
-  laptop; the question's text is still to be agreed with the owner). Yes: C: gives `-BuildVmGB` (60 GB) more; No: the
-  build VM stays off on this PC. An upgrade of a PC that was not asked yet asks too.
+- **The person setting up a PC next to Windows:** `install.cmd` asks, after the desks' question, **"This PC can also
+  be a build machine for your organization when nobody is using it. It needs 60 GB on this disk. Take 60 GB from
+  Windows (C:) for it? Type 1 for yes, 2 for no"** (agreed, 22 December 2026, Table 2), on desktops only and only on a
+  PC that passes the desks' processor and memory checks (4 cores, virtualization on, 8 GB). Yes: C: gives `-BuildVmGB`
+  (60 GB) more; No: the build VM stays off on this PC. C: cannot give it: **"Windows (C:) cannot give 60 GB for the
+  build machine: it is not set up on this PC."** An upgrade of a PC that was not asked yet asks too, also at the same
+  version: on yes only C: shrinks, then **"Done. Restart the PC: the build machine is set up at its next start."**
+  A failed shrink: "It did not work. Nothing was changed." and "Run install.cmd again, or tell IT."
 - **The thin client, by itself:** on a desktop PC (never a laptop) installed on its own disk, or next to Windows where
   the build VM was chosen, with virtualization, once an admin key is in the signed settings, at every start before
   anyone signs in, it makes `TC_BUILD` in the disk's free space (exactly `builds.disk_gb`, no other partition touched)
@@ -2137,8 +2142,8 @@ build VM last) for one update.
   thin clients on their own disk) to: also on desktops next to Windows by choice, never on laptops.
   - Laptops: the firmware's chassis type (DMI: portable, laptop, notebook, hand held, sub notebook, tablet, convertible,
     detachable) refuses it, on the thin client and in the Windows installer alike; unknown counts as a desktop.
-  - Next to Windows: the installer (`install-thinclient.ps1`, at a setup and at an upgrade that was not asked yet)
-    asks; on yes C: gives `-BuildVmGB` (default 60, as `builds.disk_gb`) left unallocated next to the thin client's
+  - Next to Windows: the installer (`install-thinclient.ps1`, at a setup and at an upgrade that was not asked yet,
+    also at the same version since 22 December 2026; only where `Test-CanRunDesks` holds) asks; on yes C: gives `-BuildVmGB` (default 60, as `builds.disk_gb`) left unallocated next to the thin client's
     room, and the mark `build-vm` = `yes` goes on TC_DATA. The thin client makes `TC_BUILD` there as on any PC. The
     removal deletes `TC_BUILD` (a Linux data partition wholly inside the recorded room, counted together with the desks'
     room when the two touch) before C: grows back. The stick's own install and upgrade never shrink Windows, so they
@@ -2229,8 +2234,9 @@ Tests: `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_builder_image.
 
 ### Not in this version (planned, each with the owner)
 
-- The installer's question and its "no room" line (`TEXT_PENDING_OWNER` in `install-thinclient.ps1`): agreed with the
-  owner as a text table before the build that carries them.
+- ~~The installer's question and its "no room" line (`TEXT_PENDING_OWNER` in `install-thinclient.ps1`): agreed with
+  the owner as a text table before the build that carries them.~~ (done: agreed 22 December 2026, Table 2; section
+  20.6.)
 - `builds.host_reserve_mb` measured on a real 8 GB desktop before its default is fixed.
 
 - Admin screens (each agreed as a table first).
@@ -2646,7 +2652,14 @@ user-menu button.
 
 - **8 GB PC:** it is a host with desk 1 alone (a desk VM), and the build VM has its place beside it (its own rules,
   section 17). Memory added later brings desk 2 at the next start, with no setting changed. A second monitor plugged
-  in shows nothing yet: its text goes to the owner as a table first (`tchost.TEXT_NO_SECOND_DESK`, pending).
+  in shows **"A second desk needs 16 GB of memory in this PC. Ask IT."** across that monitor (agreed, 22 December
+  2026, Table 3 option B; `tchost.TEXT_NO_SECOND_DESK`, the number from `host.second_desk_memory_gb`). This replaces
+  the 21 December line "a second monitor shows the same picture": the image has no mirroring tool.
+- **A host that already runs all its desks** (`host.desks_max`, or as many monitors as its graphics drive): one more
+  monitor shows **"This PC already runs all the desks it can."** (`tchost.TEXT_ALL_DESKS`).
+- **A PC that runs one desk directly** (no virtualization, under 4 cores, under 8 GB, graphics for one monitor, a stick
+  start, or `host.enabled: false`): a second monitor shows **"This PC can run one desk only."** (`tchost.TEXT_ONE_DESK`).
+  The person does nothing (unplug the monitor, or ask IT). Memory added later and a restart: no text, desk 2 starts.
 - **16 GB and up:** desk 2 as before. The PC may start with one monitor; desk 2 starts when a monitor is plugged into
   any free port, asks for its keyboard on its own monitor ("Desk 2: press any key on the keyboard for this screen.",
   the agreed text of 18 December 2026) and shows its own sign-in page; desk 1 is not touched.
@@ -2696,10 +2709,18 @@ user-menu button.
   `swap_mb`, `swap_file_command`, `swap_commands`, `zram_commands`, `swaps_active`, `SWAP_FILE`, `SWAP_NAME`,
   `SWAP_MIN_MB` (1024), `ZRAM_PRIORITY`/`SWAP_PRIORITY`, `desk_cmdline`, `HOST_ONLY_KEYS`, `builtin_touchpads`,
   `touchpad_desk`, `touchpad_args`, `qemu_command(..., touchpads)`, `desk_outputs`, `follow_monitors`,
-  `TEXT_PENDING_OWNER`, `TEXT_NO_SECOND_DESK`, `sway_config(..., spare)`, `spare_line`, `report(..., swaps,
-  touchpads)`.
-- `thinclient-host`: `cmd_mode` (memory facts, `memory_held`), `make_desks_partition(f, cfg)`, `write_sway`,
-  `memory_room`, `Host.follow_monitors`, `cmd_desk` (the touchpad), the command `spare WIDTH`.
+  `TEXT_NO_SECOND_DESK`, `TEXT_ALL_DESKS`, `TEXT_ONE_DESK`, `SPARE_MEMORY`/`SPARE_FULL`, `sway_config(..., spare,
+  spare_kind, second_gb)`, `spare_text`, `spare_line`, `centred_line`, `onedesk_wanted`, `onedesk_plan`,
+  `onedesk_line`, `ONEDESK_BAR`, `report(..., swaps, touchpads)`.
+- `thinclient-host`: `cmd_mode` (memory facts, `memory_held`), `make_desks_partition(f, cfg)`, `write_sway` (every
+  port no desk has gets the spare bar; its text by `memory_held`), `memory_room`, `Host.follow_monitors`, `cmd_desk`
+  (the touchpad), the commands `spare WIDTH KIND GB`, `onedesk-watch` and `onedesk`.
+- The kiosk's `sway/config`: the bar `onedesk` (on no monitor at the start: `output thinclient-no-output`) and `exec
+  thinclient-host onedesk-watch`. On a PC that runs one desk directly the watcher adds every active output but the
+  one holding the Desk's workspace to that bar (`bar onedesk height H`, `bar onedesk output NAME`; sway 1.10 adds
+  outputs to a bar at run time and swaybar re-reads them, but cannot take one off), then shows it (`mode overlay`).
+  When the Desk itself lands on an output of the bar (its own monitor unplugged), the bar is hidden everywhere, so the
+  text never covers the Desk. Not tried on a real PC yet (the image round).
 - `thinclient-check-pc`: `SECOND_DESK_MEMORY_GB` (16) in `desk_count` (the full result only; no screen text).
 - Settings: `host.second_desk_memory_gb` (16, 8-64), `host.zram_percent` (50, 0-100), `host.swap_gb` (32, 0-64),
   `host.min_monitors` (1, 1-4).
@@ -3341,16 +3362,26 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
 ### 18.4 Desks next to Windows
 
 - **Workflow:**
-  - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, when the disk has no
-    1 GB free: **"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"**
-    (agreed, 20 December 2026). Yes: C: gives 1 GB more than the thin client's data needs, and that 1 GB is left free
-    right after TC_DATA. No, or a C: that cannot give it (**"Windows (C:) cannot give 1 GB for desks: the thin client
-    runs without desks."**, agreed, 20 December 2026): the setup goes on as before, and the PC runs one desk.
+  - *Setting it up on a new PC (Windows):* `install.cmd` from the stick's installer drive asks, only on a PC that can
+    run desks (4 processor cores, virtualization on, 8 GB of memory as sold; `Test-CanRunDesks`) and when the disk
+    has no 33 GB free: **"Desks need 33 GB on this disk. Take 33 GB from Windows (C:) for them? Type 1 for yes, 2 for
+    no"** (agreed, 22 December 2026, Table 1; it replaces the 1 GB text agreed on 20 December 2026: the room now holds
+    the desks' disks, 1 GB, and the disk memory, 32 GB: owner, 21 December 2026, "keep swap at 32gb"). Yes: C: gives
+    33 GB more than the thin client's data needs, left free right after TC_DATA ("Shrinking C: by <n> MB", the total).
+    No, or a C: that cannot give it (**"Windows (C:) cannot give 33 GB for desks: the thin client runs without
+    desks."**): the setup goes on as before, and the PC runs one desk. A PC that cannot run desks is not asked and
+    sees no text.
   - *A PC that has the thin client already (an upgrade from Windows):* the same question, before anything changes;
-    C: gives the 1 GB at the end of the upgrade, once the new version is in place. `-Desks Yes` or `-Desks No` answer
-    it without asking. Not asked when the disk already has 1 GB free, or when the room was given before.
+    C: gives the room at the end of the upgrade, once the new version is in place. **At the same version too** when
+    the room is missing (before 22 December 2026 it said "nothing to do" and stopped): on 1 only C: shrinks, the
+    system is not touched, then **"Done. Restart the PC: the desks are set up at its next start."**; on 2 "This PC
+    already has version <v>: nothing to do." A failed shrink: "It did not work. Nothing was changed." and "Run
+    install.cmd again, or tell IT." `-Desks Yes` or `-Desks No` answer it without asking. Not asked when the disk
+    already has the room free, or when the room was given before (a PC given the 1 GB room of 20 December keeps it:
+    its TC_DESKS has no room for the swap file and runs with compressed memory only).
   - *At the thin client's next start* on a PC that can run desks (section 14's conditions: 4 cores, 2 monitors
-    connected, 8 GB, virtualization), it makes TC_DESKS (1 GB, its own file system) in that free space once, and the
+    connected, 8 GB, virtualization), it makes TC_DESKS (33 GB: 1 GB and `host.swap_gb`, `tchost.desks_part_mb`; its
+    own file system) in that free space once, and the
     desks start as on a whole-disk PC, each with its own approval code.
   - *Removing the thin client* (from Windows or from the stick) deletes TC_DESKS too; from Windows, C: grows back
     over it.
@@ -3385,11 +3416,13 @@ texts were agreed by the owner on 20 December 2026 and are listed in section 18.
   `rootfs/usr/local/sbin/thinclient-host` (`facts`, `cmd_mode`, `desk_system`, `Host.system_ready`, `cmd_desk_system`,
   `cmd_desk`);
   `rootfs/etc/systemd/system/thinclient-desk@.service` (no `ExecStartPre`; `TimeoutStartSec=300`);
-  `windows/install-thinclient.ps1` (`-Desks`, `$desksMB`, `$desksAskText`, `$desksNoRoomText`, `Ask-Desks`,
-  `Shrink-ForDesks`); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
+  `windows/install-thinclient.ps1` (`-Desks`, `-SwapGB` (32, 0 to 64, as `host.swap_gb`), `$desksGB`, `$desksMB`,
+  `$desksAskText`, `$desksNoRoomText`, `$desksDoneText`, `$deskCores` (4) and `$deskMemoryGB` (8) as
+  `host.min_cpu_cores` and `host.min_memory_gb`, `$memorySoldShare` (90, as `tchost.MEMORY_SOLD_SHARE`),
+  `Test-CanRunDesks`, `Ask-Desks`, `Shrink-ForDesks`, `Add-Room` (the same-version shrink)); `windows/uninstall-thinclient.ps1` (TC_DESKS by place and type);
   `linux/uninstall-thinclient.sh` (TC_DESKS by name and type). Tests `tests/test_thinclient_desks_windows.py`,
-  `tests/test_thinclient_host.py`, `tests/test_thinclient_desktop.py`. No new setting: the room is TC_DESKS' fixed
-  size (`tchost.DESKS_PART_MB`).
+  `tests/test_thinclient_host.py`, `tests/test_thinclient_desktop.py`. The room follows TC_DESKS' size: the desks'
+  disks (`tchost.DESKS_PART_MB`) and `-SwapGB` (`host.swap_gb`).
 - **Setup checklist:** (1) the PC meets section 14's conditions; (2) run `install.cmd` (new setup or upgrade) in
   Windows and answer 1; (3) restart into the thin client: the log says "making TC_DESKS" and "the desks' system is
   ready in memory"; each desk shows its own approval code.
@@ -3514,8 +3547,8 @@ the placeholders of the same day.
 
 | Where | Situation | Text |
 |---|---|---|
-| Windows installer | the disk has no 1 GB free for desks | "Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no" |
-| Windows installer | C: cannot give 1 GB | "Windows (C:) cannot give 1 GB for desks: the thin client runs without desks." |
+| Windows installer | the disk has no 1 GB free for desks | ~~"Desks need 1 GB on this disk. Take 1 GB from Windows (C:) for them? Type 1 for yes, 2 for no"~~ (replaced 22 December 2026 by the 33 GB text, section 20.6) |
+| Windows installer | C: cannot give 1 GB | ~~"Windows (C:) cannot give 1 GB for desks: the thin client runs without desks."~~ (replaced 22 December 2026, section 20.6) |
 | Stick menu, update | an older installed version: two restarts | "Done. The new version starts after the PC has restarted twice. Press Enter to restart." |
 | Stick menu | the installed thin client's last update gave way | "The update could not start on this PC. It is still on the previous version; nothing was changed." |
 | Stick, reset | an older installed version: two restarts | "Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start page follows." |
@@ -4004,12 +4037,16 @@ others have no number to set.
 
 ### 20.4 The sign-in page reloads itself once when a part fails to load
 
-- **Workflow:** nothing to do. If the sign-in page stops because one of its parts did not load (seen on a laptop
-  whose network came up late), it loads again by itself, once. No text of its own.
+- **Workflow:** nothing to do the first time. If the sign-in page stops because one of its parts did not load (seen
+  on a laptop whose network came up late), it loads again by itself, once, with no text. If it fails again, the page
+  shows **"The sign-in page did not load. Check the network, then press Try again."** with a **"Try again"** button
+  (agreed, 22 December 2026, Table 8): the person checks the network and presses it; the page loads again, and shows
+  the same text if it fails once more. A page that loads shows the sign-in page as before.
 - **Logic:** owner, 21 December 2026: "yes" to putting it on the list. Seen on the second start of v1.13:
   "Failed to fetch dynamically imported module: .../flow/stages/identification/chunks/....js"; the file loaded a
   moment later. Once per sign-in: a mark in the tab's session storage, cleared when the page is opened afresh and kept
-  across the reload it makes, so a part that fails again leaves the page as it is (no loop). Only the sign-in
+  across the reload it makes, so a part that fails again shows the agreed text instead of reloading (no loop); "Try
+  again" reloads with the mark kept. The text covers the whole page (the page itself is broken), its styles inline. Only the sign-in
   service's flow pages (`/if/flow/...`), top frame, and only the page's own parts (same origin).
 - **Code:** `rootfs/usr/share/thinclient/consent-extension/signin-reload.js` (page world, document start) and its
   entry in `manifest.json`; no new permission. Test: `tests/test_thinclient_consent.py` (`SignInReload`).
@@ -4031,3 +4068,38 @@ others have no number to set.
   `check_short`, `--release`, `--check-short`). Test: `tests/test_thinclient_menu.py` (`ShortNumbers`).
 
 Written with AI assistance (Claude Code).
+
+
+### 20.6 Texts agreed for this update (owner, 22 December 2026)
+
+Agreed by the owner on 22 December 2026 ("agree all eight screens and option a"); Table 3 is option B (a short text,
+no mirrored picture); Decision 3 option a: only `install.cmd` takes the 33 GB and the 60 GB from Windows. They replace
+the `TEXT_PENDING_OWNER` markers of 21 December 2026 (none is left).
+
+| Where | Situation | Text | What the person can do |
+|---|---|---|---|
+| Windows installer (Table 1) | the PC can run desks, no room yet, C: can give 33 GB (setup, upgrade, or the same version) | "Desks need 33 GB on this disk. Take 33 GB from Windows (C:) for them? Type 1 for yes, 2 for no" | 1 or 2 |
+| Windows installer (Table 1) | C: cannot give 33 GB | "Windows (C:) cannot give 33 GB for desks: the thin client runs without desks." | none; setup carries on |
+| Windows installer (Table 1) | the PC cannot run desks | no question, no text | none |
+| Windows installer (Table 1) | same version, answer 1 | "Shrinking C: by <n> MB", then "Done. Restart the PC: the desks are set up at its next start." | restart |
+| Windows installer (Table 1) | same version, answer 2 | "This PC already has version <v>: nothing to do." | none |
+| Windows installer (Table 2) | a desktop that passes the checks, no build room, C: can give 60 GB | "This PC can also be a build machine for your organization when nobody is using it. It needs 60 GB on this disk. Take 60 GB from Windows (C:) for it? Type 1 for yes, 2 for no" | 1 or 2 |
+| Windows installer (Table 2) | C: cannot give 60 GB (after the desks' 33 GB, if taken) | "Windows (C:) cannot give 60 GB for the build machine: it is not set up on this PC." | none |
+| Windows installer (Table 2) | a laptop, or the checks fail | no question, no text | none |
+| Windows installer (Table 2) | same version, answer 1 | "Done. Restart the PC: the build machine is set up at its next start." | restart |
+| Windows installer (Tables 1, 2) | shrinking fails | "It did not work. Nothing was changed." + "Run install.cmd again, or tell IT." | run again, or tell IT |
+| Second monitor (Table 3) | 8 to 15 GB, the PC otherwise runs desks | "A second desk needs 16 GB of memory in this PC. Ask IT." | unplug the monitor, or ask IT |
+| Second monitor (Table 3) | the PC cannot run desks at all | "This PC can run one desk only." | nothing |
+| Second monitor (Table 3) | the PC already runs its most desks | "This PC already runs all the desks it can." | nothing |
+| Second desk (Table 4) | unchanged, agreed 17 to 19 December 2026 | "Desk 2: press any key on the keyboard for this screen.", "Then this desk shows its approval code.", "Desk 2: plug in a keyboard and mouse for this screen.", "Desk 2 is starting…", "Desk 2 could not start. The other desks keep working. Restart the PC, or tell IT." | as before |
+| Sign-in page (Table 8) | a part fails to load the first time | nothing: the page reloads itself once | wait |
+| Sign-in page (Table 8) | it fails again | "The sign-in page did not load. Check the network, then press Try again." and a "Try again" button | press Try again |
+
+The numbers in the installer's texts come from its parameters (`-SwapGB` 32 + 1, `-BuildVmGB` 60) and the second
+monitor's from `host.second_desk_memory_gb` (16): with the defaults the screen shows exactly the agreed text.
+
+**Memory compression without a new package (Decision 9).** zram is set up with `zramctl` (Debian 13: `/usr/sbin/zramctl`
+in `util-linux`, an essential package in every image; checked 22 December 2026 on packages.debian.org), `mkswap`,
+`swapon` and `losetup` (also `util-linux`) and `cryptsetup` (`cryptsetup-bin`, already in `CORE_PACKAGES` since
+P194); the `zram` kernel module is in `drivers/block`, which `drop_module_dirs` does not drop. No package was added
+(`thinclient.py` `CORE_PACKAGES` unchanged on this update).

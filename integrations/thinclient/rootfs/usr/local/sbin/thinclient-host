@@ -23,7 +23,12 @@
   thinclient-host bar N WIDTH    desk N's bar on the host screen (sway's status command): the agreed text, if any
   thinclient-host hint N WIDTH   desk N's second bar: the agreed line under "press any key", while the desk has not
                                  joined its private network yet
-  thinclient-host spare WIDTH    a monitor no desk has, on a host held to desk 1 by its memory: its text once agreed
+  thinclient-host spare WIDTH KIND GB
+                                 a monitor no desk has: "memory" on a host held to desk 1 by its memory (GB:
+                                 host.second_desk_memory_gb), "full" on a host that runs its most desks; the agreed text
+  thinclient-host onedesk-watch  in the kiosk (sway runs it): on a PC that runs one desk directly, every monitor but
+                                 the Desk's gets the "onedesk" bar with the agreed text; elsewhere it ends at once
+  thinclient-host onedesk        the "onedesk" bar's status command (the agreed text)
   thinclient-host screen-ready   the host screen is up (sway runs it once)
   thinclient-host wait-ready     before a new version is marked good on a host: wait until desk 1 shows its first page
   thinclient-host report         the "Desks (P281)" section of the support report
@@ -276,11 +281,14 @@ def cmd_mode():
 
 def write_sway(by_desk, found, memory_held):
     """The host screen's configuration for this map of desks to monitor ports (at the start, and again when a monitor
-    plugged in later moves a desk to its port: Host.follow_monitors)."""
+    plugged in later moves a desk to its port: Host.follow_monitors). A port no desk has shows the agreed text when a
+    monitor is plugged into it (owner, 22 December 2026, Table 3): why depends on memory_held."""
     modes = {o['name']: o['mode'] for o in found if o['mode']}
-    spare = [o['name'] for o in found if o['name'] not in by_desk.values()] if memory_held else []
+    spare = [o['name'] for o in found if o['name'] not in by_desk.values()]
+    kind = tchost.SPARE_MEMORY if memory_held else tchost.SPARE_FULL
     with open(tchost.SWAY_CONFIG, 'w', encoding='utf-8') as handle:
-        handle.write(tchost.sway_config(by_desk, modes, test_image(), spare))
+        handle.write(tchost.sway_config(by_desk, modes, test_image(), spare, kind,
+                                        kept_settings()['second_desk_memory_gb']))
 
 
 def cmd_is(want):
@@ -549,14 +557,69 @@ def cmd_bar(desk, width):
         time.sleep(1)
 
 
-def cmd_spare(width):
-    """The "spare" bar (sway's status command): tchost.TEXT_NO_SECOND_DESK on a monitor no desk has, on a host held to
-    desk 1 by its memory; nothing while that text is not agreed."""
+def cmd_spare(width, kind=tchost.SPARE_MEMORY, second_gb=16):
+    """The "spare" bar (sway's status command): on a monitor no desk has, tchost.TEXT_NO_SECOND_DESK on a host held to
+    desk 1 by its memory, tchost.TEXT_ALL_DESKS on a host that runs its most desks."""
     print(json.dumps({'version': 1}), flush=True)
     print('[', flush=True)
-    print(tchost.spare_line(width), flush=True)
+    print(tchost.spare_line(width, kind, second_gb), flush=True)
     while True:
         time.sleep(3600)
+
+
+def onedesk_file():
+    return os.path.join(os.path.dirname(os.environ.get('SWAYSOCK') or '/run/thinclient-sway/ipc.sock'),
+                        tchost.ONEDESK_FILE)
+
+
+def kiosk_sway(*args):
+    """swaymsg on the kiosk's own sway (SWAYSOCK, set by thinclient-kiosk.service); JSON for a get_ query."""
+    done = run(['swaymsg', *args], quiet=True)
+    if not done or done.returncode:
+        return None
+    if args and args[0] == '-t':
+        try:
+            return json.loads(done.stdout)
+        except ValueError:
+            return None
+    return done.stdout
+
+
+def cmd_onedesk_watch():
+    """In the kiosk (its sway runs this once): on a PC that runs one desk directly, a monitor other than the Desk's
+    shows tchost.TEXT_ONE_DESK (owner, 22 December 2026, Table 3, option B), through the "onedesk" bar of the kiosk's
+    sway configuration. Ends at once on a host, in a desk VM and at an install or other special start."""
+    if not tchost.onedesk_wanted(mode_info(), tchost.cmdline()):
+        return 0
+    added, shown, width = [], None, None
+    while True:
+        outs = kiosk_sway('-t', 'get_outputs', '-r')
+        spaces = kiosk_sway('-t', 'get_workspaces', '-r')
+        if isinstance(outs, list) and isinstance(spaces, list):
+            commands, added, now_shown, now_width = tchost.onedesk_plan(outs, spaces, added)
+            if now_width != width:
+                tchost.write_json(onedesk_file(), {'width': now_width})
+                width = now_width
+            for command in commands:
+                kiosk_sway(command)
+            if now_shown != shown:
+                kiosk_sway(f"bar {tchost.ONEDESK_BAR} mode {'overlay' if now_shown else 'invisible'}")
+                shown = now_shown
+        time.sleep(tchost.ONEDESK_SECONDS)
+
+
+def cmd_onedesk():
+    """The "onedesk" bar (the kiosk's sway status command): tchost.TEXT_ONE_DESK, fitted to the width onedesk-watch
+    wrote."""
+    print(json.dumps({'version': 1}), flush=True)
+    print('[', flush=True)
+    last = None
+    while True:
+        width = int((tchost.read_json(onedesk_file(), {}) or {}).get('width') or 1920)
+        if width != last:
+            print(tchost.onedesk_line(width), flush=True)
+            last = width
+        time.sleep(tchost.ONEDESK_SECONDS)
 
 
 def cmd_hint(desk, width):
@@ -1438,6 +1501,12 @@ def main(argv):
         return (cmd_bar if cmd == 'bar' else cmd_hint)(int(rest[0]), int(rest[1]))
     if cmd == 'spare' and len(rest) == 1 and rest[0].isdigit():
         return cmd_spare(int(rest[0]))
+    if cmd == 'spare' and len(rest) == 3 and rest[0].isdigit() and rest[2].isdigit():
+        return cmd_spare(int(rest[0]), rest[1], int(rest[2]))
+    if cmd == 'onedesk-watch':
+        return cmd_onedesk_watch()
+    if cmd == 'onedesk':
+        return cmd_onedesk()
     if cmd == 'screen-ready':
         return cmd_screen_ready()
     if cmd == 'wait-ready':

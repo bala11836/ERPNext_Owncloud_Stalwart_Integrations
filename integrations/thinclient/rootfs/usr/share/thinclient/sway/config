@@ -120,5 +120,31 @@ bar {
 }
 exec /usr/local/sbin/thinclient-desk show-label
 
+# Owner, 22 December 2026 (Table 3 of the next thin-client update, option B): on a PC that runs one desk directly, a
+# second monitor shows "This PC can run one desk only." over the whole monitor. This bar starts on no monitor (the
+# output named here never exists); thinclient-host onedesk-watch adds every monitor but the Desk's to it at run time
+# and shows it ("mode overlay": over the screen, taking no room and no input). On a host, in a desk VM and at an install
+# or other special start the watcher ends at once and the bar stays on no monitor.
+bar {
+  id onedesk
+  output thinclient-no-output
+  mode invisible
+  hidden_state hide
+  modifier none
+  position top
+  workspace_buttons no
+  binding_mode_indicator no
+  tray_output none
+  separator_symbol ""
+  font pango:DejaVu Sans 28
+  status_command /usr/local/sbin/thinclient-host onedesk
+  colors {
+    background #000000
+    statusline #ffffff
+    separator #000000
+  }
+}
+exec /usr/local/sbin/thinclient-host onedesk-watch
+
 # The kiosk browser, as before. When it ends, sway ends, and thinclient-kiosk.service starts both again.
 exec sh -c '/usr/local/bin/thinclient-browser; swaymsg exit'

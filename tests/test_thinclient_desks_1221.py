@@ -220,20 +220,85 @@ class PluggedLater(unittest.TestCase):
 
 
 class SecondMonitorUnderSixteen(unittest.TestCase):
-    def test_nothing_shown_until_the_owner_agrees_the_text(self):
-        self.assertEqual(tchost.TEXT_NO_SECOND_DESK, tchost.TEXT_PENDING_OWNER)
-        text = tchost.sway_config({1: 'eDP-1'}, {}, spare=['HDMI-A-1'])
-        self.assertNotIn('id spare', text)
-        self.assertEqual(tchost.spare_line(1920), '[],')
+    """Owner, 22 December 2026 (Table 3 of the next thin-client update, option B): a second monitor on a PC that cannot
+    offer one more desk shows a short text, never a mirrored picture."""
 
-    def test_once_agreed_it_covers_every_port_no_desk_has(self):
-        with mock.patch.object(tchost, 'TEXT_NO_SECOND_DESK', 'Agreed text'):
-            text = tchost.sway_config({1: 'eDP-1'}, {'HDMI-A-1': (1280, 1024)}, spare=['HDMI-A-1', 'DP-1'])
-            self.assertIn('  id spare', text)
-            self.assertIn('  output HDMI-A-1\n  output DP-1', text)
-            self.assertIn('thinclient-host spare 1280', text)
-            self.assertEqual(tchost.bar_text(tchost.spare_line(1280)), 'Agreed text')
+    def test_the_agreed_texts(self):
+        self.assertEqual(tchost.spare_text(tchost.SPARE_MEMORY, 16),
+                         'A second desk needs 16 GB of memory in this PC. Ask IT.')
+        self.assertEqual(tchost.spare_text(tchost.SPARE_FULL), 'This PC already runs all the desks it can.')
+        self.assertEqual(tchost.TEXT_ONE_DESK, 'This PC can run one desk only.')
+        self.assertEqual(tcsettings.DEFAULTS['host']['second_desk_memory_gb'], 16, 'the agreed text names the default')
+        self.assertFalse(hasattr(tchost, 'TEXT_PENDING_OWNER'))
+
+    def test_a_host_held_by_its_memory_covers_every_port_no_desk_has(self):
+        text = tchost.sway_config({1: 'eDP-1'}, {'HDMI-A-1': (1280, 1024)}, spare=['HDMI-A-1', 'DP-1'],
+                                  spare_kind=tchost.SPARE_MEMORY, second_gb=16)
+        self.assertIn('  id spare', text)
+        self.assertIn('  output HDMI-A-1\n  output DP-1', text)
+        self.assertIn('thinclient-host spare 1280 memory 16', text)
+        self.assertEqual(tchost.bar_text(tchost.spare_line(1280, tchost.SPARE_MEMORY, 16)),
+                         'A second desk needs 16 GB of memory in this PC. Ask IT.')
         self.assertIn("memory_held=desks < tchost.desk_count(cfg, f['monitors'])", HOST_SOURCE)
+
+    def test_a_host_with_its_most_desks_says_so(self):
+        text = tchost.sway_config({1: 'eDP-1', 2: 'HDMI-A-1'}, {}, spare=['DP-1'], spare_kind=tchost.SPARE_FULL)
+        self.assertIn('thinclient-host spare 1920 full 16', text)
+        self.assertEqual(tchost.bar_text(tchost.spare_line(1920, tchost.SPARE_FULL)),
+                         'This PC already runs all the desks it can.')
+        self.assertNotIn('id spare', tchost.sway_config({1: 'eDP-1'}, {}), 'no port without a desk: no bar')
+        self.assertIn("spare = [o['name'] for o in found if o['name'] not in by_desk.values()]\n", HOST_SOURCE)
+        self.assertIn('kind = tchost.SPARE_MEMORY if memory_held else tchost.SPARE_FULL', HOST_SOURCE)
+
+
+class OneDeskSecondMonitor(unittest.TestCase):
+    """Table 3, the PC that runs one desk directly: every monitor but the Desk's shows "This PC can run one desk
+    only." through the kiosk's "onedesk" bar, which sway can only add outputs to at run time."""
+
+    @staticmethod
+    def out(name, width=1920, height=1080, active=True):
+        return {'name': name, 'active': active, 'current_mode': {'width': width, 'height': height}}
+
+    def test_only_on_a_pc_that_runs_one_desk_directly(self):
+        self.assertTrue(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_slot=A'))
+        self.assertTrue(tchost.onedesk_wanted({}, 'boot=live'), 'mode not known: as native')
+        self.assertFalse(tchost.onedesk_wanted({'mode': tchost.HOST}, 'boot=live'), 'a host has its own texts')
+        self.assertFalse(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_desk=2'), 'a desk VM')
+        self.assertFalse(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_mode=install'), 'an install start')
+
+    def test_one_monitor_shows_nothing(self):
+        commands, added, shown, _ = tchost.onedesk_plan([self.out('eDP-1')], [{'name': 'desk', 'output': 'eDP-1'}])
+        self.assertEqual((commands, added, shown), ([], [], False))
+
+    def test_a_second_monitor_gets_the_bar_once_at_its_own_height(self):
+        outs = [self.out('eDP-1'), self.out('HDMI-A-1', 1280, 1024), self.out('DP-1', active=False)]
+        spaces = [{'name': 'desk', 'output': 'eDP-1'}, {'name': '1', 'output': 'HDMI-A-1'}]
+        commands, added, shown, width = tchost.onedesk_plan(outs, spaces)
+        self.assertEqual(commands, ['bar onedesk height 1024', 'bar onedesk output HDMI-A-1'])
+        self.assertEqual((added, shown, width), (['HDMI-A-1'], True, 1280))
+        again = tchost.onedesk_plan(outs, spaces, added)
+        self.assertEqual(again[:3], ([], ['HDMI-A-1'], True), 'added once')
+        self.assertEqual(tchost.bar_text(tchost.onedesk_line(1280)), 'This PC can run one desk only.')
+
+    def test_never_over_the_desk(self):
+        # the Desk's monitor was unplugged: the Desk moved to the monitor that had the text; sway cannot take a monitor
+        # off a bar, so the bar is hidden everywhere
+        outs = [self.out('HDMI-A-1')]
+        _, added, shown, _ = tchost.onedesk_plan(outs, [{'name': 'desk', 'output': 'HDMI-A-1'}], ['HDMI-A-1'])
+        self.assertFalse(shown)
+        _, _, shown, _ = tchost.onedesk_plan(outs + [self.out('eDP-1')], [{'name': 'desk', 'output': 'HDMI-A-1'}],
+                                             ['HDMI-A-1'])
+        self.assertFalse(shown, 'the Desk is on an output of the bar: hidden')
+
+    def test_the_kiosk_starts_the_watcher_and_its_bar_on_no_monitor(self):
+        config = (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8')
+        bar = config[config.index('  id onedesk'):]
+        bar = bar[:bar.index('\n}')]
+        self.assertIn('output thinclient-no-output', bar)
+        self.assertIn('mode invisible', bar)
+        self.assertIn('status_command /usr/local/sbin/thinclient-host onedesk', bar)
+        self.assertIn('exec /usr/local/sbin/thinclient-host onedesk-watch', config)
+        self.assertIn("if cmd == 'onedesk-watch':", HOST_SOURCE)
 
 
 class Report(unittest.TestCase):

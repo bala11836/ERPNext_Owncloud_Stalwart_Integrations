@@ -13505,10 +13505,10 @@ check themselves in keep their existing workflows.
   plugging in a monitor and pressing a key in place of a user-menu button).
 - **Replaces:** "we'll always have 8gb min. so give 2 desks and a builvm by default" (16 December 2026) for desk 2;
   "desks only with ... two or more monitors connected at the start" (P281 iii/iv, 19 December 2026) for the monitors.
-- **Not in this change (owner's tables first):** the Windows installer's desks room of 33 GB (its agreed texts say
+- **Not in this change (owner's tables first):** ~~the Windows installer's desks room of 33 GB (its agreed texts say
   1 GB), the text on a second monitor under 16 GB (`tchost.TEXT_NO_SECOND_DESK`, pending: nothing is shown), and the
   plug-in flow's "no keyboard", "could not start" and "PC cannot run desks" texts (the agreed texts of 17-18 December
-  stay until then).
+  stay until then).~~ (done 22 December 2026: see "The texts of the next thin-client update" below.)
 - **Where:** `tchost.py`, `thinclient-host`, `thinclient-check-pc`, `tcsettings.py`; the module README's settings
   table; guide `docs/guides/thin-clients.md` section 14.1; tests `tests/test_thinclient_desks_1221.py`. AI-assisted by
   Claude Code.
@@ -13531,8 +13531,38 @@ check themselves in keep their existing workflows.
   desks: the ceiling is the PC's memory less `builds.host_reserve_mb` (1792, provisional until measured on a real 8 GB
   desktop); someone signs in: stopped if working, else the balloon gives memory back within
   `builds.give_back_minutes` (3) or it is stopped. `MemorySwapMax=0` at every change.
-- **Not yet:** the installer's question and its "no room" line are `TEXT_PENDING_OWNER` until the owner agrees them as
-  a table; the stick's own install and upgrade never shrink Windows and do not ask.
+- **Not yet:** ~~the installer's question and its "no room" line are `TEXT_PENDING_OWNER` until the owner agrees them
+  as a table;~~ (agreed 22 December 2026, see below) the stick's own install and upgrade never shrink Windows and do
+  not ask.
 - **Where:** `tcbuildvm.py`, `thinclient-buildvm`, `tcpower.py`, `tcsettings.py`, `thinclient-buildvm-check.service`,
   `windows/install-thinclient.ps1`, `windows/uninstall-thinclient.ps1`; guide `docs/guides/thin-clients.md` (section
   14); tests in `tests/test_thinclient_buildvm.py`. AI-assisted by Claude Code.
+
+### The texts of the next thin-client update: desks' room 33 GB, the build machine's question, a second monitor, the sign-in page (P281, P279, owner, 22 December 2026)
+
+- **Decided:** the owner agreed the screen tables of the next thin-client update on 22 December 2026 ("agree all eight
+  screens and option a"). Table 3 is option B (a short text on a second monitor, no mirrored picture, no new package);
+  Table 4 keeps the texts of 17 to 19 December ("Desk 2 could not start. The other desks keep working. Restart the PC,
+  or tell IT."); Decision 3 option a: only `install.cmd` takes the 33 GB and the 60 GB from Windows.
+- **What:** (1) the Windows installer's desks room is 33 GB (1 GB for the desks' disks + `-SwapGB` 32, as TC_DESKS'
+  `tchost.desks_part_mb` with `host.swap_gb`), asked only on a PC that can run desks (4 cores, virtualization on,
+  8 GB as sold), and at the same version too when the room is missing ("Done. Restart the PC: the desks are set up at
+  its next start."); (2) the build machine's 60 GB question after it, on desktops that pass the same checks, with its
+  "cannot give" and "Done" lines; at the same version only C: shrinks, once, the desks' room first; (3) a second
+  monitor: "A second desk needs 16 GB of memory in this PC. Ask IT." (a host under `host.second_desk_memory_gb`),
+  "This PC already runs all the desks it can." (a host at its most desks), "This PC can run one desk only." (a PC that
+  runs one desk directly, through a kiosk bar that gets the other monitors at run time); (4) the sign-in page, after
+  its one silent reload, shows "The sign-in page did not load. Check the network, then press Try again." with a "Try
+  again" button. No `TEXT_PENDING_OWNER` is left.
+- **Replaces:** the 1 GB desks texts agreed on 20 December 2026; "a second monitor shows the same picture" (21 December
+  2026, next-build list); "This PC already has version <v>: nothing to do." as the only answer at the same version;
+  the sign-in reload's "no text of its own" for a second failure.
+- **Memory compression (Decision 9):** with `zramctl` from `util-linux` (essential in Debian 13) and the tools already
+  in the image; no package added.
+- **Not tried on a real PC yet:** the installer's checks on real hardware (`Win32_Processor`, `Win32_PhysicalMemory`),
+  the kiosk's run-time `bar onedesk output` on sway 1.10, the sign-in page's text over a real failed load.
+- **Where:** `windows/install-thinclient.ps1`, `tchost.py`, `thinclient-host`, `sway/config`,
+  `consent-extension/signin-reload.js`; guide `docs/guides/thin-clients.md` (sections 14.1, 17, 18.4, 18.9, 20.4,
+  20.6); the module README; tests `tests/test_thinclient_desktop.py`, `tests/test_thinclient_desks_windows.py`,
+  `tests/test_thinclient_buildvm.py`, `tests/test_thinclient_desks_1221.py`, `tests/test_thinclient_sway.py`,
+  `tests/test_thinclient_consent.py`. AI-assisted by Claude Code.

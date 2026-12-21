@@ -990,23 +990,32 @@ class Rules21DecemberScript(unittest.TestCase):
 
 class WindowsInstallerBuildVm(unittest.TestCase):
     """The Windows installer's question for the build VM (owner, 21 December 2026): asked at a setup and at an upgrade,
-    never on a laptop, before Windows is shrunk; its texts are pending the owner's table (TEXT_PENDING_OWNER); the
-    mark on TC_DATA; the removal deletes TC_BUILD."""
+    never on a laptop or a PC that cannot run desks, before Windows is shrunk; its texts as agreed (owner, 22 December
+    2026, Table 2); the mark on TC_DATA; the removal deletes TC_BUILD."""
 
     def setUp(self):
         self.install = (MODULE / 'windows/install-thinclient.ps1').read_text(encoding='utf-8')
         self.uninstall = (MODULE / 'windows/uninstall-thinclient.ps1').read_text(encoding='utf-8')
 
-    def test_texts_are_pending_the_owner(self):
-        for name in ('$buildAskText', '$buildNoRoomText'):
+    def test_the_agreed_texts(self):
+        for name in ('$buildAskText', '$buildNoRoomText', '$buildDoneText'):
             line = next(l for l in self.install.splitlines() if l.startswith(name + ' ='))
-            self.assertIn('$TEXT_PENDING_OWNER', line)
-            self.assertNotIn('agreed', line)
-        self.assertIn("$TEXT_PENDING_OWNER = 'TEXT_PENDING_OWNER'", self.install)
+            self.assertIn('# agreed, 22 December 2026', line)
+        self.assertIn('$buildAskText = "This PC can also be a build machine for your organization when nobody is using '
+                      'it. It needs $BuildVmGB GB on this disk. Take $BuildVmGB GB from Windows (C:) for it? Type 1 for '
+                      'yes, 2 for no"', self.install)
+        self.assertIn('$buildNoRoomText = "Windows (C:) cannot give $BuildVmGB GB for the build machine: it is not set '
+                      'up on this PC."', self.install)
+        self.assertIn("$buildDoneText = 'Done. Restart the PC: the build machine is set up at its next start.'",
+                      self.install)
+        self.assertNotIn('TEXT_PENDING_OWNER', self.install)
+        self.assertEqual(tcsettings.DEFAULTS['builds']['disk_gb'], 60, 'the agreed text names the default')
 
     def test_asked_before_shrinking_never_on_a_laptop(self):
         ask = self.install.index('function Ask-BuildVm')
         self.assertLess(self.install.index('if (Test-Laptop)', ask), self.install.index('Ask-Choice $buildAskText'))
+        self.assertLess(self.install.index('if (-not (Test-CanRunDesks))', ask),
+                        self.install.index('Ask-Choice $buildAskText'))
         self.assertIn('$laptopChassis = @(8, 9, 10, 11, 14, 30, 31, 32)', self.install)
         self.assertEqual(sorted(tcbuildvm.LAPTOP_CHASSIS), [8, 9, 10, 11, 14, 30, 31, 32])
         self.assertLess(self.install.index('$buildWanted = Ask-BuildVm'), self.install.index('Resize-Partition -DriveLetter C -Size $newSize'))

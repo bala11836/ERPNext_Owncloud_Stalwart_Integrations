@@ -173,13 +173,17 @@ PRESS_KEY, PLUG_KEYBOARD = 'press-key', 'plug-keyboard'   # a desk's prompt (thi
 # Under TEXT_PRESS_KEY, only while that desk has not joined its private network yet (owner, 19 December 2026, "go A,
 # texts fine"). Its own bar (desk{N}hint), one line lower.
 TEXT_PRESS_KEY_HINT = 'Then this desk shows its approval code.'
-# Texts not agreed yet: the owner agrees each one as a table first (owner, 15 December 2026). Until then the code shows
-# nothing where it is used.
-TEXT_PENDING_OWNER = ''
-# A monitor plugged into a host that runs desk 1 only because it has under host.second_desk_memory_gb (owner,
-# 21 December 2026: "that case's screen text goes to the owner as a table before the build"). Shown across every
-# monitor port no desk has (sway_config's "spare" bar) once it has a text.
-TEXT_NO_SECOND_DESK = TEXT_PENDING_OWNER
+# A second monitor on a PC that cannot offer one more desk (owner, 22 December 2026, Table 3 of the next thin-client
+# update, option B: "agree all eight screens and option a"): a short text on that monitor, never a mirrored picture.
+# On a host held to desk 1 by its memory (under host.second_desk_memory_gb; {gb} is that setting, 16 by default), across
+# every monitor port no desk has (sway_config's "spare" bar):
+TEXT_NO_SECOND_DESK = 'A second desk needs {gb} GB of memory in this PC. Ask IT.'
+# On a host that already runs its most desks (host.desks_max, or as many monitors as its graphics drive), the same bar:
+TEXT_ALL_DESKS = 'This PC already runs all the desks it can.'
+# On a PC that runs one desk directly (native: virtualization off, too few cores, too little memory, graphics for one
+# monitor, a stick start, host.enabled off), on every monitor but the Desk's (the kiosk's "onedesk" bar, onedesk_plan):
+TEXT_ONE_DESK = 'This PC can run one desk only.'
+SPARE_MEMORY, SPARE_FULL = 'memory', 'full'   # why a host's monitor port has no desk (the spare bar's argument)
 HINT_LINE_GAP = 1.5           # the hint's line sits this many line heights below the prompt's
 HINT_AFTER_SECONDS = 1.0      # the hint's bar is shown this long after the prompt's, so it is drawn over it
 
@@ -908,7 +912,7 @@ def firewall_rules(uids):
 
 # ---------- the host screen ----------
 
-def sway_config(desk_output, modes, test=False, spare=()):
+def sway_config(desk_output, modes, test=False, spare=(), spare_kind=SPARE_MEMORY, second_gb=16):
     """The host screen's sway configuration. No input at all (every keyboard and mouse is passed to a desk, and what
     is left must not reach a desk's window), no cursor, no keys. Desk N's window (title "QEMU (desk-N)") goes full
     screen on its own workspace, which lives on desk N's monitor. Each desk has a bar on its monitor, hidden until the
@@ -943,15 +947,17 @@ def sway_config(desk_output, modes, test=False, spare=()):
                   f'  status_command /usr/local/sbin/thinclient-host hint {desk} {width}',
                   '  colors {', '    background #00000000', '    statusline #ffffff', '    separator #00000000',
                   '  }', '}']
-    # Ports no desk has, on a host held to desk 1 by its memory (spare): TEXT_NO_SECOND_DESK across a monitor plugged
-    # in there, once that text is agreed; nothing (a black monitor) before.
-    if spare and TEXT_NO_SECOND_DESK:
+    # Ports no desk has (spare): across a monitor plugged in there, TEXT_NO_SECOND_DESK on a host held to desk 1 by its
+    # memory (spare_kind SPARE_MEMORY, with host.second_desk_memory_gb), TEXT_ALL_DESKS on a host that already runs
+    # its most desks (SPARE_FULL). Owner, 22 December 2026 (Table 3, option B).
+    if spare:
         width, height = modes.get(spare[0]) or (1920, 1080)
+        kind = SPARE_MEMORY if spare_kind == SPARE_MEMORY else SPARE_FULL
         lines += ['bar {', '  id spare', *[f'  output {name}' for name in spare], '  mode overlay',
                   '  hidden_state hide', '  modifier none', '  position top', f'  height {height}',
                   '  workspace_buttons no', '  binding_mode_indicator no', '  tray_output none',
                   '  separator_symbol ""', '  font pango:DejaVu Sans 28',
-                  f'  status_command /usr/local/sbin/thinclient-host spare {width}',
+                  f'  status_command /usr/local/sbin/thinclient-host spare {width} {kind} {int(second_gb)}',
                   '  colors {', '    background #000000', '    statusline #ffffff', '    separator #000000', '  }',
                   '}']
     lines.append('exec /usr/local/sbin/thinclient-host screen-ready')
@@ -997,14 +1003,68 @@ def bar_line(desk, state, width):
                         'separator': False, 'separator_block_width': 0}]) + ','
 
 
-def spare_line(width):
-    """The "spare" bar's status line: TEXT_NO_SECOND_DESK centred, at a size that fits; nothing while it is pending."""
-    if not TEXT_NO_SECOND_DESK:
-        return json.dumps([]) + ','
-    text = TEXT_NO_SECOND_DESK
+def spare_text(kind, second_gb=16):
+    """The text on a host's monitor that has no desk: TEXT_NO_SECOND_DESK (SPARE_MEMORY, with
+    host.second_desk_memory_gb) or TEXT_ALL_DESKS."""
+    return TEXT_NO_SECOND_DESK.format(gb=int(second_gb)) if kind == SPARE_MEMORY else TEXT_ALL_DESKS
+
+
+def spare_line(width, kind=SPARE_MEMORY, second_gb=16):
+    """The "spare" bar's status line: spare_text centred, at a size that fits the monitor's width."""
+    return centred_line(spare_text(kind, second_gb), width)
+
+
+def centred_line(text, width):
+    """One i3bar status line: text centred across a monitor `width` pixels wide, at a size that fits (bar_points)."""
     markup = f'<span size="{bar_points(text, width) * 1024}">{_pango_escape(text)}</span>'
     return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
                         'separator': False, 'separator_block_width': 0}]) + ','
+
+
+# ---------- a second monitor on a PC that runs one desk directly (owner, 22 December 2026, Table 3) ----------
+
+ONEDESK_BAR = 'onedesk'       # the kiosk's sway bar (sway/config): shown on no output until onedesk_plan adds one
+ONEDESK_FILE = 'onedesk.json'  # in the kiosk's own run folder: the width the bar's text is fitted to
+ONEDESK_SECONDS = 2.0          # how often the kiosk's outputs are looked at
+
+
+def onedesk_wanted(info, line):
+    """True when this start runs the thin client directly on the PC (not a host, not a desk VM, not an install, remove,
+    erase, reset or new-stick start): a monitor other than the Desk's then shows TEXT_ONE_DESK. info: the mode file."""
+    return (info.get('mode', NATIVE) != HOST and cmdline_value(line, 'tc_desk') is None
+            and cmdline_value(line, 'tc_mode') is None)
+
+
+def onedesk_plan(sway_outputs, workspaces, added=()):
+    """What the kiosk's "onedesk" bar needs now, from sway's get_outputs and get_workspaces: (commands, added, shown,
+    width). Every active output but the one holding the Desk's workspace ("desk") is added to the bar, once (sway adds
+    outputs to a bar at run time but never removes one); its height is set first, to that monitor's, so the text sits
+    in its middle. shown: False when there is no other monitor, or when the Desk's own output was added earlier (its
+    monitor was unplugged and plugged back as the only one): the bar is then hidden everywhere, so the text never
+    covers the Desk. width: the first other monitor's, for the text's size."""
+    active = [o for o in sway_outputs or [] if o.get('active') and o.get('name')]
+    desk_out = next((w.get('output') for w in workspaces or [] if w.get('name') == 'desk'), None)
+    if desk_out is None and active:
+        desk_out = active[0]['name']
+    others = [o for o in active if o['name'] != desk_out]
+    added = list(added)
+    commands = []
+    for o in others:
+        if o['name'] in added:
+            continue
+        mode = o.get('current_mode') or {}
+        if mode.get('height'):
+            commands.append(f"bar {ONEDESK_BAR} height {int(mode['height'])}")
+        commands.append(f"bar {ONEDESK_BAR} output {o['name']}")
+        added.append(o['name'])
+    shown = bool(others) and desk_out not in added
+    width = int(((others[0].get('current_mode') or {}).get('width') or 1920) if others else 1920)
+    return commands, added, shown, width
+
+
+def onedesk_line(width):
+    """The "onedesk" bar's status line: TEXT_ONE_DESK centred, at a size that fits."""
+    return centred_line(TEXT_ONE_DESK, width)
 
 
 def hint_bar_height(desk, width, height):

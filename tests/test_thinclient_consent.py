@@ -346,29 +346,48 @@ class SignInCallback(unittest.TestCase):
 
 
 # Runs signin-reload.js in a fake page: its path, how it was opened (navigate or reload), its session storage kept
-# between loads, and the events that happen on it; reports how many times it reloaded.
+# between loads, and the events that happen on it; reports how many times it reloaded and, per load, the text and the
+# button the page showed (none: null). "press": the shown button is pressed after the load's events.
 RELOAD_HARNESS = r"""
 const fs = require('fs'); const vm = require('vm');
 const [script, caseJson] = process.argv.slice(1);
 const c = JSON.parse(caseJson);
-const store = new Map(); let reloads = 0;
+const store = new Map(); let reloads = 0; const shown = [];
 const sessionStorage = {getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)),
                         removeItem: (k) => store.delete(k)};
+const element = (tag) => {
+  const el = {tagName: tag.toUpperCase(), style: {}, children: [], listeners: {}, attrs: {}, textContent: '',
+              setAttribute: (k, v) => { el.attrs[k] = v; }, appendChild: (x) => { el.children.push(x); return x; },
+              addEventListener: (t, f) => { el.listeners[t] = f; }, focus: () => {}};
+  return el;
+};
 for (const load of c.loads) {
   const listeners = {};
   const window = {addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); }};
   const location = {pathname: load.path, origin: 'https://sso.example.com', href: 'https://sso.example.com' + load.path,
                     reload: () => { reloads += 1; }};
   const performance = {getEntriesByType: () => [{type: load.how}]};
-  vm.runInNewContext(fs.readFileSync(script, 'utf-8'), {window, location, performance, sessionStorage, URL, String, Date});
+  const body = element('body');
+  const document = {body, documentElement: element('html'), readyState: 'complete',
+                    createElement: element, addEventListener: () => {}};
+  vm.runInNewContext(fs.readFileSync(script, 'utf-8'), {window, location, performance, sessionStorage, document, URL,
+                                                       String, Date});
   for (const e of load.events) {
     const event = e.kind === 'rejection' ? {reason: {message: e.text}}
       : e.kind === 'element' ? {target: {tagName: e.tag, src: e.url, href: e.url, rel: e.rel || ''}}
       : {target: window, message: e.text, error: null};
     (listeners[e.kind === 'rejection' ? 'unhandledrejection' : 'error'] || []).forEach((f) => f(event));
   }
+  const boxes = body.children.filter((x) => x.id === 'thinclient-signin-failed');
+  if (boxes.length) {
+    const [line, button] = boxes[0].children;
+    shown.push({count: boxes.length, text: line.textContent, button: button.textContent});
+    if (load.press) button.listeners.click();
+  } else {
+    shown.push(null);
+  }
 }
-process.stdout.write(JSON.stringify({reloads}));
+process.stdout.write(JSON.stringify({reloads, shown}));
 """
 FAILED_CHUNK = ('Failed to fetch dynamically imported module: '
                 'https://sso.example.com/static/dist/flow/stages/identification/chunks/T5XTAIMO.js')
@@ -376,26 +395,49 @@ FAILED_CHUNK = ('Failed to fetch dynamically imported module: '
 
 @unittest.skipUnless(shutil.which('node'), 'Node is not installed')
 class SignInReload(unittest.TestCase):
-    """Owner, 21 December 2026: the sign-in page reloads itself once when a part fails to load; no new text."""
+    """Owner, 21 December 2026: the sign-in page reloads itself once when a part fails to load, silently; owner,
+    22 December 2026 (Table 8): when it fails again, the agreed text and a "Try again" button."""
     SCRIPT = EXTENSION / 'signin-reload.js'
     FLOW = '/if/flow/default-authentication-flow/'
 
-    def reloads(self, loads):
+    NOT_LOADED = {'count': 1, 'text': 'The sign-in page did not load. Check the network, then press Try again.',
+                  'button': 'Try again'}
+
+    def run_loads(self, loads):
         out = subprocess.run(['node', '-e', RELOAD_HARNESS, str(self.SCRIPT), json.dumps({'loads': loads})],
                              capture_output=True, text=True, check=True, timeout=30).stdout
-        return json.loads(out)['reloads']
+        return json.loads(out)
 
-    def load(self, how='navigate', path=FLOW, events=()):
-        return {'path': path, 'how': how, 'events': list(events)}
+    def reloads(self, loads):
+        return self.run_loads(loads)['reloads']
+
+    def load(self, how='navigate', path=FLOW, events=(), press=False):
+        return {'path': path, 'how': how, 'events': list(events), 'press': press}
 
     def test_a_part_that_fails_reloads_the_page_once(self):
         fail = {'kind': 'rejection', 'text': FAILED_CHUNK}
         self.assertEqual(self.reloads([self.load(events=[fail])]), 1)
-        # the reload fails again: the page stays as it is
+        # the reload fails again: no second silent reload
         self.assertEqual(self.reloads([self.load(events=[fail]), self.load('reload', events=[fail])]), 1)
         # a new sign-in later (opened afresh) has its own one reload
         self.assertEqual(self.reloads([self.load(events=[fail]), self.load('reload', events=[fail]),
                                        self.load(events=[fail])]), 2)
+
+    def test_the_first_failure_shows_nothing_the_second_shows_the_agreed_text(self):
+        fail = {'kind': 'rejection', 'text': FAILED_CHUNK}
+        out = self.run_loads([self.load(events=[fail]), self.load('reload', events=[fail, fail])])
+        self.assertEqual(out['shown'], [None, self.NOT_LOADED], 'silent first; the text once, however many failures')
+        self.assertEqual(out['reloads'], 1)
+
+    def test_try_again_loads_the_page_again_and_a_new_failure_shows_the_text_again(self):
+        fail = {'kind': 'rejection', 'text': FAILED_CHUNK}
+        out = self.run_loads([self.load(events=[fail]), self.load('reload', events=[fail], press=True),
+                              self.load('reload', events=[fail], press=True), self.load('reload')])
+        self.assertEqual(out['reloads'], 3, 'the silent reload, then one per press of Try again')
+        self.assertEqual(out['shown'], [None, self.NOT_LOADED, self.NOT_LOADED, None], 'a page that loads shows nothing')
+
+    def test_a_page_that_loads_shows_nothing(self):
+        self.assertEqual(self.run_loads([self.load(), self.load('reload')])['shown'], [None, None])
 
     def test_a_script_or_style_of_the_page_that_fails_counts_too(self):
         script = {'kind': 'element', 'tag': 'SCRIPT', 'url': 'https://sso.example.com/static/dist/flow/FlowInterface.js'}

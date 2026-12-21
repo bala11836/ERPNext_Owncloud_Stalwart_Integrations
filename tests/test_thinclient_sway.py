@@ -96,13 +96,16 @@ class Config(unittest.TestCase):
         # P251 adds the power-off notice's bar, hidden too until thinclient-power shows it.
         bars = [line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')]
         # P281 adds the desk label's bar ("Desk 1" in a desk VM), hidden too until thinclient-desk shows it in a desk VM.
-        self.assertEqual(bars, ['bar {', 'bar {', 'bar {'], lines)
+        # Table 3 (owner, 22 December 2026) adds the "onedesk" bar, on no monitor until thinclient-host onedesk-watch
+        # adds a second monitor to it on a PC that runs one desk directly.
+        self.assertEqual(bars, ['bar {', 'bar {', 'bar {', 'bar {'], lines)
         blocks = {}
         for start in [i for i, line in enumerate(lines) if line == 'bar {']:
             block = lines[start:]
             blocks[block[1]] = block[:block.index('colors {')]
-        self.assertEqual(sorted(blocks), ['id desk', 'id personal', 'id power'])
-        for bar, command in (('id personal', '/usr/local/lib/thinclient/tcpersonal-bar'),
+        self.assertEqual(sorted(blocks), ['id desk', 'id onedesk', 'id personal', 'id power'])
+        for bar, command in (('id onedesk', '/usr/local/sbin/thinclient-host onedesk'),
+                             ('id personal', '/usr/local/lib/thinclient/tcpersonal-bar'),
                              ('id power', '/usr/local/lib/thinclient/tcpower-bar'),
                              ('id desk', '/usr/local/sbin/thinclient-desk label')):
             for line in ('mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',

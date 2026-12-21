@@ -15,5 +15,5 @@ case "${_TC_PID}" in
 esac
 kill "${_TC_PID}" 2>/dev/null || exit 0
 # It may have been stopped inside a read that switched the keyboard's echo off: the console's usual settings again.
-stty sane < "${TC_KEY_TTY}" 2>/dev/null || true
+stty sane 2>/dev/null < "${TC_KEY_TTY}" || true
 exit 0

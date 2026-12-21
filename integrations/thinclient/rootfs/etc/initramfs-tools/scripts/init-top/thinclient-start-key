@@ -19,6 +19,7 @@ prereqs() { echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0 ;; esac
 
 TC_KEY_TTY=${TC_KEY_TTY:-/dev/tty1}
+TC_KEY_IN=${TC_KEY_IN:-${TC_KEY_TTY}}   # where the keys are read (the same console; the tests give a file)
 TC_KEY_RUN=${TC_KEY_RUN:-/run}
 TC_KEY_CMDLINE=${TC_KEY_CMDLINE:-/proc/cmdline}
 TC_KEY_UPTIME=${TC_KEY_UPTIME:-/proc/uptime}
@@ -54,7 +55,7 @@ Tc_key_now ()
 
 Tc_key_draw ()
 {
-	_TC_SIZE=$(stty size < "${TC_KEY_TTY}" 2>/dev/null)
+	_TC_SIZE=$(stty size 2>/dev/null < "${TC_KEY_TTY}")
 	_TC_ROWS=${_TC_SIZE% *}
 	_TC_COLS=${_TC_SIZE#* }
 	case "${_TC_ROWS}${_TC_COLS}" in
@@ -64,7 +65,7 @@ Tc_key_draw ()
 	[ "${_TC_ROW}" -ge 1 ] || _TC_ROW=1
 	_TC_COL=$(( (_TC_COLS - TC_KEY_WIDTH) / 2 + 1 ))
 	[ "${_TC_COL}" -ge 1 ] || _TC_COL=1
-	printf '\033[2J\033[%s;%sH%s\033[?25l' "${_TC_ROW}" "${_TC_COL}" "${TC_KEY_TEXT}" > "${TC_KEY_TTY}" 2>/dev/null
+	printf '\033[2J\033[%s;%sH%s\033[?25l' "${_TC_ROW}" "${_TC_COL}" "${TC_KEY_TEXT}" 2>/dev/null > "${TC_KEY_TTY}"
 }
 
 Tc_key_watch ()
@@ -81,7 +82,7 @@ Tc_key_watch ()
 			_TC_DRAWN=${_TC_NOW}
 		fi
 		_TC_K=''
-		IFS= read -r -s -n 1 -t 1 _TC_K < "${TC_KEY_TTY}" 2>/dev/null
+		IFS= read -r -s -n 1 -t 1 _TC_K 2>/dev/null < "${TC_KEY_IN}"
 		_TC_RC=$?
 		if [ "${_TC_K}" = ' ' ]
 		then

@@ -163,9 +163,10 @@ class FromTheFirstSecond(unittest.TestCase):
         (root / 'cmdline').write_text(line + '\n', encoding='utf-8')
         (root / 'uptime').write_text('12.34 50.00\n', encoding='utf-8')
         tty = root / 'tty'
-        tty.write_text(keys or '', encoding='utf-8')
+        tty.write_text('', encoding='utf-8')
+        (root / 'keys').write_text(keys or '', encoding='utf-8')
         (root / 'run').mkdir()
-        env = dict(os.environ, TC_KEY_TTY=str(tty), TC_KEY_RUN=str(root / 'run'), TC_KEY_CMDLINE=str(root / 'cmdline'),
+        env = dict(os.environ, TC_KEY_TTY=str(tty), TC_KEY_IN=str(root / 'keys'), TC_KEY_RUN=str(root / 'run'), TC_KEY_CMDLINE=str(root / 'cmdline'),
                    TC_KEY_UPTIME=str(root / 'uptime'))
         command = [shell, 'sh'] if shell else [SH]
         done = subprocess.run(command + [str(EARLY_TOP)], env=env, capture_output=True, text=True, timeout=20)

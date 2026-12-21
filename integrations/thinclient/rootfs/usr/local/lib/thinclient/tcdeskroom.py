@@ -530,7 +530,7 @@ def _mounted_devices(mounts=None):
         with open(mounts or tcown.MOUNTS, encoding='utf-8', errors='replace') as handle:
             for line in handle:
                 fields = line.split()
-                if fields and fields[0].startswith('/dev/'):
+                if fields and fields[0].startswith('/'):   # a device (or a file mounted through a loop)
                     out.append(os.path.realpath(fields[0]))
     except OSError:
         pass

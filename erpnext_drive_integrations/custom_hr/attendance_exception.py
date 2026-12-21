@@ -141,7 +141,7 @@ def may_see_entry(entry, user):
     return bool(row) and may_see(row, user)
 
 
-def allows_hr_attendance(employee, attendance_date, user):
+def allows_hr_attendance(employee, attendance_date, user, paid=None):
     """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
     P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
     employee and date is open (Open or Under review) or closed at the rejection as the supervisor's mistake (P316),
@@ -159,7 +159,7 @@ def allows_hr_attendance(employee, attendance_date, user):
     if not name:
         return False
     doc = frappe.get_doc(DOCTYPE, name)
-    if not _day_recordable(doc):
+    if not _day_recordable(doc, paid):
         return False
     if user in set(concerned(doc)) - {None, ''}:
         return False
@@ -171,10 +171,12 @@ def _paid(employee, day):
     return hr_writes.payroll_done(employee, day)
 
 
-def _day_recordable(doc):
-    """P316: `exception_rules.day_recordable` for this exception, payroll looked up in every state (#460 review)."""
-    return rules.day_recordable(doc.get('state'), doc.get('cause'), doc.get('closed_at_reject'),
-                                _paid(doc.get('employee'), doc.get('attendance_date')))
+def _day_recordable(doc, paid=None):
+    """P316: `exception_rules.day_recordable` for this exception, payroll looked up in every state (#460 review);
+    `paid=False` leaves payroll out (record_day asks it after the permission)."""
+    if paid is None:
+        paid = _paid(doc.get('employee'), doc.get('attendance_date'))
+    return rules.day_recordable(doc.get('state'), doc.get('cause'), doc.get('closed_at_reject'), paid)
 
 
 def people_to_tell(doc):
@@ -579,13 +581,13 @@ def may_record_day(doc, user):
     return not doc.get('attendance_record') and _may_record(doc, user)
 
 
-def _may_record(doc, user):
+def _may_record(doc, user, paid=None):
     # OWNER-AGENT: a rejected face capture's exception is refused: its `employee` is only the server's suggestion, and
     # no field records that HR confirmed who it was. HR records such a day in the Attendance screen until the owner
     # decides how a confirmed worker is recorded.
     return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
-                and not doc.get('face_capture') and _day_recordable(doc)
-                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user))
+                and not doc.get('face_capture') and _day_recordable(doc, paid)
+                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user, paid))
 
 
 def record_day(name, status=None, reason=None, revision=None, attendance_record=None):
@@ -609,11 +611,12 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
     doc = service.lock_doc(DOCTYPE, name)
     # Two records at once: the link as it is under the lock, not as an earlier read of this request saw it.
     doc.attendance_record = frappe.db.get_value(DOCTYPE, name, 'attendance_record', for_update=True)
-    if may_see(doc, user) and _paid(doc.get('employee'), doc.get('attendance_date')):
+    # Permission first (payroll left out), so only HR who may record learn that a salary slip covers the day.
+    if not may_see(doc, user) or not _may_record(doc, user, paid=False):
+        service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
+    if _paid(doc.get('employee'), doc.get('attendance_date')):
         from erpnext_drive_integrations.custom_hr import hr_writes
         hr_writes.stop(hr_writes.PAYROLL_DONE)  # #460 review: said as `payroll_done`, as HR's own writes say it
-    if not may_see(doc, user) or not _may_record(doc, user):
-        service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
     if revision in (None, ''):   # a new call: no older app sends it without the revision
         service.stop('Open the exception again before recording the day.', 'version_needed')
     if str(revision).strip() != str(doc.revision):

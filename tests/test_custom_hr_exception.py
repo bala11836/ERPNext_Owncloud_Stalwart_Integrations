@@ -1250,6 +1250,16 @@ class RecordDay(Base):
         self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
         self.assertEqual(self.made, [])
 
+    def test_a_paid_day_is_told_only_to_hr_who_may_record(self):
+        # #460 review: permission first; a project manager who sees the exception never learns a salary slip covers it.
+        self.patch(self.m.exc, '_paid', lambda employee, day: True)
+        self.assertTrue(self.m.exc.may_see(self.exceptions[self.name], 'pm@x'), 'sees it')
+        self.frappe.session.user = 'pm@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.frappe.session.user = 'hrx@x'
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'payroll_done')
+        self.assertEqual(self.made, [])
+
     def test_hr_links_a_day_already_recorded(self):
         self.frappe.session.user = 'hr@x'
         self.attendance['ATT-1']['attendance_date'] = date(2026, 11, 30)

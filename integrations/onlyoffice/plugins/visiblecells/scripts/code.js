@@ -238,8 +238,56 @@
                 return;
             }
             var address = result.blocks.map(core.areaAddress).join(',');
-            return run(selectCommand, { address: address });
+            var rows = core.rowsOf(result.blocks).length;
+            return run(selectCommand, { address: address }).then(function (done) {
+                if (done === 'ok') {
+                    showNote(core.visibleRowsNote(rows));
+                }
+                return done;
+            });
         });
+    }
+
+    /*
+     * A short note in the editor's page for about 3 seconds (P275, owner, 20 December 2026: the selection alone looked
+     * too subtle). Only the page shows it: the file and the cells' formatting are not touched. Only where the plugin
+     * shares the editor's origin (installed on the document server); from the marketplace there is no note.
+     */
+    var NOTE_ID = 'visible-cells-note';
+    var NOTE_MS = 3000;
+    var noteTimer = null;
+
+    function showNote(text) {
+        var editor = editorWindow();
+        if (!editor) {
+            return;
+        }
+        try {
+            var doc = editor.document;
+            var note = doc.getElementById(NOTE_ID);
+            if (!note) {
+                note = doc.createElement('div');
+                note.id = NOTE_ID;
+                note.setAttribute('role', 'status');
+                note.setAttribute('aria-live', 'polite');
+                note.style.cssText = 'position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:10000;' +
+                    'padding:8px 16px;border-radius:4px;background:#1f3a5f;color:#ffffff;font:13px Arial,sans-serif;' +
+                    'box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none;';
+                doc.body.appendChild(note);
+            }
+            note.textContent = text;
+            if (noteTimer) {
+                window.clearTimeout(noteTimer);
+            }
+            noteTimer = window.setTimeout(function () {
+                noteTimer = null;
+                if (note.parentNode) {
+                    note.parentNode.removeChild(note);
+                }
+            }, NOTE_MS);
+        } catch (e) {
+            // the note is a help only: Alt+; has done its work
+        }
     }
 
     /** Paste a table of text into the visible rows, from the first selected cell down. */
@@ -428,7 +476,7 @@
         editor.addEventListener('paste', onPaste, true);
         // P272: Tab, arrows, Enter and C in the filter window (scripts/filterkeys.js)
         var filterKeys = window.VisibleCellsFilterKeys ? window.VisibleCellsFilterKeys.attach(editor) : null;
-        // P275: Alt+Home / Alt+End between sheets; Alt+PageUp / Alt+PageDown told to the page (scripts/sheetkeys.js)
+        // P275: no key tips after Alt with ONLYOFFICE's own sheet, list and filter keys (scripts/sheetkeys.js)
         var sheetKeys = window.VisibleCellsSheetKeys ?
             window.VisibleCellsSheetKeys.attach(editor, function () { return editingCell; }) : null;
         // P272: frozen panes that leave rows above them out of reach (scripts/frozenview.js)

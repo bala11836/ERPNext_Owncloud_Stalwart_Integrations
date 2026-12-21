@@ -85,8 +85,21 @@ class VisibleCellsPlugin(unittest.TestCase):
         code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
         self.assertIn('VisibleCellsFilterKeys.attach(editor)', code)
         self.assertIn('watchFrozenView(editor)', code)
-        # P275: Alt+Up / Alt+Down between sheets, Alt+PageUp / Alt+PageDown to the page
+        # P275: no key tips after Alt with ONLYOFFICE's own sheet, list and filter keys
         self.assertIn('VisibleCellsSheetKeys.attach(editor', code)
+
+    def test_p275_note_after_alt_semicolon_changes_nothing_in_the_file(self):
+        # owner, 20 December 2026: "N visible rows selected" for about 3 seconds, in the page only
+        code = (PLUGIN / 'scripts/code.js').read_text(encoding='utf-8')
+        self.assertIn('showNote(core.visibleRowsNote(rows));', code)
+        self.assertIn('var NOTE_MS = 3000;', code)
+        self.assertIn("note.setAttribute('aria-live', 'polite');", code)
+        note = code[code.index('function showNote(text)'):code.index('/** Paste a table of text')]
+        for writes in ('callCommand', 'run(', 'SetFillColor', 'SetValue', 'executeMethod'):
+            self.assertNotIn(writes, note)
+        keys = (PLUGIN / 'scripts/sheetkeys.js').read_text(encoding='utf-8')
+        self.assertNotIn('postMessage', keys)
+        self.assertNotIn('asc_showWorksheet', keys)
 
     def test_register_entry(self):
         register = (ROOT / 'docs/upstream-customizations.md').read_text(encoding='utf-8')

@@ -1083,6 +1083,24 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_mail_erp_links.py` (Frappe's `make` and `attach_print` stood in for).
 - **Workaround to retire:** no.
 
+### FRAPPE-40 The site's locale writes System Settings' formats while they are untouched (owner, 22 December 2026)
+
+- **What and why:** one setting, `locale` (Desk Web Settings, default India), sets the ERP's date format, number format
+  and first day of the week, and fills country, currency and time zone when they are empty
+  ([office editor guide](guides/office-editor.md), section "Locale"). The pinned Frappe offers no dd-MMM-yy date
+  format; India gets dd-mm-yyyy, the nearest one it offers.
+- **How:** `portal/site_locale.py` saves the System Settings document (its own save also writes the site defaults
+  Frappe reads), once at install (`after_install`), once through the patch `portal.patches.locale_defaults`, and when
+  an admin changes the setting. A value counts as untouched when it is empty, Frappe's own fallback
+  (`yyyy-mm-dd`, `#,###.##`, `Sunday`, from `frappe/locale.py`) or the previous locale's value.
+- **Relies on (re-check at every upgrade):** System Settings' options for `date_format`, `number_format` and
+  `first_day_of_the_week` (the test lists them as offered by v16.63.1), Frappe's fallbacks in `frappe/locale.py`, and
+  `money_in_words` writing lakhs and crores when the number format is `#,##,###.##`. A Language record's own formats
+  (Frappe v16 reads them before System Settings) are not set by us; if an admin sets them, they win.
+- **Upgrade:** **re-check** the options and fallbacks; a new dd-MMM-yy option would let the Desk use it.
+- **Tests:** `tests/test_site_locale.py`.
+- **Workaround to retire:** no.
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -2384,7 +2402,8 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261220-erp.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261222-erp.js` in `web-with-picker.json`, from 22 December 2026: the locale region and the recent
+  list without times); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2482,7 +2501,7 @@ re-checked on the test site from main before that release, and again for the fin
   /remote.php/dav/spaces/`, `oc:search-files`, KQL `mtime:"last 7 days"` widened to `"last year"`, folders left
   out), with the token Web keeps under `oc_oAuth.user:*`, asking as a script; "No recent files yet." or "Recent files
   could not be loaded." otherwise. A click calls `window.open('/f/<file id>')`, which P277's wrapper hands to the
-  Desk. The script's file name is `workspace-20261220-erp.js`. **Upgrade: re-check** on the test site the list under
+  Desk. The list shows names only (owner, 22 December 2026). The script's file name is `workspace-20261222-erp.js`. **Upgrade: re-check** on the test site the list under
   the pane's entries (a space, Shares, Preferences), a click inside the Desk on a PC and on a thin client, and the
   folded pane. **Silent** if `#web-nav-sidebar`, `.oc-sidebar-nav`, the token key or the KQL `mtime` values change
   (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
@@ -2744,6 +2763,17 @@ on the pinned image 26 November 2026).
   swallows the Alt release that follows (else ONLYOFFICE's key tips come up). **Re-apply** with the page;
   **re-check** that the keys still move between file tabs and no key tips appear; **silent** if the frame's name
   (`frameEditor`) or the editor path (`spreadsheeteditor`) change.
+- **A private view from the first filter or sort** (owner, 22 December 2026): the page wraps eight of the editor's
+  filter and sort calls on its API object (`asc_applyAutoFilter`, `asc_applyAutoFilterByType`,
+  `asc_reapplyAutoFilter`, `asc_sortColFilter`, `asc_clearFilter`, `asc_clearFilterColumn`, `asc_sortCells`,
+  `asc_setSortProps`, names from sdkjs `cell/api.js` at v10.0.0.169; web-apps does not use their return values).
+  A call outside the person's own view is held until the view exists, then applied there. **Re-check** at every
+  upgrade that these are still the calls the filter menu, the filter window, the sort buttons and Custom sort make;
+  **silent** if one goes or a new one is added: that action then works in the current view, as before P61.
+- **The "Sheet View mode" tip is off** (owner, 22 December 2026): before the first view is entered the page sets the
+  editor's `Common.Utils.InternalSettings` key `sse-hide-sheet-view-tip` to true, as the tip's own ✕ does for one
+  visit (key read in web-apps v10.0.0.169, `controller/Statusbar.js`). Not a documented setting: **re-check** the key
+  at every upgrade; **silent** if it goes (the tip shows again when a person enters their view).
 - **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
   before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the
@@ -2829,8 +2859,9 @@ on the pinned image 26 November 2026).
 
 - **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
   makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
-  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
-  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) created one on every sheet
+  visited until 22 December 2026, so with it opening such a file was enough; since then it creates one at the
+  person's first filter or sort. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
 - **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
   `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
   becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.
@@ -2907,6 +2938,25 @@ on the pinned image 26 November 2026).
   config and icons); the editor behaviour is checked on the test site.
 - **Upstream:** the feature requests on ONLYOFFICE's forum (visible cells only; paste into filtered rows); the plugin
   is offered to ONLYOFFICE's plugin marketplace.
+
+### OFFICE-10 The editor's region comes from the site's locale, India by default (owner, 22 December 2026)
+
+- **What and why:** ONLYOFFICE takes the format of new and "General" cells (dates, digit grouping, currency) from
+  `editorConfig.region`. Our start page passed only the WOPI `rs` value, which oCIS never sends (its collaboration
+  service sends the person's language as `ui`, for example `en-US`), so the editor fell back to the language's region,
+  the United States: dates m/d/yyyy and groups of three digits. The owner wants Indian formats by default.
+- **How:** in `editor-wopi.ejs`, `region` is the site's locale region when Drive passes it, else `rs`, else `en-IN`
+  (`CLOUD_REGION_DEFAULT`). The region travels Desk page (`ph-locale-data`, with the look message) -> Drive
+  (`workspace.js` keeps it in the browser as `cloud-desk-region` and adds it to its answer to "mode?") -> the start
+  page. `lang` is unchanged (the person's language from oCIS). The editor's server settings
+  (`local-production-linux.json`) cannot set it: the start page's extra settings (`docs_api_config`) come only from the
+  WOPI host's form, which oCIS does not fill.
+- **Relies on (re-check at every upgrade):** `editorConfig.region` (documented) and that en-IN groups digits in lakhs
+  and crores and shows the rupee in the editor (**not checked** on 10.0.0 build 169 before the test site). A file's
+  own cell formats stay as saved: a column saved as m/d/yyyy keeps it.
+- **Upgrade:** **re-apply** with the start page (OFFICE-1).
+- **Tests:** `tests/test_site_locale.py` (wiring); the editor's behaviour is checked on the test site.
+- **Workaround to retire:** no.
 
 ## Stalwart mail
 

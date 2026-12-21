@@ -58,10 +58,16 @@ saves and recovers stuck files.
   2. `unstick` (forced save and rescue);
   3. `unstick --yes` (closes the file for everyone);
   4. `sheetview_sanitize.py` for an unreadable sheet view, or restore an earlier version in Drive.
+- **A person's own view is made at their first filter or sort on a sheet** (owner, 22 December 2026). Opening a file
+  or moving between sheets makes no view; a person who already has a view on that sheet is moved into it. The filter
+  or sort waits until the own view exists and is applied there.
 - **Another person has View manager open,** so a private view can't be made: the editor tries again every 4 s (at
-  most 10 times per sheet and visit). A notice "Back to my view" shows when a person stays in a view that isn't
-  their own.
-- **A sheet already has 20 views:** no view is added, and the person works in the normal view.
+  most 10 times per sheet and visit). A filter or sort waits at most 20 s; then it is not applied and the notice
+  says "Your filter or sort was not applied: your own view could not be made just now. Try again in a moment.", with
+  "Back to my view" to try again. After a person filtered or sorted on a sheet, the notice also shows when they stay
+  in a view that isn't their own.
+- **A sheet already has 20 views:** no view is added, and the person works in the normal view (their filter or sort
+  is applied there, as before).
 - **A planned host reboot:** stop the editor first (`docker stop -t 300`), because Docker gives containers only
   15 seconds at shutdown.
 
@@ -83,8 +89,11 @@ saves and recovers stuck files.
   modified** (owner, 3 December 2026; P61). It never links to the vendor. ~~At the far right, with no action~~ (P42).
   About also stays in the side strip.
 - **Phones use the desktop editor,** because the free edition's touch editor is view-only (P42; register OFFICE-6).
-- **Private sheet views isolate filters; every person is kept in their own view** (owner, 23 November 2026;
-  decision "Private sheet views isolate filters", P61).
+- **Private sheet views isolate filters; a person's own view is made at their first filter or sort** (owner,
+  22 December 2026; decision "A private sheet view only from the first filter or sort"). Their filters and sorting
+  never reach other people. ~~Every person is kept in their own view, made at every sheet visit~~ (owner,
+  23 November 2026; decision "Private sheet views isolate filters", P61; replaced 22 December 2026: a view on every
+  sheet anyone opened).
 - **One header row in every editor; a new view is recognised by being new** (owner, 28 November 2026; decision
   "One header row in every office editor", P117). The "Editing" mode button of text documents is hidden, and
   Track changes stays on the Collaboration tab.
@@ -92,7 +101,7 @@ saves and recovers stuck files.
   decision "Editor file safety", P61).
 - **The editor stays registered with Drive after every Drive restart** (decision of 25 November 2026, P80).
 - **Filters are cleared before a spreadsheet is uploaded** (owner, 3 December 2026; P61). Why: with an active date
-  filter on a sheet, a new sheet view makes the save fail, and private views are made automatically.
+  filter on a sheet, a new sheet view makes the save fail, and private views are made at the first filter or sort.
 - **File name at the bottom** (owner, 4 December 2026): the file name is in the bottom bar, left of "Filter mode" in
   spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
   ⋮ and the ✕ on every screen size.
@@ -103,7 +112,33 @@ saves and recovers stuck files.
   "changed by" either, so the list holds the files the person can reach (own, shared and spaces) that changed last,
   by whoever. It is read from Drive's own search (`mtime:"last 7 days"`, widened to 30 days, this year and last year
   until ten are found). Opening uses Drive's own link `/f/<file id>` in a new tab, as a pick in the dialog does.
+- **No "Sheet View mode" tip** (owner, 22 December 2026: "when we open a file first time in editor, it shows a
+  dialogue on private views and it repeats if not clicked on it. if possible make this goaway. we dont need it first
+  time neither want it to annoy users"). ONLYOFFICE's tip "You are in Sheet View mode ..." never shows, for anyone.
 - **Sheet keys** (owner, 16 December 2026, P275): see [visible cells](visible-cells.md).
+
+- **Locale: India by default, set once for the ERP and the editor** (owner, 22 December 2026: "build 'locale' as
+  configurable item with default set to india / force date format in dd-mmm-yy format as far as possible / give
+  thousand separator in indian style (lakhs and crores, not in millions) xx,xx,xx,xxx / add few more locale
+  parameters specific to india / let all this captured and configured in onlyoffice / as default"). ~~US formats in
+  the editor~~ (oCIS sends no region, so the editor followed the language, en-US).
+  - **Where it is set:** Desk Web Settings, field "Locale" (System Manager): India (default) or United Kingdom.
+    Refused otherwise (`locale_not_offered`). Every change is in the document's history.
+  - **The editor:** new and "General" cells follow the locale's region (India: en-IN, lakh and crore grouping,
+    Indian dates, the rupee). A cell or column already formatted in a file (for example m/d/yyyy) keeps its format;
+    pick the cells and choose the format again to change them. When Drive is opened outside the Desk before the Desk
+    has told it the locale, the editor uses en-IN.
+  - **The ERP:** System Settings' date format dd-mm-yyyy (Frappe offers no dd-MMM-yy), number format
+    `#,##,###.##` (amounts in words then read in lakhs and crores), first day of the week Monday; country India,
+    currency INR and time zone Asia/Kolkata only when empty. A format an admin chose in System Settings is kept: only
+    an empty value, Frappe's own fallback (yyyy-mm-dd, #,###.##, Sunday) or the previous locale's value is replaced.
+    Applied once at install, once at the update that brings it, and when the setting changes. Time is 24-hour in
+    Frappe (both of its choices are).
+  - **Our own pages and mails:** dates read dd-MMM-yy (22-Dec-26), date and time "22-Dec-26, 14:05": onboarding mails
+    and pages, the shared-file page, the team Inbox, the private network pages, the thin-client session log and the
+    test-refresh panel. Reports drawn by Frappe's Desk follow System Settings (dd-mm-yyyy).
+  - **Financial year April to March:** ERPNext keeps it in its Fiscal Year records, made with the company; the locale
+    does not make company data.
 
 ## 5. In the code
 
@@ -116,9 +151,10 @@ saves and recovers stuck files.
 | Repair of unreadable sheet views | `sheetview_sanitize.py` |
 | Upgrade helper | `tools/refresh_editor_original.py` |
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
-| Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py` |
+| Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py`, `test_site_locale.py` |
+| Locale (ERP and editor region) | `erpnext_drive_integrations/portal/site_locale.py`, Desk Web Settings, patch `portal/patches/locale_defaults.py` |
 | Date-filter correction | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
-| Upstream register | OFFICE-1 to OFFICE-8 |
+| Upstream register | OFFICE-1 to OFFICE-10 |
 
 **Settings:**
 
@@ -128,6 +164,7 @@ saves and recovers stuck files.
 | Private views per sheet | at most 20 (`MAX_VIEWS`) | start page |
 | Retry of a refused view | every 4 s, at most 10 per sheet and visit | start page |
 | Light/dark answer wait | 0.8 s, then light | start page |
+| Region of new and "General" cells | the site's locale (Desk Web Settings `locale`, default India: en-IN); en-IN when Drive does not answer | start page, `workspace.js`, Desk page |
 | Open dialog: files changed recently | 10, newest first; search windows 7 days, 30 days, this year, last year; up to 500 results each | `workspace.js` (fixed) |
 | Open dialog size | 87% of the width and height | `workspace.js` (fixed) |
 | Editor stop time | 5 minutes | stack |

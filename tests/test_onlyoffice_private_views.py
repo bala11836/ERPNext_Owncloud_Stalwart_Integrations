@@ -1,4 +1,5 @@
-"""Private sheet views: one view per person and sheet, never a loop of "Temporary View N".
+"""Private sheet views: one view per person and sheet, never a loop of "Temporary View N", made only when the person
+first filters or sorts on the sheet (owner, 22 December 2026), and their filters never reach other people.
 
 The bug (21 Nov 2026, workbook with several people): creating a view fires the
 sheet-changed event again before the rename is visible in the view list; the old code
@@ -44,23 +45,34 @@ function fakeEditor(existing) {
     asc_addNamedSheetView: function () { views.forEach(function (v) { v.active = false; }); views.push(mk('View' + (++n)));
       setTimeout(function () { listeners.forEach(function (f) { f(); }); }, 0); },
     asc_setActiveNamedSheetView: function (name) { views.forEach(function (v) { v.active = v.visible === name; }); },
-    asc_registerCallback: function (e, f) { listeners.push(f); }
+    asc_registerCallback: function (e, f) { listeners.push(f); },
+    asc_applyAutoFilter: function () { var a = views.filter(function (v) { return v.active; })[0]; applied.push(a || 'Default'); }
   };
+  var applied = [];
   for (var i = 0; i < (existing || 0); i++) { var o = mk('Private - Person ' + i); o.active = false; views.push(o); }
-  return { api: api, views: views };
+  return { api: api, views: views, applied: applied };
 }
-function simulate(factory, existing) {
+/* A visit (run), then the person's first filter: the old keepers made the view at the visit, ours at the filter. */
+function simulate(factory, existing, noFilter) {
   var ed = fakeEditor(existing), k = factory(ed.api, 'Private - Asha', window);
   ed.api.asc_registerCallback('asc_onActiveSheetChanged', k.schedule);
   k.run();
+  if (!noFilter) setTimeout(function () { ed.api.asc_applyAutoFilter({}); }, 1000);
   return ed;
 }
 var a = simulate(makeOld), b = simulate(makePrivateViewKeeper);
 var full = simulate(makePrivateViewKeeper, MAX_VIEWS), below = simulate(makePrivateViewKeeper, MAX_VIEWS - 1);
+var visit = simulate(makePrivateViewKeeper, 0, true), own = fakeEditor(0);
+own.views.push((function () { var v = { visible: 'Private - Asha', active: false };
+  v.asc_getName = function () { return v.visible; }; v.asc_getIsActive = function () { return v.active; }; return v; })());
+var ownKeeper = makePrivateViewKeeper(own.api, 'Private - Asha', window); ownKeeper.run();
 setTimeout(function () {
   var names = function (ed) { return ed.views.map(function (v) { return v.visible; }); };
+  var where = function (ed) { return ed.applied.map(function (v) { return v === 'Default' ? v : v.visible; }); };
   document.title = JSON.stringify({ old: names(a).length, fixed: names(b), cap: MAX_VIEWS,
-    full: names(full).length, below: names(below).filter(function (x) { return x.indexOf('Person') < 0; }) });
+    full: names(full).length, below: names(below).filter(function (x) { return x.indexOf('Person') < 0; }),
+    fixed_applied: where(b), full_applied: where(full), visit_only: names(visit),
+    own_on_visit: own.views.map(function (v) { return v.visible + (v.active ? '*' : ''); }) });
 }, 9000);
 </script>"""
 
@@ -91,14 +103,19 @@ function lockingEditor(createLock, renameLock) {
     asc_addNamedSheetView: function () { if (!canCreate) return; views.forEach(function (v) { v.active = false; });
       views.push(mk('Temporary View ' + (++n))); setTimeout(function () { listeners.forEach(function (f) { f(); }); }, 0); },
     asc_setActiveNamedSheetView: function (name) { views.forEach(function (v) { v.active = v.visible === name; }); },
-    asc_registerCallback: function (e, f) { listeners.push(f); }
+    asc_registerCallback: function (e, f) { listeners.push(f); },
+    asc_applyAutoFilter: function () { var a = views.filter(function (v) { return v.active; })[0]; applied.push(a ? a : 'Default'); }
   };
-  return { api: api, views: views };
+  var applied = [];
+  return { api: api, views: views, applied: applied };
 }
 function start(factory, createLock, renameLock) {
   var ed = lockingEditor(createLock, renameLock), k = factory(ed.api, 'Private - Test User', window);
-  ed.api.asc_registerCallback('asc_onActiveSheetChanged', k.schedule); k.run(); ed.keeper = k; return ed;
+  ed.api.asc_registerCallback('asc_onActiveSheetChanged', k.schedule); k.run(); ed.keeper = k;
+  ed.api.asc_applyAutoFilter({});   /* the person's first filter on the sheet */
+  return ed;
 }
+var where = function (ed) { return ed.applied.map(function (v) { return v === 'Default' ? v : v.visible; }); };
 var names = function (ed) { return ed.views.map(function (v) { return v.visible + (v.active ? '*' : ''); }); };
 var out = {};
 var c1 = start(makePrivateViewKeeper, 6000, 0), c0 = start(makeOnce, 6000, 0);       /* creation refused at first */
@@ -115,10 +132,20 @@ setTimeout(function () { out.default_bar = bar(); document.querySelector('#cloud
 setTimeout(function () { out.after_back = names(nv); out.after_back_bar = bar(); }, 13000);
 setTimeout(function () { out.r1_early = names(r1); var b = frame.contentDocument.getElementById('cloud-view-notice');
   out.r1_early_bar = b && b.style.display !== 'none' ? b.firstChild.textContent : ''; }, 8000);
+/* creation refused for longer than the retries: the filter is never applied, and the notice says so */
+var never = start(makePrivateViewKeeper, 1e9, 0), nn = makeViewNotice(never.api, never.keeper, document.createElement('iframe') && (function () {
+  var f = document.createElement('iframe'); document.body.appendChild(f); return f.contentDocument; })());
+setInterval(nn.check, 1500);
 setTimeout(function () {
   out.create_new = names(c1); out.create_old = names(c0); out.rename_new = names(r1); out.rename_old = names(r0);
-  document.title = JSON.stringify(out);
+  out.create_applied = where(c1); out.rename_applied = where(r1);
 }, 30000);
+setTimeout(function () {
+  out.never_views = names(never); out.never_applied = where(never);
+  var b = never.keeper && document.querySelectorAll('iframe')[1].contentDocument.getElementById('cloud-view-notice');
+  out.never_bar = b && b.style.display !== 'none' ? b.firstChild.textContent : '';
+  document.title = JSON.stringify(out);
+}, 50000);
 </script>"""
 
 
@@ -133,7 +160,7 @@ class RefusedViewChangeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             page = Path(tmp) / "locked.html"
             page.write_text("<!doctype html><title>x</title><body></body>" + LOCKED % (ONCE, block), encoding="utf-8")
-            out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--virtual-time-budget=40000",
+            out = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--virtual-time-budget=60000",
                                   "--dump-dom", page.as_uri()], capture_output=True, text=True, timeout=120).stdout
         cls.result = json.loads(re.search(r"<title>(\{.*?\})</title>", out, re.S).group(1).replace("&quot;", '"'))
 
@@ -164,6 +191,17 @@ class RefusedViewChangeTests(unittest.TestCase):
         self.assertIn("mk('View' + (++n))", HARNESS)
         self.assertIn("mk('Temporary View ' + (++n))", LOCKED)
 
+    def test_a_filter_waits_for_ones_own_view_and_is_applied_there(self):
+        # Owner, 22 December 2026: the view is made at the first filter or sort, and the filter goes into it.
+        self.assertEqual(self.result["create_applied"], ["Private - Test User"])
+        self.assertEqual(self.result["rename_applied"], ["Private - Test User"])
+
+    def test_a_filter_is_never_applied_outside_ones_own_view_and_the_notice_says_so(self):
+        self.assertEqual(self.result["never_views"], [])
+        self.assertEqual(self.result["never_applied"], [])
+        self.assertEqual(self.result["never_bar"], "Your filter or sort was not applied: your own view could not be made "
+                                                   "just now. Try again in a moment.")
+
     def test_the_page_starts_the_notice(self):
         self.assertIn("var notice = makeViewNotice(api, keeper, doc);", EJS)
         self.assertIn("w.setInterval(notice.check, 1500);", EJS)
@@ -185,6 +223,17 @@ class PrivateSheetViewTests(unittest.TestCase):
         result = self.run_simulation()
         self.assertGreater(result["old"], 3, "the simulation must reproduce the loop with the old algorithm")
         self.assertEqual(result["fixed"], ["Private - Asha"])
+
+    def test_a_visit_makes_no_view_and_the_first_filter_goes_into_the_new_one(self):
+        result = self.run_simulation()
+        self.assertEqual(result["visit_only"], [], "a visit alone makes no view")
+        self.assertEqual(result["fixed_applied"], ["Private - Asha"])
+
+    def test_a_visit_moves_the_person_into_the_view_they_already_have(self):
+        self.assertEqual(self.run_simulation()["own_on_visit"], ["Private - Asha*"])
+
+    def test_at_the_cap_the_filter_applies_in_the_normal_view_as_before(self):
+        self.assertEqual(self.run_simulation()["full_applied"], ["Default"])
 
     def test_a_sheet_with_many_views_gets_no_new_one(self):
         result = self.run_simulation()

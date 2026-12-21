@@ -1103,35 +1103,50 @@ class Account(
      */
     @Synchronized
     private fun wipe() {
-        generation++
-        granted = emptyList()
-        attempt = null
-        fresh = null
-        freshStart = null
-        freshOwner = null
-        freshKey = null
-        alertsTold = null
-        lock.forget()
-        // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job. PhoneLock.forget
-        // does it too; here as well, so this list stays whole whatever the lock does.
-        SendSafe.wipe(app)
-        // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
-        // does it too; here as well, so this list stays whole whatever the lock does.
-        com.example.erp.face.FaceKit.forget(app)
-        ChatStore.forget(app) // item 12; PhoneLock.forget does it too
-        prefs.edit(commit = true) { clear() }
-        SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
-        outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
-        onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
-        tracer.clear()
-        TestParts.forgetDrafts()
-        forgetAttendanceDrafts()
-        InboxIds.clear()
-        forgetServerTasks()
-        forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
-        Crashes.forget(app)
-        KeptCopies.wipe(app)
-        SettingsInUse.now = AppSettings.parse(base).settings
+        // P323 (owner's condition 1): noted on the phone's storage before the first step, in a file of its own (the plain
+        // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
+        // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
+        wiping(app).edit(commit = true) { putBoolean(WIPE_STARTED, true) }
+        listOf(
+            {
+                generation++
+                granted = emptyList()
+                attempt = null
+                fresh = null
+                freshStart = null
+                freshOwner = null
+                freshKey = null
+                alertsTold = null
+            },
+            { lock.forget() },
+            // BG-1: the second safe (the waiting items' send copies, the send-only token), its key and the job.
+            // PhoneLock.forget does it too; here as well, so this list stays whole whatever the lock does.
+            { SendSafe.wipe(app) },
+            // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
+            // does it too; here as well, so this list stays whole whatever the lock does.
+            { com.example.erp.face.FaceKit.forget(app) },
+            { ChatStore.forget(app) }, // item 12; PhoneLock.forget does it too
+            { prefs.edit(commit = true) { clear() } },
+            { SignupStore.forget(app) }, // the sign-up's record, and the sign-in key's name and ID (P82)
+            { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
+            { onWipe?.invoke() }, // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
+            { tracer.clear() },
+            { TestParts.forgetDrafts() },
+            { forgetAttendanceDrafts() },
+            { InboxIds.clear() },
+            { forgetServerTasks() },
+            { forgetServerFiles(app) }, // the files opened from Drive and the request IDs of links (DF14)
+            { Crashes.forget(app) },
+            { KeptCopies.wipe(app) },
+            { SettingsInUse.now = AppSettings.parse(base).settings },
+        ).forEachIndexed { step, run -> run(); afterWipeStep(step) }
+        wiping(app).edit(commit = true) { remove(WIPE_STARTED) }
+    }
+
+    // P323 (owner's condition 2): a wipe stopped half-way is finished here, before this account is handed to anyone: no
+    // stored sign-in, QR or key sign-in, alert or call can use what is left. Last in the class, after every field it uses.
+    init {
+        if (wipeDue(app)) wipe()
     }
 
     companion object {
@@ -1169,6 +1184,26 @@ class Account(
          */
         private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
+
+        /** P323: the file and the note of a wipe under way; its own file, so the wipe's clearing of [FILE] keeps it. */
+        internal const val WIPING = "account-wipe"
+        internal const val WIPE_STARTED = "wipe-started"
+
+        private fun wiping(context: Context) = context.applicationContext.getSharedPreferences(WIPING, Context.MODE_PRIVATE)
+
+        /** P323: a wipe was started and not finished (the app was stopped half-way). */
+        fun wipeDue(context: Context): Boolean = wiping(context).getBoolean(WIPE_STARTED, false)
+
+        /**
+         * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe
+         * stopped half-way is finished (making the account does it). Nothing is made when none is due.
+         */
+        fun finishWipe(context: Context) {
+            if (wipeDue(context)) of(context)
+        }
+
+        /** Runs after each step of a wipe, by its number. Replaced in tests, to play the app stopped after a step. */
+        internal var afterWipeStep: (Int) -> Unit = {}
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"

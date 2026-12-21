@@ -629,6 +629,9 @@ class ErpApp : Application() {
         DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
+        // P323 (owner's condition 2): a sign-out wipe stopped half-way is finished here, before any screen, the send job,
+        // an alert or a receiver of this process runs (Android starts none of them before this returns).
+        Account.finishWipe(this)
     }
 }
 

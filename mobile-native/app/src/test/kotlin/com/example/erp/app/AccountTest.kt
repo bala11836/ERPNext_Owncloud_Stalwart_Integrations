@@ -337,6 +337,7 @@ class AccountTest {
         SettingsInUse.now = settingsBefore
         forgetHrDraft()
         forgetTaskDraft()
+        Account.afterWipeStep = {}
     }
 
     /**
@@ -3283,5 +3284,100 @@ class AccountTest {
         running += 2 * 3_600_000L
         assertTrue(open(account))
         assertTrue(account.door is Door.In)
+    }
+
+    /** P323: the app stopped by the phone after a step of the wipe (played by this exception from the step's end). */
+    private class Stopped : RuntimeException()
+
+    /** How many steps a wipe has: counted on a sign-out of its own. */
+    private fun wipeSteps(server: Pretend): Int {
+        val account = signedInAndOpen(server)
+        var steps = 0
+        Account.afterWipeStep = { steps = it + 1 }
+        account.signOut(null)
+        Account.afterWipeStep = {}
+        return steps
+    }
+
+    /** What a finished wipe leaves: nothing of the person, no note, and no sign-in that can be taken up again. */
+    private fun assertWiped(next: Account, why: String) {
+        assertFalse("$why: the note is gone", Account.wipeDue(app))
+        assertNull("$why: nobody", next.user)
+        assertEquals("$why: the safe is empty", nothing, storedRaw())
+        assertEquals("$why: the plain file is empty", nothing, plain(Account.FILE))
+        assertFalse("$why: the lock's key is gone", plain("lock").containsKey(PhoneLock.WRAPPED))
+        assertNull("$why: the sign-up's record is gone", SignupStore(app).name)
+        // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
+        assertFalse("$why: no sign-in resumes", open(next))
+        assertTrue("$why: the door is out", next.door is Door.Out)
+    }
+
+    /** P323: a wipe stopped after any one of its steps is finished at the next start, before the account is used. */
+    @Test
+    fun p323_aWipeStoppedAfterAnyStepIsFinishedAtTheNextStart() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        assertTrue("the wipe has its steps: $steps", steps >= 18)
+        for (stop in 0 until steps) {
+            val account = signedInAndOpen(server)
+            SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+            Account.afterWipeStep = { if (it == stop) throw Stopped() }
+            assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
+            Account.afterWipeStep = {}
+            assertTrue("step $stop: the note stays", Account.wipeDue(app))
+            Session.lock() // the process is gone: nothing open, nothing in memory of that account
+            assertWiped(account(server), "stopped after step $stop")
+        }
+    }
+
+    /** P323: a sign-out that ends normally leaves no note, and every step ran. */
+    @Test
+    fun p323_aNormalSignOutLeavesNoNote() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var ran = -1
+        Account.afterWipeStep = { ran = it }
+        account.signOut(null)
+        assertFalse(Account.wipeDue(app))
+        assertEquals("every step ran", wipeSteps(server) - 1, ran)
+    }
+
+    /** P323: a start without a note changes nothing: the person stays signed in. */
+    @Test
+    fun p323_aStartWithoutANoteChangesNothing() = Pretend().use { server ->
+        signedInAndOpen(server)
+        Session.lock()
+        val next = account(server)
+        assertFalse(Account.wipeDue(app))
+        assertEquals("a@example.com", next.user)
+        assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
+        assertTrue("the sign-in is taken up again", open(next))
+    }
+
+    /**
+     * P323 (owner's condition 2): the app's process start ([ErpApp], which Android runs before any screen, the send job,
+     * an alert or a receiver) finishes a stopped wipe by itself, before anything asks for the account.
+     */
+    @Test
+    fun p323_theProcessStartFinishesTheWipeBeforeAnyPartRuns() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        SignupStore(app).making("a@example.com", byteArrayOf(1, 2, 3))
+        Account.afterWipeStep = { if (it == 0) throw Stopped() }
+        assertTrue(runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
+        Account.afterWipeStep = {}
+        Session.lock()
+        assertTrue("left: the tokens", storedRaw().isNotEmpty())
+        // A new process: no account made yet.
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        one.set(null, null)
+        try {
+            (app as ErpApp).onCreate()
+            assertFalse("finished at the process start", Account.wipeDue(app))
+            assertEquals("the safe is empty", nothing, storedRaw())
+            assertEquals("the plain file is empty", nothing, plain(Account.FILE))
+            assertNull("the sign-up's record is gone", SignupStore(app).name)
+            assertNull("the send-only token is gone", SendBox.token(app))
+        } finally {
+            one.set(null, before)
+        }
     }
 }

@@ -54,6 +54,8 @@
         "integrations/thinclient/rootfs/usr/local/sbin/thinclient-menu",
         "integrations/thinclient/rootfs/usr/lib/systemd/system-generators/thinclient-menu-generator",
         "integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsdboot.py",
+        "integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py",
+        "integrations/thinclient/versions.txt",
         "integrations/thinclient/rootfs/usr/local/lib/thinclient/tcfwentry.py",
         "integrations/thinclient/rootfs/usr/local/lib/thinclient/tcothers.py",
         "integrations/thinclient/rootfs/etc/systemd/system/thinclient-install.*",

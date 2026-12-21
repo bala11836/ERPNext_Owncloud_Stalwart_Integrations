@@ -36,6 +36,9 @@ SETTINGS = {
     'short_minutes': (5, 1, 30, 'How long a short personal session during restricted hours lasts.'),
     'short_per_day': (3, 1, 20, 'How many short personal sessions a person may open a day.'),
     'short_gap_minutes': (30, 0, 240, 'The least time between the end of a short session and the next.'),
+    # P311 (owner, 20 December 2026): the LocalSend transfer record, kept 1 year by default.
+    'localsend_retention_days': (365, 30, 3650, 'LocalSend transfer records older than this are deleted by a daily '
+                                 'job.'),
 }
 # key: (default, what it is): the on/off settings.
 SWITCHES = {

@@ -1,15 +1,20 @@
-"""P277: tabs for the files open at once (owner, 16 December 2026, agreed table).
+"""P277: tabs for the files open at once (owner, 16 December 2026, agreed table; changed 20 December 2026).
 
 | Situation | What shows | Choices |
-| One file open | No tab row | — |
-| Two or more files open | Tab row under the Desk bar: ▦ · file name · file name… | Click a tab to switch; × closes that file |
-| ▦ tab | Every open file as a tile with its name | Click a tile to open that file |
+| Drive in front | Tab row under the Desk bar: Drive (fixed, first, no ×) · file name · file name… | Click a tab to switch; × closes that file |
+| A file opened from Drive | A new tab after Drive; Drive stays Drive | — |
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
-| Alt+PageUp / Alt+PageDown | Moves between the file tabs | — |
+| One file more than files_open_max (default 8; Drive does not count) | "Close a file first: up to <n> files can be open at once." | Close a tab |
+| Ctrl+PageUp / Ctrl+PageDown | Moves between the tabs (Drive and its files) | — |
+| Alt+Tab (Shift+Tab back) | The applications, most recent first, in a strip in the middle; Alt let go switches | — |
+
+20 December 2026 (owner: "ALL GOES INTO THIS BUILD"): Drive became the fixed first tab, the ▦ tiles went, the limit's
+default went from 4 to 8, and Ctrl+PageUp / Ctrl+PageDown replaced Alt+PageUp / Alt+PageDown ("these both will change
+with my present request Ctrl+Pg.up/down"); Alt+Tab between the Desk's applications is new.
 
 On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
 miscommunication. on OS browser dont need it"; answer "A"). On a PC each file opens in a new browser tab: no tab row,
-no ▦ tiles, and Alt+PageUp / Alt+PageDown do nothing in the Desk.
+and the keys do nothing in the Desk.
 
 The Desk's file-tab model is run in node (the block between P277-MODEL-BEGIN and -END of the Desk page); Drive's half
 (integrations/drive/workspace.js) is run in node with a stand-in router; the rest is pinned as text.
@@ -26,7 +31,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
 SCRIPT = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', PAGE, re.S).group(1)
 MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODEL-END */')]
-GLUE = SCRIPT[SCRIPT.index('/* P277-MODEL-END */'):SCRIPT.index('/* P236 (owner, 13 December 2026)')]
+GLUE = SCRIPT[SCRIPT.index('/* P277-MODEL-END */'):SCRIPT.index('/* P277-SWITCH-BEGIN */')]
+SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
+SWITCH = SCRIPT[SCRIPT.index('/* P277-SWITCH-END */'):SCRIPT.index('/* P236 (owner, 13 December 2026)')]
 DRIVE = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
 _AT = DRIVE.index('/* P277 (owner, 16 December 2026)')
 DRIVE_TABS = DRIVE[_AT:DRIVE.index('\n})();', _AT) + 6]  # this block only (other blocks may follow)
@@ -94,10 +101,14 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
         self.assertEqual(out[1]['state']['view'], 'id:a$b!2')
         self.assertEqual([f[0] for f in out[1]['state']['files']], ['Budget 2027.xlsx', 'Notes.docx'])
 
-    def test_the_browsing_page_opens_its_first_file_itself(self):
-        out = self.run_model([['ask', 'browser', True, A]])
-        self.assertEqual(out[0]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
-        self.assertEqual(out[0]['state']['files'], [])
+    def test_drive_stays_drive_and_each_file_gets_a_tab_after_it(self):
+        # owner, 20 December 2026: Drive is the fixed first tab; a file opened from it opens in a new tab after it
+        out = self.run_model([['ask', 'browser', True, A], ['ask', 'browser', True, B]])
+        self.assertEqual(out[0]['fx'][0], {'do': 'elsewhere', 'ref': 'browser', 'path': A})
+        self.assertEqual([x['do'] for x in out[0]['fx']], ['elsewhere', 'create', 'show'])
+        self.assertEqual(out[0]['state']['files'], [['Budget 2027.xlsx', 'p1', False, False]])
+        self.assertEqual(out[1]['state']['view'], 'id:a$b!2')
+        self.assertEqual([f[0] for f in out[1]['state']['files']], ['Budget 2027.xlsx', 'Notes.docx'])
 
     def test_a_file_already_open_is_switched_to_never_opened_twice(self):
         out = self.run_model([
@@ -114,25 +125,27 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
                                 ['ask', 'browser', False, A]])
         self.assertEqual(again[1]['fx'], [{'do': 'here', 'ref': 'browser', 'path': A}])
 
-    def test_tabs_switch_by_click_tiles_and_keys(self):
+    def test_tabs_switch_by_click_and_keys_drive_first(self):
         out = self.run_model([
             ['report', 'browser', True, False, {'open': True, 'path': A}],
             ['ask', 'browser', False, B],
             ['ask', 'p2', False, C],
-            ['step', 1], ['step', 1], ['step', -1],
-            ['select', 'all'], ['step', 1], ['select', 'id:a$b!2'], ['select', 'nothing'],
+            ['step', 1], ['step', 1], ['step', -1], ['select', 'browser'], ['step', -1],
+            ['select', 'id:a$b!2'], ['select', 'nothing'], ['select', 'all'],
         ])
         views = [o['state']['view'] for o in out]
-        self.assertEqual(views[2:], ['id:a$b!3', 'id:a$b!1', 'id:a$b!2', 'id:a$b!1', 'all', 'id:a$b!1',
-                                     'id:a$b!2', 'id:a$b!2'])
+        # Ctrl+PageDown from the last file goes round to Drive, then the first file
+        self.assertEqual(views[2:], ['id:a$b!3', 'browser', 'id:a$b!1', 'browser', 'browser', 'id:a$b!3',
+                                     'id:a$b!2', 'id:a$b!2', 'id:a$b!2'])
         self.assertEqual(out[3]['fx'], [{'do': 'show', 'focus': True}])
         self.assertEqual(out[9]['fx'], [])
+        self.assertEqual(out[10]['fx'], [], 'the ▦ view is gone')
 
-    def test_keys_do_nothing_with_one_file(self):
-        out = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}], ['step', 1],
-                              ['select', 'all']])
-        self.assertEqual(out[1]['fx'], [])
-        self.assertEqual(out[2]['fx'], [])
+    def test_keys_need_a_file_besides_drive(self):
+        none = self.run_model([['step', 1], ['step', -1]])
+        self.assertEqual([o['fx'] for o in none], [[], []])
+        one = self.run_model([['report', 'browser', True, False, {'open': True, 'path': A}], ['step', 1], ['step', 1]])
+        self.assertEqual([o['state']['view'] for o in one[1:]], ['browser', 'id:a$b!1'])
 
     def test_close_waits_while_changes_are_saving(self):
         out = self.run_model([
@@ -157,14 +170,14 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
             ['ask', 'p2', False, C],
             ['select', 'id:a$b!2'],
             ['close', 'id:a$b!2'],
-            ['select', 'all'],
+            ['select', 'browser'],
             ['close', 'id:a$b!3'],
         ])
         self.assertEqual(out[4]['fx'], [{'do': 'remove', 'ref': 'p2'}, {'do': 'show'}])
         self.assertEqual(out[4]['state']['view'], 'id:a$b!3')   # the tab to its right
-        # ▦ with one file left shows that file (no ▦ without the row)
-        self.assertEqual(out[6]['state']['view'], 'id:a$b!1')
-        self.assertTrue(out[6]['state']['holds'])
+        # closing a file while Drive is shown leaves Drive in front
+        self.assertEqual(out[6]['state']['view'], 'browser')
+        self.assertFalse(out[6]['state']['holds'])
 
     def test_a_file_closed_inside_its_page_shows_that_place_as_before(self):
         # the only file, no other browsing page: its page becomes the browsing page again (no reload)
@@ -253,7 +266,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
                                         {'do': 'show'}])
         self.assertEqual(out[2]['state']['view'], 'browser')
 
-    def test_at_most_four_files_by_default_one_more_is_refused(self):
+    def test_at_the_limit_one_more_is_refused(self):
         D = '/external-onlyoffice/personal/admin/d.docx?fileId=d4'
         E = '/external-onlyoffice/personal/admin/e.xlsx?fileId=e5'
         out = self.run_model([
@@ -267,7 +280,7 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
             ['ask', 'p3', False, B],                    # a file already open: still shown (not a new one)
             ['close', 'id:a$b!2'],                      # a tab closed: room again, the notice goes
             ['ask', 'p3', False, E],
-        ])
+        ], most=4)
         self.assertEqual(len(out[3]['state']['files']), 4)
         self.assertFalse(out[3]['state']['full'])
         self.assertEqual(out[4]['fx'], [{'do': 'elsewhere', 'ref': 'p3', 'path': E}, {'do': 'show'}])
@@ -295,7 +308,16 @@ console.log(JSON.stringify(out));""".replace('STEPS', json.dumps(steps)).replace
     def test_the_limit_is_the_setting_within_its_range(self):
         out = node(MODEL + "console.log(JSON.stringify([fileTabsModel(4).max,fileTabsModel(2).max,fileTabsModel(12).max,"
                    "fileTabsModel(1).max,fileTabsModel(13).max,fileTabsModel('6').max,fileTabsModel(undefined).max]));")
-        self.assertEqual(out, [4, 2, 12, 4, 4, 4, 4])
+        # default 8 (owner, 20 December 2026; was 4)
+        self.assertEqual(out, [4, 2, 12, 8, 8, 8, 8])
+
+    def test_eight_files_by_default_drive_not_counted(self):
+        paths = [f'/external-onlyoffice/personal/admin/f{i}.docx?fileId=f{i}' for i in range(9)]
+        out = self.run_model([['ask', 'browser', True, p] for p in paths])
+        self.assertEqual(len(out[7]['state']['files']), 8)
+        self.assertFalse(out[7]['state']['full'])
+        self.assertEqual(len(out[8]['state']['files']), 8)
+        self.assertTrue(out[8]['state']['full'])
 
     def test_a_desk_link_to_a_place_shows_the_browsing_page(self):
         out = self.run_model([
@@ -372,7 +394,8 @@ const out={};
         out = self.probe(
             "desk({type:'file-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';sent.length=0;"
             "office(editorWin,{type:'saving',value:true});office({},{type:'saving',value:false});"
-            "let stopped=0;docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "let stopped=0;docListeners.keydown({ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
             "docListeners.keydown({altKey:true,ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
             "office(inner,{type:'saving',value:false});"
             "out.sent=sent.map(s=>[s[0],s[1].step||s[1].saving||false]);out.stopped=stopped;")
@@ -431,13 +454,27 @@ const out={};
     def test_on_a_pc_the_keys_and_new_windows_are_left_to_the_browser(self):
         out = self.probe(
             "desk({type:'new-tabs'});sent.length=0;let stopped=0;"
-            "docListeners.keydown({altKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({altKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
             "window.open('/f/abc','_blank');"
             "out.sent=sent.map(s=>s[0]);out.stopped=stopped;out.opened=opened;out.helper=window.__ufOpenFile('/f/abc');")
         self.assertEqual(out['sent'], [])
         self.assertEqual(out['stopped'], 0)
         self.assertEqual(out['opened'], ['/f/abc'])
         self.assertFalse(out['helper'])
+
+    def test_alt_tab_in_drive_goes_to_the_desks_switcher(self):
+        out = self.probe(
+            "desk({type:'file-tabs'});let stopped=0;"
+            "docListeners.keydown({altKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({altKey:true,shiftKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keyup({key:'Alt'});docListeners.keyup({key:'Shift'});"
+            "out.tops=tops;out.stopped=stopped;", before="const tops=[];window.top.postMessage=(m,o)=>tops.push([m,o]);")
+        self.assertEqual(out['tops'], [
+            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': False}, 'https://erp.example.com'],
+            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': True}, 'https://erp.example.com'],
+            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'alt-up'}, 'https://erp.example.com']])
+        self.assertEqual(out['stopped'], 2)
 
     def test_file_tabs_win_over_new_tabs(self):
         out = self.probe(f"desk({{type:'file-tabs'}});desk({{type:'new-tabs'}});sent.length=0;out.held=nav({json.dumps(A)},true);"
@@ -484,16 +521,21 @@ class DeskGlue(unittest.TestCase):
 
     def test_the_agreed_texts_and_nothing_else_shown(self):
         self.assertIn("NOTE='Saving… the file closes when it\\'s saved.'", GLUE)
-        self.assertIn("el('button','','▦')", GLUE)          # ▦
         self.assertIn("el('button','ph-ftab-close','×')", GLUE)  # ×
+        # Drive's fixed tab: the application's own name, no ×
+        self.assertIn("b=el('button','ph-ftab-name',app.name||'Drive');", GLUE)
+        self.assertIn("b.addEventListener('click',()=>run(model.select('browser')));tab.append(b);row.append(tab);", GLUE)
         # labels read out by screen readers only
-        self.assertIn("b.setAttribute('aria-label','Open files')", GLUE)
         self.assertIn("x.setAttribute('aria-label','Close '+f.name)", GLUE)
         self.assertNotIn('innerHTML', GLUE)
+        # the ▦ button and its tiles are gone (owner, 20 December 2026)
+        self.assertNotIn("'▦'", SCRIPT)
+        self.assertNotIn('ph-filetiles', PAGE)
+        self.assertNotIn("'all'", MODEL)
 
-    def test_the_row_shows_only_with_two_files_and_drive_in_front(self):
-        self.assertIn("inFront=front==='drive'&&body.classList.contains('ph-active'),many=list.length>1", GLUE)
-        self.assertIn("row.hidden=!(inFront&&many);body.classList.toggle('ph-filetabs-on',inFront&&many);", GLUE)
+    def test_the_row_shows_whenever_drive_is_in_front(self):
+        self.assertIn("inFront=front==='drive'&&body.classList.contains('ph-active');", GLUE)
+        self.assertIn("row.hidden=!inFront;body.classList.toggle('ph-filetabs-on',inFront);", GLUE)
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 
@@ -529,21 +571,67 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}", GLUE)
 
     def test_keys_on_the_desk_itself(self):
-        self.assertIn("document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||model.list().length<2)return;", GLUE)
+        self.assertIn("document.addEventListener('keydown',e=>{if(!e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||!model.list().length)return;", GLUE)
+        self.assertNotIn('e.altKey||e.ctrlKey', GLUE)
 
     def test_the_editor_says_when_changes_are_saving(self):
         self.assertIn("window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*');", EDITOR)
         self.assertIn('"onDocumentStateChange": onDocumentStateChange,', EDITOR)
         self.assertIn('if (!fileInfo.EditNotificationPostMessage) return;', EDITOR)
 
-    def test_the_other_editors_send_the_keys_as_the_spreadsheet_add_on_does(self):
-        # spreadsheets: P275's add-on; text documents, presentations, PDFs, diagrams: the start page
+    def test_the_editors_send_the_keys_to_the_desk(self):
+        # since 20 December 2026 the start page, in every editor (P275's add-on goes back to ONLYOFFICE's Alt+PageUp /
+        # Alt+PageDown on its own branch)
         body = EDITOR[EDITOR.index('var cloudFileTabKeys = function () {'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
         self.assertIn('cloudInstallViewFilterGuard();\n            cloudFileTabKeys();', EDITOR)
-        self.assertIn("if (/spreadsheeteditor/.test(w.location.pathname) || w.__cloudFileTabKeys) return;", body)
-        self.assertIn("if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
-        self.assertIn("w.top.postMessage({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 }, '*');", body)
+        # every editor, spreadsheets too (the tab switch wins over ONLYOFFICE's Ctrl+PageUp / Ctrl+PageDown sheet keys)
+        self.assertNotIn('spreadsheeteditor', body)
+        self.assertIn("if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
+        self.assertIn("tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });", body)
+        self.assertNotIn('!e.altKey ||', body)
+        # Alt+Tab in every editor (spreadsheets too) goes to the Desk's switcher, with the release of Alt
+        self.assertIn("if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) {", body)
+        self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });", body)
         self.assertIn("if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {", body)
+        self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'alt-up' });", body)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_editor_keys_in_every_editor_spreadsheets_too_only_on_a_thin_client(self):
+        part = EDITOR[EDITOR.index('var cloudDeskTabs = false;'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
+        code = r"""
+const out={};const mine={};let parentWin={};
+const window={addEventListener:(t,f)=>{mine[t]=f;},get parent(){return parentWin;}};
+function run(path){const ls={keydown:[],keyup:[]},posted=[];
+ const w={location:{pathname:path},document:{body:{}},top:{postMessage:(m,o)=>posted.push(m)},addEventListener:(t,f)=>ls[t].push(f)};
+ const document={querySelector:()=>({contentWindow:w})};const setInterval=f=>{f();return 1;};const clearInterval=()=>{};
+ eval(PART.replace(/^var cloudDeskTabs = false;[\s\S]*?\}, false\);/,'')+';cloudFileTabKeys();');
+ const fire=(t,ev)=>{const e=Object.assign({altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,stopped:0,prevented:0,preventDefault(){this.prevented++;},stopPropagation(){this.stopped++;},stopImmediatePropagation(){this.stopped++;}},ev);for(const f of ls[t])f(e);return e;};
+ return{posted,fire};}
+var cloudDeskTabs=false;
+eval(PART.slice(0,PART.indexOf('var cloudFileTabKeys')).replace('var cloudDeskTabs = false;',''));
+let pc=run('/spreadsheeteditor/main/index.html');const a=pc.fire('keydown',{key:'PageDown',ctrlKey:true});
+out.pc={posted:pc.posted.length,prevented:a.prevented};
+mine.message({source:{},data:{source:'cloud-desk-tabs',on:true}});out.strangerIgnored=cloudDeskTabs;
+mine.message({source:parentWin,data:{source:'cloud-desk-tabs',on:true}});
+for(const [name,path] of [['sheet','/spreadsheeteditor/main/index.html'],['text','/documenteditor/main/index.html']]){const r=run(path);
+ const e=r.fire('keydown',{key:'PageUp',ctrlKey:true});r.fire('keydown',{key:'PageDown',altKey:true});r.fire('keydown',{key:'Tab',altKey:true});r.fire('keyup',{key:'Alt'});
+ out[name]={posted:r.posted,prevented:e.prevented,stopped:e.stopped};}
+console.log(JSON.stringify(out));""".replace('PART', json.dumps(part))
+        out = node(code)
+        # a PC: the keys stay ONLYOFFICE's (sheets) and the browser's
+        self.assertEqual(out['pc'], {'posted': 0, 'prevented': 0})
+        self.assertFalse(out['strangerIgnored'])
+        for name in ('sheet', 'text'):
+            self.assertEqual(out[name]['posted'], [
+                {'source': 'cloud-editor-keys', 'type': 'file-tab', 'step': -1},
+                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': False},
+                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'alt-up'}], name)
+            self.assertEqual(out[name]['prevented'], 1)
+            self.assertGreaterEqual(out[name]['stopped'], 1)
+
+    def test_drive_tells_the_editor_it_is_on_a_thin_client(self):
+        self.assertIn("f.contentWindow?.postMessage({source:'cloud-desk-tabs',on:true},OFFICE);", DRIVE_TABS)
+        self.assertIn("if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);tellEditors();}", DRIVE_TABS)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_script_and_drive_script_parse(self):
@@ -576,13 +664,14 @@ def load_file_tabs(singles=None, broken=False):
 
 
 class Setting(unittest.TestCase):
-    """Files open at once: default 4, range 2 to 12, checked on save, out of range falls back, changes logged."""
+    """Files open at once: default 8 (owner, 20 December 2026; was 4), range 2 to 12, checked on save, out of range
+    falls back, changes logged."""
 
     def test_default_and_range(self):
         tabs = load_file_tabs()
-        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (4, 2, 12)})
-        self.assertEqual(tabs.settings(), {'files_open_max': 4})
-        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 4})
+        self.assertEqual({k: v[:3] for k, v in tabs.SETTINGS.items()}, {'files_open_max': (8, 2, 12)})
+        self.assertEqual(tabs.settings(), {'files_open_max': 8})
+        self.assertEqual(load_file_tabs(broken=True).settings(), {'files_open_max': 8})
 
     def test_a_save_out_of_range_or_not_a_number_is_refused_with_its_code(self):
         tabs = load_file_tabs()
@@ -598,8 +687,8 @@ class Setting(unittest.TestCase):
 
     def test_a_stored_value_out_of_range_falls_back_to_the_default(self):
         self.assertEqual(load_file_tabs({'files_open_max': 6}).settings(), {'files_open_max': 6})
-        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 4})
-        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 4})
+        self.assertEqual(load_file_tabs({'files_open_max': 40}).settings(), {'files_open_max': 8})
+        self.assertEqual(load_file_tabs({'files_open_max': 'x'}).settings(), {'files_open_max': 8})
 
     def test_the_settings_screen_checks_on_save_and_logs_changes(self):
         folder = ROOT / 'erpnext_drive_integrations/cloud_integrations/doctype/desk_file_tab_settings'
@@ -609,7 +698,7 @@ class Setting(unittest.TestCase):
         self.assertEqual(doc['track_changes'], 1)
         self.assertEqual([p['role'] for p in doc['permissions']], ['System Manager'])
         field = [f for f in doc['fields'] if f['fieldname'] == 'files_open_max'][0]
-        self.assertEqual((field['fieldtype'], field['default']), ('Int', '4'))
+        self.assertEqual((field['fieldtype'], field['default']), ('Int', '8'))
         self.assertIn('2 to 12', field['description'])
         code = (folder / 'desk_file_tab_settings.py').read_text(encoding='utf-8')
         self.assertIn('file_tabs.check({key: self.get(key) for key in file_tabs.SETTINGS})', code)

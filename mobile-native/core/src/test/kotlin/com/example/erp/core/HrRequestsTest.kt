@@ -32,6 +32,10 @@ class HrRequestsTest {
         assertFalse(HrRequests.server(null))
         // The new contract keeps everything of the main it is built on.
         for (served in listOf(AdminPhone.server("fedeecfdd66f"), LeaveSend.served("fedeecfdd66f"), BoundaryWalk.takesSeq("fedeecfdd66f"), Zones.zonesServer("fedeecfdd66f"))) assertTrue(served)
+        // P291 (the approver's role): hr_request_outcome also answers a holder of the role Request Approver; additive.
+        val p291 = "0fa4b2bb04ff"
+        assertTrue(HrRequests.server(p291) && HrWrites.server(p291) && p291 in SignIn.KNOWN_CONTRACTS && p291 in LeaveSend.CONTRACTS)
+        for (served in listOf(AdminPhone.server(p291), LeaveSend.served(p291), BoundaryWalk.takesSeq(p291), Zones.zonesServer(p291))) assertTrue(served)
     }
 
     @Test

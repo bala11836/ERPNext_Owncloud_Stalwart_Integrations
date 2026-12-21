@@ -45,6 +45,10 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val run: CaptureRun? = null,
         /** P172 (O30): the check-in's step, judged by the camera; the shot names it only when it was seen. */
         val cue: Cue? = null,
+        /** b136 (O45-O48): the online check-in's step, asked by the camera once it holds a steady face. */
+        val step: StepAsk? = null,
+        /** P318 (owner and MD 20 Dec): the self check-in's camera: calm hints and its own voice rule; false elsewhere. */
+        val calm: Boolean = false,
         val done: (FaceShot?) -> Unit,
     )
 
@@ -62,9 +66,11 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         AppDialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // Without them the F-1 camera, which also takes the photo by itself with no button (cleanup 2.47).
-            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue)
-            // With a step, FaceCamera gives a photo only after it saw the step done (O30).
-            else FaceCamera(ask.selfie, ask.cue) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }
+            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue, ask.step, ask.calm)
+            // With a step, FaceCamera gives a photo only after it saw the step done (O30); b136: with [Ask.step] the
+            // camera asks the step itself and names the step the photo was taken after.
+            else if (ask.step != null) FaceCamera(ask.selfie, step = ask.step, calm = ask.calm, onStepped = { photo, held -> answer(photo?.let { FaceShot(it, cue = held?.step?.cue, step = held) }) }) { answer(null) }
+            else FaceCamera(ask.selfie, ask.cue, calm = ask.calm) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }
         }
     }
 }
@@ -119,7 +125,15 @@ fun rememberPhoneSenses(): PhoneSenses {
                 }
 
                 override fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) {
-                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, cue = cue, done = done)
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, cue = cue, calm = true, done = done)
+                }
+
+                override fun ownFace(who: FaceWho, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = true, calm = true, done = done)
+                }
+
+                override fun stepped(ask: StepAsk, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, step = ask, calm = true, done = done)
                 }
             },
             // Not allowed: the app's own page, where precise location is switched on; otherwise the phone's location switch.

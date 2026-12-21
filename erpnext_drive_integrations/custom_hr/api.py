@@ -230,6 +230,7 @@ def approvals(site,shift=None):
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
         'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
+        'checkout_outside_fence',  # P313: the app's last warning field, so "Approve all" can show; review_many skips it
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -1168,7 +1169,8 @@ def hr_request_make(employee, doctype, payload, reason=None, request_id=None):
 
 @frappe.whitelist(methods=['GET'])
 def hr_request_outcome(doctype, name):
-    """Where a request stands, read as HR: `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
+    """Where a request stands, read by HR or by a holder of the role Request Approver (an approver on record without an
+    HR role, their own people's requests only; P291): `state` (`waiting`, `approved`, `rejected`, `withdrawn`, `cancelled` or
     `closed`) with the closing `reason`, `docstatus`, `modified`; a waiting one also `you_decide` and `why_not` (the
     refusal code a decide by the caller would get, or none; no_one_else_decides when nobody at all could decide it;
     history_off when who approves cannot be checked; no_employee when the caller's user has no employee record; link_untrusted when its link was not set by the HR Head

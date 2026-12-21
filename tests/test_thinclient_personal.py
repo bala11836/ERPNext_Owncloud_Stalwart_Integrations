@@ -720,6 +720,15 @@ class PersonalSessions(CtlCase):
         with self.assertRaises(tcweb.CtlError):
             self.ctl.dispatch(1000, {'verb': 'stop'})                     # root only
 
+    def test_the_work_ticket_for_the_localsend_reports_is_root_only(self):
+        """P311: the LocalSend service (root) reports transfers with the open Work session's ticket."""
+        self.assertEqual(self.ctl.dispatch(0, {'verb': 'work-ticket'}), {})
+        self.ctl.begin(SID, TICKET, 'work', 'ana@example.com')
+        self.assertEqual(self.ctl.dispatch(0, {'verb': 'work-ticket'}),
+                         {'session_id': SID, 'ticket': TICKET, 'user': 'ana@example.com', 'device': 'thinclient-abcdef'})
+        with self.assertRaises(tcweb.CtlError):
+            self.ctl.dispatch(1000, {'verb': 'work-ticket'})              # never the kiosk user
+
     def test_an_image_without_sway_never_opens_personal(self):
         self.ctl.window = tcwindow.Cage()
         with self.assertRaises(tcweb.CtlError) as e:

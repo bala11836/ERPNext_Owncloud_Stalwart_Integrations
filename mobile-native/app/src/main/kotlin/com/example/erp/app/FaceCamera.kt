@@ -39,10 +39,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +73,8 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.Cue
 import com.example.erp.core.CueJudge
 import com.example.erp.core.FaceBox
+import com.example.erp.core.HeldStep
+import com.example.erp.core.StepWatch
 import com.example.erp.core.FrameFacts
 import com.example.erp.core.PairShot
 import com.example.erp.core.PhotoCheck
@@ -104,10 +108,15 @@ import kotlin.math.hypot
  * only while one face looks straight on (`PairShot.straight`, read again on the photo itself); then the cue is said, a
  * fresh `CueJudge` judges the turn, and the second photo is taken by itself once for each pass, with every check of
  * [cue] above (SF1, SF2). [onPair] gets both, unmirrored as the camera took them; [onDone] gets null on Back only.
+ * [step] (b136, O45-O48; in place of [cue]): the online check-in's step is asked only once one steady, good face has
+ * been in view for half a second (`core` `StepWatch`), then judged as [cue] is; a step that runs out before the photo
+ * is handed on is asked again by itself ("One moment..."). [onStepped] gets the photo with the step it was taken after
+ * (never one taken before that step's answer), or null with null when [step] gave no step; Back is [onDone] null.
  */
 @Composable
-fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> }, onDone: (String?) -> Unit) =
-    CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, onDone) }
+fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> },
+    step: StepAsk? = null, onStepped: (String?, HeldStep?) -> Unit = { _, _ -> }, calm: Boolean = false, onDone: (String?) -> Unit,
+) = CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, step, onStepped, calm, onDone) }
 
 /** [content] once the camera is allowed for the app: asked for first; refused, the way to the app's settings and [onBack]. */
 @Composable
@@ -140,7 +149,7 @@ internal fun CameraAllowed(onBack: () -> Unit, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (String, String) -> Unit, onDone: (String?) -> Unit) {
+private fun Viewfinder(selfie: Boolean, given: Cue?, pair: Boolean, onPair: (String, String) -> Unit, step: StepAsk?, onStepped: (String?, HeldStep?) -> Unit, calm: Boolean, onDone: (String?) -> Unit) {
     val context = LocalContext.current
     // The dialog's own window carries the screen light; the activity's only where there is no dialog.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: LocalActivity.current?.window
@@ -162,14 +171,23 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     // One thread for the face finder and the photo; it is closed with the camera.
     val worker = remember { Executors.newSingleThreadExecutor() }
     val finder = remember { FaceFinder(context) }
+    // b136: the online step, asked by the camera itself; its cue is known once the step's answer came.
+    val watch = remember { StepWatch() }
+    var stepCue by remember { mutableStateOf<Cue?>(null) }
+    // The re-key's and the offline check-in's step is [given]; the online one's is [stepCue], read afresh where used.
+    val cue = given
+    // O49: how full the slim line is while the step has little time left; null otherwise.
+    var slow by remember { mutableStateOf<Float?>(null) }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
-    val judges = remember(cue) { AtomicReference(if (pair) null else cue?.let { CueJudge(it) }) }
+    val judges = remember(given) { AtomicReference(if (pair) null else given?.let { CueJudge(it) }) }
     /**
      * The step not seen ([missed]: after a pass that failed). The words by the mode, never by text: the re-key has no
      * "check in", and while its judge has no straight start ([started] false) it first asks for one.
      */
     fun notSeen(missed: Boolean, started: Boolean): String = when {
-        !pair -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
+        // b136: calm while reading: the step again, never "not seen" (that is said only once nothing was sent).
+        // P318: self check-in only ([calm]); elsewhere (the new phone's step) as before.
+        !pair -> (given ?: stepCue)!!.say.let { if (!missed) it else if (calm) ONCE_MORE + it else Attendance.STEP_NOT_SEEN + "\n" + it }
         else -> PairShot.notSeen(cue!!.say, missed, started)
     }
 
@@ -186,6 +204,23 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
             .build()
     }
     var control by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+
+    /**
+     * b136 (O45, O47): the step asked (the first after a steady face, a new one when it ran out). Until its answer no
+     * step is judged and no photo is taken; no step at all ends the camera with null.
+     */
+    fun askStep(ask: StepAsk) {
+        judges.set(null)
+        missed = false
+        ready = false
+        ask.ask(false) { held ->
+            if (!alive.get()) return@ask
+            watch.got(held)
+            if (held == null) return@ask onStepped(null, null)
+            stepCue = held.step.cue
+            judges.set(CueJudge(held.step.cue))
+        }
+    }
 
     // The light, once the room is dark (P7): the screen at full brightness for a selfie, the torch for a worker.
     fun light() {
@@ -233,21 +268,30 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 steady = steady.next(facts, overall, canLight)
                 val problem = PhotoCheck.problem(facts, steady.lit)
                 val now = steady
+                // b136 (O45, O47): a steady, good single face asks the step; a step run out asks a new one.
+                val askNow = step != null && watch.frame(facts.faces == 1 && problem == null, SystemClock.elapsedRealtime())
                 main.post {
                     if (!alive.get()) return@post
                     // Pair mode: before the straight photo no step is judged; after it, a frame read before the turn's
                     // judge existed says nothing.
                     val straightPhase = pair && first == null
                     if (pair && !straightPhase && judge == null) return@post
-                    ready = now.ready && stepSeen && (!straightPhase || straightNow)
+                    if (askNow) askStep(step!!)
+                    slow = watch.held?.slowShare(SystemClock.elapsedRealtime())
+                    // b136: with [step], no photo before the step's answer came and its judge exists.
+                    val stepless = step != null && (judge == null || judges.get() !== judge)
+                    ready = now.ready && stepSeen && (!straightPhase || straightNow) && !stepless
                     if (stepSeen) missed = false
                     val words = when {
+                        // A new step is on its way (the last one ran out): the camera stays open.
+                        stepless && watch.asking && stepCue != null -> Attendance.ONE_MOMENT
+                        stepless -> problem ?: "Hold still."
                         !stepSeen -> notSeen(missed, started)
                         problem != null -> problem
                         straightPhase && !straightNow -> LOOK_STRAIGHT
                         now.ready -> when {
                             pair && !straightPhase -> "Turn seen. Hold still."
-                            cue != null && !straightPhase -> "Step seen. Hold still."
+                            (given ?: stepCue) != null && !straightPhase -> "Step seen. Hold still."
                             else -> "Good. Hold still."
                         }
                         else -> "Hold still."
@@ -305,6 +349,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
         taking = true
         failure = null
         line = "Taking the photo."
+        // O48: the photo's time, to be sent only with a step answered before it.
+        val shotAt = SystemClock.elapsedRealtime()
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val picture = runCatching { upright(image) }.getOrNull()
@@ -345,6 +391,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                             line = cue.say
                         }
                         pair -> first?.let { onPair(it, photo) }
+                        // b136 (O47, O48): only with the step answered before the photo and still usable; else a new
+                        // step is asked by the next frame and a new photo follows.
+                        step != null -> if (!handOn(watch, shotAt, SystemClock.elapsedRealtime(), photo, onStepped)) line = Attendance.ONE_MOMENT
                         else -> onDone(photo)
                     }
                 }
@@ -369,7 +418,11 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 AndroidView({ view }, Modifier.fillMaxSize())
             }
         }
-        Status(if (ready) StatusKind.OK else StatusKind.WAIT, line)
+        // O49: little time left: a slim line, no number, no alarm colour.
+        slow?.let { share -> LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Look.Accent, trackColor = Look.Track) }
+        // b136: calm while reading: a hint, never the error colour.
+        Status(if (ready) StatusKind.OK else if (calm) StatusKind.INFO else StatusKind.WAIT, line)
+        if (step != null) SoundOff()
         // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
         OutlineButton("Back", { onDone(null) })
     }
@@ -394,6 +447,43 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 }
 
 private const val LOOK_STRAIGHT = "Look straight at the camera."
+
+/**
+ * b136: one line when the check starts where the voice will not play (media volume 0, or the phone on silent or
+ * vibrate: [soundOff], the voice's own rule), read once; it blocks nothing and is never spoken.
+ */
+@Composable
+internal fun SoundOff(color: androidx.compose.ui.graphics.Color = Look.Accent) {
+    val context = LocalContext.current
+    val off = remember { soundOff(context) }
+    if (!off) return
+    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("i", color = color, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(Attendance.SOUND_OFF, color = color, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * b136: the phone is set quiet: the media volume at 0, or the ringer on silent or vibrate. The face voice then says
+ * nothing at all (`Voice.say`: no step, no worker's name, no phone voice instead).
+ */
+internal fun soundOff(context: Context): Boolean {
+    val audio = context.getSystemService(android.media.AudioManager::class.java) ?: return false
+    return audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0 || audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+}
+
+/**
+ * b136 (O47, O48): a photo taken at [shotAt] goes to [onStepped] with the held step only when that step was answered
+ * before it and is still usable; false: nothing handed on (a new step is asked by the next frame).
+ */
+internal fun handOn(watch: StepWatch, shotAt: Long, nowMs: Long, photo: String, onStepped: (String?, HeldStep?) -> Unit): Boolean {
+    val held = watch.hands(shotAt, nowMs) ?: return false
+    onStepped(photo, held)
+    return true
+}
+
+/** b136: before the step once more, after a pass that did not hold. */
+private const val ONCE_MORE = "Once more. "
 
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera."
 

@@ -639,6 +639,61 @@ class ScreensTest {
         assertEquals(0, compose.onAllNodesWithText(com.example.erp.core.AppName.DEFAULT).fetchSemanticsNodes().size)
     }
 
+    /**
+     * b133 (core StartWait): the gate after a long time closed says a slow server after 5 s with the seconds, keeps
+     * counting across Working and Stuck (a failed try is said, "Try again" stays as an extra), says no signal in plain
+     * words, and the line goes the moment an answer ends the gate.
+     */
+    @Test
+    fun theGateSaysASlowServerAfterFiveSecondsAndTheLineGoesWithTheAnswer() {
+        var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 18, 14, 38), checking = true, gate = GateView(0, true)))
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.Working)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(front, facts, actions) } }
+        compose.waitForIdle()
+        shown("Checking who you are")
+        compose.mainClock.advanceTimeBy(4_500)
+        compose.waitForIdle()
+        absent("is slow")
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("The company system is slow. Still trying… 5 s")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        shown("The company system is slow. Still trying… 7 s")
+        // A try failed: the door is Stuck with its "Try again", the count goes on, the tries go on by themselves.
+        front = com.example.erp.core.Welcome.Stuck(com.example.erp.core.SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+        facts = facts.copy(gate = GateView(1, true, noAnswer = true))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("No answer from the company system yet. Trying again by itself… 8 s")
+        shown("Try again")
+        // No signal: said in plain words.
+        facts = facts.copy(gate = GateView(1, false, noAnswer = true))
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        shown(com.example.erp.core.StartWait.NO_SIGNAL)
+        // The next try runs (Working again): the count is kept.
+        front = com.example.erp.core.Welcome.Working
+        // The server answered (try later): the neutral line, never "no answer".
+        facts = facts.copy(gate = GateView(1, true, noAnswer = false))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        shown("Trying again by itself… 9 s")
+        absent("No answer from")
+        // The answer came: the gate is over; a later gate starts its count from nothing.
+        facts = facts.copy(gate = null)
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        absent("Still trying")
+        absent("Trying again by itself")
+        facts = facts.copy(gate = GateView(0, true))
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        absent("is slow")
+    }
+
     /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
     @Test
     fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {

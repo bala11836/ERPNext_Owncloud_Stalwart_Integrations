@@ -1197,7 +1197,8 @@ def review_many(names,decision,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
-    every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own."""
+    every zone of its site (P313: or checked out away from it) is not approved in a batch (`review_one_by_one`,
+    `skipped`); it is approved on its own."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1303,6 +1304,9 @@ def review_entry(name,decision,remarks='',revision=None,batch=False):
     if batch and decision=='Approve' and doc.get('outside_zones'):
         # P215: outside every zone of the site: approved one by one, never in a batch; read under the entry's lock.
         stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
+    if batch and decision=='Approve' and doc.get('checkout_outside_fence'):
+        # P313 (owner, 20 Dec 2026): a check-out away from the site, the same rule as P215, kept on the server too.
+        stop('Checked out away from the site: open it and approve it on its own.','review_one_by_one')
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,

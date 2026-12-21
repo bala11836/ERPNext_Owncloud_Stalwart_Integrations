@@ -4081,6 +4081,23 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   before (`result=by-name`), so it still starts.
 - **Tests:** `tests/test_thinclient_own_device.py`; the virtual PCs in the pull request.
 
+### THINCLIENT-18 The stick's start screen in the start-up image relies on initramfs-tools' script folders and busybox's read
+
+- **What and why (owner, 21 December 2026, "ok"; screens agreed 22 December 2026, Table 5):** "Starting the thin
+  client… Press Space for the start menu" shows from the start-up image's first step. It relies on: initramfs-tools
+  copying `/etc/initramfs-tools/scripts/init-top/` and `init-bottom/` into the start-up image and running the
+  executable ones (`PREREQ`/`prereqs`); busybox (`BUSYBOX=y`) giving the start-up image's `sh` a `read` with `-s`,
+  `-n 1` and `-t 1`, and `stty`; initramfs-tools moving `/run` into the running system (the mark
+  `/run/thinclient-start-key.space`); and the kernel's keyboard drivers being in the start-up image (`MODULES=netboot`
+  carries initramfs-tools' "base" set: i8042, atkbd, the USB host and HID drivers). `0031-thinclient-verify` writes the
+  image check's line to `/dev/kmsg` and to a `console=ttyS*` named on the start line instead of `/dev/console`.
+- **How:** `integrations/thinclient/rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key`,
+  `init-bottom/thinclient-start-key`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `customize.sh`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes initramfs-tools, busybox or the kernel: a
+  stick start on a virtual PC shows the line before the image check, and a Space sent during the check opens the start
+  menu. **Silent** if it breaks: the running system's screen still shows the line for `boot_menu.stick_seconds`.
+- **Tests:** `tests/test_thinclient_start_key.py` (`FromTheFirstSecond`, with busybox where it is installed).
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

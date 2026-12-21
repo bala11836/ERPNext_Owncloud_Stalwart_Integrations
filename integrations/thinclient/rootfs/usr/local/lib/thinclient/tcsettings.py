@@ -227,6 +227,10 @@ DEFAULTS = {
         # PC's port forwarded to desk 1's LocalSend; desk N uses this + N - 1. The PC announces a desk on the office
         # network with its port only while someone is signed in there. Applies at the next start.
         'localsend_port': 53318,
+        # Desk room on a PC installed next to Windows before v1.13 (owner, 21 December 2026, option A; texts agreed
+        # 22 December 2026, Table 7): the stick makes TC_DESKS from TC_DATA's last 1 GB only when TC_DATA's files and
+        # this much more still fit in what TC_DATA keeps (room for the next version's growth) (tcdeskroom).
+        'desk_room_margin_mb': 512,
     },
     # P308 (owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item"; "lets
     # accept files from all users on lan for now ... when full onboarding is finished, we'll restrict sharing within
@@ -286,7 +290,7 @@ LIMITS = {
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
     'host.min_cpu_cores': (2, 64), 'host.min_monitors': (1, 4),
     'host.second_desk_memory_gb': (8, 64), 'host.zram_percent': (0, 100), 'host.swap_gb': (0, 64),
-    'host.localsend_port': (1025, 65532),
+    'host.localsend_port': (1025, 65532), 'host.desk_room_margin_mb': (256, 2048),
     'localsend.max_mb': (1, 100), 'localsend.allowed_types': (1, 5),
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
@@ -692,6 +696,7 @@ def host_errors(h):
     _int(errors, 'host.swap_gb', h.get('swap_gb'))
     _int(errors, 'host.bluetooth_hold_seconds', h.get('bluetooth_hold_seconds'))
     _int(errors, 'host.localsend_port', h.get('localsend_port'))
+    _int(errors, 'host.desk_room_margin_mb', h.get('desk_room_margin_mb'))
     port = h.get('localsend_port')
     if isinstance(port, int) and not isinstance(port, bool) and \
             any(port <= taken < port + HOST_DESKS_MAX for taken in HOST_PORTS_TAKEN):

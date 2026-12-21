@@ -28,6 +28,10 @@ chmod 644 "$root/etc/ssh/sshd_config.d/thinclient.conf"
 chmod 755 "$root/usr/local/sbin/thinclient-remove-system" "$root/usr/local/share/thinclient/linux/uninstall-thinclient.sh"
 # P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
 chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
+# The stick's start screen from the first second (owner, 22 December 2026, Table 5): the start-up image's own steps
+# (initramfs-tools runs only those that may be run).
+chmod 755 "$root/etc/initramfs-tools/scripts/init-top/thinclient-start-key" \
+  "$root/etc/initramfs-tools/scripts/init-bottom/thinclient-start-key"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
   chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 fi

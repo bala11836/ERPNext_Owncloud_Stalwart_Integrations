@@ -326,10 +326,10 @@ class Upload(unittest.TestCase):
             self.assertIn('302', str(caught.exception))
             self.assertIn('private network', str(caught.exception))
             self.assertEqual(seen, [], 'the sign-in page never got the token')
-            # A sign-in page answered in place of the ERP is said as such, not a crash.
+            # A 200 page in place of the ERP's JSON answer is said plainly (no guess at the gateway), not a crash.
             with self.assertRaises(m.Refused) as caught:
                 m.upload(f'http://127.0.0.1:{login.server_port}', 'S', b'PMTiles', TOKEN)
-            self.assertIn('not an answer of the ERP', str(caught.exception))
+            self.assertEqual(str(caught.exception), 'The ERP did not answer as expected.')
         finally:
             for server in (gate, login):
                 server.shutdown()

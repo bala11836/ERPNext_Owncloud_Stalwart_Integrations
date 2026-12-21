@@ -3166,7 +3166,8 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
   map-maker reaches the ERP directly on the server's private side (MD, 21 December 2026). `upload` refuses a caller
   who is signed in or whose request passed the sign-in gateway (`X-authentik-username`), and the gateway's bearer
   route excludes it in every path form and the cmd form (`!PathRegexp(site_map\.upload)`, `!QueryRegexp(cmd)`); a
-  test evaluates every gateway route against them. The map-maker never follows a redirect (the token would go
+  test evaluates every gateway route against them. The gateway sees the cmd form only in the query: a `cmd` in a
+  form or JSON body is invisible to it, and there the server's private-side check is the real guard. The map-maker never follows a redirect (the token would go
   with it) and says to use the private address.
 - No map file is public: it is private, attached to nothing and owned by Administrator, so no file rule gives it to
   anyone; the app reads it through `site_map_file` only, after the site check.

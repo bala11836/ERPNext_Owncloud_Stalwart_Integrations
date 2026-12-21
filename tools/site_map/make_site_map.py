@@ -502,10 +502,10 @@ def upload(server, site, data, token, allow_http=False):
             body = json.load(error)
         except ValueError:  # a page, not the ERP's own answer
             raise Refused(page_refusal(error.code))
-    except ValueError:  # a page, not the server's answer (a sign-in page shown in its place)
-        raise Refused(GATEWAY.format(code='not an answer of the ERP'))
+    except ValueError:  # a 200 that is not the ERP's JSON answer
+        raise Refused('The ERP did not answer as expected.')
     if not isinstance(body, dict):
-        raise Refused(GATEWAY.format(code='not an answer of the ERP'))
+        raise Refused('The ERP did not answer as expected.')
     body = body.get('message', body) if isinstance(body.get('message'), dict) else body  # Frappe wraps answers
     if not body.get('ok'):
         raise Refused(f'the server refused the map: {body.get("code")}: {body.get("message")}')

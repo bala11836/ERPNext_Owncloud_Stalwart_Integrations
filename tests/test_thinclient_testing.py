@@ -571,6 +571,13 @@ class CasesTest(unittest.TestCase):
         grub = src.split('def grub(')[1].split('\ndef ')[0]
         self.assertIn("re.search(r'automatically', txt)", grub)
 
+    def test_the_third_level_try_finds_the_desks_kernel_on_a_pc_of_its_own(self):
+        """Round 20261221-1354dea, hpc: the try looked only for the copy next to Windows, never ran, and the desks'
+        result was FAIL; a desks PC on its own disk starts the desks from the running slot (thinclient-host)."""
+        for text in (tccases.DESKWIN_SYSTEM, tccases.DESKWIN_PROBE.format(accel='kvm')):
+            self.assertIn('k=/run/thinclient/host/system/vmlinuz; [ -e $k ] || k=/run/live/medium/vmlinuz;', text)
+        self.assertIn('-kernel $k ', tccases.DESKWIN_PROBE)
+
     def test_addon_off_is_in_the_full_round_and_needs_the_addon(self):
         self.assertIn('addon-off', tccases.expand(tccases.FULL_ORDER))
         self.assertNotIn('addon-off', tccases.GROUPS['quick'])

@@ -1002,15 +1002,19 @@ DESKWIN_UP_S = 480
 # prints its first lines on a serial file: lines with KVM show the desks could start here; none with KVM and some
 # without show the third level is the limit, not the thin client. P306: each try ends as soon as its first bytes are
 # there (it only has to show that the kernel prints), and the try runs before the long wait for the desks, not after it.
-DESKWIN_PROBE = ('a={accel}; rm -f /tmp/tcn-$a.log; qemu-system-x86_64 -machine q35,accel=$a '
+# The desks' kernel (thinclient-host): next to Windows the host's copy in memory, else the running slot's own
+# (/run/live/medium; round 20261221-1354dea: on hpc only the first was looked for, so the try never ran there and its
+# desks' result was FAIL instead of "not run" for the third level)
+DESK_KERNEL = 'k=/run/thinclient/host/system/vmlinuz; [ -e $k ] || k=/run/live/medium/vmlinuz; '
+DESKWIN_PROBE = (DESK_KERNEL + 'a={accel}; rm -f /tmp/tcn-$a.log; qemu-system-x86_64 -machine q35,accel=$a '
                  '$([ $a = kvm ] && echo -cpu host) -m 512 -nodefaults -no-user-config -display none '
-                 '-serial file:/tmp/tcn-$a.log -kernel /run/thinclient/host/system/vmlinuz '
+                 '-serial file:/tmp/tcn-$a.log -kernel $k '
                  '-append "console=ttyS0 earlyprintk=serial,ttyS0 panic=1" -no-reboot >/dev/null 2>&1 & q=$!; '
                  'n=0; while [ $n -lt 45 ] && kill -0 $q 2>/dev/null && [ ! -s /tmp/tcn-$a.log ]; do sleep 1; '
                  'n=$((n+1)); done; [ -s /tmp/tcn-$a.log ] && sleep 2; kill $q 2>/dev/null; wait $q 2>/dev/null; '
                  'echo "--- third level, $a: $(wc -c < /tmp/tcn-$a.log 2>/dev/null || echo 0) bytes in $n s"; '
                  'head -c 400 /tmp/tcn-$a.log 2>/dev/null; echo')
-DESKWIN_SYSTEM = 'test -e /run/thinclient/host/system/vmlinuz && echo system-ready'
+DESKWIN_SYSTEM = DESK_KERNEL + 'test -e $k && echo system-ready'
 
 
 def third_level(p):

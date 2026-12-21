@@ -13371,3 +13371,27 @@ check themselves in keep their existing workflows.
   change.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### Desks: desk 2 from 16 GB, swap, a faster start, the PC's own touchpad, desk 2 plugged in later (P281, owner, 21 December 2026)
+
+- **What:** (1) an 8 GB PC is a host with desk 1 alone, desk 2 only from `host.second_desk_memory_gb` (16) as sold
+  (owner: "if 8gb, one desk and one buildvm with the desk priority rule, if 16gb, second desk is available"; "i dont
+  want the need for configuration chnage when i add more ram"); `host.min_memory_gb` stays 8, the host's own floor.
+  (2) The desks' memory split takes off what the PC already holds (its shared memory, and next to Windows the desks'
+  system copy). (3) On a PC that runs desks: compressed memory (`host.zram_percent`, 50) and a swap file on TC_DESKS
+  (`host.swap_gb`, 32: "keep swap at 32gb") encrypted with a new random key at every start; TC_DESKS is made 1 GB +
+  the swap when the free space holds it. (4) The desk's kernel line loses `live-media-timeout=30`: live-boot waited
+  that long before looking for the desk's system (the 32 s measured before a desk's log began). (5) The PC's own
+  touchpad goes whole to the desk with the PC's own keyboard (`virtio-input-host-pci`; "on lenovo v15 trackpad isn't
+  working"). (6) `host.min_monitors` 2 -> 1 and desk 2 follows its monitor to any free port, so it starts when a
+  monitor is plugged in later (owner: "it needs to be connected at startup? if yes, its not acceptable", then "yes" to
+  plugging in a monitor and pressing a key in place of a user-menu button).
+- **Replaces:** "we'll always have 8gb min. so give 2 desks and a builvm by default" (16 December 2026) for desk 2;
+  "desks only with ... two or more monitors connected at the start" (P281 iii/iv, 19 December 2026) for the monitors.
+- **Not in this change (owner's tables first):** the Windows installer's desks room of 33 GB (its agreed texts say
+  1 GB), the text on a second monitor under 16 GB (`tchost.TEXT_NO_SECOND_DESK`, pending: nothing is shown), and the
+  plug-in flow's "no keyboard", "could not start" and "PC cannot run desks" texts (the agreed texts of 17-18 December
+  stay until then).
+- **Where:** `tchost.py`, `thinclient-host`, `thinclient-check-pc`, `tcsettings.py`; the module README's settings
+  table; guide `docs/guides/thin-clients.md` section 14.1; tests `tests/test_thinclient_desks_1221.py`. AI-assisted by
+  Claude Code.

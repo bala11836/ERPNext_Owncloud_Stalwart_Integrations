@@ -159,7 +159,8 @@ class TheResult(Base):
         decide = self.mod.decide
         self.assertEqual(decide(self.facts(monitors=1))['desks'], 1, 'capped by the monitors at once')
         self.assertEqual(decide(self.facts(mem=4 * GIB_MB))['desks'], 1, 'under 8 GB')
-        self.assertEqual(decide(self.facts(mem=7600))['desks'], 2, 'a PC sold as 8 GB shows a little less')
+        self.assertEqual(decide(self.facts(mem=7600))['desks'], 1, 'desk 2 from 16 GB (owner, 21 December 2026)')
+        self.assertEqual(decide(self.facts(mem=15200))['desks'], 2, 'a PC sold as 16 GB shows a little less')
         self.assertEqual(decide(self.facts(virt='none'))['desks'], 1)
         self.assertEqual(decide(self.facts(cores=2))['desks'], 1, 'under 4 processor cores (owner, 19 December 2026)')
         self.assertEqual(self.mod.decide(self.facts(virt='off'))['verdict'], 'fine', 'informational only')

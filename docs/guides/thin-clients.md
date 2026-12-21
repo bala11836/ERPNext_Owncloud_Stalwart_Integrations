@@ -2280,7 +2280,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   powers itself off (P251 inside the desk); a key on its keyboard starts it again ("Desk 2 is starting…"). When every
   desk is asleep and nothing is being written, the PC powers off.
 - **A monitor plugged in later:** that desk starts by itself and shows its first-start page (or its sign-in page when
-  it was set up before). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
+  it was set up before). Since 21 December 2026 on any free port, also when the PC started with one monitor
+  (section 14.1). A monitor unplugged: its desk is paused (no processor time) and carries on where it was when
   the monitor comes back.
 - **A desk that cannot start:** its monitor shows "Desk 2 could not start. The other desks keep working. Restart the
   PC, or tell IT."; the other desks are not affected. The reason is in the PC's own support report ("Desks (P281)").
@@ -2302,7 +2303,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   a copy of the system in memory, never from TC_DATA; replaces "not the office desktop option next to Windows");
   virtualization (`/dev/kvm`) and QEMU; memory at least
   `host.min_memory_gb` as sold (MemTotal at least 90 % of it); at least `host.min_cpu_cores` processor cores (4;
-  cores, not threads) and at least `host.min_monitors` monitors connected at the start (2) (owner, 19 December 2026,
+  cores, not threads) and at least `host.min_monitors` monitors connected at the start (~~2~~ 1 since 21 December
+  2026, section 14.1) (owner, 19 December 2026,
   "go, iii and iv as proposed", after an old 2-core PC with 7.4 GB and one VGA monitor ran one desk as a virtual PC:
   about 75 s more at every start and a core kept busy); graphics that drive at least two monitors at once
   (per card the fewer of its ports and its CRTCs); and room for the desks' disks (TC_DESKS, 1 GiB, made once in free
@@ -2531,8 +2533,10 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
   `thinclient-host kiosk-allowed` says, thinclient-power only when the PC is not a host.
 - First-start page: `thinclient-enrol` (`MORE_DESKS`, `/status` `more_desks`).
 - Settings (signed; defaults and ranges in `tcsettings.py`; the module README lists them): `host.enabled` (true),
-  `host.min_memory_gb` (8, 8-64), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (2, 2-4; connected at the
-  start), `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
+  `host.min_memory_gb` (8, 8-64), `host.second_desk_memory_gb` (16, 8-64, not under `host.min_memory_gb`; 21 December
+  2026), `host.min_cpu_cores` (4, 2-64), `host.min_monitors` (1, 1-4; connected at the start; 2, 2-4 until
+  21 December 2026), `host.zram_percent` (50, 0-100; 21 December 2026), `host.swap_gb` (32, 0-64; 21 December 2026),
+  `host.desks_max` (2, 1-4), `host.desk_memory_mb` (0 = shared out, or 1024-16384),
   `host.seats` (pins, 0-32), `host.bluetooth_hold_seconds` (120, 30-600: the longest one desk holds the PC's
   Bluetooth for a phone sign-in); `host.desk_keys` was removed (19 December 2026): a file or kept copy that still
   carries it passes and the value is left out (`tcsettings.RETIRED`). The host keeps a copy of its own on TC_DESKS (`host-settings.json`) for the next start;
@@ -2563,7 +2567,8 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 ### Setup checklist
 
 1. Install the thin client on the PC's own disk from a stick ("Erase this PC and install the thin client only").
-2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB and two monitor ports.
+2. Check the firmware has virtualization on (VT-x / AMD-V); the PC has at least 8 GB (16 GB for a second desk, section
+   14.1) and two monitor ports.
 3. Start the PC; monitor 1 shows "This PC" with the first-start page: set up and approve the PC itself.
 4. Desk 1 then starts and shows its own approval code: approve it in "Thin clients waiting". Plug in the second
    monitor, keyboard and mouse; desk 2 starts and shows its code: approve it too. Once per desk; later starts need no
@@ -2574,6 +2579,84 @@ table ("agreed, go"); and "The PC joins too": the PC itself stays a thin client 
 6. In the PC's own support report, "Desks (P281)" shows `mode: host`, each desk's monitor and devices, and the slices.
    If a keyboard is on the wrong desk, pin its port with `host.seats` and publish the settings.
 7. To run one desk only on such a PC: `host.enabled: false` (applies at the next start; the PC is then the one desk).
+
+### 14.1 Changes of 21 December 2026: memory, swap, faster desks, the touchpad, desk 2 plugged in later
+
+Owner, 21 December 2026, after a day on an 8 GB laptop with two desks: "desk1 is starting / desk2 is starting / these
+screens took a long time / anyway to decrease the time? ... like instantly"; "lets make 16gb min. criteria for having
+multiple desks", then "if 8gb, one desk and one buildvm with the desk priority rule, if 16gb, second desk is
+available"; "i dont want the need for configuration chnage when i add more ram"; "keep swap at 32gb"; "on lenovo v15
+trackpad isn't working"; "i connected hdmi but it wouldn't show d1 / it needs to be connected at startup? if yes, its
+not acceptable", then "yes" to a second desk started by plugging in a monitor and pressing a key, in place of a
+user-menu button.
+
+**Workflow**
+
+- **8 GB PC:** it is a host with desk 1 alone (a desk VM), and the build VM has its place beside it (its own rules,
+  section 17). Memory added later brings desk 2 at the next start, with no setting changed. A second monitor plugged
+  in shows nothing yet: its text goes to the owner as a table first (`tchost.TEXT_NO_SECOND_DESK`, pending).
+- **16 GB and up:** desk 2 as before. The PC may start with one monitor; desk 2 starts when a monitor is plugged into
+  any free port, asks for its keyboard on its own monitor ("Desk 2: press any key on the keyboard for this screen.",
+  the agreed text of 18 December 2026) and shows its own sign-in page; desk 1 is not touched.
+- **Laptop:** the PC's own touchpad works on desk 1 (the desk with the PC's own keyboard), with the desk's own
+  touchpad settings (tap, scroll).
+- **Swap:** nothing to do. On a PC that runs desks the host sets up compressed memory and an encrypted swap file at
+  every start; the support report's "Desks (P281)" section shows them (`swap (...)`).
+
+**Logic**
+
+- **Desk 2 from `host.second_desk_memory_gb` (16) as sold** (`tchost.desk_count`, `second_desk_floor_mb`): under it the
+  host runs desk 1 alone (`decide`'s reason "desk 1 only: ... (host.second_desk_memory_gb)"); `host.min_memory_gb` (8)
+  stays the host's own floor. This replaces "8 GB: two desks and a build VM" of 16 December 2026. `host.desks_max: 1`
+  still means one desk directly on the PC, as before.
+- **The memory split counts what the PC holds** (`desk_memory(..., used_mb)`): the PC's shared memory at the start
+  (`tchost.shared_mb`, `Shmem`: chiefly the running system copied into memory next to Windows) and, next to Windows,
+  the desks' system copy still to be made, come off before the rest is shared out. On the 8 GB laptop the host used
+  about 2 GB, 1.7 GB of it shared, which the split did not count; desk 2 was ended three times by the out-of-memory
+  killer.
+- **Compressed memory and swap** (`thinclient-host` `memory_room`, once per start in the host service): zram of
+  `host.zram_percent` of the memory (zstd, priority 100), then a swap file of `host.swap_gb` on TC_DESKS (priority
+  10) on a loop device, opened with plain dm-crypt and a 512-bit key read from `/dev/urandom` at every start: the key
+  is only in memory, so nothing in the swap is readable after power-off. TC_DESKS is made 1 GB + `host.swap_gb` when
+  the disk's free space holds it (`desks_part_mb`), else 1 GB as before; an older 1 GB TC_DESKS has no room (zram
+  only); with less room a smaller file, none under 1 GB (`swap_mb`). The build VM stays out of swap
+  (`MemorySwapMax=0`).
+- **Desks start faster:** the desk's kernel line no longer has `live-media-timeout=30`. Debian 13's live-boot does not
+  look for its medium before that many seconds have passed (`find_livefs` in `9990-misc-helpers.sh`: "don't start
+  autodetection before timeout has expired"), so every desk waited 30 s before its system ran: the 32 s measured on
+  desk 1 before its own log began. Without it live-boot looks at once and again every second, up to 60 s. A host's
+  own `live-media-timeout` is never passed to a desk (`HOST_ONLY_KEYS`).
+- **The PC's own touchpad** (`tchost.builtin_touchpads`): a multi-touch pointer device (`INPUT_PROP_POINTER`, not a
+  touch screen) that is not on USB. QEMU's `input-linux` passes only keys and relative motion, so the touchpad goes
+  whole to the desk that has the PC's own keyboard (`touchpad_desk`, desk 1 by default) as a `virtio-input-host-pci`
+  device on that desk's QEMU line, when the desk starts.
+- **Desk 2 plugged in later** (`host.min_monitors` 1; this changes P281 iii/iv of 19 December 2026, "desks only with
+  two monitors at the start"): at the start the ports with a monitor come first (`desk_outputs`), so the one
+  connected monitor is desk 1's whichever port it is on. A monitor plugged into a port no desk has moves the lowest
+  desk above 1 that is not running and has no monitor to that port (`follow_monitors`; pinned desks and ports never
+  move): the host screen's configuration is written again and reloaded (`swaymsg reload`; the running desks' windows
+  stay), then the desk starts as its monitor is connected.
+
+**Code**
+
+- `tchost.py`: `second_desk_floor_mb`, `shared_mb`, `desk_count(cfg, monitors, mem_mb, second_floor_mb)`,
+  `desk_memory(..., used_mb)`, `decide`, `desks_part_mb`, `desks_partition_command(..., size_mb)`, `zram_mb`,
+  `swap_mb`, `swap_file_command`, `swap_commands`, `zram_commands`, `swaps_active`, `SWAP_FILE`, `SWAP_NAME`,
+  `SWAP_MIN_MB` (1024), `ZRAM_PRIORITY`/`SWAP_PRIORITY`, `desk_cmdline`, `HOST_ONLY_KEYS`, `builtin_touchpads`,
+  `touchpad_desk`, `touchpad_args`, `qemu_command(..., touchpads)`, `desk_outputs`, `follow_monitors`,
+  `TEXT_PENDING_OWNER`, `TEXT_NO_SECOND_DESK`, `sway_config(..., spare)`, `spare_line`, `report(..., swaps,
+  touchpads)`.
+- `thinclient-host`: `cmd_mode` (memory facts, `memory_held`), `make_desks_partition(f, cfg)`, `write_sway`,
+  `memory_room`, `Host.follow_monitors`, `cmd_desk` (the touchpad), the command `spare WIDTH`.
+- `thinclient-check-pc`: `SECOND_DESK_MEMORY_GB` (16) in `desk_count` (the full result only; no screen text).
+- Settings: `host.second_desk_memory_gb` (16, 8-64), `host.zram_percent` (50, 0-100), `host.swap_gb` (32, 0-64),
+  `host.min_monitors` (1, 1-4).
+- Tests: `tests/test_thinclient_desks_1221.py`.
+- Not checked on a real PC yet: the time saved per desk; the touchpad inside a desk (virtio-input-host); a monitor
+  plugged into another port and the host screen's reload; swap and zram setup on the PC.
+- Not in this change, waiting for the owner: the Windows installer's desks question for 33 GB (its agreed texts say
+  1 GB; a new table first), the text for a second monitor under 16 GB, and the texts for "no keyboard", "could not
+  start" and "PC cannot run desks" in the plug-in flow (the agreed texts of 17-18 December 2026 stay until then).
 
 Written with AI assistance (Claude Code).
 
@@ -2648,8 +2731,8 @@ multiple desks in the report also. if all goes nice, you let me install in the s
 | `rootfs/usr/local/sbin/thinclient-make-stick` (`own_device`, `start_known`) | the early-plugged stick |
 | `rootfs/usr/local/sbin/tc-diag` (`pci_devices`, `storage_mode`, sections) | reused for the controllers and the full result |
 
-No new setting: the desk rules read P281's defaults (`host.desks_max` 2, `host.min_memory_gb` 8; tchost's monitor count
-when the image carries it).
+No new setting: the desk rules read P281's defaults (`host.desks_max` 2, `host.min_memory_gb` 8,
+`host.second_desk_memory_gb` 16 since 21 December 2026; tchost's monitor count when the image carries it).
 
 Tests: `tests/test_thinclient_check_pc.py`, `tests/test_thinclient_make_stick.py` (the early-plugged stick).
 

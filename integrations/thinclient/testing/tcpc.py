@@ -105,6 +105,7 @@ class PC:
         self.biosdbg = None
         self.mark = 0
         self.started = False
+        self.started_at = time.time()
         self.factor = 1.0   # TC_DEADLINE_FACTOR: every deadline stretched on a loaded machine
         self.addon = 'on'   # 'on': the test add-on laid on before every power-on; 'off': taken off (release state)
         self.heads = 1      # monitors the graphics can drive (2: virtio-vga with two outputs, as a desks PC needs)
@@ -130,6 +131,7 @@ class PC:
         self.biosdbg = tclib.Console(self.path('logs', f'{self.name}-{stamp}.bios.log')) if self.fw == 'bios' else None
         self.mark = 0
         self.started = True
+        self.started_at = time.time()
         if self.fw == 'uefi':   # under load OVMF can miss the USB stick ("No bootable option"): reset, twice at most
             for attempt in (1, 2):
                 got = self.console.wait(r'BdsDxe: starting|No bootable option', 60, since=self.mark)
@@ -222,12 +224,15 @@ class PC:
             os.unlink(png)
         where = f' video0 {head}' if head is not None else ''
         self.hmp(f'screendump /w/shots/{self.name}-{label}.png -f png{where}')
-        tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 10, every=0.2)
+        # 30 s (was 10): on a loaded machine (two runners and the Windows PC) QEMU wrote a dump after 10 s, and the
+        # reading then stopped the case with "No such file" (round 20261221-1354dea, erase-uefi-heading)
+        if not tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 30 * self.factor, every=0.2):
+            self.note(f'   {self.name}: no screenshot {label} in {30 * self.factor:.0f} s')
         return png
 
     def read_screen(self, label, shoot=True):
-        if shoot:
-            self.shot(label)
+        if shoot and not os.path.exists(self.shot(label)):
+            return ''   # no picture: read as an empty screen, so a waiting loop tries again
         return self.box.inner('ocr', self.name, label, timeout=120).stdout
 
     def screen_check(self, label, plus=(), minus=(), shoot=True):
@@ -251,7 +256,15 @@ class PC:
 
     # ---------------------------------------------------------------- console and the test shell
     def wait(self, pattern, deadline, count=1, since=None, fail=r'Kernel panic|end Kernel panic'):
-        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail)
+        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail,
+                                gone=(lambda: not self.alive()) if self.started else None)
+        if isinstance(got, tuple) and got[0] == 'gone':
+            # a harness error ("needs a look"), not the product failing: the virtual PC is not there any more
+            kills = tclib.host_oom_kills(self.started_at - 60)
+            why = (f'the host ran out of memory and killed {", ".join(kills)}' if kills
+                   else 'no out-of-memory kill in the host log')
+            raise RuntimeError(f'{self.name}: the virtual PC stopped by itself (QEMU gone; {why}); last console line: '
+                               f'{got[1][:160]!r}')
         if isinstance(got, tuple):
             raise RuntimeError(f'{self.name}: {got[1].strip()[:200]}')
         return got

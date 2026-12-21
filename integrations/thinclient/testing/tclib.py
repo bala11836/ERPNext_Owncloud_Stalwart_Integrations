@@ -159,6 +159,68 @@ def mem_available_mb(meminfo='/proc/meminfo'):
     raise ValueError('no MemAvailable')
 
 
+QEMU_MEM = re.compile(r'^(?:size=)?(\d+)([MGmg]?)')
+
+
+def qemu_unused_mb(proc='/proc'):
+    """Memory the running virtual PCs on this machine were given but have not touched yet: for every qemu-system
+    process, its -m size less its resident memory. A PC just started holds little, then grows to its full size; the
+    free memory read at that moment over-counts by the rest (round 20261220-5fa348b: the second place started while
+    the first PC was still small, both grew, and the kernel killed a PC for want of memory). Any PC counts, whoever
+    started it (another round, another runner)."""
+    total = 0
+    try:
+        pids = [p for p in os.listdir(proc) if p.isdigit()]
+    except OSError:
+        return 0
+    for pid in pids:
+        try:
+            with open(os.path.join(proc, pid, 'cmdline'), 'rb') as f:
+                argv = f.read().split(b'\0')
+            if not os.path.basename(argv[0]).startswith(b'qemu-system') or b'-m' not in argv:
+                continue
+            m = QEMU_MEM.match(argv[argv.index(b'-m') + 1].decode('ascii', 'replace'))
+            if not m:
+                continue
+            size = int(m.group(1)) * (1024 if m.group(2) in ('G', 'g') else 1)
+            rss = 0
+            with open(os.path.join(proc, pid, 'status'), encoding='ascii', errors='replace') as f:
+                for line in f:
+                    if line.startswith('VmRSS:'):
+                        rss = int(line.split()[1]) // 1024
+            total += max(0, size - rss)
+        except (OSError, IndexError, ValueError):
+            continue   # the process ended while it was read
+    return total
+
+
+def mem_for_pcs_mb():
+    """Free memory for one more virtual PC: the kernel's available memory less what the running PCs will still take."""
+    return mem_available_mb() - qemu_unused_mb()
+
+
+OOM_KILL = re.compile(r'Out of memory: Killed process \d+ \(([^)]*)\)')
+
+
+def host_oom_kills(since_epoch, run=None):
+    """The kernel's "Out of memory: Killed process" lines since since_epoch (journalctl -k), as 'HH:MM:SS name'; empty
+    when none or the journal cannot be read. Says why a virtual PC stopped by itself."""
+    import subprocess
+    run = run or subprocess.run
+    try:
+        p = run(['journalctl', '-k', '--no-pager', '-o', 'short-iso', '--since', f'@{int(since_epoch)}'],
+                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in (p.stdout or '').splitlines():
+        m = OOM_KILL.search(line)
+        if m:
+            t = re.search(r'T(\d\d:\d\d:\d\d)', line)
+            found.append(f"{t.group(1) if t else '?'} {m.group(1)}")
+    return found
+
+
 def disk_percent(path):
     """Used space as df shows it (used / (used + available)), rounded up."""
     st = os.statvfs(path)
@@ -178,7 +240,7 @@ def resource_problems(need_mb=0, disk_path='/', disk_limit=85, kvm='/dev/kvm', m
     if d >= disk_limit:
         problems.append(f'disk at {d}% (limit {disk_limit}%)')
     if need_mb:
-        m = mem_available_mb() if mem is None else mem
+        m = mem_for_pcs_mb() if mem is None else mem
         if m < need_mb:
             problems.append(f'memory: {m} MB available, {need_mb} MB needed')
     return problems
@@ -352,6 +414,9 @@ ANSI = re.compile(rb'\x1b\[[0-9;?=]*[a-zA-Z]')
 FIRMWARE_START = re.compile(rb'BdsDxe: starting|Booting from |reboot: Restarting system')
 
 
+POWERED_OFF = r'reboot: Power down|reboot: System halted'   # the kernel's last line when the PC turns itself off
+
+
 class Console:
     """A PC's serial log, read as it grows. Every wait has a deadline and counts only lines after a mark (a power-on
     or the step before), so a line of an earlier start never counts (design 4.3, fix 2)."""
@@ -378,10 +443,15 @@ class Console:
         hits = [l for l in self.lines(since) if rx.search(l)]
         return hits[count - 1] if len(hits) >= count else None
 
-    def wait(self, pattern, deadline_s, since=0, count=1, fail=None, every=0.5):
+    def wait(self, pattern, deadline_s, since=0, count=1, fail=None, every=0.5, gone=None, gone_every=15.0):
         """The count-th line matching pattern after since, or None at the deadline. A line matching fail (e.g. a
-        kernel panic) ends the wait at once: returned as ('fail', line)."""
+        kernel panic) ends the wait at once: returned as ('fail', line).
+        gone: a check, made every gone_every s, that the PC's QEMU process has ended. Ended after the PC powered
+        itself off (POWERED_OFF on the console), nothing more can come: None at once. Ended without that (killed, e.g.
+        by the kernel for want of memory): ('gone', the last console line), so the case does not wait out its deadline
+        on a PC that is not there (round 20261220-5fa348b: "update" waited 15 min on a PC killed at 17:12)."""
         frx = re.compile(fail) if fail else None
+        last = [self.clock()]
 
         def check():
             if frx:
@@ -389,11 +459,23 @@ class Console:
                     if frx.search(l):
                         return ('fail', l)
             hit = self.find(pattern, since, count)
-            return ('ok', hit) if hit is not None else None
-        got = wait_for(check, deadline_s, every, self.clock, self.sleep)
-        if not got:
+            if hit is not None:
+                return ('ok', hit)
+            if gone and self.clock() - last[0] >= gone_every:
+                last[0] = self.clock()
+                if gone():
+                    hit = self.find(pattern, since, count)
+                    if hit is not None:
+                        return ('ok', hit)
+                    if self.find(POWERED_OFF, since) is not None:
+                        return ('off', None)
+                    tail = [l.strip() for l in self.lines(since) if l.strip()]
+                    return ('gone', tail[-1] if tail else '')
             return None
-        return got if got[0] == 'fail' else got[1]
+        got = wait_for(check, deadline_s, every, self.clock, self.sleep)
+        if not got or got[0] == 'off':
+            return None
+        return got if got[0] in ('fail', 'gone') else got[1]
 
     def last_firmware_start(self):
         t = self.text()

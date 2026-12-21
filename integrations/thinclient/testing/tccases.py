@@ -266,16 +266,16 @@ class Run:
         holder = None
         try:
             self.say(case, f'virtual-PC place {idx}')
-            if need_mb and tclib.mem_available_mb() < need_mb and cfg['TC_MEMORY_HOLD'] == 'auto':
+            if need_mb and tclib.mem_for_pcs_mb() < need_mb and cfg['TC_MEMORY_HOLD'] == 'auto':
                 holder = subprocess.Popen(
                     [sys.executable, os.path.join(HERE, 'tclib.py'), 'memhold', cfg['TC_BUILD_LOCK'],
                      cfg['TC_LOCK_DIR'], cfg['TC_PLACES']], start_new_session=True,
                     stdout=open(os.path.join(self.work, 'memhold.log'), 'a'), stderr=subprocess.STDOUT)
             if need_mb:
                 mem_wait = int(mem_wait or cfg['TC_MEM_WAIT'])
-                got = tclib.wait_for(lambda: tclib.mem_available_mb() >= need_mb, mem_wait, 3)
+                got = tclib.wait_for(lambda: tclib.mem_for_pcs_mb() >= need_mb, mem_wait, 3)
                 if not got:
-                    raise tclib.NotRun(f'memory: {tclib.mem_available_mb()} MB available, {need_mb} MB needed '
+                    raise tclib.NotRun(f'memory: {tclib.mem_for_pcs_mb()} MB available, {need_mb} MB needed '
                                        f'after {mem_wait} s')
             problems = tclib.resource_problems(need_mb, cfg['TC_WORK'], int(cfg['TC_DISK_LIMIT']))
             if problems:
@@ -1002,15 +1002,19 @@ DESKWIN_UP_S = 480
 # prints its first lines on a serial file: lines with KVM show the desks could start here; none with KVM and some
 # without show the third level is the limit, not the thin client. P306: each try ends as soon as its first bytes are
 # there (it only has to show that the kernel prints), and the try runs before the long wait for the desks, not after it.
-DESKWIN_PROBE = ('a={accel}; rm -f /tmp/tcn-$a.log; qemu-system-x86_64 -machine q35,accel=$a '
+# The desks' kernel (thinclient-host): next to Windows the host's copy in memory, else the running slot's own
+# (/run/live/medium; round 20261221-1354dea: on hpc only the first was looked for, so the try never ran there and its
+# desks' result was FAIL instead of "not run" for the third level)
+DESK_KERNEL = 'k=/run/thinclient/host/system/vmlinuz; [ -e $k ] || k=/run/live/medium/vmlinuz; '
+DESKWIN_PROBE = (DESK_KERNEL + 'a={accel}; rm -f /tmp/tcn-$a.log; qemu-system-x86_64 -machine q35,accel=$a '
                  '$([ $a = kvm ] && echo -cpu host) -m 512 -nodefaults -no-user-config -display none '
-                 '-serial file:/tmp/tcn-$a.log -kernel /run/thinclient/host/system/vmlinuz '
+                 '-serial file:/tmp/tcn-$a.log -kernel $k '
                  '-append "console=ttyS0 earlyprintk=serial,ttyS0 panic=1" -no-reboot >/dev/null 2>&1 & q=$!; '
                  'n=0; while [ $n -lt 45 ] && kill -0 $q 2>/dev/null && [ ! -s /tmp/tcn-$a.log ]; do sleep 1; '
                  'n=$((n+1)); done; [ -s /tmp/tcn-$a.log ] && sleep 2; kill $q 2>/dev/null; wait $q 2>/dev/null; '
                  'echo "--- third level, $a: $(wc -c < /tmp/tcn-$a.log 2>/dev/null || echo 0) bytes in $n s"; '
                  'head -c 400 /tmp/tcn-$a.log 2>/dev/null; echo')
-DESKWIN_SYSTEM = 'test -e /run/thinclient/host/system/vmlinuz && echo system-ready'
+DESKWIN_SYSTEM = DESK_KERNEL + 'test -e $k && echo system-ready'
 
 
 def third_level(p):
@@ -1224,7 +1228,8 @@ def reset_old(run, case='reset-old'):
 
 def bootscreen_windows(run, case='bootscreen-windows'):
     """The 5-second screen next to another system (owner's texts, 20 December 2026): install next to (stand-in) Windows,
-    then from the PC's own disk with no firmware variables: systemd-boot's screen shows "Thin client" and "Windows";
+    then from the PC's own disk with no firmware variables: systemd-boot's screen shows "Thin client", "Windows", "Reset
+    this thin client" and "Make a new stick", from the first start after the install (21 December 2026);
     no key starts the thin client without our menu; Down and Enter start Windows (the stand-in's loader: no thin-client
     kernel starts); Enter on "Thin client" starts the thin client without our menu."""
     p = _pc(run, case, 'uefi', 'stick', 'win')
@@ -1245,18 +1250,28 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.pc.boot = 'disk'
     thin, win = run.texts['THIN'], run.texts['WINDOWS']
 
-    # 0. the first start after the install: the other system's line and the wait are written by the running thin
-    # client (thinclient-stick sd_sync), so this start may show no screen; recorded, then the PC starts again
+    # 0. the first start after the install: since 21 December 2026 the installer writes the whole list (the thin
+    # client's line with its number, the two tools; Windows' line from the bundle), so this start shows the four lines
+    # before the thin client has ever run (before, the tools came from the running thin client's sd_sync)
     p.start()
     try:
         # P306: the Windows line, or the image check that comes after the screen would have been shown: once that is
         # on the console no screen comes at this start (before: 180 s waited for a line that could no longer come)
         got = p.wait(re.escape(win) + r'|Image check, slot', 120)
         first = got if got and win in got else None
-        run.result(f'{case} first start', PASS if first else LOOK,
-                   'the 5-second screen at the first start after the install' if first else
-                   'no 5-second screen at the first start after the install (the Windows line is written by the '
-                   'running thin client); the later starts are checked below')
+        if first:
+            # systemd-boot draws its lines one by one, the serial console with them: the screenshot waits for the last
+            # line (round 20261221-1354dea: read after "Windows" only, the shot held two lines and no countdown yet)
+            p.wait(re.escape(run.texts['MAKESTICK']), 5)
+            ok, report = p.screen_check('first', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            tools = [t for t in (run.texts['RESET_HERE'], run.texts['MAKESTICK']) if p.console.find(re.escape(t), p.mark)]
+            run.result(f'{case} first start', tclib.judge(True, ok),
+                       f'the 5-second screen at the first start after the install: {why}; console: '
+                       f"{' and '.join(tools) or 'no tool line'} (shots/{case}-first.png)")
+        else:
+            run.result(f'{case} first start', FAIL,
+                       'no 5-second screen at the first start after the install (no Windows line in 120 s)')
         if not first:
             p.wait(marker('kiosk'), 300)
             # its menu files are written by the good mark (thinclient-stick-good: sd_sync, the GRUB menu files), a
@@ -1269,8 +1284,12 @@ def bootscreen_windows(run, case='bootscreen-windows'):
     p.start()
     try:
         seen = p.wait(re.escape(win), 120)
-        ok, report = p.screen_check('screen', [thin, win], [run.texts['HEAD_DISK'], run.texts['RESET_HERE']])
-        why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'Thin client and Windows read'
+        if seen:   # the last line drawn, as at the first start
+            p.wait(re.escape(run.texts['MAKESTICK']), 5)
+        # P313 (owner, 20 December 2026): "every start shows Thin client (v1.N), Windows, Reset this thin client, Make
+        # a new stick" (before 21 December 2026 this case wanted Thin client and Windows only, and no Reset line)
+        ok, report = p.screen_check('screen', GRUB_LIST(run.texts), [run.texts['HEAD_DISK'], run.texts['HEAD_STICK']])
+        why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
         run.result(f'{case} screen', tclib.judge(bool(seen), ok),
                    f"console: {'Windows line seen' if seen else 'no Windows line in 120 s'}; screen: {why} "
                    f"(shots/{case}-screen.png)")
@@ -1457,7 +1476,18 @@ def erase_bios(run, case='erase-bios'):
     run.result(case, PASS if 'TC_A' in labels else FAIL, f"last screen: {last}; disk now: {' '.join(labels)}")
 
 
-GRUBENVS = {'grub-nokey': 'slot=A', 'grub-space': 'slot=A', 'grub-enter': 'slot=A menu_wait=30',
+# grub-space is about the hidden screen (an admin's boot_menu.seconds 0): Space there opens our menu. Since P313 the
+# desktop's default wait is 5 s (build_desktop.sh --menu-seconds), so without menu_wait=0 GRUB showed its 5-second
+# screen, where Space is the "Thin client" line's hotkey and starts the thin client without our menu, as agreed for
+# that screen (desktop-grub.cfg, 20 December 2026); the case failed on 20 December 2026 for that reason. The shown
+# screen is grub-enter's and grub-other's.
+def GRUB_LIST(t):
+    """The PC's own list next to another system (P313, owner 20 December 2026), in its order: on GRUB's screen shown
+    for a wait and on systemd-boot's."""
+    return [t['THIN'], t['WINDOWS'], t['RESET_HERE'], t['MAKESTICK']]
+
+
+GRUBENVS = {'grub-nokey': 'slot=A', 'grub-space': 'slot=A menu_wait=0', 'grub-enter': 'slot=A menu_wait=30',
             'grub-other': 'slot=A menu_wait=20 menu_default=other'}
 
 
@@ -1478,32 +1508,47 @@ def grub(run, case):
             # a shown wait (menu_wait=30): GRUB's lines are "Thin client" and "Windows"; Enter on "Thin client" starts
             # the thin client without our menu (the 5-second screen, owner's texts of 20 December 2026; replaces
             # P296's "Enter on a shown line opens our menu" for any wait)
+            # P313 (owner, 20 December 2026): the screen lists "Thin client (v1.N)", "Windows", "Reset this thin
+            # client" and "Make a new stick" (GRUB's own lines since 21 December 2026, as systemd-boot's list)
             shown = p.wait_screen(t['THIN'], 90, 'grub')
+            lines_ok, report = p.screen_check('grub', GRUB_LIST(t), [t['HEAD_DISK'], t['HEAD_STICK']], shoot=False)
             p.remark()
             p.keys('ret')
             k = started_then(p, marker('kiosk'), 300)
             menu_opened = p.console.find(marker('menu_opens'), p.mark)
-            run.result(case, PASS if shown and k and not menu_opened else FAIL,
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            run.result(case, tclib.judge(bool(shown and k and not menu_opened), lines_ok),
                        f"{'Thin client line read' if shown else 'no Thin client line in 90 s'}; "
                        f"{'kiosk started' if k else 'no kiosk in 300 s'}; "
-                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'} (shots/{case}-grub.png)")
+                       f"{'OUR MENU OPENED' if menu_opened else 'no menu'}; screen: {why} (shots/{case}-grub.png)")
         elif case == 'grub-space':
             p.say(f"Space from the firmware line: {p.press_from_marker('spc', until=marker('menu_opens'))}")
             opened = p.wait(marker('menu_opens'), 240)
+            if not opened:   # the screen as it is, so the shot the result names exists
+                p.shot('menu')
             ok = bool(opened) and p.wait_screen(t['HEAD_DISK'], 120, 'menu') and \
                 p.screen_check('menu', [t['HEAD_DISK'], t['THIN'], 'Windows', t['RESET_HERE'], t['MAKESTICK']],
                                [t['HEAD_STICK'], t['ERASE']], shoot=False)[0]
-            run.result(case, tclib.judge(bool(opened), ok), f'shots/{case}-menu.png')
+            run.result(case, tclib.judge(bool(opened), ok),
+                       f"{'our menu opened' if opened else 'our menu did not open in 240 s'}; "
+                       f"{'screen: all lines as agreed' if ok else 'screen: not as agreed'} (shots/{case}-menu.png)")
         else:   # grub-other: GRUB's highlighted (default) line must be Windows
             hl = ''
             for i in range(1, 30):
                 txt = tclib.one_line(p.read_screen(f'grub{i}'))
-                if re.search(r'Windows|Thin|Started', txt):
+                # the whole screen: GRUB draws its lines one by one and its countdown last (round 20261221-bdadd81: a
+                # shot with "Thin client" and "Windows" only, no countdown yet, read as two lines missing)
+                if re.search(r'Windows|Thin|Started', txt) and re.search(r'automatically', txt):
                     hl = txt
                     break
                 time.sleep(1)
             seen = re.search(r'.{0,40}Windows.{0,20}', hl)
-            run.result(case, PASS if seen else FAIL, f"highlighted: '{(seen.group(0) if seen else hl)[:120]}'")
+            # P313: the same four lines as any start, Windows the default (the admin's boot_menu.default "other")
+            lines_ok, report = p.screen_check(f'grub{i}', GRUB_LIST(t), [t['HEAD_DISK']], shoot=False) if hl else \
+                (False, [])
+            why = '; '.join(r for r in report if r[:4] in ('MISS', 'SEEN')) or 'all lines as agreed'
+            run.result(case, tclib.judge(bool(seen), lines_ok),
+                       f"highlighted: '{(seen.group(0) if seen else hl)[:120]}'; screen: {why} (shots/{case}-grub{i}.png)")
     finally:
         p.off()
 

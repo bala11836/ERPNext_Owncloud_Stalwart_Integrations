@@ -1220,14 +1220,26 @@ def fill_install(drive, slot_dir, members):
             write_file(os.path.join(drive, name), blob)
     for name in FILES:
         write_file(os.path.join(drive, 'live', name), source=file_path(slot_dir, name))
-    for name in LIST_NAMES + (RELEASE_MARK,):   # P221: an office desktop installed from it is checked the same way
+    # P221: an office desktop installed from it is checked the same way. The short number's file (tcshort.FILE) when the
+    # slot has one (a slot an online update wrote has none: the screens read the signed list's "short" first); never
+    # required, and the bundle's SHA256SUMS does not list it (build_desktop.sh, 20 December 2026).
+    for name in LIST_NAMES + (RELEASE_MARK, tcshort.FILE):
         if os.path.isfile(os.path.join(slot_dir, name)):
             write_file(os.path.join(drive, 'live', name), source=os.path.join(slot_dir, name))
+    sums = []
     for line in members['SHA256SUMS'].decode('ascii', 'replace').splitlines():
-        if not line.strip():
-            continue
-        digest, _, rel = line.partition(' ')
-        rel = rel.lstrip(' *')
+        if line.strip():
+            digest, _, rel = line.partition(' ')
+            sums.append((digest, rel.lstrip(' *')))
+    # Every other live/ file the bundle's list names comes from the slot too, when the slot holds it (install.tar never
+    # carries live/): bundles built on 20 December 2026 before the fix listed live/short-version, and the check below
+    # refused every "Make a new stick", Erase and TC_INSTALL refresh. A listed file the slot lacks is still refused.
+    for _digest, rel in sums:
+        name = rel[len('live/'):] if rel.startswith('live/') else ''
+        if name and '/' not in name and name not in FILES and INSTALL_NAME.match(rel) and \
+                os.path.isfile(os.path.join(slot_dir, name)):
+            write_file(os.path.join(drive, 'live', name), source=os.path.join(slot_dir, name))
+    for digest, rel in sums:
         if not INSTALL_NAME.match(rel) or not os.path.isfile(os.path.join(drive, rel)) or \
                 file_sha256(os.path.join(drive, rel)) != digest.lower():
             return f'{rel} does not match the bundle\'s SHA256SUMS'

@@ -238,7 +238,7 @@ grow_tc_data() {
   rset "$rec" partition_mb "$grow_to_mb"
 }
 upgrade_setup() {
-  local rec=$1 part v_inst good idle dir need free uuid e order rest f want have stages moving gname
+  local rec=$1 part v_inst good idle dir need free uuid e order rest f want have stages moving gname gdir
   v_inst=$(rget "$rec" version)
   part=$(record_part "$rec")
   grow_tc_data "$rec" "$part"
@@ -290,8 +290,10 @@ upgrade_setup() {
     mkdir -p "$tc_mnt/loader/entries" "$esp_mnt/loader/entries"
     rm -f "$tc_mnt"/loader/entries/tc-*.conf
     if [ "$moving" = yes ]; then gname="tc-z1-good-$good+2-0.conf"; else gname="tc-z1-good-$good.conf"; fi
-    sd_entry "$good" "$uuid" "$(genv_get "$tc_mnt/grubenv" "version_${good,,}")" '' > "$tc_mnt/loader/entries/$gname"
-    sd_entry "$idle" "$uuid" "$version" '' > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"   # P296: the same words
+    gdir=live; [ "$good" = A ] || gdir=live-b
+    sd_entry "$good" "$uuid" "$(genv_get "$tc_mnt/grubenv" "version_${good,,}")" "$(sd_title "$tc_mnt/$gdir")" > "$tc_mnt/loader/entries/$gname"
+    sd_entry "$idle" "$uuid" "$version" "$(sd_title "$bundle/live")" > "$tc_mnt/loader/entries/tc-z2-trial-$idle+2-0.conf"   # P296: the same words
+    sd_tools "$good" "$uuid" "$tc_mnt/loader/entries"   # P313 follow-up: the tools start the good slot, as sd_sync's
     cp "$bundle/efi/loader.conf" "$esp_mnt/loader/loader.conf"
     # P249: Windows' line (systemd-boot's own lines are off); a bundle from before P249 has none
     for f in "$bundle"/efi/esp-entries/tc-*.conf; do if [ -f "$f" ]; then cp "$f" "$esp_mnt/loader/entries/"; fi; done
@@ -494,6 +496,31 @@ sd_entry() {
     if [ "$s" = B ]; then sed -e 's| /live/| /live-b/|g' -e 's|live-media-path=/live |live-media-path=/live-b |' -e 's/tc_slot=A/tc_slot=B/'; else cat; fi |
     if [ -n "$title" ]; then sed "s/^title .*/title $title/"; else cat; fi
 }
+# P313 follow-up (21 December 2026): the PC's own list is whole from the first start, before the thin client has ever
+# run (until then the running thin client's sd_sync wrote the tool lines, about a minute after its first start, so
+# the first starts showed only "Thin client" and "Windows").
+# sd_title FOLDER: the title of a thin-client line for the slot in FOLDER, "Thin client (v1.13)" (tcsdboot.shown_title)
+# from the slot's short-version; '' (the bundle's own "Thin client") when it has none. sd_sync writes the number again
+# from the signed list first (tcshort).
+sd_title() {
+  local short
+  short=$(head -n1 "$1/short-version" 2>/dev/null | tr -d '\r' || true)
+  if printf '%s\n' "$short" | grep -Eqx 'v1\.[1-9][0-9]{0,4}( test)?'; then
+    printf '%s (%s)' "$(sed -n 's/^title //p' "$bundle/efi/entries/tc-z1-good-A.conf")" "$short"
+  fi
+}
+# sd_tools SLOT UUID FOLDER: "Reset this thin client" (tc-m1-reset) and "Make a new stick" (tc-m0-makestick) from the
+# bundle, for the good slot, as tcsdboot.desktop_entries writes them (tc_check=<slot>, no tc_slot), under the same
+# names, so sd_sync later rewrites the same two files (no second copy). A bundle from before P313 has none.
+sd_tools() {
+  local s=$1 u=$2 to=$3 id
+  for id in tc-m1-reset tc-m0-makestick; do
+    [ -f "$bundle/efi/entries/$id.conf" ] || continue
+    sed -e "s/@DATA_UUID@/$u/g" "$bundle/efi/entries/$id.conf" |
+      if [ "$s" = B ]; then sed -e 's| /live/| /live-b/|g' -e 's|live-media-path=/live |live-media-path=/live-b |' -e 's/tc_check=A/tc_check=B/'; else cat; fi \
+      > "$to/$id.conf"
+  done
+}
 if debian_menu_is_other; then
   fail 'The EFI partition already has a Debian boot menu (/EFI/debian/grub.cfg: this PC runs Debian, or another Linux using Debian'"'"'s boot files): not touched. Use a stick instead.'
 fi
@@ -644,7 +671,8 @@ run dd if=/dev/zero of="$tc_mnt/vault.img" bs=1M count=64 status=none
 # systemd-boot's line for the thin client (P223), with this PC's TC_DATA ID
 run mkdir -p "$tc_mnt/loader/entries"
 if [ "$dry" = 1 ]; then say '[dry-run] would write systemd-boot'"'"'s line to the thin client'"'"'s data'; else
-  sd_entry A "$data_uuid" "$version" '' > "$tc_mnt/loader/entries/tc-z1-good-A.conf"; fi
+  sd_entry A "$data_uuid" "$version" "$(sd_title "$bundle/live")" > "$tc_mnt/loader/entries/tc-z1-good-A.conf"
+  sd_tools A "$data_uuid" "$tc_mnt/loader/entries"; fi   # P313 follow-up: the whole list from the first start
 printf '' | write_file "$tc_mnt/wifi-name"
 run sync
 if [ "$dry" = 1 ]; then tc_mnt=''; else umount "$tc_mnt"; rmdir "$tc_mnt"; tc_mnt=''; fi

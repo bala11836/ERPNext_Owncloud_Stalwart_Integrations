@@ -148,7 +148,7 @@ class TheStickMenu(unittest.TestCase):
         self.assertIn('set tckeywait=tc_list=1', disk)
         self.assertIn("regexp --set=1:tcwin '^(hd1),' \"$tcwinpart\"", disk, 'Windows only when found')
         for mode in ('reset', 'makestick'):
-            self.assertIn(f'tc_mode={mode} systemd.unit=thinclient-install.target vt.global_cursor_default=1; then', disk)
+            self.assertIn(f'tc_mode={mode} tc_check=$slot systemd.unit=thinclient-install.target vt.global_cursor_default=1; then', disk)
         for tool in disk.split('menuentry "Reset this thin client"')[1:]:
             self.assertNotIn('tc_slot=', tool)
         self.assertNotIn('tc_menu=1', disk)
@@ -881,6 +881,60 @@ class Refresh(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.mod.tar_members(str(path))
 
+    def with_short(self, in_slot=True):
+        """A bundle built on 20 December 2026 before the fix: its SHA256SUMS names live/short-version."""
+        short = b'v1.13\n'
+        if in_slot:
+            (self.slot / 'short-version').write_bytes(short)
+        self.members['SHA256SUMS'] += f'{hashlib.sha256(short).hexdigest()}  live/short-version\n'.encode()
+        (self.slot / 'install.tar').write_bytes(make_tar(self.members))
+        return short
+
+    def test_the_short_number_the_bundle_lists_comes_from_the_slot(self):
+        # 20 December 2026: a kept test disk's "Make a new stick" stopped at the install drive ("live/short-version
+        # does not match the bundle's SHA256SUMS"): the slot's file was never copied
+        short = self.with_short()
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual((self.drive / 'live/short-version').read_bytes(), short)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+
+    def test_a_listed_file_the_slot_lacks_is_still_refused(self):
+        self.with_short(in_slot=False)
+        self.assertEqual(self.mod.install(), 3)
+        self.assertFalse((self.drive / 'install.cmd').exists(), 'the installers refuse an incomplete drive')
+
+    def test_a_slot_an_online_update_wrote_refreshes_the_drive_without_the_short_number_file(self):
+        # 20 December 2026: an online update keeps the signed list in the slot and brings no short-version file; the
+        # bundle's SHA256SUMS does not list it, so the refresh needs none; a file the slot has is passed on
+        (self.slot / 'latest.json').write_text('{"version": "v2", "short": "v1.13"}', encoding='utf-8')
+        self.assertEqual(self.mod.install(), 0)
+        self.assertTrue((self.drive / 'install.cmd').exists())
+        self.assertFalse((self.drive / 'live/short-version').exists())
+        self.assertEqual((self.drive / 'live/latest.json').read_text(encoding='utf-8'),
+                         '{"version": "v2", "short": "v1.13"}')
+        self.assertEqual(self.mod.slot_short('A'), 'v1.13', 'the list titles read the signed short')
+        (self.slot / 'short-version').write_text('v1.13 test\n', encoding='utf-8')
+        (self.drive / 'install.cmd').unlink()
+        self.assertEqual(self.mod.install(), 0)
+        self.assertEqual((self.drive / 'live/short-version').read_text(encoding='utf-8'), 'v1.13 test\n')
+        self.assertEqual(self.mod.slot_short('A'), 'v1.13', 'the signed list comes first')
+
+    @unittest.skipUnless(shutil.which('sh') and shutil.which('sha256sum') and os.name != 'nt', 'needs sh and sha256sum')
+    def test_the_bundles_list_never_names_the_short_number_file(self):
+        # build_desktop.sh's own SHA256SUMS line, run on a bundle folder laid out as it makes one
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        line = next(l for l in build.splitlines() if '> SHA256SUMS' in l and l.startswith('( cd "$dest"'))
+        dest = self.root / 'bundle'
+        for rel in ('efi/grub.cfg', 'live/vmlinuz', 'live/initrd.img', 'live/filesystem.squashfs', 'live/short-version',
+                    'version', 'boot-name'):
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            (dest / rel).write_text(rel, encoding='utf-8')
+        subprocess.run(['sh', '-c', line], check=True, env=dict(PATH=os.environ['PATH'], dest=str(dest)))
+        listed = [l.split(None, 1)[1].lstrip('*') for l in (dest / 'SHA256SUMS').read_text().splitlines()]
+        self.assertEqual(listed, ['boot-name', 'efi/grub.cfg', 'live/filesystem.squashfs', 'live/initrd.img',
+                                  'live/vmlinuz', 'version'])
+        self.assertNotIn('short-version', (dest / 'SHA256SUMS').read_text())
+
     def test_a_slot_without_a_bundle_is_left_alone(self):
         (self.slot / 'install.tar').unlink()
         self.assertEqual(self.mod.install(), 0)
@@ -1255,8 +1309,15 @@ class DesktopMenuHidden(unittest.TestCase):
         self.assertIn('  if [ -z "$tchidden" ]; then set timeout=0; fi\n  tc_thinclient', sub)
         self.assertIn('if [ "$timeout" != 0 -a -n "$tchidden" ]; then\n    set tcmenu=tc_menu=1\n    export tcmenu\n    set timeout=0\n  fi',
                       sub)
-        self.assertTrue(tail.endswith('\n}\ntc_others\n'), 'the other systems after it, at the top')
-        self.assertIn('export tcroot tcdir pick tcgood tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
+        # P313 follow-up (76d003ab6): the hidden screen (a wait of 0) is unchanged, the submenu and then the other
+        # systems; the screen shown for a wait follows in its own branch (the four lines, no submenu, no hotkey)
+        before = self.cfg[:self.cfg.rindex('\nsubmenu "$tcstarted"')]
+        self.assertEqual(before[before.rindex('\nif '):].split('\n')[1], 'if [ -n "$tchidden" ]; then')
+        hidden, shown = tail.split('\n}\ntc_others\nelse\n')
+        self.assertIn('set tcmenu=tc_menu=1', hidden, 'Space on the hidden screen: our menu')
+        code = '\n'.join(line for line in shown.splitlines() if not line.startswith('#'))
+        self.assertEqual(code, 'set tcmenu=tc_list=1\ntc_thinclient\ntc_others\ntc_tools\nfi', 'the four lines when shown')
+        self.assertIn('export tcroot tcdir pick tcgood tccheck tc_bootset trial menu_default tcstarted tcmenu', self.cfg,
                       'a submenu sees only exported variables')
         self.assertLess(self.cfg.index('export tcroot'), self.cfg.index('function tc_thinclient'))
 

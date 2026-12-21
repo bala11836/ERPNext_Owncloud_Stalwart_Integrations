@@ -625,8 +625,11 @@ class HybridRunTest {
     @Test
     fun outOfMemoryWhileStartingOpensTheGateAndIsThrownOn() { // Opus review of P322: Thread.start() without resources
         val broken = Counting(startError = OutOfMemoryError("a pretend thread that cannot start"))
-        val thrown = runCatching { HybridRun.start(scope, Computer().qrText, broken.parts) { broken.states += it } }.exceptionOrNull()
+        val qr = com.example.erp.core.hybrid.Hybrid.parseQr(Computer().qrText)
+        val thrown = runCatching { HybridRun.start(scope, qr, broken.parts) { broken.states += it } }.exceptionOrNull()
         assertTrue("the error is not swallowed", thrown is OutOfMemoryError)
+        assertTrue("the code's secret is wiped", qr.secret.all { it == 0.toByte() })
+        assertTrue("no end is posted for an Error", broken.states.none { it is RunState.Ended })
         val next = Counting(relayWaits = true)
         val run = HybridRun.start(scope, Computer().qrText, next.parts) { next.states += it }
         assertNotNull("the gate is open again", run)

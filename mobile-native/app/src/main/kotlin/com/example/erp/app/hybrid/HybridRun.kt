@@ -207,7 +207,11 @@ class HybridRun internal constructor(private val session: Session, private val s
         }
     }
 
-    /** Only when [begin] itself failed: nothing of this run may end later and open the gate of a newer sign-in. */
+    /**
+     * Only when [begin] itself failed: cancels the run's scheduled checks and cuts its socket, so that nothing of this
+     * run ends later and opens the gate of a newer sign-in. `shutdownNow` does not stop a check that is already
+     * running (it only interrupts it); such a check finishes its current step.
+     */
     internal fun abandon() {
         ended = true
         worker.shutdownNow()
@@ -386,6 +390,11 @@ class HybridRun internal constructor(private val session: Session, private val s
                 onState(RunState.Ended(HybridWords.NOT_A_CODE, done = false))
                 return null
             }
+            return start(scope, qr, parts, onState)
+        }
+
+        /** [start] for a code already read; the tests use it to see the code's secret wiped. */
+        internal fun start(scope: KeyScope, qr: Hybrid.Qr, parts: RunParts, onState: (RunState) -> Unit): HybridRun? {
             // H24: a code asking to make a key ends here, before the gate, the relay or the advert.
             qr.refusal?.let { sentence ->
                 Log.i(TAG, "a code of another kind, refused")
@@ -405,11 +414,16 @@ class HybridRun internal constructor(private val session: Session, private val s
                 run.begin()
                 return run
             } catch (e: Throwable) {
-                // Throwable: Thread.start() without resources throws OutOfMemoryError; the gate opens then too.
+                // Throwable: Thread.start() without resources throws OutOfMemoryError; the gate opens then too. The wipe
+                // and the gate come before the log line, so a throwing abandon() or a second OutOfMemoryError while
+                // logging can never skip them.
+                try {
+                    run?.abandon()
+                } finally {
+                    qr.wipe()
+                    Gate.leave()
+                }
                 Log.e(TAG, "a fault while starting: ${e.javaClass.simpleName}")
-                run?.abandon()
-                qr.wipe()
-                Gate.leave()
                 if (e is VirtualMachineError) throw e
                 onState(RunState.Ended(HybridWords.FAULT, done = false))
                 return null

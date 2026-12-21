@@ -142,6 +142,19 @@ class Ranges(unittest.TestCase):
         self.assertEqual((found['lock_misses'], found['remind_hours']), (5, 4))  # only the owner's numbers
         self.assertEqual(a.held_back(a.resolve({}), None), [])
 
+    def test_a_version_saved_under_older_limits_is_never_held_P311(self):
+        # Owner, 21 December 2026: every kind at most 24 hours. A version saved under the old 0-72 keeps no 72 alive.
+        from unittest import mock
+        stored = {'decision_resend_hours_attendance': 72}
+        with mock.patch.object(a, '_stored', return_value=(stored, None)), \
+                mock.patch.object(a, 'newest_record', return_value={'app': dict(stored)}):
+            report = {}
+            self.assertEqual(a.values(report=report)['decision_resend_hours_attendance'], 24)
+        self.assertEqual((report['bad'], report['held']), (['decision_resend_hours_attendance'], []))
+        found = a.resolve({})
+        self.assertEqual(a.held_back(found, {'decision_resend_hours_attendance': '6'}), ['decision_resend_hours_attendance'])
+        self.assertEqual(found['decision_resend_hours_attendance'], 6, 'a value inside the limits is held, as a number')
+
     def test_the_stricter_of_then_and_now(self):
         self.assertEqual(a.stricter(5, 2), 2)
         self.assertEqual(a.stricter(2, 5), 2)

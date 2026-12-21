@@ -1888,16 +1888,24 @@ class OutboxStoreTest {
         assertNull("the wipe", DECISIONS.armedFor())
     }
 
-    /** S10, B72: a kept decision lives as long as the start answer's `decision_resend_hours` says. */
+    /** P311 (SD14, SD15): a kept decision lives as long as its kind's hours in the start answer; with 0, or no table, it is not kept. */
     @Test
-    fun sd7_theResendWindowIsTheStartAnswersSetting() {
-        val before = SettingsInUse.now
+    fun sd14_theResendWindowIsTheKindsHoursFromTheStartAnswer() {
+        val decide = com.example.erp.core.OtherApprovals.DECIDE
         try {
-            SettingsInUse.now = com.example.erp.core.AppSettings.parse(mapOf("decision_resend_hours" to 6)).settings
-            assertTrue(store().keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
-            assertEquals(6 * 3_600_000L, store().waiting.single().limitMs)
+            SettingsInUse.windows = com.example.erp.core.DecisionWindows.parse(mapOf(
+                "hours" to mapOf("purchases" to 4, "payments" to 0, "other" to 24), "methods" to mapOf(decide to "by_document"),
+                "documents" to mapOf("Purchase Order" to "purchases", "Payment Entry" to "payments"), "by_document" to "by_document",
+            ))
+            assertTrue(store().keepDecision(decide, decideArgs + ("doctype" to "Purchase Order"), ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertEquals(4 * 3_600_000L, store().waiting.single().limitMs)
+            assertFalse("payments: only with signal", store().keepDecision(decide, decideArgs + ("doctype" to "Payment Entry") + ("request_id" to "req-2"), "req-2", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertFalse("a document of no kind: the fewest hours", store().keepDecision(decide, decideArgs + ("doctype" to "Sales Order") + ("request_id" to "req-3"), "req-3", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
+            assertFalse("no table read: nothing kept", store().keepDecision(decide, decideArgs + ("doctype" to "Purchase Order") + ("request_id" to "req-4"), "req-4", "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+            assertEquals(1, store().waiting.size)
         } finally {
-            SettingsInUse.now = before
+            SettingsInUse.windows = TestWindows.ALL
         }
     }
 
@@ -1926,7 +1934,10 @@ class OutboxStoreTest {
 
     companion object {
         /** Robolectric gives every test a new application: the one store is made again from it, as in a new process. */
-        fun newStore() = OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
+        fun newStore() {
+            OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)
+            SettingsInUse.windows = TestWindows.ALL // P311: the tests before it keep every decision 24 hours
+        }
 
         private const val ID = "req-0000000000000001"
         private const val T0 = 1_800_000_000_000L

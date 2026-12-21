@@ -181,6 +181,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
   the answer). The tag (`tag:admin` only) and the private network stay the outer gates. Why: the person is the lock and
   it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody can look
   at a thin client nobody is sitting at; for those the answer is a reload of the image.
+- **A support session is view-only** (owner, 21 December 2026: "only the screen is shared. remote admin can't operate
+  or execute any commands in the remote session. thats the baseline"). The thin client itself refuses the viewer's
+  keys, clicks and pasted text (wayvnc `--disable-input`), so it does not depend on the viewer. See section 20.
 - **The image holds no operational values; they come from a signed settings file** (owner, 7 December 2026): the image
   carries only the file's address and the public key that signs it. The Desk, hosts, printers, control server, consent
   rules and update address are in the file, fetched at every start and every few minutes, applied only with a good
@@ -906,7 +909,7 @@ closing anyone's pages. Mice behave as before whatever is set.
   in the signed settings with Windows' behaviour as the default. Ignoring the touchpad while typing and the two-finger
   right click are fixed: nobody is helped by a palm moving the cursor.
 - *Touchpads only:* every command names sway's `input type:touchpad`; mice and other pointers are never set, so a USB
-  mouse keeps its scroll direction.
+  mouse keeps its scroll direction. (The pointer speed is set for both, fixed in the image: section 20.)
 - *Applied live:* a change is sent to the running sway (`swaymsg input type:touchpad ...`) instead of restarting the
   kiosk, which would end the person's session. sway keeps the values for a touchpad plugged in later.
 - *Older images:* the signing tool leaves the `touchpad` group out of the file while it holds its defaults. A file that
@@ -3422,7 +3425,9 @@ in one". The lines below were agreed before and saved for the next build; this u
     then (20261209-f6000dd v1.1 to 20261219-635a278 v1.12); the update now being built is therefore "v1.13 test" until
     it is published as v1.13.
   - **The release step adds the line** (`python3 integrations/thinclient/rootfs/usr/local/lib/thinclient/tcshort.py add
-    <build ID>`) before it signs the update's list, and commits it with the release record. An image cannot carry its
+    <build ID>`) before it signs the update's list, and commits it with the release record. From the update after
+    20261220-02b4f65 this is enforced (section 20.5): the list is signed with `--release` and checked with
+    `--check-short`. An image cannot carry its
     own line (its build ID names the commit it was built from), so the number reaches the PCs with the release:
     `stick_manifest.py` writes it into the signed list (`latest.json`, key `short`, covered by the signature; images
     from before ignore it), and `build_stick.sh` and `build_desktop.sh` write it beside the build ID (`short-version`).
@@ -3817,5 +3822,80 @@ shows nothing to the person; it is noted in the PC's report for the administrato
 2. A company that needs another class (for example webcams, 0e) adds it to `usb.allow_classes` in the signed settings;
    a signature token that is vendor-specific gets its ID in `usb.allow_ids` (read it from the report's blocked list).
 3. After a new image: plug a stick into a test PC and check that it does not show, and that the report lists it.
+
+## 20. Start, pointer speed, view-only support, sign-in reload and the version name (update after 20261220-02b4f65)
+
+Lines of the next-build list for the thin-client update after 20261220-02b4f65 (owner, 21 December 2026). None of
+them adds a text a person sees. None adds a setting: the owner asked for the pointer speed fixed in the image, and the
+others have no number to set.
+
+### 20.1 The start no longer waits for the logo
+
+- **Workflow:** at every start the logo still comes together (`start_screen.seconds`, default 4, range 1 to 10,
+  unchanged), but the thin client looks for the page it is to open (the Desk, the Wi-Fi page or the approval page)
+  from the first moment and opens it as soon as it is ready, even before the logo is complete. On a slow network the
+  logo keeps playing as before, with the same messages at the same moments.
+- **Logic:** owner, 21 December 2026: "are you holding up booting to let user see the logo animation?", then "yes" to
+  putting the change on the list. Before, `go()` ran only after the animation (about 4.9 s every start). This changes
+  the agreement of 7 December 2026 ("the logo comes together ..., then the page the kiosk is to open follows"): the
+  logo no longer has to finish first. The messages under the logo ("Starting", "Waiting for the network",
+  "Getting your options") still wait until the logo is complete, and "Waiting for the network" still shows 8 seconds
+  after that, so a start that is not ready looks as it did.
+- **Code:** `rootfs/usr/share/thinclient/pages/start.html` (`go()` at load; `say` holds a message until `logoDone`).
+  Test: `tests/test_thinclient_start_screen.py`.
+
+### 20.2 Pointer speed a quarter step up, mice and touchpads
+
+- **Workflow:** nothing to set. Every mouse and touchpad moves the pointer faster than libinput's default.
+- **Logic:** owner, 21 December 2026: "the mouse is bit slow. its too much to build a setting in TC what we do instead
+  is increase the mouse speed by lets say 25%", and touchpads too ("both"). Fixed in the image, no setting, as the
+  owner asked. libinput's speed runs from -1 to 1 and is not a percentage; 0.25 is a quarter step up from its default
+  0, with its adaptive acceleration kept (a flat profile would give exactly 1.25 times but no acceleration). Before,
+  mice kept libinput's defaults ("Mice are never set here") and touchpads set only tap and scroll (P247).
+- **Code:** `rootfs/usr/share/thinclient/sway/config` (`input type:pointer pointer_accel 0.25`,
+  `input type:touchpad pointer_accel 0.25`); `tctouchpad` never sends `pointer_accel`. Test:
+  `tests/test_thinclient_sway.py`. Whether 0.25 feels right is checked on a real PC.
+
+### 20.3 Support sessions are view-only
+
+- **Workflow:** unchanged for the person (Accept or Decline, the banner, End now). The administrator sees the screen
+  and cannot type, click or paste into it, whatever viewer is used.
+- **Logic:** owner, 21 December 2026: "only the screen is shared. remote admin can't operate or execute any commands
+  in the remote session. thats the baseline", then "yes. add this item to next build". Before, sway gave wayvnc
+  screen capture and input, so an accepted session let the viewer type and click. Enforced on the thin client, so it
+  does not rest on the viewer's own view-only switch.
+- **Code:** `rootfs/usr/local/sbin/thinclient-vnc` starts `wayvnc --disable-input` ("Disable all remote input",
+  wayvnc `src/main.c`; present in 0.9.1, the version in Debian 13, checked 21 December 2026 against
+  packages.debian.org and the upstream tag): wayvnc binds no seat, virtual pointer, virtual keyboard or clipboard.
+  Test: `tests/test_thinclient_consent.py` (`ViewOnly`). The image test: an accepted session where the viewer types
+  and clicks and nothing reaches the thin client.
+
+### 20.4 The sign-in page reloads itself once when a part fails to load
+
+- **Workflow:** nothing to do. If the sign-in page stops because one of its parts did not load (seen on a laptop
+  whose network came up late), it loads again by itself, once. No text of its own.
+- **Logic:** owner, 21 December 2026: "yes" to putting it on the list. Seen on the second start of v1.13:
+  "Failed to fetch dynamically imported module: .../flow/stages/identification/chunks/....js"; the file loaded a
+  moment later. Once per sign-in: a mark in the tab's session storage, cleared when the page is opened afresh and kept
+  across the reload it makes, so a part that fails again leaves the page as it is (no loop). Only the sign-in
+  service's flow pages (`/if/flow/...`), top frame, and only the page's own parts (same origin).
+- **Code:** `rootfs/usr/share/thinclient/consent-extension/signin-reload.js` (page world, document start) and its
+  entry in `manifest.json`; no new permission. Test: `tests/test_thinclient_consent.py` (`SignInReload`).
+
+### 20.5 The version name: "v1.13", not "v1.13 test"
+
+- **Workflow (release step):** before signing the update's list, the release script adds the new build to a copy of
+  `versions.txt` (`tcshort.py add <build ID> --list <copy>`), signs with `stick_manifest.py ... --release --versions
+  <copy>`, and checks the signed list with `stick_manifest.py --out <dir> --version <build ID> --check-short <list
+  folder>` after signing, on the release stick's list and before publishing. After the release the line is committed
+  to `integrations/thinclient/versions.txt` with the release record.
+- **Logic:** owner, 21 December 2026: "the version-name fix: in next build". The release of 20261220-02b4f65 signed
+  its list before its line was in `versions.txt`, so every PC showed "v1.13 test". Its line is now in the list
+  (`20261220-02b4f65 v1.13`), so images from this update name it v1.13. `--release` refuses (writes nothing) a
+  version that is not in the list; `--check-short` refuses a list without `short`, with "v1.N test", for another
+  version, or (with `--versions`) with another number than the list gives. Whether PCs already on 20261220-02b4f65
+  correct their name without a new update: not checked.
+- **Code:** `integrations/thinclient/versions.txt`; `stick_manifest.py` (`release_short`, `short_problems`,
+  `check_short`, `--release`, `--check-short`). Test: `tests/test_thinclient_menu.py` (`ShortNumbers`).
 
 Written with AI assistance (Claude Code).

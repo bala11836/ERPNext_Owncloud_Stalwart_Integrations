@@ -291,9 +291,11 @@ android {
         // Screen tests run on the computer (Robolectric), with the app's real resources.
         unitTests {
             isIncludeAndroidResources = true
-            // The face rules' test reads the strangers from the models folder; without it the test is skipped, and says so.
+            // The face rules' test (RulesTest) reads the strangers from a models folder: -PerpFaceModelsForTests=<folder>
+            // (P309) gives it to the tests only, so the app under test stays the regular one; a field build's
+            // erpFaceModels is used when it is not set. Neither set: the test is skipped, and says so.
             all {
-                it.systemProperty("erpFaceModels", faceModels)
+                it.systemProperty("erpFaceModelsForTests", providers.gradleProperty("erpFaceModelsForTests").getOrElse(faceModels))
                 // P312: screen tests in parallel test JVMs, sized per machine (erpTestForks in the machine's own
                 // gradle.properties, by its memory and cores); 1 when not set, as before.
                 it.maxParallelForks = providers.gradleProperty("erpTestForks").getOrElse("1").toInt()

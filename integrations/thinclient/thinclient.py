@@ -140,6 +140,7 @@ DEFAULTS = {
     'boot_menu': {
         'seconds': 5,               # 20 December 2026: the 5-second start screen next to another system
         'default': 'thinclient',
+        'stick_seconds': 3,         # P313: a stick's "Press Space for the start menu" screen (0 to 10)
     },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
@@ -168,6 +169,12 @@ DEFAULTS = {
     # P281: the PC as a small host for up to 4 desk VMs (switch, memory floor, number of desks, each desk's memory,
     # pinned seats). Defaults and ranges in tcsettings.
     'host': copy.deepcopy(tcsettings.DEFAULTS['host']),
+    # P308: files to and from ordinary LocalSend apps while a person is signed in (receive, send, the size limit,
+    # the file types, who may send). Defaults and ranges in tcsettings.
+    'localsend': copy.deepcopy(tcsettings.DEFAULTS['localsend']),
+    # P309: USB ports for keyboards, mice, printers, sound, network and Bluetooth only; sticks blocked (switch, owner
+    # only, and the classes allowed). Defaults and checks in tcsettings.
+    'usb': copy.deepcopy(tcsettings.DEFAULTS['usb']),
 }
 
 # The packages every image has (fixed: what the thin client is). The profile can only add firmware and a short
@@ -190,6 +197,9 @@ CORE_PACKAGES = [
     # P287 (owner, 17 December 2026: "dont limit yourself. those are company owned computers"): the admins' SSH, on the
     # private-network address only and by key only (thinclient-ssh), and what tc-diag reads (lspci, dmidecode)
     'openssh-server', 'pciutils', 'dmidecode',
+    # P308: LocalSend's certificate is made by openssl at the PC's first start (already pulled in by ca-certificates;
+    # named so it stays when that changes)
+    'openssl',
     # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
     'sbsigntool',
     # P235: the Universal Client reads its enrolment QR code from a camera frame (ZXingReader); zxing-cpp, Debian 13
@@ -198,6 +208,11 @@ CORE_PACKAGES = [
     # virtualization, each desk is a thin client in a VM. QEMU for x86 (also the build VM's, P279) and its screen
     # module (GTK and SDL displays, virgl); Recommends are never installed.
     'qemu-system-x86', 'qemu-system-gui',
+    # P309 (owner, 20 December 2026: "let digital signature keys (usb) work", then "all go" for the smart-card software):
+    # the smart-card service and its USB CCID driver, and OpenSC's PKCS#11 module, which the kiosk's Chromium loads from
+    # its NSS database (the launcher writes it), so a token's certificate can sign in and sign where a site uses the
+    # browser's own certificate store. pcscd brings polkitd (access for the active session only). Not the OpenSC tools.
+    'pcscd', 'libccid', 'opensc-pkcs11',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
@@ -286,7 +301,7 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -583,6 +598,8 @@ def operational(s):
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
+        'localsend': copy.deepcopy(s['localsend']),
+        'usb': copy.deepcopy(s['usb']),
     }
 
 
@@ -776,6 +793,22 @@ def leave_out_defaults(out):
             out['host'] = host
         else:
             del out['host']
+    # LocalSend (P308, 20 December 2026): only the keys that differ from their defaults, so images built before P308
+    # (and before P222, which refuse names they do not know) still take the file.
+    if 'localsend' in out:
+        localsend = {k: v for k, v in out['localsend'].items() if v != tcsettings.DEFAULTS['localsend'][k]}
+        if localsend:
+            out['localsend'] = localsend
+        else:
+            del out['localsend']
+    # The USB block (P309, 20 December 2026): only the keys that differ from their defaults, so images built before
+    # P309 (and before P222, which refuse names they do not know) still take the file.
+    if 'usb' in out:
+        usb = {k: v for k, v in out['usb'].items() if v != tcsettings.DEFAULTS['usb'][k]}
+        if usb:
+            out['usb'] = usb
+        else:
+            del out['usb']
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
@@ -819,6 +852,10 @@ def render(s, out, version, logo=None):
     own = out / 'rootfs' / SELF_UNINSTALL
     own.parent.mkdir(parents=True, exist_ok=True)
     own.write_bytes((HERE / 'linux' / 'uninstall-thinclient.sh').read_bytes().replace(b'\r\n', b'\n'))
+    # P296 follow-up (owner, 20 December 2026): the published updates' short numbers (v1.N), for the start menu
+    shorts = out / 'rootfs' / 'usr/local/lib/thinclient/versions.txt'
+    shorts.parent.mkdir(parents=True, exist_ok=True)
+    shorts.write_bytes((HERE / 'versions.txt').read_bytes().replace(b'\r\n', b'\n'))
     if logo:   # the deployment's own logo, shown until (or without) a signed one
         blob, name = logo
         pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')

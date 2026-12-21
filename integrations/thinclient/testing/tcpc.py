@@ -88,8 +88,8 @@ class Box:
     def disk(self, name, kind, grubenv=None, timeout=900):
         p = self.run(['bash', '/t/tcdisk.sh', name, kind], timeout, check=False,
                      env={'GRUBENV': grubenv} if grubenv else None)
-        if p.returncode == 4:
-            raise tclib.NotRun(p.stdout.strip().replace('NOT RUN: ', ''))
+        if p.returncode == 4:   # a setting or older version is missing: a FAIL naming it (P306), not "not run"
+            raise tclib.Missing(p.stdout.strip().replace('MISSING: ', ''))
         if p.returncode != 0:
             raise RuntimeError(f'disk {name} ({kind}): {(p.stderr or p.stdout).strip()[-400:]}')
         return p.stdout
@@ -105,6 +105,7 @@ class PC:
         self.biosdbg = None
         self.mark = 0
         self.started = False
+        self.started_at = time.time()
         self.factor = 1.0   # TC_DEADLINE_FACTOR: every deadline stretched on a loaded machine
         self.addon = 'on'   # 'on': the test add-on laid on before every power-on; 'off': taken off (release state)
         self.heads = 1      # monitors the graphics can drive (2: virtio-vga with two outputs, as a desks PC needs)
@@ -130,6 +131,7 @@ class PC:
         self.biosdbg = tclib.Console(self.path('logs', f'{self.name}-{stamp}.bios.log')) if self.fw == 'bios' else None
         self.mark = 0
         self.started = True
+        self.started_at = time.time()
         if self.fw == 'uefi':   # under load OVMF can miss the USB stick ("No bootable option"): reset, twice at most
             for attempt in (1, 2):
                 got = self.console.wait(r'BdsDxe: starting|No bootable option', 60, since=self.mark)
@@ -222,12 +224,15 @@ class PC:
             os.unlink(png)
         where = f' video0 {head}' if head is not None else ''
         self.hmp(f'screendump /w/shots/{self.name}-{label}.png -f png{where}')
-        tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 10, every=0.2)
+        # 30 s (was 10): on a loaded machine (two runners and the Windows PC) QEMU wrote a dump after 10 s, and the
+        # reading then stopped the case with "No such file" (round 20261221-1354dea, erase-uefi-heading)
+        if not tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 30 * self.factor, every=0.2):
+            self.note(f'   {self.name}: no screenshot {label} in {30 * self.factor:.0f} s')
         return png
 
     def read_screen(self, label, shoot=True):
-        if shoot:
-            self.shot(label)
+        if shoot and not os.path.exists(self.shot(label)):
+            return ''   # no picture: read as an empty screen, so a waiting loop tries again
         return self.box.inner('ocr', self.name, label, timeout=120).stdout
 
     def screen_check(self, label, plus=(), minus=(), shoot=True):
@@ -240,9 +245,26 @@ class PC:
             return tclib.ocr_match(self.read_screen(label), [text])[0]
         return bool(tclib.wait_for(check, deadline * self.factor, every))
 
+    def wait_screen_any(self, texts, deadline, label, every=3.0):
+        """Screenshots until the reading shows one of texts (checked in the order given: put a screen whose text
+        holds another's first, e.g. "No new USB stick found" before "Found"); that text, or None at the deadline. A
+        case that waits for one screen ends as soon as a final screen that rules it out is shown (P306)."""
+        def check():
+            seen = self.read_screen(label)
+            return next((t for t in texts if tclib.ocr_match(seen, [t])[0]), None)
+        return tclib.wait_for(check, deadline * self.factor, every) or None
+
     # ---------------------------------------------------------------- console and the test shell
     def wait(self, pattern, deadline, count=1, since=None, fail=r'Kernel panic|end Kernel panic'):
-        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail)
+        got = self.console.wait(pattern, deadline * self.factor, self.mark if since is None else since, count, fail,
+                                gone=(lambda: not self.alive()) if self.started else None)
+        if isinstance(got, tuple) and got[0] == 'gone':
+            # a harness error ("needs a look"), not the product failing: the virtual PC is not there any more
+            kills = tclib.host_oom_kills(self.started_at - 60)
+            why = (f'the host ran out of memory and killed {", ".join(kills)}' if kills
+                   else 'no out-of-memory kill in the host log')
+            raise RuntimeError(f'{self.name}: the virtual PC stopped by itself (QEMU gone; {why}); last console line: '
+                               f'{got[1][:160]!r}')
         if isinstance(got, tuple):
             raise RuntimeError(f'{self.name}: {got[1].strip()[:200]}')
         return got
@@ -295,13 +317,19 @@ class PC:
             time.sleep(0.5)
             drain()
             mark = uuid.uuid4().hex[:8]
-            s.sendall(f'{command}; echo "__{mark}__ $?"\n'.encode())
+            # the end mark is printed by printf from two halves, so the command's own echo never holds it: a shell
+            # that had not yet taken "stty -echo" (own-bios-stick, 20 December 2026: the command used right as the
+            # shell started) echoed the command, and the mark inside that echo cut the answer to the echo alone
+            s.sendall(f"{command}; printf '\\n__%s%s__ %s\\n' {mark[:4]} {mark[4:]} \"$?\"\n".encode())
             out, end = b'', time.monotonic() + timeout
             pat = f'__{mark}__ '.encode()
             while time.monotonic() < end and pat not in out:
                 out += drain()
             text = out.split(pat)[0] if pat in out else out
-            return tclib.ANSI.sub(b'', text).decode(errors='replace').replace('\r', '').strip()
+            text = tclib.ANSI.sub(b'', text).decode(errors='replace').replace('\r', '')
+            # an echoed command line (echo still on) is not part of the answer
+            lines = [line for line in text.split('\n') if "printf '\\n__%s%s__ %s" not in line]
+            return '\n'.join(lines).strip()
         finally:
             s.close()
 

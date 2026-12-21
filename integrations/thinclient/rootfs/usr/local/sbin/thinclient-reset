@@ -35,12 +35,12 @@ WORD = 'RESET'
 TITLES = ('Reset this thin client', 'Reset the installed thin client')
 # Owner, 20 December 2026 ("go"): from a stick, an installed version from before the staged update may not know the
 # mark (20261214 does not); thinclient-menu update-for-reset then writes this stick's version into it, which does the
-# reset at its first start. Placeholders, not agreed (shown until the owner agrees the words, guide section 18.9):
+# reset at its first start. Agreed texts (owner, 20 December 2026: "3= go to all = 5th point change company to organization"; guide section 18.9):
 MENU = os.environ.get('THINCLIENT_MENU', '/usr/local/sbin/thinclient-menu')
 UPDATING = "Updating the installed thin client from this stick… Don't remove the stick."   # thinclient-menu's, agreed
-DONE_TWICE = ('Done. The PC restarts now; the company is removed after the PC has restarted twice, and the first-start '
-              'page follows.')   # PLACEHOLDER, not agreed
-NOT_DONE = 'The reset could not be done on this PC. Nothing was changed.'   # PLACEHOLDER, not agreed
+DONE_TWICE = ('Done. The PC restarts now; the organization is removed after the PC has restarted twice, and the first-start '
+              'page follows.')   # agreed, 20 December 2026
+NOT_DONE = 'The reset could not be done on this PC. Nothing was changed.'   # agreed, 20 December 2026
 UUID = re.compile(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$')
 
 

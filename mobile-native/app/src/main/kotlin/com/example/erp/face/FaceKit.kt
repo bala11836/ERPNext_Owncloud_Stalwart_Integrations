@@ -145,11 +145,12 @@ object FaceKit {
      */
     @Synchronized
     fun forget(context: Context) {
+        // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
+        OwnFaceKeep.forgetWork(context)
         Store.wipe(context.applicationContext)
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
         // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
         PhoneFaces.wipe(context, files = true)
-        OwnFaceKeep.forgetWork(context) // P349: the role answer; the next person starts with the face check
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")

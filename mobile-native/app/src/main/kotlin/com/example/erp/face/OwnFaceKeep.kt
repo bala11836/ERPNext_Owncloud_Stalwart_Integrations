@@ -168,7 +168,8 @@ object OwnFaceKeep {
             // Throwable, as FaceKit.start: making the engine can throw IOException (files deleted meanwhile), an ONNX
             // error or OutOfMemoryError, and a hint must never crash the app while the check-in sends. Class name only.
             try {
-                if (token == wipes && OwnFace.hint(photoFace(app, photo), usable(app), employee)) shown.value = true
+                val face = photoFace(app, photo) // slow: a wipe meanwhile must win, so the token is checked after it
+                if (token == wipes && OwnFace.hint(face, usable(app), employee)) shown.value = true
             } catch (t: Throwable) {
                 Log.e(TAG, "the photo was not read: ${t.javaClass.simpleName}")
             }

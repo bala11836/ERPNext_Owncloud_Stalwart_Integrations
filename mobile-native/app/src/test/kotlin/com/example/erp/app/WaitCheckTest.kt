@@ -256,7 +256,7 @@ class WaitCheckTest {
     /** Review of c8c89ccc: an ended token is forgotten (J9), which ends the check; no call 96 times a day. */
     @Test
     fun anEndedToken_isForgottenAndTheCheckEnds() {
-        for (ended in listOf(Reply.Answer(401), Reply.Answer(302), Reply.Answer(403, fields = mapOf("code" to "send_token_invalid")), Reply.Answer(403, fields = mapOf("code" to "key_suspended")))) {
+        for (ended in listOf(Reply.Answer(401, fields = mapOf("code" to "send_token_invalid")), Reply.Answer(403, fields = mapOf("code" to "phone_only")), Reply.Answer(403, fields = mapOf("code" to "key_suspended")))) {
             assertTrue(SendBox.keepToken(app, SendToken("T".repeat(43), me, System.currentTimeMillis())))
             WaitCheck.follow(app, """["waiting"]""")
             reply = { ended }
@@ -322,5 +322,22 @@ class WaitCheckTest {
         reply = { listing(1, 2) }
         WaitCheck.runOnce(app)
         assertEquals("not counted as read: rings now", rung("2 waiting for you"), shown())
+    }
+
+    /** #473 (owner's review): a gateway without the token's route answers with a redirect to the sign-in; the token stays. */
+    @Test
+    fun aRedirectOrABare401_keepsTheTokenAndTheCheck() {
+        WaitCheck.follow(app, """["waiting"]""")
+        for (gateway in listOf(Reply.Answer(302), Reply.Answer(301), Reply.Answer(307), Reply.Answer(401))) {
+            reply = { gateway }
+            assertFalse(WaitCheck.runOnce(app))
+            assertNotNull("$gateway: the token stays", SendBox.token(app))
+            assertNotNull("$gateway: the check stays planned", app.getSystemService(JobScheduler::class.java).getPendingJob(WaitCheck.ID))
+        }
+        assertEquals(emptyMap<Int, String?>(), shown())
+        // A real refusal from the ERP still ends it.
+        reply = { Reply.Answer(401, fields = mapOf("code" to "send_token_invalid")) }
+        WaitCheck.runOnce(app)
+        assertNull(SendBox.token(app))
     }
 }

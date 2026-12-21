@@ -24,9 +24,9 @@ import kotlin.concurrent.thread
  * one alert that rings once, with the count only ([AlertCenter.checked]).
  *
  * Nothing runs signed out (no token), for another person, past the offline hours ([Account.copiesHidden]), without the
- * lock's key, while the app is open (it reads Inbox itself), or while the server asks to wait. Planned only when the
- * server lists `waiting` among the token's calls (its answer to `send_token_issue`): until the owner adds it, no
- * call is ever made.
+ * lock's key, while the app is open (it reads Inbox itself), or while the server asks to wait. Planned only while the
+ * server lists `waiting` among the token's calls (its answer to `send_token_issue`; listed since P297): taken off that
+ * list, every phone's check stops at its next start.
  */
 class WaitCheck : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
@@ -105,9 +105,11 @@ class WaitCheck : JobService() {
             if (APP_HOLDS.busyMs() > 0) return true
             val reply = SendJob.connect(token.token).call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
             if (reply !is Reply.Answer) return true
-            // J9 as the send job: an ended token (401, a redirect to the sign-in, its codes) is forgotten with its copies,
-            // which also ends this check (review of c8c89ccc: it would otherwise ask 96 times a day without end).
-            if (reply.status == 401 || reply.status in 300..399 || BackgroundSend.step(null, reply.fields["code"]) == BackgroundSend.Step.TOKEN_ENDED) {
+            // Only the ERP's own refusal of the token (its codes, J9) forgets it with its copies, which also ends this check
+            // (review of c8c89ccc: it would otherwise ask 96 times a day without end). A redirect or a bare 401 is the
+            // gateway, not the ERP (a gateway without the token's route sends it to the sign-in): never a reason to drop
+            // the token the send job needs (owner's review of 700b175f, #473); the next round asks again.
+            if (BackgroundSend.step(null, reply.fields["code"]) == BackgroundSend.Step.TOKEN_ENDED) {
                 SendBox.forgetToken(context)
                 return false
             }

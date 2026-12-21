@@ -101,6 +101,10 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
   `cloud-native-send-token` (`deployment/config/proxy/cloud-native-clients.yaml`): exactly the paths of
   `send_token.CALLS` except the number check's receiver calls (P184 keeps the number check off the proxy), with the token header and without `Authorization`, a cookie or `cmd`; a call added to `CALLS`
   needs the same path there (a test keeps them equal). Without the route a token request is sent to the sign-in page.
+  The route has no rate limit; each request costs one database lookup of the token (`send_token.authenticate`). At
+  15 minutes per key phone that is small; add a per-token limit at the gateway as a follow-up if load shows up. Release
+  order: the route goes on the production proxy before, or together with, the app build (`deployment/promotion-map.json`,
+  P321); a phone that meets the sign-in instead keeps its token and asks again at the next round.
 
 ## 4. The rules
 

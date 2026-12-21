@@ -406,6 +406,8 @@ class Gateway(unittest.TestCase):
         self.assertEqual(router['middlewares'], ['cloud-native-clean-headers'])
         self.assertEqual(router['service'], 'public-erp@file')
         self.assertGreaterEqual(router['priority'], http['routers']['cloud-native-bearer']['priority'])
+        # Its own place in the order (#464's test-report route has 330; review of #473).
+        self.assertEqual(router['priority'], 331)
         tree = ast.parse((ROOT / 'erpnext_drive_integrations/custom_hr/send_token.py').read_text(encoding='utf-8'))
         header = next(n.value.value for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'HEADER')
         self.assertEqual(header, 'X-Unformat-Send-Token')

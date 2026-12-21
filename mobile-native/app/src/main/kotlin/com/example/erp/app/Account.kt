@@ -1112,6 +1112,7 @@ class Account(
      * next start, and until then no pair is handed out ([tokens]).
      */
     @Synchronized
+    @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the note was written
     private fun wipe(): Boolean {
         // P323 (owner's condition 1): noted on the phone's storage before the first step, in a file of its own (the plain
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next

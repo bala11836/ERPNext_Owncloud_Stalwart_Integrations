@@ -20,6 +20,8 @@ import kotlin.math.max
  */
 internal object FasCompare {
     fun run(context: Context): String {
+        // P324: the APK no longer packs the .onnx pair (build.gradle.kts ignoreAssetsPatterns); the other comparisons still run.
+        if ("MiniFASNetV2.onnx" !in context.assets.list("").orEmpty()) return "MiniFASNet: not compared (its .onnx files are not in this APK, P324)"
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
         val lines = mutableListOf<String>()
         var bytesDiffer = 0

@@ -94,10 +94,43 @@ reads the same on the desk: `GET /api/method/erpnext_drive_integrations.phone_ap
 
 ## 6. Answers the phone acts on
 
-The upload must say its length: no `Content-Length`, or one over 2.5 MB, is refused (417) before the call runs.
-2xx: taken. 417 (`report_invalid`, `report_field_not_allowed`, `report_too_large`, `screen_invalid`,
-`request_id_mismatch`): refused for good, the phone deletes it. 429 (`report_rate_limited`, `report_store_full`):
-kept on the phone and sent again at its next start. 401/403: kept.
+The upload is taken only at its own path `/api/method/erpnext_drive_integrations.phone_app.api.upload_test_report`
+(Frappe's `cmd` form under another path, which the gateway's body cap does not see, is refused). It must say its
+length, and the body's own bytes are counted too, so a missing or wrong `Content-Length` passes no cap.
+2xx: taken. 417: refused for good, the phone deletes it. 429: kept on the phone and sent again at its next start.
+401/403: kept.
+
+Every refusal code, one line each:
+
+Upload (`upload_test_report`):
+
+- `length_required` (417): the upload carried no `Content-Length`. The phone always sends one; it deletes the report.
+- `report_too_large` (417): the body (stated or real) is over 2.5 MB, or the log or the screen is over its own cap.
+  The phone deletes it.
+- `report_invalid` (417): a field is missing, of the wrong form or out of range. The phone deletes it.
+- `report_field_not_allowed` (417): the report carries a field (or an exit-record key) not on the list. Deleted.
+- `screen_invalid` (417): the screen picture is not a JPEG. Deleted.
+- `request_id_mismatch` (417): the `X-Request-ID` is not the report's ID, or the ID was already used for another
+  report. Deleted.
+- `report_rate_limited` (429): this phone sent its hour's or day's reports. Kept; sent again at the next start.
+- `report_store_full` (429): the site's report store is full. Kept; sent again at the next start.
+- `not_signed_in` (401): no signed-in person. Kept; sent after the next sign-in.
+- `not_allowed` (403): not a person of the app (a website or portal account, or the reader account), or the upload
+  came at another path (the `cmd` form). Kept.
+- `not_available` (403): the phone app feature is switched off on this site. Kept.
+
+Reader calls and bench commands (agents and the owner, not the phone):
+
+- `not_allowed` (403, or 401 at sign-in): not the reader account, not at the call's own path, not from a listed
+  address, with the public sign-in service's headers, without its own API key; the reader account trying an
+  interactive sign-in; or a bench command run inside a web request.
+- `not_found` (404): no such report (it may have been deleted), no screen in it, or no such person for `send_now`.
+- `screens_off` (403): the owner switched the screen part off; only the log is served.
+- `push_off` (417): `send_now`, but phone alerts are not set up on this site. Nothing is sent.
+- `no_phone` (417): `send_now`, but the person has no phone registered for alerts. Nothing is sent.
+- `too_soon` (417): `send_now` was asked for this person less than a minute ago. Wait a minute.
+- `owner_only` (403): someone other than an owner gave or took `Phone Report Reader`, or changed that account's keys
+  or password. The change is not saved.
 
 ## 7. Open points
 

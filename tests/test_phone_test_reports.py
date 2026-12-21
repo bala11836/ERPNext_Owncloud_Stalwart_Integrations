@@ -183,6 +183,7 @@ class Base(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def send(self, **changes):
+        fake.request.path = '/api/method/' + test_reports.UPLOAD
         return api.upload_test_report(cmd='erpnext_drive_integrations.phone_app.api.upload_test_report', **body(**changes))
 
     def refused(self, code, call, *args, exc=Exception, **kwargs):
@@ -281,6 +282,7 @@ class Repeats(Base):
     # plan test 4
     def test_request_id_header_resend_and_mismatch(self):
         sent = body()
+        fake.request.path = '/api/method/' + test_reports.UPLOAD
         first = api.upload_test_report(**sent)
         again = api.upload_test_report(**sent)
         self.assertEqual((again['name'], again['repeated']), (first['name'], True))
@@ -605,6 +607,26 @@ class UploadLength(Base):
             test_reports.check_upload_size()
         fake.request = types.SimpleNamespace(path='/api/method/frappe.ping', content_length=None)
         test_reports.check_upload_size()
+
+    # the owner's agent (21 December 2026, 19:15Z): the `cmd` form under another path skips the gateway's cap, and a
+    # missing or wrong length must not skip the server's: the body's own bytes are counted
+    def test_cmd_form_elsewhere_and_a_body_longer_than_its_length_are_refused(self):
+        with mock.patch.object(test_reports, 'count_phone', lambda *a: None):
+            self.assertFalse(self.send()['repeated'])
+            for path in ('/api/method/frappe.ping', '/api/v2/method/' + test_reports.UPLOAD):
+                fake.request.path = path
+                self.refused('not_allowed', api.upload_test_report, exc=fake.PermissionError, **body())
+            big = b'x' * (rules.BODY_MAX + 1)
+            fake.request = types.SimpleNamespace(path='/api/method/' + test_reports.UPLOAD, content_length=None,
+                                                 headers={}, cookies={}, get_data=lambda cache=True: big)
+            self.refused('report_too_large', api.upload_test_report, **body())
+            self.refused('length_required', test_reports.check_upload_size)
+            fake.request.content_length = 1000
+            self.refused('report_too_large', test_reports.check_upload_size)
+            self.refused('report_too_large', api.upload_test_report, **body())
+            fake.request.get_data = lambda cache=True: b'{}'
+            test_reports.check_upload_size()
+            self.assertFalse(api.upload_test_report(**body())['repeated'])
 
 
 class ScreensOff(Base):

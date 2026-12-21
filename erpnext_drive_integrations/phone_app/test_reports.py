@@ -54,7 +54,8 @@ READER_KEY = 'phone_report_reader'  # site config: the one reader account
 NETWORKS_KEY = 'phone_report_reader_networks'  # site config: the private address ranges the reader calls answer to
 TOKEN = re.compile(r'(?i)token\s+([^:\s]+):(\S+)')
 METHOD_PATH = re.compile(r'/api/(?:v[12]/)?method/([^/]+)')
-UPLOAD = 'erpnext_drive_integrations.phone_app.api.upload_test_report'
+UPLOAD_MODULE, UPLOAD_CALL = 'erpnext_drive_integrations.phone_app.api', 'upload_test_report'
+UPLOAD = f'{UPLOAD_MODULE}.{UPLOAD_CALL}'
 MODULE = 'erpnext_drive_integrations.phone_app.test_reports'
 UNFINISHED = '.tmp-'
 READER_ROLE = 'Phone Report Reader'
@@ -145,12 +146,12 @@ def refuse_reader_session(login_manager=None):
         crash.refuse('This account signs in only with its API key.', 'not_allowed', frappe.AuthenticationError)
 
 
-def _own_path(call):
+def _own_path(call, module=MODULE):
     """The request's path is exactly this call's own `/api/method/<dotted path>`. Frappe also runs a method named in
     the form's `cmd` under any other path (`POST /api/method/frappe.ping` with `cmd=...test_reports.reports`), and
-    the gateway's deny router sees only the path, so every other form is refused here."""
+    the gateway sees only the path (its deny router, the upload's body cap), so every other form is refused here."""
     path = getattr(getattr(frappe, 'request', None), 'path', None)
-    return isinstance(path, str) and path == f'/api/method/{MODULE}.{call}'
+    return isinstance(path, str) and path == f'/api/method/{module}.{call}'
 
 
 def require_reader(call):
@@ -216,8 +217,15 @@ def check_upload_size():
     size = getattr(request, 'content_length', None)
     if size is None:
         crash.refuse('A report must say its length.', 'length_required')
-    if size > rules.BODY_MAX:
+    if _body_size(request) > rules.BODY_MAX:
         crash.refuse('A report may be at most 2.5 MB.', 'report_too_large')
+
+
+def _body_size(request):
+    """The larger of the stated length and the bytes of the body itself (Frappe has read and kept the whole body
+    before any hook or call runs), so a missing or wrong Content-Length passes no cap."""
+    read = getattr(request, 'get_data', None)
+    return max(getattr(request, 'content_length', None) or 0, len(read(cache=True)) if read else 0)
 
 
 def ensure_role():
@@ -412,12 +420,14 @@ def receive(fields):
     """One report from a signed-in phone (the fields in `test_report_rules.FIELDS`, every value text or null). Answers
     {ok, name, repeated, screen_kept}. Refused for good (417): report_invalid, report_field_not_allowed,
     report_too_large, screen_invalid, request_id_mismatch. Refused for now (429, the phone keeps it):
-    report_rate_limited, report_store_full. Also not_signed_in (401), not_allowed and not_available (403)."""
+    report_rate_limited, report_store_full. Also not_signed_in (401), not_allowed (403; also at any path
+    but its own `/api/method/...upload_test_report`) and not_available (403)."""
     crash.require_feature()
     user = crash.require_user()
     crash.require_app_user(user)
-    size = getattr(getattr(frappe, 'request', None), 'content_length', None) or 0
-    if size > rules.BODY_MAX:
+    if not _own_path(UPLOAD_CALL, UPLOAD_MODULE):  # the `cmd` form under another path passes the gateway's cap
+        crash.refuse('A report is taken only at its own address.', 'not_allowed', frappe.PermissionError)
+    if _body_size(getattr(frappe, 'request', None)) > rules.BODY_MAX:
         crash.refuse('A report may be at most 2.5 MB.', 'report_too_large')
     values = settings()
     count_phone(user, values)

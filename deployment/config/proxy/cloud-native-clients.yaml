@@ -204,7 +204,7 @@ http:
       tls: {}
     # P331: the phone's report upload, the bearer route with a body cap at the gateway (3 MB; the server's own cap is
     # 2.5 MB), so a bigger body is refused here before Frappe reads it. The `cmd` form is not seen here; the server
-    # refuses its body over 2.5 MB.
+    # takes the upload only at its own `/api/method/` path and counts the body's own bytes against 2.5 MB.
     cloud-native-phone-report-upload:
       rule: Host(`erp.example.com`) && (Path(`/api/method/erpnext_drive_integrations.phone_app.api.upload_test_report`)
         || Path(`/api/v1/method/erpnext_drive_integrations.phone_app.api.upload_test_report`)

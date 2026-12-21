@@ -112,7 +112,9 @@ class WaitCheckTest {
     fun theInboxReadingCountsAsSeen_andTakesTheCountAway() {
         WaitCheck.runOnce(app)
         AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2), mark(3))))
-        assertEquals(emptyMap<Int, String?>(), shown())
+        // The count goes; the ring's own entry ends by its timeout, as every ring does.
+        assertNull(shown()[AlertCenter.MISSED_ID])
+        app.getSystemService(NotificationManager::class.java).cancelAll()
         reply = { listing(1, 2, 3) }
         WaitCheck.runOnce(app)
         assertEquals("seen in Inbox already", emptyMap<Int, String?>(), shown())

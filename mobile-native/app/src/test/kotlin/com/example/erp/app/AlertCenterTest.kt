@@ -117,13 +117,17 @@ class AlertCenterTest {
         assertEquals("Payment waiting", shown()[Slot.DECIDE.id])
     }
 
-    /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
-    @Test
-    fun theLastRemovalTakesTheMissedCountAway() {
-        // The check rings only while the person's send-only token is held (P321 review: not after a sign-out).
+    /** The check keeps and shows anything only while the person's send-only token is held (P321: not after a sign-out). */
+    private fun holdToken() {
         SendSafe.chip = PlayedChip()
         assertTrue(SendSafe.ready(app))
         assertTrue(SendBox.keepToken(app, com.example.erp.core.SendToken("T".repeat(43), "a@example.com", System.currentTimeMillis())))
+    }
+
+    /** A1 (review of a9aad8e3): the last decision's removal takes the background check's count away too. */
+    @Test
+    fun theLastRemovalTakesTheMissedCountAway() {
+        holdToken()
         AlertCenter.checked(app, setOf("%032x".format(77)))
         assertEquals("1 waiting for you", shown()[AlertCenter.MISSED_ID])
         AlertCenter.receive(app, payment)
@@ -134,6 +138,7 @@ class AlertCenterTest {
     /** Sign-out (and a lost key) forgets the pushes seen and the last list read. */
     @Test
     fun clearForgetsArrivalsAndTheLastList() {
+        holdToken()
         pushed(payment + ("alert_id" to "ev-1"))
         AlertCenter.checked(app, setOf("%032x".format(77)))
         val prefs = app.getSharedPreferences("alerts", Context.MODE_PRIVATE)

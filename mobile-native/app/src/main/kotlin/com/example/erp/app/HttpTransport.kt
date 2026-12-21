@@ -522,17 +522,34 @@ open class HttpTransport(
     }
 
     /**
-     * [work] within [ms] in all ([CallLimits]), on a thread of its own, so even a name lookup that hangs (which ending
-     * the connection cannot stop) never holds the caller. Past it the connection is ended and [late] answers. Null [ms]:
-     * no total limit, on the caller's thread. Certificates and redirects are [work]'s, unchanged.
+     * [work] within [ms] ([CallLimits]), on a thread of its own, so even a name lookup that hangs (which ending the
+     * connection cannot stop) never holds the caller. Past it the connection is ended and [late] answers. Null [ms]: no
+     * total limit, on the caller's thread. Certificates and redirects are [work]'s, unchanged.
+     *
+     * P333: [ms] counts from when the call's thread starts it, never while it waits its turn in [CALLS]; that wait has
+     * its own allowance ([queueMs]). A call that never started in it ends as [late] with nothing sent, and never runs later.
      */
     private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, work: (Gate) -> T): T {
         val gate = Gate()
         if (ms == null) return work(gate)
-        val task = FutureTask { work(gate) }
+        val turn = java.util.concurrent.atomic.AtomicInteger(WAITING)
+        val from = java.util.concurrent.atomic.AtomicLong()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val task = FutureTask {
+            if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)
+            from.set(System.nanoTime())
+            started.countDown()
+            work(gate)
+        }
         CALLS.execute(task)
         return try {
-            task.get(ms, TimeUnit.MILLISECONDS)
+            if (!started.await(queueMs(ms), TimeUnit.MILLISECONDS) && turn.compareAndSet(WAITING, GAVE_UP)) {
+                task.cancel(false) // never started: it never will
+                return late(gate.close())
+            }
+            started.await() // it took its turn just as the allowance passed: at once
+            val left = ms - (System.nanoTime() - from.get()) / 1_000_000
+            if (left > 0) task.get(left, TimeUnit.MILLISECONDS) else if (task.isDone) task.get() else throw TimeoutException()
         } catch (e: TimeoutException) {
             late(gate.close())
         } catch (e: InterruptedException) {
@@ -546,7 +563,7 @@ open class HttpTransport(
                 // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
                 // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
                 // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
-                // P333: not on [CALLS], whose 6 threads may all be the stuck calls this frees.
+                // P333: never on [CALLS], whose 6 threads may all be the stuck calls this frees.
                 task.cancel(true)
                 ENDS.execute { connection.disconnect() }
             }
@@ -734,12 +751,28 @@ open class HttpTransport(
         const val PAST_LIMIT = "past the call's time limit"
 
         /**
-         * The calls' own threads (P333): at most 6 at once, the rest wait their turn in an unbounded queue, so a busy
-         * moment never overloads the phone and no call (no outbox send) is ever refused.
+         * The calls' own threads (P333): at most 6 at once; the rest wait their turn in an unbounded queue, so a busy
+         * moment never overloads the phone and no call (no outbox send) is ever refused. A call's own limit starts when
+         * its turn comes ([bounded]); the wait for it has the allowance [queueMs].
          */
         val CALLS = Executors.newFixedThreadPool(6) { Thread(it, "erp-call").apply { isDaemon = true } }
 
-        /** P333: the disconnects of calls past their limit. Uncapped, but in practice never more than the calls that can be stuck at once (at most 6). */
+        /**
+         * P333: the wait for a turn in [CALLS]: the call's own limit, and at least [CallLimits.SAVE_MS], the longest limit
+         * of any ordinary call. Each of the 6 calls ahead ends within its own limit, so a thread frees within that unless
+         * all 6 are long file transfers. Worst case for a call: this plus its own limit (a read: 60 + 20 s; a save: 2 x 60 s).
+         * ponytail: file transfers share the 6; a lane of their own if they ever hold sign-ins back.
+         */
+        fun queueMs(ms: Long) = maxOf(ms, CallLimits.SAVE_MS)
+
+        private const val WAITING = 0
+        private const val RUNNING = 1
+        private const val GAVE_UP = 2
+
+        /**
+         * P333: the disconnects of calls past their limit, so they never wait behind the stuck calls they free. Uncapped,
+         * but in practice it never holds more than about 6 (the calls that can be stuck at once).
+         */
         val ENDS = Executors.newCachedThreadPool { Thread(it, "erp-end").apply { isDaemon = true } }
 
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"

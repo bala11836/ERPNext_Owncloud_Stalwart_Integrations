@@ -999,19 +999,58 @@ class HttpTransportTest {
     @Test
     fun sixStuckCallsAreEndedAndASeventhStillFinishes() {
         Hang(trickle = true).use { server ->
-            val stuck = (1..6).map { thread { HttpTransport(server.base, limit = short(2_000)).callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
-            // All 6 on their way first (a call another test left past its limit may hold a thread a moment longer).
-            val started = System.nanoTime() + 1_500_000_000L
-            while (server.taken < 6 && System.nanoTime() < started) Thread.sleep(20)
-            assertEquals("all 6 calls stuck at once", 6, server.taken)
-            Pretend(200, "{\"message\": \"pong\"}").use { ok ->
-                val reply = HttpTransport(ok.base, limit = short(10_000)).callAs("t", "frappe.ping", emptyMap(), id, read = true)
-                assertTrue("$reply", reply is Reply.Answer)
-            }
+            val stuck = sixOnTheirWay(server, 2_000)
+            val (reply, _) = seventh(10_000)
+            assertTrue("$reply", reply is Reply.Answer)
             stuck.forEach { it.join(5_000) }
             val until = System.nanoTime() + 10_000_000_000L
             while (server.ended.get() < 6 && System.nanoTime() < until) Thread.sleep(50)
             assertEquals(6, server.ended.get())
+        }
+    }
+
+    /** Six calls to [server] on their way at once, each with the total limit [ms], each on a thread of its own. */
+    private fun sixOnTheirWay(server: Hang, ms: Long): List<Thread> {
+        val six = (1..6).map { thread { HttpTransport(server.base, limit = short(ms)).callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
+        val until = System.nanoTime() + 1_500_000_000L
+        while (server.taken < 6 && System.nanoTime() < until) Thread.sleep(20)
+        assertEquals("all 6 calls on their way at once", 6, server.taken)
+        return six
+    }
+
+    /** A call to a server that answers at once, with the total limit [ms]: the reply and how long it took. */
+    private fun seventh(ms: Long): Pair<Reply, Long> = Pretend(200, "{\"message\": \"pong\"}").use { ok ->
+        timed { HttpTransport(ok.base, limit = short(ms)).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
+    }
+
+    /**
+     * P333: waiting for a turn does not eat a call's own limit. Six calls stay stuck for 3 s; a 7th whose own limit is
+     * only 500 ms still goes out and is answered once a thread frees, within its turn's allowance plus its own limit.
+     */
+    @Test
+    fun aCallsLimitStartsWhenItsTurnComes() {
+        Hang(trickle = true).use { server ->
+            val six = sixOnTheirWay(server, 3_000)
+            val (reply, took) = seventh(500)
+            assertTrue("$reply", reply is Reply.Answer)
+            assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 500))
+            six.forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333: the disconnects need threads of their own (ENDS). Six calls to a server that never sends a byte would hold all
+     * 6 call threads until each read's own 30 s timeout if their disconnects waited in the same queue; a 7th call with a
+     * 2 s limit must finish long before that.
+     */
+    @Test
+    fun silentCallsAreEndedAtTheirLimitSoTheNextCallIsNotHeldBack() {
+        Hang().use { server ->
+            val six = sixOnTheirWay(server, 1_000)
+            val (reply, took) = seventh(2_000)
+            assertTrue("$reply", reply is Reply.Answer)
+            assertTrue("$took ms, not the 30 s read timeout", took < 10_000)
+            six.forEach { it.join(5_000) }
         }
     }
 

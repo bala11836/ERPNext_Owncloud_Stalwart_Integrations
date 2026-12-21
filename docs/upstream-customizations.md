@@ -1861,8 +1861,8 @@ clean upload 200, the EICAR test file 400).
   (with `encodeQuerySemicolons` off, `;` becomes `&` in both; with it on, as the test proxy runs, neither splits and
   the rule refuses the request), so MAS sees exactly what the rule checked.
 - **How:** `tools/prepare_ingress.py` (`PKCE_REFUSED`, route `chat-auth-pkce`, `check_chat_guards`: every file it writes
-  with the chat sign-in host has the guard; `--chat-only` writes production's chat route file from the production
-  profile).
+  with the chat sign-in host has the guard); production's `deployment/production/chat.traefik.yaml` carries the
+  same route, kept equal by `tests/test_rebuild_templates.py`.
 - **Made against:** Matrix Authentication Service 1.30.0, Traefik 3.7.20 and 3.8.0.
 - **Upgrade:** **re-check:** **silent** if MAS adds another authorization path (a pushed request or a new address), or
   if Traefik changes how it matches query values or starts matching a query differently from what it forwards. On

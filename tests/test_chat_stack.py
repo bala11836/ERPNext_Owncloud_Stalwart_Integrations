@@ -781,7 +781,13 @@ class Rendering(unittest.TestCase):
             self.assertTrue(bad_challenge.match(bad), repr(bad))
 
     def test_every_route_file_with_the_chat_sign_in_carries_its_guards(self):
-        # Review of 3233775 (N2): production's chat route file is made by the same code (--chat-only).
+        # Review of 3233775 (N2): no route file with the chat sign-in lacks its guards. Production's chat route file is
+        # deployment/production/chat.traefik.yaml (P73, 8 December 2026), kept equal to these routes by
+        # tests/test_rebuild_templates.py; it carries both guards too.
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('needs PyYAML, as the ingress renderer does')
         sys.path.insert(0, str(ROOT / 'tools'))
         try:
             import prepare_ingress
@@ -789,24 +795,17 @@ class Rendering(unittest.TestCase):
             sys.path.pop(0)
         chat = {**self.HOSTS, 'chat': 'chat.example.net', 'chat-auth': 'chat-auth.example.net'}
         full = prepare_ingress.prepare(ROOT, {'hosts': chat, 'ingress_prefix': 'workspace', 'tier': 'production'})
-        only = prepare_ingress.chat_only(full, 'workspace')
-        self.assertEqual(set(only['http']['routers']), {name for name in full['http']['routers']
-                                                       if name.startswith('workspace-chat')})
-        self.assertIn('workspace-chat-auth-pkce', only['http']['routers'])
-        self.assertIn('workspace-chat-auth-registration', only['http']['routers'])
-        for router in only['http']['routers'].values():
-            for middleware in router.get('middlewares', []):
-                self.assertIn(middleware, only['http']['middlewares'])
-            self.assertIn(router['service'], only['http']['services'])
+        self.assertIn('workspace-chat-auth-pkce', full['http']['routers'])
+        self.assertIn('workspace-chat-auth-registration', full['http']['routers'])
         broken = json.loads(json.dumps(full))
         del broken['http']['routers']['workspace-chat-auth-pkce']
         with self.assertRaises(ValueError):
             prepare_ingress.check_chat_guards(broken, 'workspace')
-        with self.assertRaises(ValueError):
-            prepare_ingress.chat_only(broken, 'workspace')
         source = (ROOT / 'tools/prepare_ingress.py').read_text(encoding='utf-8')
         self.assertIn('return check_chat_guards(result,prefix)', source, 'every file the renderer writes is checked')
-
+        production = yaml.safe_load((ROOT / 'deployment/production/chat.traefik.yaml').read_text(encoding='utf-8'))
+        for name in prepare_ingress.CHAT_GUARDS:
+            self.assertIn(name, production['http']['routers'], "production's chat route file")
 
     def test_only_the_server_name_s_discovery_goes_to_the_link_server(self):
         try:
@@ -822,9 +821,8 @@ class Rendering(unittest.TestCase):
                           or ('assetlinks' in r['rule'] and 'test-chat.example.net' in r['rule'])])
         self.assertTrue([r for r in http['routers'].values() if 'assetlinks' in r['rule'] and r['service'] == 'isolated-erp'],
                         "the proof is the business system's (P134)")
-        self.assertEqual(http['services']['isolated-chat-links']['loadBalancer']['servers'][0]['url'],
-                         'http://chat-links:8080')
         self.assertNotIn('isolated-chat-server-name', http['routers'], 'the server name is the chat address here')
+        self.assertNotIn('isolated-chat-links', http['services'], 'the link server is routed only with its route')
         sys.path.insert(0, str(ROOT / 'tools'))
         try:
             from prepare_ingress import prepare as ingress
@@ -838,6 +836,10 @@ class Rendering(unittest.TestCase):
         self.assertEqual(named['isolated-chat-server-name']['rule'],
                          'Host(`example.net`) && (Path(`/.well-known/matrix/client`) || Path(`/.well-known/matrix/server`))')
         self.assertEqual(named['isolated-chat-server-name']['service'], 'isolated-chat-links')
+        named_services = ingress(ROOT, {'hosts': chat, 'ingress_prefix': 'isolated', 'settings': settings,
+                                        'chat_server_name_route': True})['http']['services']
+        self.assertEqual(named_services['isolated-chat-links']['loadBalancer']['servers'][0]['url'],
+                         'http://chat-links:8080')
         self.assertGreater(named['isolated-chat-server-name']['priority'], 50000 + 5000,
                            'above the company front page on the same address')
         for bad in ('example.net`) || Host(`evil.example', 'Example.net', 'example.net/x'):

@@ -83,9 +83,9 @@ Settings are in `deployment/stacks/inputs.json` as `CI_CHAT_CONFIGURE_*`:
   "Open the app" page at that path (`www/chat_signed_in`), as it does for mail's `/mail-signed-in`.
 - **`CHAT_PUBLIC_URL`** must be a bare `https://<host>/`, and the same as the profile's `chat` host.
 - **PKCE:** the proxy refuses a chat sign-in request that is not a GET with PKCE S256 and a 43-to-128-character
-  challenge (CHAT-17); MAS itself also accepts none, `plain`, or any challenge. Production's chat route file is
-  written by the same code: `python3 tools/prepare_ingress.py --profile <production profile> --output <file>
-  --chat-only`, and no route file with the chat sign-in host is written without the rule.
+  challenge (CHAT-17); MAS itself also accepts none, `plain`, or any challenge. No route file with the chat sign-in
+  host is written without the rule, and production's `deployment/production/chat.traefik.yaml` carries it (a test
+  keeps it equal to the builder's chat routes).
 - **A taken chat name** is never linked to another person (`on_conflict: fail`): such a sign-in fails.
 - **Synapse calls nothing outside the stack's own network** while other servers are off.
 - Only these two clients may sign people in (owner, 29 November 2026, P18): the Desk's

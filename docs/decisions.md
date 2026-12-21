@@ -8956,8 +8956,10 @@ check themselves in keep their existing workflows.
     used without the app's secret; its policy cannot see PKCE. The proxy lets the sign-in address through only as a
     GET whose every method is S256 and every challenge 43 to 128 URL-safe characters, under any spelling of the
     path (CHAT-17); tried with every variant through Traefik 3.7.20 and 3.8.0, with the semicolon option off and on. Every route file the renderer writes
-    with the chat sign-in host must carry this rule, and production's chat route file is written by the same code
-    (`tools/prepare_ingress.py --chat-only`).
+    with the chat sign-in host must carry this rule. Production's chat route file is main's
+    `deployment/production/chat.traefik.yaml` (P73, 8 December 2026), kept equal to the builder's routes by a test, so
+    it carries the rule too. (Until 21 December 2026 this branch wrote production's file itself,
+    `tools/prepare_ingress.py --chat-only`; dropped when main's route file was merged in, as the one way.)
   - **A taken chat name is never linked to another person:** MAS is told `on_conflict: fail` for the chat name, so
     a name already used, also by a deactivated account, makes that sign-in fail. The business system's check before
     writing a name asks the chat server as the bot (a deactivated account still answers there, tried on test); it
@@ -8997,8 +8999,9 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/chat/configure.py`, `integrations/chat/links-nginx.conf`, `integrations/chat/chat_names.py`,
   `deployment/stacks/chat.compose.json`, `erpnext_drive_integrations/chat_rooms/names.py` and `matrix.py`,
   `tools/prepare_ingress.py`, `tools/runtime_mounts.py`, `integrations/chat/alerts_filter.py`;
-  register CHAT-15 to CHAT-17 (numbered CHAT-11 to CHAT-13 on the branch until 6 December 2026, when main's CHAT-11 to CHAT-13 arrived, and CHAT-14 to CHAT-16 until 21 December 2026, when main's CHAT-14 arrived). Not yet: the production chat stack itself, its route file (with the PKCE rule) and
-  its monitoring and backups (P146, with the release batch). AI-assisted by Claude Code.
+  register CHAT-15 to CHAT-17 (numbered CHAT-11 to CHAT-13 on the branch until 6 December 2026, when main's CHAT-11 to CHAT-13 arrived, and CHAT-14 to CHAT-16 until 21 December 2026, when main's CHAT-14 arrived). Production's chat stack runs since 8 December 2026 (P73, server name the chat
+  address, by the owner's choice); this decision's parts reach it with the release that carries P146. AI-assisted by
+  Claude Code.
 - **Where (SOP, guide):** `docs/sop/chat-names.md` (A16), `docs/guides/chat.md`, `docs/guides/notifications-and-phone-alerts.md`.
 
 ### Native app: sign-in, own and team attendance on the server, and the face SOP for offline attendance (P105, P95)

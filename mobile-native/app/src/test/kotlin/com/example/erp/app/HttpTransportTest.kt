@@ -920,8 +920,12 @@ class HttpTransportTest {
      * nothing, so a large body's write blocks).
      */
     private class Hang(private val trickle: Boolean = false, private val read: Boolean = true, private val head: String = "") : AutoCloseable {
-        private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        private val socket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val clients = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+
+        /** P333: trickled answers that stopped because the phone ended the connection, and the connections taken. */
+        val ended = java.util.concurrent.atomic.AtomicInteger()
+        val taken: Int get() = clients.size
 
         init {
             thread(isDaemon = true) {
@@ -934,7 +938,11 @@ class HttpTransportTest {
                             if (trickle) {
                                 val out = client.getOutputStream()
                                 out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n$head\r\n{".toByteArray())
-                                while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
+                                try {
+                                    while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
+                                } finally {
+                                    ended.incrementAndGet()
+                                }
                             }
                         }
                     }
@@ -967,6 +975,43 @@ class HttpTransportTest {
             assertTrue("$reply", reply is Reply.NoConnection)
             assertFalse("a read sends no body", (reply as Reply.NoConnection).sent)
             assertTrue("ended at the limit, not after 30 s: $took ms", took in 350..5_000)
+        }
+    }
+
+    /**
+     * P333 (older fault): a trickling answer's connection is really ended soon after the limit. Before, only a disconnect
+     * from another thread ended it, and that could wait behind the call's own reads for as long as the server trickled.
+     */
+    @Test
+    fun aTricklingCallsConnectionIsEndedSoonAfterItsLimit() {
+        Hang(trickle = true).use { server ->
+            HttpTransport(server.base, limit = short(400)).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+            val until = System.nanoTime() + 3_000_000_000L
+            while (server.ended.get() < 1 && System.nanoTime() < until) Thread.sleep(20)
+            assertEquals(1, server.ended.get())
+        }
+    }
+
+    /**
+     * P333: the calls' pool has 6 threads. With 6 calls stuck on trickling answers, a 7th call still gets its turn once
+     * their limits pass, because their disconnects run outside that pool; and all 6 stuck connections are ended.
+     */
+    @Test
+    fun sixStuckCallsAreEndedAndASeventhStillFinishes() {
+        Hang(trickle = true).use { server ->
+            val stuck = (1..6).map { thread { HttpTransport(server.base, limit = short(2_000)).callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
+            // All 6 on their way first (a call another test left past its limit may hold a thread a moment longer).
+            val started = System.nanoTime() + 1_500_000_000L
+            while (server.taken < 6 && System.nanoTime() < started) Thread.sleep(20)
+            assertEquals("all 6 calls stuck at once", 6, server.taken)
+            Pretend(200, "{\"message\": \"pong\"}").use { ok ->
+                val reply = HttpTransport(ok.base, limit = short(10_000)).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+                assertTrue("$reply", reply is Reply.Answer)
+            }
+            stuck.forEach { it.join(5_000) }
+            val until = System.nanoTime() + 10_000_000_000L
+            while (server.ended.get() < 6 && System.nanoTime() < until) Thread.sleep(50)
+            assertEquals(6, server.ended.get())
         }
     }
 

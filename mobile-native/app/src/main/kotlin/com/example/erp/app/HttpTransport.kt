@@ -164,7 +164,7 @@ open class HttpTransport(
             // Past the limit nothing of a late answer is kept in the session.
             gate.pass(body = false)
             keepCookies(jar, uri, connection.headerFields)
-            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, gate = gate) }.orEmpty()
             // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
             val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
                 settingsMap(JSONObject(text))
@@ -307,7 +307,7 @@ open class HttpTransport(
                 document -> com.example.erp.core.ApprovalDocument.ANSWER_BYTES
                 else -> MAX_BYTES
             }
-            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, if (document) cap + 1 else cap) } ?: ByteArray(0)
+            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, if (document) cap + 1 else cap, gate) } ?: ByteArray(0)
             if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
             val text = String(bytes, Charsets.UTF_8)
             val got = answer(status, text, took(), wrapped)
@@ -374,7 +374,7 @@ open class HttpTransport(
                     gate.unlessEnded { part.delete() }
                     return Fetched.RangeRefused
                 }
-                val text = connection.errorStream?.use(::readCapped).orEmpty()
+                val text = connection.errorStream?.use { readCapped(it, gate = gate) }.orEmpty()
                 val code = runCatching { JSONObject(text).optString("code").ifEmpty { null } }.getOrNull()
                     ?: (if (status == 401) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null)
                 return Fetched.Refused(status, code)
@@ -462,7 +462,7 @@ open class HttpTransport(
             val status = connection.responseCode
             if (status >= 400) {
                 // Only the refusal's words and code are read (capped); the screen says it in its own words.
-                val text = connection.errorStream?.use { readCapped(it) }.orEmpty()
+                val text = connection.errorStream?.use { readCapped(it, gate = gate) }.orEmpty()
                 (answer(status, text, 0, wrapped = true) as? Reply.Answer)?.let(refused)
                 return null
             }
@@ -546,8 +546,9 @@ open class HttpTransport(
                 // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
                 // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
                 // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
+                // P333: not on [CALLS], whose 6 threads may all be the stuck calls this frees.
                 task.cancel(true)
-                CALLS.execute { connection.disconnect() }
+                ENDS.execute { connection.disconnect() }
             }
         }
     }
@@ -595,7 +596,7 @@ open class HttpTransport(
                 gate.pass(body = false)
             }
             val status = connection.responseCode
-            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, MAIL_BYTES + 1) } ?: ByteArray(0)
+            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, MAIL_BYTES + 1, gate) } ?: ByteArray(0)
             if (bytes.size > MAIL_BYTES) return MailReply.TooBig // J28: counted on the bytes read (b74), never half an answer
             val text = String(bytes, Charsets.UTF_8)
             // Nested too deep (b83, as the ERP's answers: JsonDepth) is unreadable, never a crash of the app.
@@ -716,7 +717,7 @@ open class HttpTransport(
             connection.outputStream.use { it.write(bytes) }
             sent = true
             val status = connection.responseCode
-            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, gate = gate) }.orEmpty()
             return answer(status, text, took(), wrapped = false)
         } catch (e: IOException) {
             if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
@@ -733,10 +734,13 @@ open class HttpTransport(
         const val PAST_LIMIT = "past the call's time limit"
 
         /**
-         * The calls' own threads. ponytail: no cap of its own (the screens and the outbox start each call); a shared cap
-         * of about 4 in flight is the report's P1 pooled transport.
+         * The calls' own threads (P333): at most 6 at once, the rest wait their turn in an unbounded queue, so a busy
+         * moment never overloads the phone and no call (no outbox send) is ever refused.
          */
-        val CALLS = Executors.newCachedThreadPool { Thread(it, "erp-call").apply { isDaemon = true } }
+        val CALLS = Executors.newFixedThreadPool(6) { Thread(it, "erp-call").apply { isDaemon = true } }
+
+        /** P333: the disconnects of calls past their limit. Uncapped, but in practice never more than the calls that can be stuck at once (at most 6). */
+        val ENDS = Executors.newCachedThreadPool { Thread(it, "erp-end").apply { isDaemon = true } }
 
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
         const val ERROR_CODE = "X-Error-Code"
@@ -768,15 +772,20 @@ open class HttpTransport(
         fun encode(text: String): String = java.net.URLEncoder.encode(text, Charsets.UTF_8.name())
 
         /** An answer larger than any real one is cut, so a faulty server cannot fill the phone's memory. */
-        fun readCapped(stream: InputStream, cap: Int = MAX_BYTES): String = String(readBytesCapped(stream, cap), Charsets.UTF_8)
+        fun readCapped(stream: InputStream, cap: Int = MAX_BYTES, gate: Gate? = null): String = String(readBytesCapped(stream, cap, gate), Charsets.UTF_8)
 
-        /** As [readCapped], the bytes themselves (b74: a size counted on what was read, never on decoded text). */
-        fun readBytesCapped(stream: InputStream, cap: Int): ByteArray {
+        /**
+         * As [readCapped], the bytes themselves (b74: a size counted on what was read, never on decoded text). [gate]: the
+         * read ends on its own thread once the call's limit has passed (P333: a trickling server's reads each return, and
+         * a disconnect from another thread can wait behind them for good, so that thread alone never ended the call).
+         */
+        fun readBytesCapped(stream: InputStream, cap: Int, gate: Gate? = null): ByteArray {
             val buffer = ByteArray(8192)
             val out = java.io.ByteArrayOutputStream()
             while (out.size() < cap) {
                 val n = stream.read(buffer, 0, minOf(buffer.size, cap - out.size()))
                 if (n < 0) break
+                gate?.pass(body = false)
                 out.write(buffer, 0, n)
             }
             return out.toByteArray()

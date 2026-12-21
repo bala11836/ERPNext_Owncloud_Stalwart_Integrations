@@ -93,6 +93,9 @@ class ServerInboxTest {
     private val read = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val sent = java.util.concurrent.CopyOnWriteArrayList<Call>()
     private val answers = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+
+    /** b137 (G5): `request_status`' answers in turn; none queued: the request never arrived. */
+    private val statuses = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
     @Volatile
     private var listReply: Reply? = null
 
@@ -179,6 +182,7 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
@@ -751,15 +755,34 @@ class ServerInboxTest {
         waitSent(1)
         waitFor(NO_ANSWER)
         absent("Nothing was sent")
+        // b137 (G5): checked by itself; the server says not received, so Try again is offered.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("still being carried out")
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(3)
         waitFor("Rejected. The day is not counted")
         assertEquals(listOf("Reject", "Reject", "Reject"), sent.map { it.args["decision"] })
         assertEquals("one request for one decision", 1, sent.map { it.args["request_id"] }.toSet().size)
         assertTrue(sent.none { "remarks" in it.args })
+    }
+
+    /** b137 (G5): a lost answer to an attendance decision is checked by itself; done: said so and the list read again, no tap. */
+    @Test
+    fun a2_aLostAttendanceAnswerThatArrivedIsCheckedBySelf() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.ARRIVED)
+        absent("Try again")
+        assertEquals("sent once, never again", 1, sent.size)
     }
 
     @Test

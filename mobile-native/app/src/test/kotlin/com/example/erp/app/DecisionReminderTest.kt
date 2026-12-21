@@ -1,0 +1,179 @@
+package com.example.erp.app
+
+import android.Manifest
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.job.JobScheduler
+import android.content.Context
+import com.example.erp.core.OtherApprovals
+import com.example.erp.core.SignedDecision
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** b137 (core SignedDecision SD19): the waiting-to-send reminder: a count only, again at a network and before the window ends. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DecisionReminderTest {
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val id = "req-0000000000000001"
+    private val args = mapOf("doctype" to "Payment Entry", "name" to "ACC-PAY-0042", "action" to "Approve", "request_id" to id)
+    private val jobs get() = app.getSystemService(JobScheduler::class.java)
+
+    private fun entry(): Notification? =
+        shadowOf(app.getSystemService(NotificationManager::class.java)).activeNotifications.firstOrNull { it.id == DecisionReminder.ENTRY_ID }?.notification
+
+    private fun box() = OutboxStore.of(app).also { it.user = { "a@example.com" } }
+
+    @Before
+    fun setUp() {
+        OutboxStoreTest.newStore()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString("wrapped", "x").commit()
+        Session.open(ByteArray(32) { 7 })
+        box().forget()
+        DecisionReminder.online = { false }
+    }
+
+    @After
+    fun tearDown() {
+        box().forget()
+        DecisionReminder.cancel(app)
+        Session.lock()
+        DecisionReminder.online = { true }
+        DecisionReminder.now = System::currentTimeMillis
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun aKeptDecisionLeavesOnePlainEntryWithNoDetails() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        val shown = entry()!!
+        val title = shown.extras.getString(Notification.EXTRA_TITLE)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", title)
+        // Rule 6: no document, name or amount anywhere in the entry.
+        val all = listOfNotNull(title, shown.extras.getCharSequence(Notification.EXTRA_TEXT), shown.extras.getCharSequence(Notification.EXTRA_BIG_TEXT), shown.extras.getCharSequence(Notification.EXTRA_SUB_TEXT), shown.tickerText).joinToString(" ")
+        for (secret in listOf("ACC-PAY-0042", "Payment", "Approve", id)) assertFalse(secret, all.contains(secret))
+        assertNull("no second line", shown.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertEquals(Notification.VISIBILITY_PUBLIC, shown.visibility)
+        assertEquals(DecisionReminder.CHANNEL, shown.channelId)
+        assertNotNull("a tap opens the app", shown.contentIntent)
+        // Again when a network returns, and 2 hours before the window ends.
+        assertNotNull(jobs.getPendingJob(DecisionReminder.NETWORK_ID))
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    @Test
+    fun nothingWaitingLeavesNoEntry() {
+        DecisionReminder.left(app)
+        assertNull(entry())
+        assertNull(jobs.getPendingJob(DecisionReminder.NETWORK_ID))
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        // A check-in waiting is sent by the background job: no reminder for it.
+        assertFalse(box().keepDecision(com.example.erp.core.Attendance.CHECK_IN, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        assertNull(entry())
+    }
+
+    @Test
+    fun theJobsBringItBackOnlyWhileTheAppIsClosedAndAWipeTakesIt() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        DecisionReminder.back(app)
+        assertNull("back in front: the entry goes", entry())
+        DecisionReminder.remind(app)
+        assertNull("the app is open: it sends itself", entry())
+        Session.lock()
+        DecisionReminder.remind(app)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+        // Locked as it leaves: the count kept at the last open leave stands.
+        DecisionReminder.back(app)
+        DecisionReminder.left(app)
+        assertNotNull(entry())
+        // Past the last window: nothing is said any more.
+        DecisionReminder.now = { System.currentTimeMillis() + SignedDecision.RESEND_MS + 60_000 }
+        DecisionReminder.remind(app)
+        assertNull(entry())
+        DecisionReminder.now = System::currentTimeMillis
+        Session.open(ByteArray(32) { 7 })
+        DecisionReminder.left(app)
+        assertNotNull(entry())
+        SendSafe.wipe(app)
+        assertNull("every wipe takes it", entry())
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+
+    /** Opus b137: it sounds once at most; leaving the app posts it silently, only the jobs' entry may sound. */
+    @Test
+    fun itAlertsOnlyOnceAndLeavingIsSilent() {
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        val left = entry()!!
+        assertTrue("only once", left.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals("silent as the person leaves", Notification.GROUP_ALERT_SUMMARY, left.groupAlertBehavior)
+        Session.lock()
+        // Opus b137: a job takes the silent entry first (only-alert-once would hush an update of it): with alerts
+        // blocked, nothing new is posted and the silent one is gone.
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        DecisionReminder.remind(app)
+        assertNull("the silent entry was taken before posting", entry())
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        DecisionReminder.left(app)
+        assertEquals(Notification.GROUP_ALERT_SUMMARY, entry()!!.groupAlertBehavior)
+        DecisionReminder.remind(app)
+        val late = entry()!!
+        assertTrue("only once", late.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertTrue("the job's entry may sound", late.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY)
+    }
+
+    /** Opus b137: everything sent while the app is open: no entry at the next leave, none from a job, no stale count. */
+    @Test
+    fun everythingSentLeavesNoReminderAndNoStaleCount() {
+        val second = "req-0000000000000002"
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args + ("request_id" to second), second, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        assertEquals("2 decisions are waiting to send. Open the app to send them.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+        DecisionReminder.back(app)
+        // One is answered: the count follows (a job while locked says 1, not 2).
+        box().remove(id)
+        Session.lock()
+        DecisionReminder.remind(app)
+        assertEquals("1 decision is waiting to send. Open the app to send it.", entry()?.extras?.getString(Notification.EXTRA_TITLE))
+        Session.open(ByteArray(32) { 7 })
+        DecisionReminder.back(app)
+        // The last one is answered: nothing is said any more, by a leave or by a job.
+        box().remove(second)
+        assertNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+        Session.lock()
+        DecisionReminder.remind(app)
+        assertNull(entry())
+        DecisionReminder.left(app)
+        assertNull(entry())
+        Session.open(ByteArray(32) { 7 })
+        DecisionReminder.left(app)
+        assertNull(entry())
+    }
+
+    @Test
+    fun withSignalNoNetworkJobIsPlanned() {
+        DecisionReminder.online = { true }
+        assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
+        DecisionReminder.left(app)
+        assertNotNull(entry())
+        assertNull(jobs.getPendingJob(DecisionReminder.NETWORK_ID))
+        assertNotNull(jobs.getPendingJob(DecisionReminder.LATE_ID))
+    }
+}

@@ -76,6 +76,8 @@ class Account(
     transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
     /** How long a call waits for a renewal another call has on its way ([renew]); a test sets a short one. */
     private val renewWaitMs: Long = RENEW_WAIT_MS,
+    /** b137 (SD17): the wait before a decision answered `busy` is sent again by itself; a test waits nothing. */
+    private val busyPause: (Long) -> Unit = Thread::sleep,
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -377,18 +379,47 @@ class Account(
         val requestId = args["request_id"] ?: trackingId
         val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
         var answer = reply
-        if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
-            val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
-            // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
-            // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
-            if (status?.state == RequestProgress.NOT_RECEIVED && outbox.usedLost(requestId)) {
-                return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+        val hours = SettingsInUse.windows.hours(method, args)
+        // SD17 (b137): `busy` is never final: the same request with the same header again by itself, then kept (SD6).
+        // Kept in the outbox before the first wait, so a stopped app loses nothing (a second send of the same request ID
+        // is done once by the server); a final answer here takes out what this call kept (the outbox's own item stays).
+        // P311 (SD15): a kind with 0 hours is sent again online only, never kept.
+        var tries = 0
+        var usedAsked = false
+        var keptHere = false
+        while (true) {
+            if (answer is Reply.Answer && answer.fields["code"] == SignedDecision.USED) {
+                // SD9 runs once per call: a second `signature_used` is kept like `in_progress`.
+                if (usedAsked) return kept(method, args, requestId, header, answer)
+                usedAsked = true
+                val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
+                // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
+                // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
+                if (status?.state == RequestProgress.NOT_RECEIVED && outbox.usedLost(requestId)) {
+                    if (keptHere) outbox.remove(requestId)
+                    return Reply.Answer(answer.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+                }
+                if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, answer)
+                answer = signedOnce(method, args, trackingId, read = false, expect = expect)
+                continue
             }
-            if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
+            if (!SignedDecision.busy(answer) || tries >= SignedDecision.BUSY_TRIES) break
+            if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && outbox.keepDecision(method, args, requestId, header)
+            busyPause(SignedDecision.BUSY_WAIT_MS * ++tries)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        return if (SignedDecision.keeps(answer)) kept(method, args, requestId, header, answer)
-        else SignedDecision.onlyWithSignal(answer, SettingsInUse.windows.hours(method, args))
+        if (SignedDecision.keeps(answer)) return kept(method, args, requestId, header, answer)
+        if (!keptHere) return SignedDecision.onlyWithSignal(answer, hours)
+        // Opus b137: what this call kept goes only on an answer final by the outbox's own rule (done, or a coded
+        // refusal that lasts); anything else (locked or signed out, a gateway's page, an unsafe connection) stays kept.
+        val final = answer is Reply.Answer && (answer.status in 200..299 || Outbox.lasting(method, answer.fields["code"], answer.frappe))
+        if (!final) return when (answer) {
+            is Reply.Answer -> answer.copy(kept = true)
+            is Reply.NoConnection -> answer.copy(kept = true)
+            is Reply.Unsafe -> answer
+        }
+        outbox.remove(requestId)
+        return answer
     }
 
     /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */

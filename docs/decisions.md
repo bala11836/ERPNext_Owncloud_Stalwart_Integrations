@@ -13305,6 +13305,31 @@ check themselves in keep their existing workflows.
   `custom_hr/contract.py`, `custom_hr/API.md` ("approvals", "review and review_many"), guide
   `docs/guides/site-boundary.md`; tests in `tests/test_custom_hr_exception.py`. AI-assisted by Claude Code.
 
+### No approval lost: busy is sent again, unknown answers are checked, a count-only reminder — P319 (owner and MD, 20 December 2026)
+
+- **Why:** an app-wide check (19 December 2026) found that a resent approval answered `busy` (another approver
+  deciding the same document at that moment) was dropped as a refusal; an answer that could not be read showed a
+  "Try again" button first; decisions waiting in the phone's outbox were forgotten once the app left the front.
+- **Decided (owner, #225, 20 December 2026: P319 = "no lost approvals", after the CallBudgetTest flake fix and after
+  P318, reviewed line by line; the MD the same day: "P318 to P322 ok"):**
+  - `busy` is never final: the same request with the same header is sent again by itself twice (2 s, then 4 s),
+    kept in the outbox before the first wait (a stopped app loses nothing; the server does one request ID once);
+    in the outbox it stays and is sent again, never "Not accepted" (SD17); a kind with 0 hours (P311) is sent again
+    online only, never kept;
+  - a kept decision that someone else decided first (`decided`, `already_decided`) is told by its document, from its
+    own arguments: "Not accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18);
+  - on the other approvals and attendance pages an answer that cannot be read is checked with `request_status` by
+    itself; "Try again" only when the server never got it;
+  - while kept decisions wait and the app is not in front, one plain entry gives the count only (rule 6: no
+    document, name or amount), again when a network returns and 2 hours before the window ends; the app still sends
+    them only while open (SD10); "Approval saved on the phone. It sends by itself while the app is open."
+- **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
+  P311, the send-only job (it never sends a decision).
+- **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP
+  `docs/sop/workflow-approvals.md` ("When it goes wrong"); `mobile-native` `core` `SignedDecision.kt` (SD17 to SD19),
+  `Outbox.kt`, `Inbox.kt`, `OtherApprovals.kt`; app `Account.kt`, `DecisionReminder.kt`, `Decisions.kt`,
+  `ServerApprovals.kt`, `ServerInbox.kt`; README. AI-assisted by Claude Code.
+
 ### NAS pool space in the alert inbox, and daily TRIM in the VMs (P255, 15 December 2026)
 
 - **Owner (15 December 2026):** "go" for P255, after the VM pool on the NAS filled up (0 B free) and TrueNAS paused

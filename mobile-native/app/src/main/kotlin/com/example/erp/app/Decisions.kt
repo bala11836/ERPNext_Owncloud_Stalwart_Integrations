@@ -175,3 +175,25 @@ internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) {
         was = held
     }
 }
+
+/**
+ * b137 (G5): a decision whose result is not known (its answer could not be read, it was lost and not kept, or the check
+ * of an earlier one failed): `request_status` of its request ID [id] is asked by itself ([resolveLost]: at once, then at
+ * every recovery pass, 5 s, 15 s, 60 s, then every 5 minutes), never a button while the server may still have it.
+ * Arrived: [arrived] reads its first answer (nothing is sent). The server never got it, or it arrived without a first
+ * answer that can be read ([stuck]): the person's "Try again" ([tryAgain]), the same request, done once.
+ */
+@androidx.compose.runtime.Composable
+internal fun UnknownResult(id: String, sending: Boolean, status: (String) -> com.example.erp.core.RequestStatus?, stuck: Boolean, arrived: () -> Unit, tryAgain: () -> Unit) {
+    val next = resolveLost(id, sending, status, arrived)
+    when {
+        sending -> Unit
+        next == com.example.erp.core.LostNext.PERSON -> {
+            Notice(StatusKind.INFO, com.example.erp.core.Recovery.NOT_RECEIVED)
+            MainButton("Try again", tryAgain)
+        }
+        stuck -> MainButton("Try again", tryAgain)
+        next == com.example.erp.core.LostNext.ARRIVED -> Unit
+        else -> Status(StatusKind.WAIT, com.example.erp.core.Recovery.ASKING)
+    }
+}

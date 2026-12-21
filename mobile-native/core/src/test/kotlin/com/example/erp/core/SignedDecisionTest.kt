@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One test per row of the path table in SignedDecision.kt (SD1-SD10). */
+/** One test per row of the path table in SignedDecision.kt (SD1-SD19). */
 class SignedDecisionTest {
     private val t0 = 1_800_000_000_000L
     private val id = "req-0000000000000001"
@@ -80,7 +80,7 @@ class SignedDecisionTest {
         assertEquals(SignedDecision.SENT, Outbox.doneWords(kept()))
         assertEquals(Settled.Keep(stop = true), Outbox.settle(kept(), result(Outcome.NO_CONNECTION), null))
         // A refusal the server named is final for a decision (it rolled it back); without a code (a gateway) it waits.
-        assertTrue((Outbox.settle(kept(), result(Outcome.REFUSED, "Decided already."), "decided") as Settled.Done).told.sentence.contains("Decided already."))
+        assertTrue((Outbox.settle(kept(), result(Outcome.REFUSED, "Not yours."), "not_allowed") as Settled.Done).told.sentence.contains("Not yours."))
         assertEquals(Settled.Keep(stop = false, soon = false), Outbox.settle(kept(), result(Outcome.REFUSED), null))
         // The screens: kept words, the ID stays, no Try again.
         for (said in listOf(
@@ -204,5 +204,58 @@ class SignedDecisionTest {
         assertFalse("not a signed decision", SignedDecision.holds(listOf(item.copy(decision = null)), faces, "FFC-1"))
         assertFalse("nothing open", SignedDecision.holds(listOf(item), faces, null))
         assertTrue("by another argument", SignedDecision.holds(listOf(item), faces, "W1", "employee"))
+    }
+
+    @Test
+    fun sd14_busyIsNeverFinalOnlineOrInTheOutbox() {
+        val busy = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"))
+        assertTrue(SignedDecision.busy(busy))
+        assertFalse(SignedDecision.busy(Reply.Answer(409, fields = mapOf("code" to "decided"))))
+        assertFalse(SignedDecision.busy(Reply.NoConnection("x")))
+        assertTrue("kept after the tries online", SignedDecision.keeps(busy))
+        assertTrue("a few tries, a short wait", SignedDecision.BUSY_TRIES in 1..3 && SignedDecision.BUSY_WAIT_MS in 1_000L..5_000L)
+        // In the outbox: kept and sent again in this run, like in_progress; never closed, never told "Not accepted".
+        assertEquals(Settled.Keep(stop = false), Outbox.settle(kept(), result(Outcome.REFUSED), "busy"))
+        assertFalse(Outbox.lasting(OtherApprovals.DECIDE, "busy"))
+        assertFalse(Outbox.lasting(Approvals.REVIEW, "busy"))
+        // A final refusal still closes it.
+        assertTrue(Outbox.settle(kept(), result(Outcome.REFUSED, "Not yours."), "not_allowed") is Settled.Done)
+    }
+
+    @Test
+    fun sd15_decidedFirstNamesTheDocumentFromItsArguments() {
+        val leave = kept().copy(args = mapOf("doctype" to "Leave Application", "name" to "HR-LAP-0042", "action" to "Approve", "request_id" to id))
+        assertEquals(
+            Settled.Done(Told(id, "Not accepted: Leave Application HR-LAP-0042 was already decided by someone else.", ok = false)),
+            Outbox.settle(leave, result(Outcome.REFUSED, "Decided."), "decided"),
+        )
+        // An attendance entry: its name only (no doctype is sent); `already_decided` the same.
+        assertEquals(
+            Settled.Done(Told(id, "Not accepted: PE-1 was already decided by someone else.", ok = false)),
+            Outbox.settle(kept(Approvals.REVIEW), result(Outcome.REFUSED), "already_decided"),
+        )
+        assertEquals("Not accepted: this approval was already decided by someone else.", SignedDecision.decidedFirst(emptyMap()))
+        // Other refusals name the document too, never the label "Approval".
+        val told = (Outbox.settle(leave, result(Outcome.REFUSED, "Not yours."), "not_allowed") as Settled.Done).told.sentence
+        assertTrue(told, told.startsWith("Not accepted: Leave Application HR-LAP-0042. "))
+        assertEquals("a check-in keeps its own words", "Sent: x.", (Outbox.settle(kept().copy(decision = null, what = "x", method = Attendance.CHECK_IN), result(Outcome.SAVED), null) as Settled.Done).told.sentence)
+    }
+
+    @Test
+    fun sd16_theReminderSaysTheCountOnly() {
+        assertNull("nothing waits: no reminder", SignedDecision.waitingWords(0))
+        assertEquals("1 decision is waiting to send. Open the app to send it.", SignedDecision.waitingWords(1))
+        assertEquals("3 decisions are waiting to send. Open the app to send them.", SignedDecision.waitingWords(3))
+        assertEquals(SignedDecision.Waiting(0, null, null), SignedDecision.waiting(listOf(kept().copy(decision = null)), null))
+        val later = kept(at = t0 + 60_000).copy(id = "other")
+        val waiting = SignedDecision.waiting(listOf(kept(), later, kept().copy(id = "check-in", decision = null)), null)
+        assertEquals("only decisions count", 2, waiting.count)
+        assertEquals("2 hours before the first one ends", t0 + SignedDecision.RESEND_MS - 2 * 3_600_000L, waiting.remindAt)
+        assertEquals("the last one's end", t0 + 60_000 + SignedDecision.RESEND_MS, waiting.until)
+        assertEquals(KEPT_WORDS, SignedDecision.KEPT)
+    }
+
+    private companion object {
+        const val KEPT_WORDS = "Approval saved on the phone. It sends by itself while the app is open."
     }
 }

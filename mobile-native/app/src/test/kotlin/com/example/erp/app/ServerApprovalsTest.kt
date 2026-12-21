@@ -741,11 +741,13 @@ class ServerApprovalsTest {
         waitFor(OtherApprovals.CHECK_FAILED)
         absent("did not reach the company system")
         absent("with your fingerprint")
+        // b137: asked again by itself; the server never got it: only then the person's Try again.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals("exactly the request first sent, with its ID", sent[0].args, sent[1].args)
-        assertEquals(2, read.count { it.method == Requests.STATUS })
+        assertEquals(3, read.count { it.method == Requests.STATUS })
     }
 
     @Test
@@ -760,6 +762,7 @@ class ServerApprovalsTest {
         amount = null
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitFor(OtherApprovals.AMOUNT_MISSING)
         assertEquals(1, sent.size)
@@ -1022,6 +1025,8 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor("Someone else is deciding this right now.")
+        // b137: not kept here (no outbox in this test): asked by itself; the server never got it, so Try again.
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         tap("Try again")
         waitSent(2)
         waitFor("Done: Approve.")
@@ -1064,6 +1069,7 @@ class ServerApprovalsTest {
         openItem()
         approve()
         waitFor(OtherApprovals.NO_ANSWER_READ)
+        waitFor(com.example.erp.core.Recovery.NOT_RECEIVED)
         reach(compose.onNode(hasText("Try again") and hasClickAction())).assertIsDisplayed()
         // A damaged item: nothing is shown as if it were empty.
         tap("Back to the list")
@@ -1072,6 +1078,56 @@ class ServerApprovalsTest {
         tap("Payment to approve")
         waitFor(OtherApprovals.UNREADABLE)
         absent("with your fingerprint")
+    }
+
+    /** b137 (G5): an answer that cannot be read is checked by itself: `request_status` says done, its first answer stands, no tap. */
+    @Test
+    fun anUnreadableAnswerIsCheckedBySelfAndItsFirstAnswerShown() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        openItem()
+        approve()
+        waitFor("Done: Approve. It is now “Approved”.")
+        absent("Try again")
+        assertEquals("nothing sent again", 1, sent.size)
+        assertEquals("asked about the same request", sent[0].args["request_id"], read.first { it.method == Requests.STATUS }.args["request_id"])
+    }
+
+    /** Opus b137 (4): arrived, but its first answer cannot be read either: stuck, so "Try again" (the same request) is offered. */
+    @Test
+    fun anArrivedDecisionWhoseFirstAnswerIsUnreadableOffersTryAgain() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        val doneUnread = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90", "found" to "[]"))
+        statuses += doneUnread
+        statuses += doneUnread
+        openItem()
+        approve()
+        waitFor("Try again")
+        assertEquals("nothing sent again by itself", 1, sent.size)
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { sent.size >= 2 }
+        assertEquals("the same request", sent[0].args["request_id"], sent[1].args["request_id"])
+    }
+
+    /** b137 (G5): still being carried out: "Checking by itself", no button, then done at the next recovery pass. */
+    @Test
+    fun anUnreadableAnswerStillRunningIsAskedAgainAtThePass() {
+        answers += Reply.Answer(200, fields = mapOf("state" to "Approved"))
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90", "found" to "[]"))
+        openItem()
+        approve()
+        waitFor(com.example.erp.core.Recovery.ASKING)
+        absent("Try again")
+        val done = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved", "request_id": "x"}}]"""))
+        statuses += done
+        statuses += done
+        passNow()
+        waitFor("Done: Approve.")
+        assertEquals(1, sent.size)
     }
 
     @Test

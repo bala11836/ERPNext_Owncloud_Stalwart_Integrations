@@ -44,6 +44,11 @@ package com.example.erp.core
  * |      | lost answer or a busy server; or is refused  | told [SIGNAL_ONLY]: the app's own codes, never the server's words  |
  * |      | `signature_expired`                          |                                                                    |
  * | SD16 | P311: before the fingerprint                 | the page says [NEEDS_SIGNAL] or [keptFor] ([beforeDeciding])       |
+ * | SD17 | `busy` (another approver at the same moment) | sent again by itself, same ID and header ([BUSY_TRIES]); then kept |
+ * |      |                                              | (SD6); in the outbox kept and resent, never closed ([busy])        |
+ * | SD18 | decided first by someone else, in the outbox | [decidedFirst]: the line names the document from its arguments     |
+ * | SD19 | decisions kept while the app is not in front | [waitingWords]: one plain reminder, the count only; again when the |
+ * |      |                                              | network returns and [REMIND_BEFORE_MS] before the window ends      |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -114,8 +119,19 @@ object SignedDecision {
     fun keeps(reply: Reply): Boolean = when (reply) {
         is Reply.NoConnection -> true
         is Reply.Unsafe -> false
-        is Reply.Answer -> reply.status in 500..599 || reply.status == 429 || reply.fields["code"] == "in_progress"
+        is Reply.Answer -> reply.status in 500..599 || reply.status == 429 || reply.fields["code"] == "in_progress" || busy(reply)
     }
+
+    /**
+     * SD17 (b137): `busy`, someone else is deciding the same document this moment (the server's `_lock`, 409). Never
+     * final: the server rolled it back and kept nothing under the request ID, so the same request with the same header
+     * is sent again by itself ([BUSY_TRIES] times online, [BUSY_WAIT_MS] apart and growing), then kept (SD6).
+     */
+    const val BUSY = "busy"
+    const val BUSY_TRIES = 2
+    const val BUSY_WAIT_MS = 2_000L
+
+    fun busy(reply: Reply): Boolean = reply is Reply.Answer && reply.fields["code"] == BUSY
 
     /** SD9. */
     const val USED = "signature_used"
@@ -216,7 +232,7 @@ object SignedDecision {
     const val NOT_SIGNED = "This phone could not sign it. Nothing was sent. Do it again; if this comes again, restart the phone."
 
     /** SD6. */
-    const val KEPT = "Approval saved on the phone. It will send by itself."
+    const val KEPT = "Approval saved on the phone. It sends by itself while the app is open."
 
     /** SD6: told once the outbox sent it and the server carried it out. */
     const val SENT = "Approval sent."
@@ -229,6 +245,42 @@ object SignedDecision {
 
     /** What a kept decision is called in the outbox's lines. */
     const val WHAT = "Approval"
+
+    /** b137 (G14): the refusals that mean another approver decided the document first. */
+    val DECIDED_CODES = setOf("decided", "already_decided")
+
+    /**
+     * b137 (G14): the document a kept decision was sent for, from its own arguments (`doctype` and `name`, the server's
+     * fields; never a label): "Leave Application HR-LAP-0042", or the name alone; null when neither was sent.
+     */
+    fun document(args: Map<String, String?>): String? =
+        listOfNotNull(args["doctype"], args["name"]).map(Inbox::short).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { null }
+
+    /** b137 (G14): "Not accepted: Leave Application HR-LAP-0042 was already decided by someone else." */
+    fun decidedFirst(args: Map<String, String?>): String = "Not accepted: ${document(args) ?: "this approval"} was already decided by someone else."
+
+    /**
+     * SD19 (b137, G2): the reminder while kept decisions wait to send and the app is not in front (rule 6: the count
+     * only, never a document, name or amount); null when none waits.
+     */
+    fun waitingWords(count: Int): String? = when {
+        count <= 0 -> null
+        count == 1 -> "1 decision is waiting to send. Open the app to send it."
+        else -> "$count decisions are waiting to send. Open the app to send them."
+    }
+
+    /** SD19: the reminder comes once more this long before the first kept decision's resend window ends (SD7). */
+    const val REMIND_BEFORE_MS = 2 * 3_600_000L
+
+    /** SD19: how many kept decisions wait, when the reminder comes again ([REMIND_BEFORE_MS]), and when the last one ends. */
+    data class Waiting(val count: Int, val remindAt: Long?, val until: Long?)
+
+    /** SD19: the kept decisions among [items] (the outbox's, one person's), their windows on the server offset [offsetNowS]. */
+    fun waiting(items: List<Pending>, offsetNowS: Long?): Waiting {
+        val kept = items.filter { it.decision != null }
+        val ends = kept.mapNotNull { Outbox.deadline(it, offsetNowS) }
+        return Waiting(kept.size, ends.minOrNull()?.minus(REMIND_BEFORE_MS), ends.maxOrNull())
+    }
 
     /** SD10: the send-only job (no session of the person) never sends a decision. */
     fun sendOnlyMay(item: Pending): Boolean = item.decision == null

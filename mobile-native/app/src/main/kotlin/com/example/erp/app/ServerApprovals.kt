@@ -199,6 +199,8 @@ internal fun ApprovalPage(
     val busy = asking || sending
     var trouble by remember(row.mark) { mutableStateOf<String?>(null) }
     var said by remember(row.mark) { mutableStateOf<Pair<OtherDecision, Said>?>(null) }
+    // b137: the unknown decision arrived, but its first answer could not be read: the person's "Try again".
+    var stuck by remember(row.mark) { mutableStateOf(false) }
     // P18c: an earlier decision of this document whose answer was lost, and that the server never got.
     var resumed by remember(row.mark) { mutableStateOf<String?>(null) }
     // P18c, P24: the way on under that line (Check in, when the earlier decision was refused for no check-in).
@@ -262,6 +264,30 @@ internal fun ApprovalPage(
     var whole by remember(row.mark) { mutableStateOf(false) }
     if (whole) return DocumentPage(server, row.doctype, row.name, Approvals.heading(row), sign, onBack = { whole = false })
 
+    /** The answer to [decision], for the page. */
+    fun show(decision: OtherDecision, answer: Said) {
+        stuck = false
+        said = decision to answer
+        // P15: read again and asked again.
+        if (answer.lookAgain) readCount++
+        if (answer.done || answer.reread) onDecided()
+    }
+
+    /** b137: `request_status` said the unknown decision arrived: its first answer read (nothing sent); unreadable: [stuck]. */
+    fun arrived(decision: OtherDecision) {
+        val id = InboxIds.of(OtherApprovals.key(decision))
+        scope.launch {
+            val first = withContext(Dispatchers.IO) { server.firstAnswer(id)?.let { OtherApprovals.accepted(decision.action, it) } }
+            if (!shown.get()) return@launch
+            if (first == null) {
+                stuck = true
+                return@launch
+            }
+            InboxIds.forget(OtherApprovals.key(decision))
+            show(decision, first)
+        }
+    }
+
     /**
      * [decision] as first sent; [again]: Try again after an answer that may have been done: `request_status` first,
      * then exactly the same request with the same ID.
@@ -293,10 +319,7 @@ internal fun ApprovalPage(
                     }
                     step = next
                     if (!answer.keepId) InboxIds.forget(key)
-                    said = decision to answer
-                    // P15: read again and asked again.
-                    if (answer.lookAgain) readCount++
-                    if (answer.done || answer.reread) onDecided()
+                    show(decision, answer)
                 } finally {
                     onSending(false)
                 }
@@ -323,7 +346,10 @@ internal fun ApprovalPage(
                 val (decision, words) = answer
                 if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (!words.done) then(step)
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
+                // b137 (G5): a result not known is checked by itself; "Try again" only when the server never got it.
+                if (words.unknown && !words.kept) {
+                    UnknownResult(InboxIds.of(OtherApprovals.key(decision)), sending, { server.status(it).first }, stuck, { arrived(decision) }) { said = null; stuck = false; decide(decision, again = true) }
+                } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
                 // R15: after a decision (a Cancel too) the document stays one tap away; a cancelled one gets its corrected copy there.
                 if (words.web || words.done) document()
                 OutlineButton("Back to the list", back)

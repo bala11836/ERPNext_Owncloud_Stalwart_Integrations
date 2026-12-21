@@ -114,7 +114,7 @@ object OtherApprovals {
 
     /** P4, P26: the last guard for a kind code this app does not know (a newer server's); never a web pointer. */
     const val NOT_KNOWN = "This app does not know this kind of approval, so it cannot decide it. Update the app, or ask your admin."
-    const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
+    const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell yet whether it was done. It checks by itself: it is the same request, so it is done only once."
     const val PHONE_ONLY = "Decisions are made only on the phone that holds your key, and this is not it. Nothing was decided."
     const val CHECK_IN_FIRST = "Check in first: a decision needs today's check-in. Nothing was decided."
     const val AWAY_TODAY = "You are marked absent or on leave today, so the company system ended your sign-in. Nothing was decided. Sign out; ask HR if this is wrong."
@@ -158,7 +158,7 @@ object OtherApprovals {
     private val MONEY = setOf(About.PAYMENT, About.PETTY_CASH, About.PURCHASE)
     private const val NO_AMOUNT = "Material Request"
 
-    const val CHECK_FAILED = "The app could not check whether your earlier decision went through. Tap Try again: it is the same request, so it is done only once."
+    const val CHECK_FAILED = "The app could not check yet whether your earlier decision went through. It checks again by itself: it is the same request, so it is done only once."
 
     private val MARK = Regex("[0-9a-f]{32}")
 
@@ -323,7 +323,7 @@ object OtherApprovals {
         // Anything else the server got and that is not a known refusal (a damaged answer, a code this app does not
         // know): it may have been done, so it could not be checked.
         checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED && refusedWith(it.second) == null }
-            ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
+            ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true, unknown = true)) }
         // Done, but its first answer was a known refusal: nothing was decided, and that is known.
         val refused = checks.mapNotNull { c -> refusedWith(c.second)?.let { c.first to it } }
         refused.firstOrNull()?.let { return Reopened(it.first, null, refused = it.second, spent = refused.map { r -> r.first }) }
@@ -369,10 +369,10 @@ object OtherApprovals {
     fun said(action: String, result: SaveResult, code: String?, now: Map<*, *>?, clock: LocalDateTime): Said = when {
         result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
-            accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true)
+            accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true, unknown = true)
         code == "decided" -> Said(decidedLine(now, clock), false, reread = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. It has been read again: look at it, then decide.", false, lookAgain = true)
-        code == "busy" -> Said("Someone else is deciding this right now. Nothing was decided by you yet. Try again in a moment: it is the same request, so it happens once.", false, keepId = true)
+        code == SignedDecision.BUSY -> Said("Someone else is deciding this right now. Nothing was decided by you yet. The app checks by itself: it is the same request, so it happens once.", false, keepId = true, unknown = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         else -> refusalSaid(code) ?: when {
             result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)

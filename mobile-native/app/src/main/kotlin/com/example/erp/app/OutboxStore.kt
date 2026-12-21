@@ -294,6 +294,7 @@ class OutboxStore private constructor(private val app: Context) {
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
         ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
         SendBox.remove(app, id)
+        if (gone?.decision != null) DecisionReminder.refresh(app, this) // b137: the reminder's count follows
     }
 
     /** The person read what they were told. */
@@ -364,6 +365,7 @@ class OutboxStore private constructor(private val app: Context) {
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
+        if (gone && item.decision != null) DecisionReminder.refresh(app, this) // b137: the reminder's count follows
     }
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */

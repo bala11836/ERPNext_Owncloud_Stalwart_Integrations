@@ -398,14 +398,24 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app key on the phone the lock's question as before, and the server refuses the unsigned decision in words. A Try
   again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
   was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
-  saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
+  saved on the phone. It sends by itself while the app is open.", no Try again) and sent by itself under the same request ID after
   `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
   `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
   not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
   more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
-  server keeps no request ID for them).
+  server keeps no request ID for them). b137: `busy` (another approver at the same moment) is never final: sent
+  again by itself twice (2 s, then 4 s) with the same ID and header, kept in the outbox before the first wait (a stopped
+  app loses nothing; the server does one request ID once); in the outbox it stays and is sent again, never "Not
+  accepted" (SD17). A kept decision decided first by someone else is told by its document: "Not
+  accepted: Leave Application HR-LAP-0042 was already decided by someone else." (SD18). On the other approvals and attendance pages
+  an answer that cannot be read, or a failed check of an earlier decision, is checked with `request_status` by itself
+  ("Checking by itself whether it arrived."), with "Try again" only when the server never got it. While kept
+  decisions wait and the app leaves the front, one plain entry says how many ("1 decision is waiting to send. Open the
+  app to send it."; no document, name or amount), again when a network returns and 2 hours before the window ends
+  (`DecisionReminder`, SD19; silent as the app leaves, at most one sound; its count follows the outbox); the app still
+  sends them only while open (SD10).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn

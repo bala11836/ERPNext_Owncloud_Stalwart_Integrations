@@ -320,7 +320,7 @@ object ApprovalDocument {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
             result.fields.takeIf { it["code"] == "done" }?.get("name")
                 ?.let { Said("Done: the corrected copy ${Inbox.short(it)} is made as a draft. The sender checks it and sends it for approval again.", true) }
-                ?: Said(OtherApprovals.NO_ANSWER_READ, false, keepId = true)
+                ?: Said("The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once.", false, keepId = true)
         else -> when (code) {
             "not_cancelled" -> Said("Only a cancelled document gets a corrected copy. Cancel it first on its approval page. Nothing was made.", false)
             "already_amended" -> Said("A corrected copy was made already" + (amended?.let { ": ${Inbox.short(it)}" } ?: "") + ". Nothing new was made.", false)

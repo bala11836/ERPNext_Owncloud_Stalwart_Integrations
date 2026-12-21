@@ -1874,6 +1874,29 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
+    /**
+     * SD17, SD18 (b137): a kept decision answered `busy` stays (never "Not accepted") and is sent again unchanged under the
+     * same request ID; a final refusal still takes it, its line naming the document.
+     */
+    @Test
+    fun sd14_busyKeepsAKeptDecisionAndAFinalRefusalStillTakesIt() {
+        val box = store()
+        val args = decideArgs + mapOf("doctype" to "Leave Application")
+        assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, args, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        val busy = Reply.Answer(409, "Someone else is deciding this right now.", mapOf("code" to "busy"), frappe = true)
+        val server = Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to busy)
+        flush(box, server)
+        assertTrue("sent again in the run", server.count(com.example.erp.core.OtherApprovals.DECIDE) >= 2)
+        assertEquals("still kept", ID, box.waiting.single().id)
+        assertEquals("with its signature", "eyJ1Ijoi.MEUCIQ", box.decisionHeader(ID))
+        assertTrue("nothing told: ${box.told}", box.told.isEmpty())
+        assertTrue("every send the same request", server.calls.filter { it.first == com.example.erp.core.OtherApprovals.DECIDE }.all { it.second == args })
+        val decided = Reply.Answer(409, "Decided already.", mapOf("code" to "decided"), frappe = true)
+        flush(box, Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to decided))
+        assertTrue(box.waiting.isEmpty())
+        assertEquals("Not accepted: Leave Application PE-1 was already decided by someone else.", box.told.single().sentence)
+    }
+
     /** S10: a zone call keeps no request ID on the server, so it is never kept to send again; nor is anything but a decision. */
     /** S10: at the lock (dropMemory) and at a wipe or another person (forgetMemory) no unlocked signature stays in memory. */
     @Test

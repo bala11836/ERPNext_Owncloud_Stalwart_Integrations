@@ -358,7 +358,8 @@ class ApprovalsTest {
     @Test
     fun a2_aLostAnswerKeepsTheIdSoTheRetryIsTheSameRequest() {
         for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
-            assertEquals(outcome.name, Said("no", done = false, keepId = true), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+            // b137 (G5): a lost answer or a server failure is checked by itself; signed out is not (the person signs in first).
+            assertEquals(outcome.name, Said("no", done = false, keepId = true, unknown = outcome != Outcome.NOT_SIGNED_IN), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
         }
     }
 
@@ -366,7 +367,11 @@ class ApprovalsTest {
     fun a3_stillInProgressIsSentAgainWithTheSameId() {
         val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "in_progress")
         assertTrue(said.keepId)
-        assertEquals("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", said.sentence)
+        assertEquals("This is still being carried out. The app checks by itself; it is the same request, so it happens once.", said.sentence)
+        assertTrue(said.unknown)
+        // b137: busy, when the outbox could not keep it, is checked by itself too, with the same ID.
+        val busy = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "busy")
+        assertTrue(busy.keepId && busy.unknown && !busy.done)
     }
 
     @Test

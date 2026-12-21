@@ -172,6 +172,9 @@ class ServerInbox(
     /** F5 (P316): this server takes the optional Why with a Reject; false until a live read said so. */
     fun takesCause(): Boolean = Exceptions.takesCause(contract)
 
+    /** b137 (G5): `request_status` of a decision whose answer is not known; null when it cannot be read. */
+    fun status(id: String): com.example.erp.core.RequestStatus? = com.example.erp.core.Requests.status(reader.call(com.example.erp.core.Requests.STATUS, com.example.erp.core.Requests.statusArgs(id), UUID.randomUUID().toString()))
+
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "${verdict.word} attendance", verdict.method, args) to codes.take(id)
@@ -547,6 +550,8 @@ private fun ItemView(
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
+    // b137: the request ID of the decision last sent, for its `request_status`.
+    var sentId by remember(item.mark) { mutableStateOf<String?>(null) }
     // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
     var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
     var confirm by remember(item.mark) { mutableStateOf(false) }
@@ -595,6 +600,7 @@ private fun ItemView(
             val key = Approvals.idKey(verdict, entry, words, cause)
             val id = InboxIds.of(key)
             val args = Approvals.args(verdict, entry, words, id, cause)
+            sentId = id
             onSending(true)
             scope.launch {
                 try {
@@ -635,7 +641,11 @@ private fun ItemView(
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
+                // b137 (G5): a result not known is checked by itself; arrived: the list is read again; "Try again" only when the server never got it.
+                if (words.unknown && !words.kept && sentId != null) {
+                    UnknownResult(sentId.orEmpty(), sending, server::status, stuck = false,
+                        arrived = { said = verdict to com.example.erp.core.Said(Approvals.ARRIVED, false, reread = true); onDecided() }) { said = null; decide(verdict) }
+                } else if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; whyStep = false; whyCause = null; trouble = null; pageVersion++ })
                 OutlineButton("Back to the list", back)

@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,7 +26,8 @@ class AppHomeContractTest {
         assertTrue("98e28489cc68" in BoundaryWalk.CORNER_CONTRACTS)
         assertTrue("6798e23f5201" in Exceptions.CAUSE_CONTRACTS)
         assertTrue("b931936690b6" in Exceptions.CAUSE_CONTRACTS)
-        assertTrue("cf96263c3e3f" in Exceptions.CAUSE_CONTRACTS)
+        // cf96263c3e3f is P331 on 8bcfa2bb, without P316: its review() takes no `cause`, so it never counts as a cause server.
+        assertFalse("cf96263c3e3f" in Exceptions.CAUSE_CONTRACTS)
         assertTrue("98e28489cc68" in Exceptions.CAUSE_CONTRACTS)
         // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since.
         for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68")) {

@@ -13613,3 +13613,16 @@ check themselves in keep their existing workflows.
   (it would still show to everyone once).
 - **Where:** `integrations/onlyoffice/editor-wopi.ejs`, register OFFICE-1, guide `docs/guides/office-editor.md`, tests
   `tests/test_onlyoffice_editor.py`. AI-assisted by Claude Code.
+
+### Drive's recent files: names only, no time (owner, 22 December 2026)
+
+- **Decided (owner, 22 December 2026):** "the time is showing against recent file list. i didn't ask for this.";
+  then "yes" to the recommended fix.
+- **What:** the Recent list in Drive's left pane (P268) shows each file's name only. The time it changed still orders
+  the list (newest first) and the search; it is no longer shown. Replaces P268's "each with name and time"
+  (20 December 2026), which the owner's table had not asked for.
+- **Also:** Drive's page script gets a new name, `workspace-20261222-erp.js`, so browsers load the changed script
+  (this change and the locale region of the same day).
+- **Where:** `integrations/drive/workspace.js` (block P268), `integrations/drive/config/web-with-picker.json`, guide
+  `docs/guides/drive-and-work-photos.md`, register (Drive), tests `tests/test_drive_recent.py`. AI-assisted by Claude
+  Code.

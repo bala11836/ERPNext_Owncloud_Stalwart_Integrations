@@ -342,15 +342,13 @@ async function recent(){let t=token();for(let i=0;!t&&i<10;i++){await new Promis
   if(found.size>=MAX)break;}
  if(!asked)return null;
  return [...found.values()].sort((a,b)=>b.when-a.when).slice(0,MAX);}
-/* the time beside a name: today the hour, this year the day and month, else also the year */
-const stamp=when=>{if(!when)return '';const d=new Date(when),now=new Date();
- if(d.toDateString()===now.toDateString())return d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
- return d.toLocaleDateString('en-GB',d.getFullYear()===now.getFullYear()?{day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'numeric'});};
+/* Names only, no time beside them (owner, 22 December 2026: "the time is showing against recent file list. i didn't
+   ask for this."); the time still orders the list. */
 const css=document.createElement('style');css.id='uf-drive-recent-style';
 css.textContent='.uf-drive-recent{margin:8px 0;padding:0 8px;min-height:0;overflow-y:auto;flex:0 1 auto}.uf-drive-recent h3{margin:4px 8px 6px;font-size:13px;font-weight:600;color:var(--oc-color-text-muted,#5f6368)}'+
  '.uf-drive-recent p{margin:0 8px;font-size:13px;color:var(--oc-color-text-muted,#5f6368)}.uf-drive-recent ul{list-style:none;margin:0;padding:0}'+
  '.uf-drive-recent button{display:flex;gap:8px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:5px 8px;border-radius:5px;font:inherit;font-size:13px;color:var(--oc-color-text-default,inherit);cursor:pointer}'+
- '.uf-drive-recent .uf-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.uf-drive-recent .uf-when{flex:0 0 auto;font-size:12px;color:var(--oc-color-text-muted,#5f6368)}'+
+ '.uf-drive-recent .uf-name{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
  '.uf-drive-recent button:hover,.uf-drive-recent button:focus-visible{background:var(--oc-color-background-hover,#e8eaed);outline:none}'+
  '.oc-app-navigation-collapsed .uf-drive-recent{display:none}';
 const open=f=>{const w=window.open(location.origin+'/f/'+encodeURIComponent(f.id),'_blank');if(w)try{w.opener=null;}catch(_){}};
@@ -360,8 +358,8 @@ const draw=box=>{box.replaceChildren();const h=document.createElement('h3');h.te
  if(failed){const p=document.createElement('p');p.textContent='Recent files could not be loaded.';box.append(p);return;}
  if(!list.length){const p=document.createElement('p');p.textContent='No recent files yet.';box.append(p);return;}
  const ul=document.createElement('ul');
- for(const f of list){const li=document.createElement('li'),b=document.createElement('button'),n=document.createElement('span'),t=document.createElement('span');
-  b.type='button';b.title=f.where;n.className='uf-name';n.textContent=f.name;t.className='uf-when';t.textContent=stamp(f.when);b.append(n,t);
+ for(const f of list){const li=document.createElement('li'),b=document.createElement('button'),n=document.createElement('span');
+  b.type='button';b.title=f.where;n.className='uf-name';n.textContent=f.name;b.append(n);
   b.addEventListener('click',()=>open(f));li.append(b);ul.append(li);}
  box.append(ul);};
 const place=()=>{const navs=[...document.querySelectorAll('#web-nav-sidebar .oc-sidebar-nav')];if(!navs.length)return;

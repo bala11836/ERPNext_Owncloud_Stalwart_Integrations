@@ -225,8 +225,11 @@ class OwnFaceKeepTest {
             val photo = "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
             var asked = 0
             for (error in listOf<Throwable>(java.io.IOException("files gone"), OutOfMemoryError("big"))) {
-                OwnFaceKeep.engineFor = { asked++; throw error }
+                // The seams are read on the worker when the task runs: wait until it asked before changing them.
+                val reached = java.util.concurrent.CountDownLatch(1)
+                OwnFaceKeep.engineFor = { asked++; reached.countDown(); throw error }
                 OwnFaceKeep.hintFromPhoto(app, employee, photo)
+                assertTrue("the engine was asked for", reached.await(5, java.util.concurrent.TimeUnit.SECONDS))
             }
             // The worker runs in order: a matching photo after them shows the hint, so both were handled before it.
             OwnFaceKeep.photoFace = { _, _ -> vector(1) }

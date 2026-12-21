@@ -270,8 +270,11 @@ internal fun ApprovalPage(
                 else OtherApprovals.resumed(found.decision.action)
             } else {
                 if (words.done) {
-                    InboxIds.forget(OtherApprovals.key(found.decision))
-                    onDone(found.decision.action, doc.intents[found.decision.action])
+                    // P320: the intent as it was sent; the document read again no longer offers the action done.
+                    val key = OtherApprovals.key(found.decision)
+                    val intent = InboxIds.intentOf(key) ?: doc.intents[found.decision.action]
+                    InboxIds.forget(key)
+                    onDone(found.decision.action, intent)
                     onDecided()
                 }
                 said = found.decision to words
@@ -306,6 +309,7 @@ internal fun ApprovalPage(
             }
             val key = OtherApprovals.key(decision)
             val id = InboxIds.of(key)
+            InboxIds.keepIntent(key, doc.intents[action])
             onSending(true)
             scope.launch {
                 try {

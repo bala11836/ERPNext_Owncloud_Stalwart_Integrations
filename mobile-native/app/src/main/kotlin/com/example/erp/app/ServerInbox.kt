@@ -242,9 +242,21 @@ internal object InboxIds {
     @Synchronized
     fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
 
+    /** P320: the server's `intents` word of each decision as it was sent, by its key: a reply recovered later marks it right. */
+    private val intents = HashMap<String, String>()
+
+    @Synchronized
+    fun keepIntent(key: String, intent: String?) {
+        if (intent == null) intents.remove(key) else intents[key] = intent
+    }
+
+    @Synchronized
+    fun intentOf(key: String): String? = intents[key]
+
     @Synchronized
     fun forget(key: String) {
         ids.remove(key)
+        intents.remove(key)
     }
 
     /** b129: what was decided on this phone today, for Inbox's "Done today"; in memory only, gone at sign-out. */
@@ -262,6 +274,7 @@ internal object InboxIds {
     @Synchronized
     fun clear() {
         ids.clear()
+        intents.clear()
         shownVersions.clear()
         done = emptyList()
     }

@@ -603,11 +603,15 @@ object AlertCenter {
     @Synchronized
     fun afterRestart(context: Context) {
         if (noReminders(context)) return
-        val at = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(REMIND_AT, 0L)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val at = prefs.getLong(REMIND_AT, 0L)
         val now = System.currentTimeMillis()
-        if (at > 0L) setReminder(context, maxOf(at, now + 60_000L), count = false)
+        // P320: an automatic reminder (the list's after it rang once; a thing's second) keeps 07:00-21:00 after a restart too.
+        val max = com.example.erp.core.Snoozes.MAX_TIMES
+        fun byDay(time: Long, automatic: Boolean) = if (automatic) com.example.erp.core.Snoozes.inDay(time) else time
+        if (at > 0L) setReminder(context, byDay(maxOf(at, now + 60_000L), prefs.getInt(REMIND_TIMES, 0) >= max), count = false)
         // b132 (review): a thing whose two reminders rang is not rung a third time by a restart.
-        for (one in snoozed(context).values) if (!com.example.erp.core.Snoozes.spent(one, now)) alarm(context, one.mark, maxOf(one.at, now + 60_000L))
+        for (one in snoozed(context).values) if (!com.example.erp.core.Snoozes.spent(one, now)) alarm(context, one.mark, byDay(maxOf(one.at, now + 60_000L), one.times >= max))
     }
 
     /** b129: the things reminded of one by one, by their mark ([com.example.erp.core.Snoozes]). */

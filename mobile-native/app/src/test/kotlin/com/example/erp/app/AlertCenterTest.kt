@@ -830,4 +830,55 @@ class AlertCenterTest {
         assertEquals(true, AlertCenter.remindLater(app, Slot.DECIDE, asked = true))
         assertEquals(1, alarms(AlertCenter.ACTION_REMIND_DUE).size)
     }
+
+    /** P320: the phone's own time zone moved so that it is 22:30 there now; put back after [body]. */
+    private fun atNight(body: (java.time.ZoneId) -> Unit) {
+        val before = java.util.TimeZone.getDefault()
+        val utc = java.time.LocalTime.now(java.time.ZoneOffset.UTC)
+        var minutes = 22 * 60 + 30 - (utc.hour * 60 + utc.minute)
+        if (minutes > 14 * 60) minutes -= 24 * 60
+        if (minutes < -12 * 60) minutes += 24 * 60
+        val zone = java.time.ZoneOffset.ofTotalSeconds(minutes * 60)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        try {
+            body(zone)
+        } finally {
+            java.util.TimeZone.setDefault(before)
+        }
+    }
+
+    private fun nextMorning(zone: java.time.ZoneId) = java.time.LocalDate.now(zone).plusDays(1).atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+
+    /** P320 (Opus recheck): the list's automatic second reminder, set at night, rings at the next 07:00. */
+    @Test
+    fun p320_theListsSecondReminderWaitsForTheMorning() = atNight { zone ->
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true) // asked for: rings when asked
+        AlertCenter.remindDue(app) // the first rang; the second is set by itself
+        assertEquals(nextMorning(zone), alarms(AlertCenter.ACTION_REMIND_DUE).single().triggerAtMs)
+    }
+
+    /** P320 (Opus recheck): one thing's automatic second reminder, set at night, rings at the next 07:00. */
+    @Test
+    fun p320_aThingsSecondReminderWaitsForTheMorning() = atNight { zone ->
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true, item = STAND_IN_PAYMENT, about = com.example.erp.core.About.PAYMENT)
+        AlertCenter.snoozeDue(app, STAND_IN_PAYMENT)
+        assertEquals(nextMorning(zone), alarms(AlertCenter.ACTION_SNOOZE_DUE).single().triggerAtMs)
+    }
+
+    /** P320 (Opus recheck): a restart at night whose automatic reminder time passed while the phone was off: the next 07:00. */
+    @Test
+    fun p320_aRestartAtNightKeepsTheAutomaticReminderForTheMorning() = atNight { zone ->
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        AlertCenter.remindDue(app)
+        // The phone was off past the time it had kept; it forgot the alarm.
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putLong("remind-at", System.currentTimeMillis() - 60_000L).commit()
+        shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.clear()
+        AlertCenter.afterRestart(app)
+        assertEquals(nextMorning(zone), alarms(AlertCenter.ACTION_REMIND_DUE).single().triggerAtMs)
+    }
 }

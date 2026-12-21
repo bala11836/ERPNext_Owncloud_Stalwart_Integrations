@@ -13,6 +13,8 @@ bodies. A successful status shows that the monitored route answered.
 - `https_probe.py` for HTTPS and optional TCP targets
 - `job_probe.py` and systemd units for backup and restore-drill reports
 - `cloud-https-monitor.service` and `cloud-https-monitor.timer`
+- `scanner_probe.py` and `cloud-scanner-monitor.*`: the shared virus scanner answers, its mail filter listens and
+  its signatures are fresh (P273; guide [Virus scanning](../../docs/guides/virus-scanning.md))
 
 ## Requirements
 

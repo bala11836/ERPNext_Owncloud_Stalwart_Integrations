@@ -1,5 +1,7 @@
 # Mail
 
+**Planned change (owner, 4 December 2026):** every document goes as a link, whatever its size; full copies only where legally required (P17); see [files and links](files-and-links.md).
+
 ## 1. What it is for, and who uses it
 
 Company mail runs on **Stalwart Mail Server**. People read and send it only in **Bulwark Webmail** inside the Desk
@@ -28,8 +30,16 @@ through sender-only service accounts. Every message is kept in an archive.
 4. **Webmail.** Build it with `tools/prepare_mail.py`. This applies our overlay to the pinned Bulwark commit, the
    locale texts and the source patches, and ships the modified source as the AGPL asks. The webmail's sign-in
    settings are rendered into the stack.
-5. **Mailboxes.** For each person, set the signed mailbox claim and the native group membership deliberately. Being
-   in the application group in the sign-in service does not by itself give a mailbox or send-as rights.
+5. **Mailboxes.** For each person, set the mailbox and the native group membership deliberately. Being in the
+   application group in the sign-in service does not by itself give a mailbox or send-as rights. **Who has which
+   mailbox is one list** (owner, 18 December 2026, P294): the attribute `office_mailbox` on the person in the
+   sign-in service (Directory, Users, the person, Attributes: `office_mailbox: <their mail login>`). The `office_mail`
+   scope mapping (`deployment/scope-mappings.example.json`) returns it as the signed mailbox claim, refuses a
+   signed-in person without it, and returns nothing for the anonymous evaluation the sign-in service makes at the
+   discovery address, so only real refusals are logged. The ERP reads the same attribute through the sign-in
+   service's API (with its issuing account, `cloud_signup_authentik`) for the Desk's "no mailbox" message and the
+   phone app's `has_mailbox`; a change shows there within five minutes. SOP
+   [mailboxes-and-membership](../sop/mailboxes-and-membership.md).
 6. **Senders.** Run `integrations/mail/smtp_senders.py --profile <private> --output <private>`. It makes one
    service account each for the ERP and for the sign-in service: authenticate and send only, a member of the shared
    `noreply` mailbox, its app password limited to the listed source networks. In the ERP's Email Account use the
@@ -119,6 +129,13 @@ through sender-only service accounts. Every message is kept in an archive.
 - **Stalwart 1.2.3** (owner, 4 December 2026, P163): two high-severity flaws open to anyone on the internet are fixed
   only there. Moving from 1.1 needs one start with the role-permission update; the Exchange protocols that 1.2 adds
   stay off (people use mail only in our webmail and phone app).
+- **Stalwart 1.2.4** (owner, 14 December 2026, P254: "no waiting"): two high-severity flaws in reading inbound
+  report mails are fixed there. The upgrade adds two administrator permissions through one start with the
+  role-permission update; people's permissions do not change. Six medium and low flaws stay open until 1.3.0.
+- **Stalwart 1.3.1** (owner, 17 December 2026, P292: "ok", released in the 18 December batch): two high-severity flaws
+  (reading message headers; certificate checks on outgoing mail for some MTA-STS domains) and every medium and low
+  flaw open at 1.2.4 are fixed there. One start with the role-permission update adds booking, poll and video
+  permissions; their public pages are not reachable through our addresses, and people's mail use does not change.
 - **No password from the internet** (P168; owner, 4 December 2026, "include 245"): the mail server accepts a
   password only over the private network. People and our apps sign in with tokens and are not affected; the
   administrator's way in stays on the private entry point.

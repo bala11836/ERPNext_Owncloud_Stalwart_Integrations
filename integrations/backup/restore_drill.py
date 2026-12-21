@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -93,6 +94,30 @@ def count_tables(kind, name, password):
     return sum(int(x) for x in out.decode().split())
 
 
+def check_sqlite(root, relative):
+    """A database file copied while its service was stopped (stop_and_copy; the private network's control server,
+    P201): present, intact (PRAGMA integrity_check) and with its tables. Opened from the drill's scratch copy only;
+    an entry without 'tables' fails the drill."""
+    if Path(relative).is_absolute() or '..' in Path(relative).parts:
+        raise ValueError('sqlite_files paths are relative to the restored backup, without ..')
+    path = Path(root) / relative
+    entry = {'kind': 'sqlite'}
+    if not path.is_file():
+        entry['integrity'] = 'missing'
+        return entry
+    entry['bytes'] = path.stat().st_size
+    connection = sqlite3.connect(str(path))
+    try:
+        entry['integrity'] = connection.execute('PRAGMA integrity_check').fetchone()[0]
+        if entry['integrity'] == 'ok':
+            entry['tables'] = connection.execute("select count(*) from sqlite_master where type = 'table'").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        entry['integrity'] = 'unreadable: ' + type(error).__name__
+    finally:
+        connection.close()
+    return entry
+
+
 def drill(profile):
     scratch = Path(profile['scratch'])
     validate(dict(profile, tier='test', staging=profile.get('staging', str(scratch))))
@@ -118,8 +143,11 @@ def drill(profile):
                     break
                 entry['import_exit'] = code
             report['databases'][dump.stem] = entry
+        for name, relative in sorted(profile.get('sqlite_files', {}).items()):
+            report['databases'][name] = check_sqlite(root, relative)
         minimum = profile.get('minimum_tables', {})
-        failed = {k: v.get('import_exit') for k, v in report['databases'].items() if 'tables' not in v}
+        failed = {k: v.get('import_exit', v.get('integrity', 'missing'))
+                  for k, v in report['databases'].items() if 'tables' not in v}
         short = {k: v['tables'] for k, v in report['databases'].items() if 'tables' in v and v['tables'] < minimum.get(k, 1)}
         report['result'] = 'passed' if report['databases'] and not short and not failed else 'failed'
         if short: report['too_few_tables'] = short

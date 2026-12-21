@@ -34,6 +34,7 @@ copy_files = {
     '/configure.py': 'integrations/chat/configure.py',
     '/alerts_filter.py': 'integrations/chat/alerts_filter.py',
     '/app/config.json': 'integrations/chat/element-config.json',
+    '/scanner/start.sh': 'integrations/scanner/start.sh',
 }
 # Mount name -> repository file, where mounts of different stacks share one target (the two identity proxies
 # share /etc/nginx/nginx.conf; the chat stack's link files server shares the website's
@@ -56,6 +57,10 @@ editor_files = {
     '/var/www/onlyoffice/documentserver/web-apps/apps/api/wopi/editor-wopi.ejs': 'integrations/onlyoffice/editor-wopi.ejs',
     '/opt/cloud/patch_sdkjs.py': 'integrations/onlyoffice/patch_sdkjs.py',
 }
+# Mount target -> repository folder, copied unchanged (office editor plugins; P253).
+editor_dirs = {
+    '/var/www/onlyoffice/documentserver/sdkjs-plugins/visiblecells': 'integrations/onlyoffice/plugins/visiblecells',
+}
 
 RECORD = 'mount-record.json'
 
@@ -67,7 +72,7 @@ def source_of(item):
         return identity_proxy_files[item['path']]
     target = item['target']
     if item['stack'] == 'editor':
-        return editor_files.get(target)
+        return editor_files.get(target) or editor_dirs.get(target)
     return copy_files.get(target) or copy_dirs.get(target)
 
 

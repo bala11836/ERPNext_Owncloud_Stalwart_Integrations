@@ -9,5 +9,6 @@
   "state": "/var/lib/cloud-backup-drill",
   "database_kinds": {"erp": "mariadb", "dms": "postgres", "identity": "postgres"},
   "images": {"mariadb": "mariadb@sha256:REPLACE_WITH_PINNED_DIGEST", "postgres": "postgres@sha256:REPLACE_WITH_PINNED_DIGEST"},
-  "minimum_tables": {"erp": 500, "dms": 50, "identity": 50}
+  "minimum_tables": {"erp": 500, "dms": 50, "identity": 50, "headscale": 5},
+  "sqlite_files": {"headscale": "staging/stopped/headscale/var/lib/docker/volumes/headscale-prod_headscale-data/_data/db.sqlite"}
 }

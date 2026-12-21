@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+"""The personal profile's DNS filter (P236): every name the personal browser looks up comes here (its firewall rule
+sends its lookups to 127.0.0.1:5353), and a name on the block list (adult, gambling, malware, from the image) or one
+of the company's own names (written by thinclient-profile-ctl at the session's start) is answered "no such name". The
+rest goes on to systemd-resolved. A listed name refuses its subdomains too, which a URL list in the browser cannot do
+for a list this long (Chromium reads at most 1,000 URLBlocklist entries).
+
+It logs nothing about the names asked: only how many it refused, at the end. Runs as its own user
+(thinclient-personal-dns.service), started and stopped with the personal session. Written with AI assistance (Claude).
+"""
+import os
+import signal
+import socket
+import socketserver
+import struct
+import sys
+import threading
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True
+import tcpersonal  # noqa: E402
+
+UPSTREAM = ('127.0.0.53', 53)
+COMPANY = os.environ.get('THINCLIENT_PERSONAL_COMPANY', '/run/thinclient-personal/company-names')
+TIMEOUT = 5.0
+
+
+class Filter:
+    def __init__(self, blocklist, company_path=COMPANY, upstream=UPSTREAM):
+        self.blocklist, self.company_path, self.upstream = blocklist, company_path, upstream
+        self.company, self.company_mtime = tcpersonal.Blocklist(), None
+        self.refused = 0
+        self.lock = threading.Lock()
+
+    def _company(self):
+        try:
+            mtime = os.stat(self.company_path).st_mtime_ns
+        except OSError:
+            return self.company
+        if mtime != self.company_mtime:
+            with open(self.company_path, encoding='utf-8') as handle:
+                self.company = tcpersonal.Blocklist(tcpersonal.parse_list(handle.read()))
+            self.company_mtime = mtime
+        return self.company
+
+    def refuse(self, name):
+        return self.blocklist.blocked(name) or self._company().blocked(name)
+
+    def answer(self, packet, forward):
+        """The answer to one query: a refusal, or what systemd-resolved says (None: no answer)."""
+        parsed = tcpersonal.query_name(packet)
+        if parsed is None:
+            return None
+        name, end = parsed
+        if self.refuse(name):
+            with self.lock:
+                self.refused += 1
+            return tcpersonal.refusal(packet, end)
+        return forward(packet)
+
+    def forward_udp(self, packet):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(TIMEOUT)
+            s.sendto(packet, self.upstream)
+            try:
+                return s.recv(65535)
+            except OSError:
+                return None
+
+    def forward_tcp(self, packet):
+        try:
+            with socket.create_connection(self.upstream, timeout=TIMEOUT) as s:
+                s.sendall(struct.pack('>H', len(packet)) + packet)
+                head = s.recv(2)
+                if len(head) < 2:
+                    return None
+                size, data = struct.unpack('>H', head)[0], b''
+                while len(data) < size:
+                    chunk = s.recv(size - len(data))
+                    if not chunk:
+                        return None
+                    data += chunk
+                return data
+        except OSError:
+            return None
+
+
+def serve(flt, address):
+    class Udp(socketserver.BaseRequestHandler):
+        def handle(self):
+            packet, sock = self.request
+            reply = flt.answer(packet, flt.forward_udp)
+            if reply:
+                sock.sendto(reply, self.client_address)
+
+    class Tcp(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.request.settimeout(TIMEOUT)
+            while True:
+                head = self.rfile.read(2)
+                if len(head) < 2:
+                    return
+                packet = self.rfile.read(struct.unpack('>H', head)[0])
+                reply = flt.answer(packet, flt.forward_tcp)
+                if not reply:
+                    return
+                self.wfile.write(struct.pack('>H', len(reply)) + reply)
+
+    class UdpServer(socketserver.ThreadingMixIn, socketserver.UDPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    class TcpServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    servers = [UdpServer(address, Udp), TcpServer(address, Tcp)]
+    for s in servers[1:]:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+
+    def stop(*_args):
+        print(f'the personal session ended: {flt.refused} names refused', flush=True)
+        os._exit(0)
+    signal.signal(signal.SIGTERM, stop)
+    print(f'ready: {len(flt.blocklist)} listed names', flush=True)
+    servers[0].serve_forever()
+
+
+def main():
+    flt = Filter(tcpersonal.Blocklist.load())
+    serve(flt, (tcpersonal.DNS_ADDRESS, tcpersonal.DNS_PORT))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -74,12 +74,18 @@ def in_range(version, text):
     span = (re.fullmatch(r'v?([\d.]+)\s*(?:–|-|to)\s*v?([\d.]+)', text) or
             re.fullmatch(r'v?(\d[\w.+-]*)\s+(?:–|-|to)\s+v?(\d[\w.+-]*)', text))
     parts = ['>=' + span[1], '<=' + span[2]] if span else [p for p in re.split(r'\s*,\s*', text) if p]
+    released = not re.search(PRE_LABEL, str(version), re.I)
     result = True
     for part in parts:
         match = re.fullmatch(r'(>=|<=|>|<|==|=)?\s*v?(\d[\w.+-]*)', part.strip())
         if not match:
             return None
         k, op = vkey(match[2]), match[1] or '='
+        if released and k == ours and re.search(PRE_LABEL, match[2], re.I):
+            # A release comes after its own pre-releases (P292: '<= v3.8.0-rc.3' does not contain 3.8.0); the
+            # numbers alone would read the bound as 3.8.0 itself.
+            result &= op in ('>=', '>')
+            continue
         result &= {'>=': ours >= k, '<=': ours <= k, '>': ours > k, '<': ours < k, '=': ours == k, '==': ours == k}[op]
     return result
 
@@ -529,7 +535,8 @@ def render(title, today, findings, ignored=(), notices=(), errors=()):
     return '\n'.join(lines) + '\n'
 
 
-DISPOSITIONS = ('not affected', 'false positive', 'upgrade', 'wait', 'accepted')
+DISPOSITIONS = ('not affected', 'false positive', 'upgrade', 'wait', 'mitigated', 'accepted')  # mitigated: a workaround
+# in place (P item and a re-check date), the fix itself still to come
 NEEDS_DECISION = ('hold', 'upgrade now', 'schedule')
 DECIDE_WITHIN = (7, 1, 30)  # default, fewest and most days a finding may stay without a decision (profile setting)
 
@@ -708,12 +715,22 @@ def run(source, output, profile, token=None, today=None, dry_run=False, nas_key=
             state['rollup_week'] = week
         state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + '\n')
         (output / 'status.json').write_text(json.dumps({
-            'date': str(today), 'new': len(new), 'urgent': [f['id'] for f in urgent], 'open': len(active),
+            'date': str(today), 'finished_at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+            'exit': exit_code(urgent, watch.errors, overdue), 'new': len(new), 'urgent': [f['id'] for f in urgent], 'open': len(active),
             'ignored': len(ignored), 'errors': watch.errors, 'files': sorted(files),
             'undecided': len(undecided), 'overdue': [f['id'] for f in overdue], 'decide_within_days': within,
             'truenas': live['truenas'] if live else None}, indent=1) + '\n')
         print(summary)
-    return 2 if urgent else 1 if watch.errors or overdue else 0
+    # Exit codes (P62): 0 all clear, 3 the run finished with warnings (a source failed, a decision overdue),
+    # 2 an urgent finding is open. 1 is left to Python: the run itself broke. The unit treats 2 and 3 as a
+    # finished run, so a failed systemd run means the watch did not run, and the alert sender still opens
+    # a warning (3) or a critical alert (1, 2).
+    return exit_code(urgent, watch.errors, overdue)
+
+
+def exit_code(urgent, errors, overdue):
+    """0 all clear, 2 an urgent finding, 3 finished with warnings (failed sources, overdue decisions)."""
+    return 2 if urgent else 3 if errors or overdue else 0
 
 
 if __name__ == '__main__':

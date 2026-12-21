@@ -1,0 +1,200 @@
+#!/usr/bin/python3
+"""The consent prompt's helper (P194): Chromium starts it for our consent extension through native messaging (a web
+page cannot reach it). It joins the extension to the support gate's socket (/run/thinclient/consent.sock, only the
+kiosk user's group may open it) and passes messages both ways: requests, answers, the banner and "End now".
+
+P258: it also carries the update notice's questions to thinclient-profile-ctl (/run/thinclient/profile-ctl.sock, the
+kiosk user's group): "update-status", "update-later" and "update-restart", and gives back its answers ("update",
+"update-restart").
+
+P276: it writes the kiosk extension's link log ("link: ...", which window went where) to the system log under
+"thinclient-links", for the support report: only a fixed event name and the Desk's host, never an address or a page's
+contents.
+
+P281: in a desk VM it carries the sign-in page's asks for the PC's shared Bluetooth ("bluetooth": want, done) to
+thinclient-desk (/run/thinclient/desk-bt.sock, the kiosk user's group) and gives back its answer (ready, wait, busy,
+unavailable). Anywhere else there is no such socket and the answer is "none": the page goes on as before.
+
+20 December 2026 (owner: "pl move that to within user menu. Also add TS ver. in user menu"): "tc-info" gives the Desk's
+page (the extension asks for the Desk's origin only) tc_desk, the desk's number when the PC runs two or more desks
+(else ""), and tc_version, the thin client's short number (tcshort.running: "v1.13", "v1.14 test"; "" when not
+known). The page shows them in its user menu; the sway bar's "D1" label is gone."""
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True
+import tcshort  # noqa: E402  the short number (tc_version)
+import tcweb  # noqa: E402  P258: thinclient-profile-ctl's socket
+
+SOCK = os.environ.get('THINCLIENT_CONSENT_SOCK', '/run/thinclient/consent.sock')
+# P219: the Web app's token, made at every kiosk start by thinclient-web-ctl; only the kiosk user can read it. The
+# extension asks for it for the Desk's page only.
+WEB_TOKEN = os.environ.get('THINCLIENT_WEB_TOKEN', '/run/thinclient/web-token')
+PROFILE_SOCK = os.environ.get('THINCLIENT_PROFILE_SOCK', '/run/thinclient/profile-ctl.sock')
+LINK_EVENTS = {'desk-link-moved-into-the-desk': 'an address of the Desk opened in a new window was loaded in the Desk'}
+HOST = __import__('re').compile(r'^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$')
+DESK_BT_SOCK = os.environ.get('THINCLIENT_DESK_BT_SOCK', '/run/thinclient/desk-bt.sock')   # P281, desk VMs only
+BT_STATES = ('ready', 'wait', 'busy', 'unavailable', 'done')
+UPDATE_VERBS = {'update-status': 'update', 'update-later': 'update-later', 'update-restart': 'update-restart'}
+
+
+def update_answer(msg, call=None):
+    """P258: one of the update notice's questions, asked of thinclient-profile-ctl. The answer for the extension:
+    {"type": "update", ...the notice's state} or {"type": "update-restart", "ok", ...}."""
+    call = call or (lambda verb, args: tcweb.Client(PROFILE_SOCK).call(verb, args)[0])
+    kind = msg.get('type')
+    args = {'signout': msg.get('signout') is True} if kind == 'update-restart' else {}
+    try:
+        answer = call(UPDATE_VERBS[kind], args)
+    except tcweb.CtlError as exc:
+        if kind == 'update-restart':
+            return {'type': 'update-restart', 'ok': False, 'error': exc.code, 'message': exc.message}
+        return {'type': 'update', 'ready': False, 'show': False}
+    keep = ('ready', 'version', 'text', 'show', 'pending', 'restart', 'later_seconds')
+    out = {k: answer[k] for k in keep if k in answer}
+    return dict(out, type='update-restart', ok=True) if kind == 'update-restart' else dict(out, type='update')
+
+
+def tc_info(line=None, medium=None):
+    """{"type": "tc-info", "tc_desk", "tc_version"} for the Desk page's user menu (20 December 2026)."""
+    if line is None:
+        try:
+            with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8', errors='replace') as f:
+                line = f.read()
+        except OSError:
+            line = ''
+    words = dict(w.split('=', 1) for w in line.split() if '=' in w)
+    desk, desks = words.get('tc_desk', ''), words.get('tc_desks', '2')   # 2 when an older host did not say
+    many = desks.isdigit() and int(desks) >= 2
+    desk = desk if desk.isdigit() and 1 <= int(desk) <= 9 and many else ''
+    try:
+        short = tcshort.running(line, medium or os.environ.get('THINCLIENT_MEDIUM', '/run/live/medium'))
+    except (OSError, ValueError):
+        short = ''
+    return {'type': 'tc-info', 'tc_desk': desk, 'tc_version': short}
+
+
+def bluetooth_answer(msg, sock_path=None):
+    """P281: the desk's answer to the sign-in page's ask about the PC's Bluetooth: {"type": "bluetooth", "state"}.
+    "none" when this is not a desk VM (no socket) or the desk did not answer: the page goes on as before."""
+    ask = msg.get('ask')
+    if ask not in ('want', 'done'):
+        return {'type': 'bluetooth', 'state': 'none'}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(2)
+            conn.connect(sock_path or DESK_BT_SOCK)
+            conn.sendall(json.dumps({'bluetooth': ask}).encode() + b'\n')
+            data = b''
+            while b'\n' not in data and len(data) < 256:
+                chunk = conn.recv(256)
+                if not chunk:
+                    break
+                data += chunk
+        state = json.loads(data.split(b'\n', 1)[0]).get('bluetooth')
+    except (OSError, ValueError, AttributeError):
+        state = None
+    return {'type': 'bluetooth', 'state': state if state in BT_STATES else 'none'}
+
+
+def link_line(msg):
+    """P276: the log line for the extension's link event, or None when it is not one we know."""
+    text = LINK_EVENTS.get(msg.get('event'))
+    if not text:
+        return None
+    host = msg.get('host')
+    return f'link: {text}' + (f' ({host})' if isinstance(host, str) and HOST.match(host) else '')
+
+
+def write_log(line):
+    try:
+        import syslog
+        syslog.openlog('thinclient-links')
+        syslog.syslog(syslog.LOG_INFO, line)
+    except (ImportError, OSError):
+        pass
+
+
+def web_token():
+    try:
+        with open(WEB_TOKEN, encoding='ascii') as handle:
+            return handle.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ''
+
+
+def read_native(stream):
+    head = stream.read(4)
+    if len(head) < 4:
+        return None
+    size = struct.unpack('=I', head)[0]
+    if size > 65536:
+        return None
+    return json.loads(stream.read(size).decode('utf-8'))
+
+
+def write_native(stream, msg, lock):
+    data = json.dumps(msg).encode('utf-8')
+    with lock:
+        stream.write(struct.pack('=I', len(data)) + data)
+        stream.flush()
+
+
+def connect():
+    while True:
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.connect(SOCK)
+            return s
+        except OSError:
+            time.sleep(5)
+
+
+def main():
+    out, lock = sys.stdout.buffer, threading.Lock()
+    joined = {}   # the gate's socket, once it answers (the extension's token requests do not wait for it)
+
+    def from_gate():
+        gate = joined['gate'] = connect()
+        buffer = b''
+        while True:
+            chunk = gate.recv(4096)
+            if not chunk:
+                os._exit(0)   # the extension reconnects and starts a fresh helper
+            buffer += chunk
+            while b'\n' in buffer:
+                line, buffer = buffer.split(b'\n', 1)
+                try:
+                    write_native(out, json.loads(line.decode('utf-8')), lock)
+                except ValueError:
+                    pass
+
+    threading.Thread(target=from_gate, daemon=True).start()
+    while True:
+        msg = read_native(sys.stdin.buffer)
+        if msg is None:
+            return 0
+        if isinstance(msg, dict) and msg.get('type') in UPDATE_VERBS:     # P258
+            write_native(out, update_answer(msg), lock)
+        elif isinstance(msg, dict) and msg.get('type') == 'log':      # P276
+            line = link_line(msg)
+            if line:
+                write_log(line)
+        elif isinstance(msg, dict) and msg.get('type') == 'bluetooth':   # P281
+            write_native(out, bluetooth_answer(msg), lock)
+        elif isinstance(msg, dict) and msg.get('type') == 'web-token':
+            write_native(out, {'type': 'web-token', 'token': web_token()}, lock)
+        elif isinstance(msg, dict) and msg.get('type') == 'tc-info':   # the Desk page's user menu (20 December 2026)
+            write_native(out, tc_info(), lock)
+        elif isinstance(msg, dict) and msg.get('type') in ('answer', 'end') and joined.get('gate'):
+            joined['gate'].sendall((json.dumps({k: msg[k] for k in ('type', 'id', 'answer') if k in msg}) + '\n').encode())
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

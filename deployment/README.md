@@ -59,6 +59,8 @@ Rebuild order: prerequisite ERP image and native site → authentik/passkey flow
 
 For later code updates: fetch/review the chosen Git commit, render outside Git, build an immutable image, pause/drain processing and back up, run the native migration, save the matched image in the existing Coolify service definitions and deploy all ERP roles. Verify the record/app/SSO/UI checks before resuming work. Do not edit core vendor files or overwrite running source with an unreviewed git pull. Keep image/data/config rollback together.
 
+**Build once, release what was tested (P306).** `erp/Dockerfile.addon` patches and builds the Insights frontend and fetches the face models before it copies our app, so those layers depend only on the core image, `integrations/insights/patch_session.py` and the model list, and a change to our app reuses them from the build cache (measured on the test VM: 82 s before, 20 s after, for one changed app file) (a test keeps the order). Right after an ERP image's checks pass, `tools/erp_image_record.py record` writes its digest (image ID), commit, site, time, core image and Dockerfile hash to a small JSON file (`tested-image.json` on the test site, `release-image.json` in the production preparation); the release step runs `tools/erp_image_record.py verify --record release-image.json --tested tested-image.json` and refuses (exit 1) any other image, a commit whose files differ from the tested one, or another Dockerfile. A missing image or record is a refusal, not a skip. The two sites' images still have different digests: each is built from its own render (names and branding are written into the files) on its own core.
+
 ## Tests
 
 - `tests/test_promotion_plan.py`
@@ -166,10 +168,12 @@ test, merge and production change that the owner takes up.
 - **Output, only into the folder given as `--output` (refused inside the
   checkout):** a baseline on the first run, `YYYY-MM-DD.md` only when something
   is new, `YYYY-Www.md` as the weekly roll-up of everything still open,
-  `state.json`, `status.json`, and one summary line. Exit code 0 fine, 1 a
-  source failed, 2 an urgent finding is open. It sends no messages and never
+  `state.json`, `status.json` (with `finished_at` and `exit`), and one summary line. Exit code 0 fine,
+  3 finished with warnings (a source failed, a decision overdue: the report still lists every failed source), 2
+  an urgent finding is open, 1 the watch itself broke. The unit counts 2 and 3 as a finished run
+  (`SuccessExitStatus`), so systemd shows "failed" only when the watch did not run. It sends no messages and never
   commits or pushes. Its unit reports the result to the admin's alert inbox through the alert sender
-  (P72 stage 2: key `upstream-watch`, a failed source a warning, "upgrade now" critical). `--dry-run` writes nothing.
+  (P72 stage 2: key `upstream-watch`, a failed source a warning, "upgrade now" or a broken run critical). `--dry-run` writes nothing.
 - **False positives:** the profile's `ignore` list (finding id or advisory id
   plus the reason); ignored findings stay visible in the roll-up.
 - **Install** on a host without production credentials (for example the test

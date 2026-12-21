@@ -57,6 +57,26 @@ class Ranges(unittest.TestCase):
             a.check(a.BY_KEY['chat_announcement_posters'], 'HR User\nNobody', existing_roles={'HR User'})
         self.assertEqual(caught.exception.code, 'role_unknown')
 
+    def test_the_trusted_linkers_are_named_accounts(self):
+        # #391 (owner's agent's review of 0b557e1a, 2): named accounts, never roles; owner only; empty by default.
+        setting = a.BY_KEY['hr_link_trusted_users']
+        self.assertEqual((setting.default, setting.kind, setting.owner_only, setting.phone), ([], 'users', True, False))
+        self.assertEqual(a.check(setting, 'hrhead@example.com\n'), ['hrhead@example.com'])
+        with self.assertRaises(a.SettingError):
+            a.check(setting, 'two words')
+        self.assertNotIn('hr_link_trusted_roles', a.BY_KEY)
+        # A name newly put on the list must be an existing, enabled account; one already on it may stay.
+        with self.assertRaises(a.SettingError) as caught:
+            a.trusted_users_problem(['head@x', 'new@x'], [], {'head@x'})
+        self.assertEqual(caught.exception.code, 'user_unknown')
+        a.trusted_users_problem(['head@x', 'left@x'], ['left@x'], {'head@x'})
+        cut = a.BY_KEY['hr_link_stamp_since']
+        self.assertEqual((cut.default, cut.owner_only, cut.phone), ('', True, False))
+        self.assertEqual(a.check(cut, '2026-12-18 09:00:00'), '2026-12-18 09:00:00')
+        for wrong in ('yesterday', '2026-13-45 99:99:99', '2026-02-30 09:00:00'):  # impossible dates are refused
+            with self.assertRaises(a.SettingError):
+                a.check(cut, wrong)
+
     def test_a_release_needs_both_its_version_and_its_checksum(self):
         with self.assertRaises(a.SettingError) as caught:
             a.resolve({'latest_app_version': '1.4.0'})
@@ -78,6 +98,36 @@ class Ranges(unittest.TestCase):
         self.assertEqual(a.validate({'lock_away_minutes': None}, {})['lock_away_minutes'], 3)
         with self.assertRaises(a.SettingError):
             a.validate({'lock_away_minutes': ''}, {'lock_away_minutes': 10})
+
+    def test_signed_approvals_are_switched_off_by_the_owner_only(self):
+        # P217 (S10): decision_signature is the owner's. O1 (`no` only on a test site) was replaced by the owner's
+        # exception (owner, 14 December 2026: "ok"): the owner may save `no` on any site until the signing app ships.
+        for key in ('decision_signature', 'decision_signature_seconds', 'decision_web_view_unsigned'):
+            self.assertIn(key, a.OWNER_ONLY)
+        self.assertEqual([a.DEFAULTS[k] for k in ('decision_signature', 'decision_signature_seconds',
+                                                  'decision_web_view_unsigned')], ['yes', 120, 'no'])
+        # O2 (owner, 11 December 2026): no switch of its own; an Apple sign-in follows apple_signin_approvals.
+        self.assertNotIn('decision_apple_unsigned', a.DEFAULTS)
+        self.assertEqual(a.validate({'decision_signature': 'no'}, {}, owner=True)['decision_signature'], 'no')
+        with self.assertRaises(a.SettingError) as caught:
+            a.validate({'decision_signature': 'no'}, {}, owner=False)
+        self.assertEqual(caught.exception.code, 'owner_only')
+        # Back on is the owner's too (an admin cannot end the owner's exception early, or start it).
+        with self.assertRaises(a.SettingError) as caught:
+            a.validate({'decision_signature': 'yes'}, {'decision_signature': 'no'}, owner=False)
+        self.assertEqual(caught.exception.code, 'owner_only')
+        for bad in (29, 601):
+            with self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY['decision_signature_seconds'], bad)
+        # MD, 11 December 2026: the app's own resend of a signed decision, the owner's number.
+        self.assertIn('decision_resend_hours', a.OWNER_ONLY)
+        self.assertEqual(a.DEFAULTS['decision_resend_hours'], 24)
+        for bad in (0, 73):
+            with self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY['decision_resend_hours'], bad)
+        # Third review, 3: a payout resent after a server failure only with the owner's yes.
+        self.assertIn('pay_resend_after_rollback', a.OWNER_ONLY)
+        self.assertEqual(a.DEFAULTS['pay_resend_after_rollback'], 'no')
 
     def test_a_bad_stored_value_falls_back_key_by_key(self):
         found, bad = a.resolve_leniently({'lock_misses': 99, 'remind_hours': 4, 'latest_app_version': '1.4.0'})
@@ -102,6 +152,67 @@ class Ranges(unittest.TestCase):
         self.assertNotIn('field_app_roles', a.BY_KEY)
 
 
+class FaceApprovalAndSignOut(unittest.TestCase):
+    # MDD-3 (10 December 2026): two admin yes/no settings, no by default, sent to the app; not the owner's.
+    KEYS = ('face_approve_on_phone', 'signout_on_unauthorized_client')
+
+    def test_both_default_to_no_reach_the_phone_and_are_the_admins(self):
+        out = a.phone_values(a.resolve({}), {})
+        for key in self.KEYS:
+            setting = a.BY_KEY[key]
+            self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
+                             ('yes_no', 'no', False, True), key)
+            self.assertEqual(out[key], 'no', key)
+        out = a.phone_values(a.resolve({'face_approve_on_phone': 1, 'signout_on_unauthorized_client': 'yes'}), {})
+        self.assertEqual([out[k] for k in self.KEYS], ['yes', 'yes'])
+
+    def test_only_yes_or_no_is_accepted_and_an_admin_may_change_them(self):
+        for key in self.KEYS:
+            with self.subTest(key=key), self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY[key], 'maybe')
+        values = a.validate({'face_approve_on_phone': 'yes', 'signout_on_unauthorized_client': 'yes'}, owner=False)
+        self.assertEqual([values[k] for k in self.KEYS], ['yes', 'yes'])
+
+
+class RecordDayOnPhone(unittest.TestCase):
+    # P243 (R18): HR records an exception's worked day on the key phone only when the owner says yes (turning it
+    # on reverses the owner's rule of 1 December 2026, so it is the owner's, not the admin's).
+    def test_no_by_default_sent_to_the_phone_and_the_owners(self):
+        setting = a.BY_KEY['exception_record_day_on_phone']
+        self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
+                         ('yes_no', 'no', True, True))
+        self.assertEqual(a.phone_values(a.resolve({}), {})['exception_record_day_on_phone'], 'no')
+        # The owner, 14 December 2026: merged off; the stored field starts at no too.
+        fields = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/phone_app_settings/'
+                                    'phone_app_settings.json').read_text(encoding='utf-8'))['fields']
+        [field] = [f for f in fields if f['fieldname'] == 'exception_record_day_on_phone']
+        self.assertEqual(field['default'], 'no')
+        self.assertEqual(a.validate({'exception_record_day_on_phone': 'yes'}, owner=True)
+                         ['exception_record_day_on_phone'], 'yes')
+        with self.assertRaises(a.SettingError) as refused:
+            a.validate({'exception_record_day_on_phone': 'yes'}, owner=False)
+        self.assertEqual(refused.exception.code, 'owner_only', 'the admin cannot turn it on')
+        with self.assertRaises(a.SettingError):
+            a.check(setting, 'maybe')
+
+
+class HrAttendanceOnPhone(unittest.TestCase):
+    # Q4 (owner's answer on #383): HR marks and corrects days on the key phone only when the owner says yes; the phone
+    # reads it to offer "Mark a day".
+    def test_no_by_default_sent_to_the_phone_and_the_owners(self):
+        setting = a.BY_KEY['hr_attendance_on_phone']
+        self.assertEqual((setting.kind, setting.default, setting.owner_only, setting.phone),
+                         ('yes_no', 'no', True, True))
+        self.assertEqual(a.phone_values(a.resolve({}), {})['hr_attendance_on_phone'], 'no')
+        fields = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/phone_app_settings/'
+                                    'phone_app_settings.json').read_text(encoding='utf-8'))['fields']
+        [field] = [f for f in fields if f['fieldname'] == 'hr_attendance_on_phone']
+        self.assertEqual((field['default'], field['permlevel']), ('no', 1))
+        with self.assertRaises(a.SettingError) as refused:
+            a.validate({'hr_attendance_on_phone': 'yes'}, owner=False)
+        self.assertEqual(refused.exception.code, 'owner_only', 'the admin cannot turn it on')
+
+
 class PhoneAnswer(unittest.TestCase):
     def test_the_answer_is_flat_with_the_face_numbers_under_their_own_names(self):
         out = a.phone_values(a.resolve({}), FACE)
@@ -120,6 +231,13 @@ class PhoneAnswer(unittest.TestCase):
         # The release reaches the app as bootstrap's own field, only while the page offers it (app_start).
         self.assertNotIn('latest_app_version', out)
         self.assertNotIn('latest_app_sha256', out)
+
+    def test_the_app_reads_its_resend_window_from_the_settings_b95(self):
+        from erpnext_drive_integrations.custom_hr import face_settings
+        stored = {s.key: (1 if s.default == 'yes' else 0) if s.kind == 'yes_no' else s.default for s in a.SETTINGS}
+        face = face_settings.resolve({s.key: str(s.default) for s in face_settings.SETTINGS})
+        out = a.phone_values(a.resolve(dict(stored, decision_resend_hours='48')), face, roles_that_exist=set())
+        self.assertEqual((out['decision_resend_hours'], out['decision_signature_seconds']), (48, 120))
 
     def test_every_value_has_the_type_api_md_gives_it(self):
         # S1 on #225 (2 December 2026): the app read yes/no as true/1 and would have fallen back to every default. The

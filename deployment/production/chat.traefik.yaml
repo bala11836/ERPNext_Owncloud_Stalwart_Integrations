@@ -1,0 +1,122 @@
+# P73 production routes: the chat stack (Synapse, the Matrix Authentication Service, the browser's chat screen).
+# The same routes as the test route builder (tools/prepare_ingress.py, "Chat (P73)"); tests/test_rebuild_templates.py
+# fails when the two differ (owner, 8 December 2026: a rule built for test alone never reached production).
+# Rendered at deployment by replacing example.com with the production domain. The proxy reaches the stack on the
+# coolify network under the aliases chat-synapse, chat-mas and chat-web (the profile's extra_networks).
+# Calls (chat-call, chat-turn) are not routed yet: chat starts without calls on production.
+http:
+  routers:
+    chat:
+      # Synapse; also the two discovery files: chat apps read there that rooms are never encrypted.
+      rule: Host(`chat.example.com`) && (PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`) || PathPrefix(`/_synapse/mas`) || PathPrefix(`/.well-known/matrix/`))
+      entryPoints:
+      - https
+      priority: 200
+      service: chat
+      tls:
+        certResolver: letsencrypt
+    chat-delegated:
+      # Sign-in, sign-out and refresh are the chat sign-in service's (MAS).
+      rule: Host(`chat.example.com`) && PathRegexp(`^/_matrix/client/[^/]+/(login|logout|refresh)$`)
+      entryPoints:
+      - https
+      priority: 300
+      service: chat-auth
+      tls:
+        certResolver: letsencrypt
+    chat-auth:
+      rule: Host(`chat-auth.example.com`)
+      entryPoints:
+      - https
+      priority: 200
+      service: chat-auth
+      middlewares:
+      - chat-auth-frame
+      tls:
+        certResolver: letsencrypt
+    chat-auth-registration:
+      # P18, P73: only the Desk's chat screen and our phone app may sign people in; no other chat app may register.
+      rule: Host(`chat-auth.example.com`) && PathPrefix(`/oauth2/registration`)
+      entryPoints:
+      - https
+      priority: 300
+      service: chat-auth
+      middlewares:
+      - chat-auth-closed
+      tls:
+        certResolver: letsencrypt
+    chat-web:
+      rule: Host(`chat-web.example.com`)
+      entryPoints:
+      - https
+      priority: 200
+      service: chat-web
+      middlewares:
+      - chat-web
+      tls:
+        certResolver: letsencrypt
+    chat-web-desk-only:
+      # P112: a person's page visit to the chat screen's own address opens the Desk's chat.
+      rule: Host(`chat-web.example.com`) && (Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`) && (Path(`/`)))
+      entryPoints:
+      - https
+      priority: 350
+      service: noop@internal
+      middlewares:
+      - chat-web-desk-only
+      tls:
+        certResolver: letsencrypt
+    chat-http:
+      rule: Host(`chat.example.com`) || Host(`chat-auth.example.com`) || Host(`chat-web.example.com`)
+      entryPoints:
+      - http
+      priority: 10
+      service: noop@internal
+      middlewares:
+      - chat-https
+    chat-acme-validation:
+      # P11: each name's own certificate through the HTTP challenge; above every port-80 route for these names.
+      rule: (Host(`chat.example.com`) || Host(`chat-auth.example.com`) || Host(`chat-web.example.com`)) && PathPrefix(`/.well-known/acme-challenge/`)
+      entryPoints:
+      - http
+      priority: 99000
+      service: acme-http@internal
+  middlewares:
+    chat-auth-frame:
+      headers:
+        customResponseHeaders:
+          X-Frame-Options: ''
+          Content-Security-Policy: frame-ancestors 'self' https://erp.example.com
+    chat-auth-closed:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.1/32
+    chat-web:
+      headers:
+        customResponseHeaders:
+          X-Frame-Options: ''
+          X-Content-Type-Options: nosniff
+          Referrer-Policy: no-referrer
+          Content-Security-Policy: frame-ancestors 'self' https://erp.example.com
+    chat-web-desk-only:
+      redirectRegex:
+        regex: '^https://chat\-web\.example\.com(/.*)?$'
+        replacement: 'https://erp.example.com/place_holder#chat:${1}'
+        permanent: false
+    chat-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+  services:
+    chat:
+      loadBalancer:
+        servers:
+        - url: http://chat-synapse:8008
+    chat-auth:
+      loadBalancer:
+        servers:
+        - url: http://chat-mas:8080
+    chat-web:
+      loadBalancer:
+        servers:
+        - url: http://chat-web:8080

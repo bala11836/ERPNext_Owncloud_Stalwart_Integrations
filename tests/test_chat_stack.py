@@ -100,7 +100,9 @@ class Configuration(unittest.TestCase):
 
     def test_no_room_is_ever_encrypted(self):
         import asyncio
-        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules', 'config': {}}])
+        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules',
+                                                     'config': {'virus_scan': configure.SCANNER}}],
+                         'P273: uploads are scanned unless VIRUS_SCAN is off')
         self.assertEqual(self.synapse['extra_well_known_client_content'],
                          {'io.element.e2ee': {'default': False, 'force_disable': True}},
                          'chat apps are told not to offer encryption')
@@ -460,7 +462,7 @@ class AlertsFilter(unittest.TestCase):
 class Stack(unittest.TestCase):
     def test_every_setting_the_script_needs_is_passed_and_declared(self):
         passed = STACK['services']['configure']['environment']
-        self.assertEqual(set(passed), set(configure.REQUIRED))
+        self.assertEqual(set(passed), set(configure.REQUIRED) | set(configure.OPTIONAL))
         for name, value in passed.items():
             declared = re.fullmatch(r'\$\{(CI_CHAT_CONFIGURE_[A-Z_]+):\?[^}]*\}', value)
             self.assertTrue(declared, name)
@@ -667,14 +669,33 @@ class Rendering(unittest.TestCase):
     def test_the_menu_entry_is_an_application_of_the_desk_only_where_the_site_names_the_address(self):
         page = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
         source = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
-        self.assertIn("chat = frappe.conf.get('cloud_chat_web_url')", source)
-        self.assertIn("re.fullmatch(r'https://[a-z0-9.-]+/', chat)", source, 'an https address and nothing else')
+        self.assertIn("chat = chat_address(frappe.conf.get('cloud_chat_web_url'))", source)
+        self.assertIn("re.fullmatch(r'https://([A-Za-z0-9.-]+)/?', value.strip())", source, 'an https address only')
         self.assertNotIn("'external': True", source, 'P111: the chat screen is inside the Desk')
         self.assertIn('{% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}'
                       'data-app-id="{{ app.id | e }}"{% endif %}', page)
         self.assertIn(".filter(a=>!a.external)", page, 'an entry marked external would still open in its own tab')
         logo = (ROOT / 'erpnext_drive_integrations/public/app-logos/external-chat.svg').read_text(encoding='utf-8')
         self.assertTrue(logo.startswith('<svg ') and 'script' not in logo and 'href' not in logo)
+
+    def test_the_chat_address_is_taken_with_or_without_the_slash(self):
+        # Owner, 15 December 2026: a missing slash at the end must not hide the Chat application.
+        frappe = types.ModuleType('frappe')
+        boot, utils, oauth = (types.ModuleType(n) for n in ('frappe.boot', 'frappe.utils', 'frappe.utils.oauth'))
+        boot.get_app_data = lambda: []
+        oauth.get_oauth2_authorize_url = lambda *a: ''
+        spec = importlib.util.spec_from_file_location('place_holder_chat', ROOT / 'erpnext_drive_integrations/www/place_holder.py')
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {'frappe': frappe, 'frappe.boot': boot, 'frappe.utils': utils,
+                                           'frappe.utils.oauth': oauth}):
+            spec.loader.exec_module(module)
+        for given, expected in (('https://chat-web.example.net/', 'https://chat-web.example.net/'),
+                                ('https://chat-web.example.net', 'https://chat-web.example.net/'),
+                                (' https://Chat-Web.example.net ', 'https://chat-web.example.net/'),
+                                ('http://chat-web.example.net/', None), ('https://chat-web.example.net/x', None),
+                                ('https://chat-web.example.net:8443/', None), ('javascript:alert(1)', None),
+                                ('', None), (None, None), (['https://chat-web.example.net/'], None)):
+            self.assertEqual(module.chat_address(given), expected, given)
 
     def test_the_relay_carries_the_chat_screen_s_name_only_when_the_profile_has_it(self):
         try:
@@ -735,7 +756,7 @@ class Rendering(unittest.TestCase):
         finally:
             sys.path.pop(0)
         self.assertEqual(pkce['rule'], 'Host(`test-chat-auth.example.net`) && (' + prepare_ingress.PKCE_REFUSED + ')',
-                         'MAS accepts a sign-in without PKCE or with plain: the proxy refuses it (CHAT-16)')
+                         'MAS accepts a sign-in without PKCE or with plain: the proxy refuses it (CHAT-17)')
         self.assertGreater(pkce['priority'], routers['isolated-chat-auth']['priority'])
         self.assertGreater(pkce['priority'], closed['priority'])
         self.assertEqual(pkce['middlewares'], closed['middlewares'])
@@ -917,6 +938,20 @@ class Calls(unittest.TestCase):
                 configure.settings({**CALLS, **bad})
             self.assertNotIn('placeholder', str(refused.exception), 'values are never printed')
 
+    def test_the_token_service_reaches_the_call_host_through_the_host(self):
+        # P140, 2 December 2026: on the test host the call host's name meant 127.0.0.1 inside the token service's
+        # container, so creating a call room failed and no call could start.
+        import importlib.util, sys
+        sys.path.insert(0, str(ROOT / 'tools'))
+        spec = importlib.util.spec_from_file_location('prepare_runtime_calls', ROOT / 'tools/prepare_runtime.py')
+        tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
+        self.assertEqual(tool.call_auth_hosts({'chat-call': 'chat-call.example.net'}), ['chat-call.example.net:host-gateway'])
+        self.assertEqual(tool.call_auth_hosts({}), [], 'no call host, no entry')
+        with self.assertRaises(ValueError):
+            tool.call_auth_hosts({'chat-call': 'bad host;rm'})
+        source = (ROOT / 'tools/prepare_runtime.py').read_text(encoding='utf-8')
+        self.assertIn("if project=='chat' and name=='call-auth':", source, 'the rendered call-auth service gets it')
+
     def test_the_call_server_s_signalling_listens_only_where_the_proxy_reaches_it(self):
         # P140, 2 December 2026: on the host's own network, LiveKit's default listens on every address, so its plain
         # signalling port 7880 was open on the office network and the tailnet, skipping the proxy and its TLS.
@@ -1014,7 +1049,8 @@ class Calls(unittest.TestCase):
         self.assertIn('certResolver', http['tcp']['routers']['isolated-chat-turn']['tls'], 'the proxy ends TLS')
         self.assertEqual(http['tcp']['services']['isolated-chat-turn']['loadBalancer']['servers'],
                          [{'address': 'host.docker.internal:5349'}])
-        relayed = ingress(ROOT, {'hosts': hosts, 'ingress_prefix': 'isolated', 'relay_target': '100.64.0.20'})
+        relayed = ingress(ROOT, {'hosts': hosts, 'ingress_prefix': 'isolated', 'relay_target': '100.64.0.20',
+                                  'proxy_protocol_trusted_ips': ['100.64.0.10']})   # P169: the relay's source
         self.assertNotIn('tcp', relayed, 'behind a test relay the relay host ends the relay name\'s TLS')
         base = {'tier': 'test', 'instance': 'trial', 'relay_target': '100.64.0.20', 'hosts': hosts}
         out = relay(base)

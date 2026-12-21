@@ -1,0 +1,22 @@
+services:
+  headscale:
+    image: headscale/headscale:v0.29.8@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0
+    restart: always
+    mem_limit: 512m
+    command: [serve]
+    # Bound to one address only (the host's tailnet address on the test VM), never to all interfaces.
+    ports:
+      - "${HEADSCALE_BIND:?set HEADSCALE_BIND to the address to listen on}:${HEADSCALE_PORT:-8085}:8080"
+    volumes:
+      - ${HEADSCALE_CONFIG:-./config.yaml}:/etc/headscale/config.yaml:ro
+      - ${HEADSCALE_POLICY:-./policy.hujson}:/etc/headscale/policy.hujson:ro
+      - headscale-data:/var/lib/headscale
+      - headscale-run:/var/run/headscale
+    healthcheck:
+      test: [CMD, headscale, health]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  headscale-data:
+  headscale-run:

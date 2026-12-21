@@ -63,6 +63,7 @@ class Site:
                       'hr@x': Row(enabled=1, full_name='A Person'), 'gone@x': Row(enabled=0)}
         self.alerts, self.logged, self.sent, self.notices, self.mails, self.defaults = [], [], [], [], [], {}
         self.folder = folder
+        self.columns = {'User': {'custom_chat_name'}}  # CH-T2: the field chat_rooms adds; gone on a site without chat
         # The sign-in subject of each person's current session (portal.sso.session_subject); none: a password session.
         self.subjects = {'owner@x': 'sub-owner', 'admin@x': 'sub-admin'}
 
@@ -126,7 +127,8 @@ def install(site, owners=OWNERS, limiter=True):
         return [Row(version=r.version, settings=r.settings) for r in rows]
 
     frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype, cast=False: dict(site.singles.get(doctype, {})),
-                                      get_value=get_value, sql=sql, get_default=lambda key: site.defaults.get(key),
+                                      get_value=get_value, sql=sql,
+                                      has_column=lambda doctype, column: column in site.columns.get(doctype, ()), get_default=lambda key: site.defaults.get(key),
                                       set_default=lambda key, value: site.defaults.__setitem__(key, value))
 
     class Doc(Row):
@@ -397,6 +399,41 @@ class Versions(SiteTest):
         self.assertEqual(self.a.location_max_age(NOW + timedelta(hours=3)), timedelta(minutes=2))  # now is stricter
 
 
+class SignatureException(SiteTest):
+    """P217 (S10), the owner's exception (owner, 14 December 2026: "ok"): phone-key signatures may be switched off on
+    a production site, by the owner only, logged as a settings version, with a standing notice in the alert inbox.
+    These fail if an admin can switch it off or back on, if a `no` written around the page is obeyed, or if the notice
+    is missing while it is off or stays open after it is on again."""
+
+    def test_the_owner_switches_it_off_on_production_and_the_notice_stands(self):
+        self.assertFalse(self.a.test_tier())  # a production site
+        with self.assertRaises(Refused):
+            self.save_page('Phone App Settings', {'decision_signature': 'no'}, 'admin@x')
+        self.assertEqual(self.site.alerts, [])
+        self.save_page('Phone App Settings', {'decision_signature': 'no'}, 'owner@x')
+        self.assertEqual(self.a.values()['decision_signature'], 'no')
+        self.assertEqual(self.site.alerts, [('decision-signature-off', 'open', 'warning')])  # at once, not in an hour
+        newest = json.loads(max(self.site.versions, key=lambda r: r.version).settings)
+        self.assertEqual(newest['app']['decision_signature'], 'no')  # logged as a numbered settings version
+        self.assertTrue(self.a.check_settings()['signature_off'])  # and kept standing hourly
+        self.assertEqual(self.site.alerts[1], ('decision-signature-off', 'open', 'warning'))
+        self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')  # the admin's other settings still save
+        with self.assertRaises(Refused):  # but not ending the owner's exception
+            self.save_page('Phone App Settings', {'decision_signature': 'yes'}, 'admin@x')
+        self.save_page('Phone App Settings', {'decision_signature': 'yes'}, 'owner@x')
+        self.assertEqual(self.site.alerts[-1], ('decision-signature-off', 'resolved', 'warning'))
+        self.assertFalse(self.a.check_settings()['signature_off'])
+
+    def test_a_no_written_around_the_page_is_not_obeyed(self):
+        self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')
+        self.site.singles['Phone App Settings']['decision_signature'] = 'no'  # a script wrote it
+        self.a.forget_newest()
+        self.assertEqual(self.a.values()['decision_signature'], 'yes')
+        report = self.a.check_settings()
+        self.assertEqual((report['held'], report['signature_off']), (['decision_signature'], False))
+        self.assertIn(('phone-app-settings-held', 'open', 'critical'), self.site.alerts)
+
+
 class AroundThePage(SiteTest):
     def test_a_security_value_written_without_the_page_is_not_used_and_alerted_hourly(self):
         self.save_page('Phone App Settings', {'lock_misses': 5}, 'admin@x')
@@ -464,6 +501,16 @@ class StartAnswer(SiteTest):
         self.assertEqual(out['app_download_url'], 'https://erp.example.com/app-download')
         self.assertEqual((out['has_mailbox'], out['mailboxes'], out['office_mailbox']), (False, [], None))
         self.assertNotIn('latest_app_version', out)  # no release offered
+        self.assertIsNone(out['chat_name'], 'no chat name yet: null')
+
+    def test_ch_t2_the_chat_name_is_sent_when_the_person_has_one_and_the_site_the_field(self):
+        start = self.fresh('app_start')
+        self.site.users['hr@x']['custom_chat_name'] = 'asha.d'
+        self.assertEqual(start.extras('hr@x')['chat_name'], 'asha.d')
+        self.site.columns['User'].clear()  # a site without chat: the field was never made
+        self.assertIsNone(start.extras('hr@x')['chat_name'])
+        from erpnext_drive_integrations.chat_rooms import sync
+        self.assertEqual(start.CHAT_NAME_FIELD, sync.CHAT_NAME_FIELD)
 
     def test_the_release_is_announced_only_while_the_page_offers_it(self):
         start = self.fresh('app_start')
@@ -472,9 +519,12 @@ class StartAnswer(SiteTest):
         self.site.singles['Phone App Settings'].update(latest_app_version='1.4.0',
                                                        latest_app_sha256=hashlib.sha256(b'apk').hexdigest())
         self.assertEqual(start.extras('hr@x')['latest_app_version'], '1.4.0')
+        # REL-7: the file's SHA-256 goes with it, so the self-update checks what it downloaded.
+        self.assertEqual(start.extras('hr@x')['latest_app_sha256'], hashlib.sha256(b'apk').hexdigest())
         self.site.singles['Phone App Settings']['latest_app_sha256'] = 'e' * 64
         self.frappe.cache.store.clear()
         self.assertNotIn('latest_app_version', start.extras('hr@x'))
+        self.assertNotIn('latest_app_sha256', start.extras('hr@x'))
 
 
 class DownloadLimit(SiteTest):

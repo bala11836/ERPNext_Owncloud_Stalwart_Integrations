@@ -217,6 +217,13 @@
     "source_kind": "file"
   },
   {
+    "stack": "editor",
+    "service": "onlyoffice",
+    "path": "editor_onlyoffice_3",
+    "target": "/var/www/onlyoffice/documentserver/sdkjs-plugins/visiblecells",
+    "source_kind": "directory"
+  },
+  {
     "stack": "website",
     "service": "web",
     "path": "website_web_0",
@@ -277,6 +284,13 @@
     "service": "alerts-filter",
     "path": "chat_alerts_filter_0",
     "target": "/alerts_filter.py",
+    "source_kind": "file"
+  },
+  {
+    "stack": "scanner",
+    "service": "clamav",
+    "path": "scanner_clamav_0",
+    "target": "/scanner/start.sh",
     "source_kind": "file"
   }
 ]

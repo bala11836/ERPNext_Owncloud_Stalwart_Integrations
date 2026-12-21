@@ -1,0 +1,7 @@
+{
+  "name": "in.unformat.thinclient_consent",
+  "description": "Thin client support consent (P194)",
+  "path": "/usr/local/sbin/thinclient-consent-host",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://oeamfjpiepmaannnpmndjggndklooipa/"]
+}

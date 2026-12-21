@@ -1,6 +1,6 @@
 # Block a person now, from the admin's phone
 
-**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 6 December 2026
+**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 14 December 2026
 
 The rules are in the guide [device and presence](../guides/device-and-presence.md), section "Block a person now".
 
@@ -13,6 +13,9 @@ their sign-in sessions. It is a manual decision: nothing blocks a person by itse
 ## Who
 
 - **Admin**, on their own key phone, after the day's check-in. Never for oneself.
+- **An owner's account** may be blocked by an admin; every owner is then told at once in their ERP notifications and
+  by mail, without names (P242, owner, 14 December 2026). Check the Activity Log entry if you are an owner and did not
+  expect it.
 - **Another admin** may be blocked only while a second admin with an enrolled phone key is left; otherwise the
   server refuses (`last_admin`) so the site is never locked out. Use
   [the first administrator and emergency sign-in](first-administrator-and-emergency-sign-in.md) if that was the
@@ -32,11 +35,18 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
    Phone), suspend the key or end the sessions at the sign-in service. The admin also gets a critical alert when a
    step failed.
 4. Tell the person's project manager and HR.
+5. A lost or stolen phone may still hold entries made before it was lost and a send-only token that sends them while
+   the phone is locked (owner, 6 December 2026; the guide's "Sending while the phone is locked"). Ending the
+   sessions in step 3 ends that token too (`end_reason` `sessions_ended` on the person's **Phone Send Token**
+   record in the Desk). If the sessions step **failed**, check that record and, if it is still **Live**, run the
+   block again; until it ends, the phone can still send what its owner made on it, and nothing else.
 
 ## What is recorded
 
 The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason) and an alert in the admin
-inbox without names.
+inbox without names; for an owner's account also a notice to every owner (no names). When no owner could be told
+(none enabled, or the notice failed), a critical alert says so and the Activity Log entry reads "owners not told":
+tell the owner yourself.
 
 ## Lifting the block
 

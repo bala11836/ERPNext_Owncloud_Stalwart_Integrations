@@ -152,7 +152,11 @@ class UpstreamWatchTests(unittest.TestCase):
         cases = [('1.3.0', '>= 1.2.0, < 1.4.1', True), ('1.4.1', '>= 1.2.0, < 1.4.1', False),
                  ('1.21.2', '<= 1.21.1', False), ('3.1.0', '3.0–3.3.2', True), ('3.4.0', '3.0 - 3.3.2', False),
                  ('0.15.4', '0.15.4', True), ('0.15.5', '0.15.4', False), ('v16.55.0', '< 16.37.0', False),
-                 ('1.0', 'every version', None), ('1.0', '', None), (None, '< 2', None)]
+                 ('1.0', 'every version', None), ('1.0', '', None), (None, '< 2', None),
+                 # P292: a release is not inside a range of its own pre-releases, and is after them
+                 ('3.8.0', '>= v3.8.0-rc.1, <= v3.8.0-rc.3', False), ('3.8.0', '>= v3.8.0-rc.1, <= v3.8.0', True),
+                 ('3.8.1', '>= v3.8.0-rc.1, <= v3.8.0-rc.3', False), ('3.8.0', '< v3.8.0-rc.2', False),
+                 ('3.8.0-rc.1', '>= v3.8.0-rc.1, <= v3.8.0-rc.1', True), ('3.7.17', '>= v3.0.0, <= v3.7.17', True)]
         for version, text, expected in cases:
             self.assertIs(uw.in_range(version, text), expected, (version, text))
         self.assertIs(uw.by_fix('16.56.0', ['15.127.1', '16.60.1']), True)
@@ -245,6 +249,18 @@ class UpstreamWatchTests(unittest.TestCase):
         self.assertEqual(status['errors'], ['PostgreSQL (endoflife.date): <urlopen error connection refused>'.replace('<', '&lt;')])
         self.assertIn('CVE-2026-0100', (self.out / '2026-11-23-baseline.md').read_text())
         self.assertIn('## Sources that failed', (self.out / '2026-11-23-baseline.md').read_text())
+
+    def test_failed_sources_finish_the_run_with_a_warning_not_a_failure(self):
+        profile = dict(self.profile, ignore=[{'id': 'CVE-2026-0001', 'reason': 'feature not enabled here'}])
+        code, printed = self.run_watch(FakeHTTP(answers(), fail=['endoflife.date']), profile=profile)
+        self.assertEqual(code, 3, 'a finished run with a failed source is a warning (3); 1 is left to a broken run')
+        status = json.loads((self.out / 'status.json').read_text())
+        self.assertEqual(status['exit'], 3)
+        self.assertTrue(status['finished_at'].endswith('+00:00'))
+        self.assertEqual(len(status['errors']), 1)
+        unit = (ROOT / 'deployment' / 'upstream-watch.service.example').read_text()
+        self.assertIn('SuccessExitStatus=2 3', unit)
+        self.assertIn('--warn-exit 3 --critical-exit 1 2', unit)
 
     def test_github_limit_stops_github_requests_for_the_run(self):
         http = FakeHTTP(answers())

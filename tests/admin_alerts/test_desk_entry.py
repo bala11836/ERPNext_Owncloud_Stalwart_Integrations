@@ -45,13 +45,16 @@ oauth.get_oauth2_authorize_url = lambda provider, target: f'/oauth/{provider}?to
 limiter = types.ModuleType('frappe.rate_limiter')
 limiter.rate_limit = lambda **kw: (lambda f: f)
 frappe.utils, utils.oauth = utils, oauth
+# The Desk page gives a thin client's session call this session's CSRF token (P236).
+sessions = types.ModuleType('frappe.sessions')
+sessions.get_csrf_token = lambda: 'csrf-test'
 # The Desk page also lists Cameras (P87), whose module imports werkzeug (Frappe's web library, not in CI).
 werkzeug = types.ModuleType('werkzeug')
 wrappers = types.ModuleType('werkzeug.wrappers')
 wrappers.Response = type('Response', (), {})
 werkzeug.wrappers = wrappers
 sys.modules.update({'frappe': frappe, 'frappe.boot': boot, 'frappe.utils': utils, 'frappe.utils.oauth': oauth,
-                    'frappe.rate_limiter': limiter, 'werkzeug': werkzeug, 'werkzeug.wrappers': wrappers})
+                    'frappe.rate_limiter': limiter, 'frappe.sessions': sessions, 'werkzeug': werkzeug, 'werkzeug.wrappers': wrappers})
 
 from erpnext_drive_integrations.www import admin_alerts as page, place_holder  # noqa: E402
 

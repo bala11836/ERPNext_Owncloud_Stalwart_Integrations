@@ -183,7 +183,11 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
   `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
   link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
-  automatically. Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
+  automatically. P243 (R18): while the owner-only setting `exception_record_day_on_phone` is yes (no by default), HR
+  may do the same from the key phone (`attendance_exception_record_day`, a signed decision): a new Attendance
+  (Present or Half Day) inserted and submitted as the signed-in person under Frappe HR's own rules, or one already
+  recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
+  and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
   (`attendance_exception.allows_hr_attendance`).
 
@@ -214,10 +218,14 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Reminder:** a daily job (`attendance_exception.remind`) reminds the reviewers, and updates the admin's alert, of
   an exception still open the set number of days after the rejection, and again every so many days.
 - **The rejected entry:** a reviewer may open an entry that has an exception (`entry`, `entry_photo`, and in the Desk:
-  HR Manager reads Field Attendance Entry, narrowed by the permission hook to such entries).
+  HR Manager reads Field Attendance Entry, narrowed by the permission hook to such entries). **A rejected face
+  capture's photo** (P243, R17): `attendance_exception_photo` streams it on the key phone to whoever may review
+  the exception, while it is not closed, as `face_queue_photo` does (no-store, nosniff, `queue_photo_per_hour`,
+  every view in the Access Log through Frappe's deferred insert).
 - **Desk:** the list **Field Attendance Exception** (`/app/field-attendance-exception`), filtered by site, cause
-  and state. **Phone app:** `attendance_exceptions`, `attendance_exception_detail` and
-  `attendance_exception_review` (see [API.md](API.md)).
+  and state. **Phone app:** `attendance_exceptions`, `attendance_exception_detail`, `attendance_exception_review`,
+  `attendance_exception_photo` and `attendance_exception_record_day` (see [API.md](API.md)); each person on an exception comes with a name and the role
+  word at the site (`<field>_name`, `<field>_role_word`; NP-11, NM-1), never only a user ID.
 
 **Settings** (Single doctype **Field Attendance Exception Settings**, `/app/field-attendance-exception-settings`;
 System Manager changes them, HR Manager reads them; defaults and ranges in one place, `exception_rules.py`, checked
@@ -281,6 +289,9 @@ engineer assignment changes.
   `clock_offset_s` (server minus phone, measured at its last connection, for example from `bootstrap`'s
   `server_now`). The server uses the corrected time, accepts it only within the last day and not in the future, and
   marks the entry **"Captured offline"** for the approver. A later development build will add an exact native clock.
+  An online own check-in that carries `device_captured_at` (a resend or a first send) keeps it, with `clock_offset_s`
+  (not signed), held inside its cue's window: never before the cue was given, `check_in_cue_seconds` before arrival at
+  the earliest (OUT-2, 10 December 2026, `service._cue_window`, `domain.kept_online_time`).
 - **Approval:** every entry, team or self, is approved by the site's approvers (the project manager); nobody approves
   their own attendance or their own submission. `api.review_many` approves or returns up to 200 entries, each under
   all the rules, and reports per entry what happened. Approval creates the HR Attendance, as before.
@@ -370,6 +381,12 @@ engineer assignment changes.
   since. All of it is optional for the caller: the web page and older apps work as before. Since P158 every refusal
   of `review`, `verify` and `review_many` carries a code (`changed`, `not_ready`, `own_record`, …; per entry of
   `review_many` as `rule`). Details: `API.md`. A site gets the new record with `bench migrate`.
+- **Late saves (owner, 6 December 2026, "go with recommendation 1 to 5", item 3):** the phone may keep a write it
+  could not send (no signal) and send it later with `made_at` (its own clock) and `clock_offset_s`. `late_save.py`
+  corrects the time and refuses one older than `late_save_max_days` (default 7, 1 to 30; `too_old_to_save`) or in
+  the future (`time_future`); the corrected time is kept on the `App Request` row as `made_on_phone_at`, beside its
+  arrival. Taken by `self_correct`, the team tasks' `add` and `act`, and leave from the phone (`leave_apply`,
+  `leave_cancel`; P145); never by a decision (online only). Details: `API.md`, "A late save".
 - **Every save happens once (P157; owner, 1 December 2026, "like how Razorpay works"):** every write the phone app
   makes goes through the same log: attendance (`save_capture` and `face_capture` by their `capture_id`,
   `self_check_in`, `self_correct`, `self_check_out`, `submit`, `verify`, `review`, `review_many`, `hr_confirm`,
@@ -380,7 +397,8 @@ engineer assignment changes.
   `X-Request-ID` header. A SHA-256 of what was sent is kept beside the first answer (never the content itself); a
   repeat answers the first answer with `repeated: true`, and the same ID with other content is refused with
   `request_id_mismatch`. IDs are kept `request_keep_days` (default 90, at least 90). `request_status` answers
-  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID. Team moves and face
+  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID; a row without its answer
+  older than 10 minutes was abandoned and answers `not_received` (the resend removes it; RS-1, 10 December 2026). Team moves and face
   removal are not included: they are being rebuilt (P159). After the independent review (owner, 1 December 2026:
   there is no older phone app): a write from the phone app (`X-App-Version`) without its ID is refused
   `request_id_needed`, while the web pages work as before; a header and an argument that differ are refused
@@ -434,6 +452,22 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
   Register entry: `docs/upstream-customizations.md`, HRMS-7.
 - No settings: the decision names none and each rule is the owner's.
 
+### Leave from the phone, and paging (P145, P237; S-A on #225, 13 December 2026)
+
+- **The person's own leave** (`leave.py`; calls `leave_apply`, `leave_cancel`, `my_leave`): Frappe HR's own Leave
+  Application, as the signed-in person, so their permissions and Frappe HR's rules decide on every save. The employee
+  is always the caller's own active Employee record; another person's request is refused (`not_yours`), and a leave approver sent must be one on record
+  (`leave_approver_invalid`). A request is
+  kept once per `request_id` (P157) and may be a late save (`made_at`). Withdrawing sets an Open draft's status to
+  `Cancelled`; an approved or submitted leave is cancelled by the leave approver or HR (`leave_decided`). The admin's
+  `leave_apply` ("no") switches new requests off (`leave_apply_off`).
+- **Paging:** `my_attendance` takes `month` (`YYYY-MM`: that month's check-ins); `team` takes `offset` and answers
+  `next_offset` (500 workers a page, ordered by name, then Employee ID). Both are additive: older callers get the
+  same answer as before.
+- What Frappe HR's roles must allow on the site (the Employee role creates, reads and writes its own Leave
+  Application through the Employee user permission) is checked on the test site; details in `API.md`, "The person's
+  own leave".
+
 ### Face attendance for field teams (P95, in progress)
 
 The supervisor photographs each worker without choosing them first; the server recognises the face among the
@@ -464,7 +498,8 @@ November 2026 (P95).
   it, and until then nothing of it is matched and the worker counts as not registered. **A second registration**
   (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
   (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
-  worker's site, other than the person who registered it, confirms it (`api.face_registrations_pending`,
+  worker's site, other than the person who registered it, confirms it (`api.face_registrations_pending`, which names who registered and who asked
+  with `registered_by_name`, `requested_by_name` and their role words;
   `api.face_registration_decide`; owner, 30 November 2026; since 1 December 2026 the project manager only, for every
   kind: an HR manager no longer confirms second registrations or look-alikes). A worker without a site has no
   project manager, so nobody confirms until they are assigned to one (`worker_has_no_site`). A confirmed
@@ -537,7 +572,8 @@ November 2026 (P95).
   deployment from its profile): on production they are ignored, whatever the site config says.
 - **Test site only, for the load test** (site config `custom_hr_face_test_stand_in_until`, a time at most 8 hours
   ahead; P144, owner, 1 December 2026, decision 12): a stand-in for the phone hardware check, for made-up accounts of
-  the seed's domain only, on a marked test copy only (tier `test` and `cloud_test_copy`). A made-up phone gets
+  the seed's domain only (`@attendance-qa.example.net`; P220: Frappe 16.63.1 refuses a new User on `.invalid`, and the
+  runtime render rewrites `example.com`), on a marked test copy only (tier `test` and `cloud_test_copy`). A made-up phone gets
   made-up workers only and loses its face part when the time passes, at the daily sweep or with
   `load_test.remove_keys`. A production profile that sets it is refused, every deploy removes it, and the drift check
   reports it ([load test](../../docs/sop/load-test.md)).
@@ -565,7 +601,7 @@ November 2026 (P95).
     and a refusal carries the code `limit_reached`.
   - **Genuine look-alikes (twins).** When enrolment finds the face already enrolled as another employee, HR or the
     admin (who are told whom) may enrol anyway with `override_reason` (10 to 300 characters),
-    after checking both identity documents ([SOP](../../docs/sop/field-face-enrolment-and-consent.md), step 5a). The
+    after checking both identity documents ([SOP](../../docs/sop/field-face-enrolment-and-consent.md), step 6). The
     Biometric Consent records `look_alike_of`, `look_alike_reason`, `look_alike_override_by` and
     `look_alike_override_at`. Anyone else still gets the refusal without a name, with or without a reason.
     Identification still never decides between two look-alikes alone (the margin rule).
@@ -581,7 +617,9 @@ November 2026 (P95).
     `api.face_queue_resolve(name, employee, work_mode, asset, remarks)`, `api.face_queue_reject(name, reason)`:
     the project manager **approves the worker the server suggests** (`suggested_employee`, the server's own face
     match; `can_approve` in the list) **or rejects the capture** with a reason (owner, 1 December 2026: never another
-    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`). An
+    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`; while the setting
+    `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key phone):
+    every approval, from any device, is refused `approve_off` before any phone request is opened). An
     approved capture is recorded as the server's match (`matched`) for a worker the capturing supervisor may record
     on that shift; a rejection opens an attendance exception for HR and the admin (P156; it names the capture,
     `face_capture`) and tells the supervisor to mark the worker again, under the hand-marking rules. An approver
@@ -630,7 +668,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
-  (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted
+  (request ID, capture ID, attempt ID). A `phone_not_attested` whose hardware verdict no phone can turn around
+  (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`) carries `marks_final: true` (TM-W1, 10 December 2026), so the
+  supervisor is told early; no other refusal does. Only workers of the person's own team (or the team they verify) are counted
   or answered (`not_your_worker` otherwise). A time that is no time refuses that one capture (`capture_invalid`). The
   phone's offline failed checks (no photo) count towards "mark by hand" only, never towards re-registration, and must
   lie after the phone's last complete sync. A capture whose phone marked the location as made up is refused
@@ -795,6 +835,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
+| `queue_photo_per_hour` | 120 | 10 to 600 | a waiting capture's photos the project manager opens an hour (`face_queue_photo`; P217, S10) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
 | `request_keep_days` | 90 | 90 to 365 | days a request ID and its first answer are kept: a resend within them answers the first answer and does nothing twice (P157) |
 | `recheck_tries` | 3 | 1 to 5 | tries of the server's background re-check of a synced capture; then it waits for the project manager (only to reject) and the admin is alerted (P158 6(b)) |
@@ -824,7 +865,8 @@ list.
   value with a notice and a mail to the owners named on the server, and closes the alert when all is well; it also
   reports server scripts switched on (`server_script_enabled`).
 - **Enforced where:** `auto_check_out_hours` and `location_max_age_minutes` by the server too (the stricter of the
-  setting in force at the capture and now); `trace_visible_to` by the server (a task's trail is answered only to the
+  setting in force at the capture and now); `late_save_max_days` by the server, as it stands when the late save
+  arrives (`late_save.py`); `trace_visible_to` by the server (a task's trail is answered only to the
   people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`
   and `mail_save_attachments` are the app's display choices, which no server of ours enforces.
 - `latest_app_version` reaches the app as `bootstrap`'s own field only while the download page really offers it.
@@ -865,6 +907,17 @@ list.
 | `mail_company_domains` |  | domain names | The company's mail domains: one per line; left out when empty, so the app uses its own default. |
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
+| `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
+| `exception_record_day_on_phone` | no | yes or no | **Owner only.** P243 (R18): yes: HR (the site's HR Exec or the HR Head) may record or link an exception's worked day on the key phone (`attendance_exception_record_day`). No: refused with `record_day_off`; HR records the day in its Attendance screen and the project manager links it, as before. OWNER-AGENT: off until the owner turns it on. |
+| `hr_attendance_on_phone` | no | yes or no | **Owner only.** Q4 (owner's answer on #383, 15 December 2026): yes: HR may mark and correct an office employee's day on the key phone (`hr_attendance_mark`, `hr_attendance_correct`; Work From Home only on an approved work-from-home day). No: both refused with `hr_attendance_off` and the app offers neither; HR marks days in its Attendance screen. |
+| `fence_times` | no | yes or no | **Owner only.** P288 (owner, 17 December 2026): yes only after the face and attendance agreement with the entry and exit line (version 6) is set: the key phones of people who check themselves in then record only when they enter or leave their own site's fence, in their shift (`fence_times.py`); no: nothing is recorded or taken (`fence_times_off`). |
+| `fence_shift_margin_minutes` | 30 | 0 to 180 | P288: minutes before and after a shift in which site entry and exit times are recorded; outside, the phone records nothing and the server takes nothing (`outside_shift`). |
+| `fence_keep_days` | 45 | 1 to 90 | P288: days site entry and exit times are kept, then deleted by the daily job; a missed check-in can be claimed only within these days. |
+| `leave_allocation_second_approver_days` | 0 | 0 to 366 | **Owner only.** Q5 (the owner's agent on #383, 15 December 2026): 0 is off (an allocation made on the phone is submitted at once). Above 0 it is compared with the employee's counted total: every day given (every positive leave ledger entry, a Leave Adjustment's too) of any kind in every 12 months that touch the allocation, plus earned leave still to come, plus the new days. Only an assignment's own approved submit links an allocation to it. A Leave Policy Assignment is judged as a whole at its submit (its annual amounts plus the counted days): above it, one HR manager saves it and another submits it. Only a draft's owner changes its days, kind, period or employee. The rule is applied everywhere, on the phone and on the Desk; 0 turns it off. An allocation made on the phone that takes the total above it stays a draft (`pending_second`) until another HR Manager approves it with their own signed decision (`hr_leave_allocation_decide`); its maker never approves it, under any account, on the Desk either (`raised_by_you`); only an HR Manager who is not the employee approves it. Every allocation made on the phone while it is above 0 carries the mark `custom_waits_second_approver` (kept through cancel and amend). Any allocation submitted on the Desk (a Leave Policy Assignment's included) that takes the total above it needs the second approver too, and is on the phone's waiting list as a draft; the scheduler, migrations and Administrator are exempt. A top-up of any allocation ("Allocate leaves" by the Desk or the REST route, an update after submit, a Leave Adjustment) that takes the total above it is refused for everyone: larger amounts go through cancel and amend. A waiting draft's days are changed only by its owner. A Compensatory Leave Request is not refused. Before migrate the phone refuses to give days and the ledger refuses entries above it (`second_approver_not_ready`). |
+| `hr_link_trusted_users` | (empty) | user accounts | **Owner only.** #391 (owner, 17 December 2026, option (b); named accounts, never roles): an Employee record's link to a user counts for HR's requests only when the server stamped it (Employee validate, `hr_writes.stamp_link`) for the Administrator or one of these accounts, enabled, and not the person themselves; else `link_untrusted`. Every change is a settings version. An account on the list is neither renamed nor deleted, by anyone, until the owner takes it off (`hr_writes.trusted_rename`). Not sent to the phone. |
+| `hr_link_stamp_since` | (empty) | a real date and time, YYYY-MM-DD HH:MM:SS (an impossible one is refused) | **Owner only.** #391: set once by the migrate that installs the link stamp (`hr_writes.install`; a later migrate never moves it); after that only the owner changes it, and leaves it as installed (a later time puts more records on their history reading). Staff records made before it keep their old link reading (history, else maker) until linked again; `hr_requests.release_report` lists them. Not sent to the phone. |
+| `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): yes: the project manager may approve a face capture on the key phone. **No: a face capture can only be rejected (approvals happen only on the key phone)**; the app offers only the rejection, and `face_queue_resolve` refuses every approval from any device, a computer included, with `approve_off`, before any phone request is opened. A rejection always works. |
+| `send_wake_after_minutes` | 30 | 15 to 240 | Minutes a key phone may be silent before it is woken to send: with a live send-only token; once per silence (BG-S9; the job runs every 15 minutes). |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
@@ -884,6 +937,23 @@ list.
 | `phone_request_keep_hours` | 24 | 1 to 72 | P183: hours an approval started on a computer waits on the phone before its request is closed (the item still waits in the Inbox). Not in `settings`. |
 | `apple_pay_limit` | 25000 | 0 to 1000000 | P172 AP1 (owner, 2 December 2026): the largest payment (rupees, the company's currency) an Apple sign-in may approve or pay; above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed. Not in `settings`. |
 | `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
+| `decision_signature` (owner) | yes | yes or no | P217 (S10; MDD-2): every verify, approve and pay from the app carries the phone key's signature over that very request (`X-Signed-Decision`, `presence.require_signed_decision`). `no` is the owner's exception (owner, 14 December 2026, until the app that signs ships; it replaced "only on a test site"): allowed on any site, by the owner only, and while it is `no` the admin alert inbox shows a standing notice (`decision-signature-off`). A `no` written around the page is not obeyed. Not in `settings`. |
+| `decision_signature_seconds` (owner) | 120 | 30 to 600 | P217: seconds from the fingerprint to the request's arrival, after the phone's measured clock difference; older is refused `signature_expired`, unless it is a resend within `decision_resend_hours`. In `settings` (b95). |
+| `decision_resend_hours` (owner) | 24 | 1 to 72 | MD, 11 December 2026: the app resends a signed decision by itself after a lost answer or no signal, with no second fingerprint; the same request ID with the same signed body is accepted this long after the fingerprint, once (a carried-out one gets its first answer; another request ID is `signature_mismatch`). Older than `decision_signature_seconds`, it must name the revision of what it decides, still current (`stale_decision`). In `settings` (b95): the app reads its resend window from here. |
+| `pay_resend_after_rollback` (owner) | no | yes or no | Third review: a pay whose RazorpayX payout may have gone out before the server failed is sent again by the app only when yes, and only while RazorpayX keys a payout by the Payment Entry's name (`presence.payout_key_is_entry_name`, PAYMENT-3); no: the person pays again. A pay carried out whose answer was lost gets its first answer either way (`request_log`). Not in `settings`. |
+| `decision_web_view_unsigned` (owner) | no | yes or no | P217, O3 (the owner, 11 December 2026: keep no): a web page on the key phone (a cookie session, not the app's token) cannot sign. `no`: only the app's own screens verify, approve and pay; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. `yes`: a web page on the key phone still may, unsigned. An Apple-exception sign-in follows `apple_signin_approvals` instead (O2). Not in `settings`. |
+| `late_signature_kinds` (owner) | correction, check_out, tasks | correction, check_out, tasks | P217 (S10), BG-S11: the saves kept on the phone that may go out on the signature the phone key made when they were saved (with the send-only token while the phone is locked, and a correction without its own check-in signature). One left out is refused `late_signature_off` and waits for the open app; with the open app's session and its own signature, late fields are ignored as before (BG-S12). Empty means all three. |
+| `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager only if the owner adds it; Administrator, Guest, All and Desk User never, whatever the list says. Not sent to the phone (`admin_users` answers `assignable`). |
+| `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
+| `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
+| `private_network_roles` | empty | roles that exist | P241: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |
+| `private_network_key_minutes` (owner) | 10 | 1 to 60 | P241: minutes a phone's single-use join key stays valid. Not in `settings`. |
+| `private_network_joins_per_day` | 6 | 1 to 48 | P241: join keys a person may get in a day; more is refused `too_many_joins`. Not in `settings`. |
+| `thinclient_waiting_minutes` | 30 | 5 to 120 | P234 (owner, 13 December 2026): how long a waiting thin client stays on the admin's page "Thin clients waiting", from its first message; after it the entry has expired (`entry_expired`), and the person restarts the thin client for a new code. The admin. Not in `settings`. |
+| `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
+| `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
+| `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
+| `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
@@ -891,9 +961,35 @@ private site config `cloud_mail_logins`, else their own address) and every group
 the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for ten minutes. Without it, nobody is
 shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
 
+**The person's chat name** (CH-T2, 10 December 2026): `bootstrap`'s `chat_name` is the User's `custom_chat_name` (made
+by the chat module), or null when they have none or the site has no chat; the app opens Chat only with one.
+
 **The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
 the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only
 while it matches `latest_app_sha256`. Publishing a release: `docs/sop/app-release.md`.
+
+### Sending while the phone is locked: the send-only token (BG-1b; owner, 6 December 2026)
+
+`send_token.py`. The key phone's app, in its normal signed-in session, asks once for a send-only token
+(`send_token_issue`) and keeps it without a fingerprint, so entries finished while offline go out when the network
+returns, with the phone locked or the app closed. A request carrying it in the header `X-Unformat-Send-Token`, and no
+other sign-in, runs as the person (an `auth_hooks` entry in `presence_hooks.py`, before the presence check) and is
+accepted only by `self_check_in` and `self_check_out` (offline only), `face_sync`, `self_correct`, `team_tasks.add`
+(only a task for the person themselves), `team_tasks.act` (only `start`, `wait` and `done` on the person's own task),
+`phone_heartbeat`, `request_status` (only for those calls) and `send_token_revoke`; everything else, and every verify,
+approve and pay, is refused `send_only`. Each late save sent with it (`self_correct`, `self_check_out`, task `add`
+and `act`) carries the phone key's signature from when it was saved (`late_signed`, `late_signature`, a prefix per
+call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. A key phone silent for `send_wake_after_minutes` (default 30) with a live token gets one content-free,
+high-priority `send_wake` per silence (BG-S9, `send_token.wake_job`, every 15 minutes; tried again while Google takes
+it for none of their phones), so it sends what it holds as
+soon as it can. The DocType **Phone Send Token** keeps
+only digests (the token, the phone sign-in's browser, the phone key), the person, when it was issued, used and ends,
+and why it ended. Its life is `late_save_max_days` at most (no setting of its own) and never past the phone sign-in's
+maximum age. It ends at a new one, the app's `send_token_revoke`, the phone app's sign-out (its sign-in is checked at
+every use), a disabled user or an Employee no longer Active, a suspended key, the end of every session (a suspension,
+an away-today incident, `person_block`), the kill switch, a new phone key, and expiry (an hourly job marks expired
+ones). Each issue and end is in the Activity Log (subject `send-token`). The calls: `API.md`, "Sending while the
+phone is locked"; the rules: `docs/guides/device-and-presence.md`.
 
 ### Phone hardware check (attestation) (P135, in progress)
 
@@ -915,7 +1011,10 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 
 ### Site boundary (P177)
 
-A site may carry a walked boundary (see `site_boundary.py`, the guide `docs/guides/site-boundary.md`). Settings in
+A site may carry a walked boundary (see `site_boundary.py`, the guide `docs/guides/site-boundary.md`). Adding
+points with `seq` is safe to repeat, and `start` names the person's own open recording so a stopped walk resumes
+(NP-1, NP-2; `site_boundary_service.py`, API.md "Site boundary"). Nothing stays stuck: an idle recording ends by
+itself, the admin and the HR Head cancel anyone's, and an invitation is used up only by an accepted recording. Settings in
 the site config `custom_hr_boundary`, each with its default and allowed range (a value outside it is refused):
 
 | Setting | Default | Range | Meaning |
@@ -927,9 +1026,36 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `max_points` | 500 | 3–2000 | points per boundary |
 | `token_hours` | 24 | 1–72 | how long an invitation lasts |
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
+| `idle_hours` | 24 | 6–168 | an open recording with no new point this long ends by itself (NP-2) |
+| `tries_per_invitation` | 5 | 1–20 | recordings one invitation may start; the next start is refused (`too_many_tries`) |
+| `max_zones` | 20 | 1–100 | zones of one site, proposed and approved (P215) |
+
+**Zones (P215, `site_zones.py`).** A site may have several zones (walked polygons or circles); a check-in inside any
+approved zone is inside, and the walked boundary counts as one. Three settings per site, on the Field Site (the admin
+changes them in the site form or from the phone with `zone_settings`):
+
+| Setting | Default | Values | Meaning |
+|---|---|---|---|
+| `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
+| `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
+| `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
+
+### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)
+
+The key phone of a person who checks themselves in records only when it enters or leaves the fence of one of the
+person's own sites, inside the shift and `fence_shift_margin_minutes`, while the owner's `fence_times` is yes
+(`fence_times.py`, rules in `fence_rules.py`; doctype **Field Fence Event**: person, site, entered or left, time,
+accuracy, arrival, request ID; no position). Kept `fence_keep_days` (default 45, at most 90), then deleted daily
+(`fence_times.purge`). The person claims a missed check-in with `fence_claim` (a draft Attendance Request with a
+reason); HR and the person's approver read that day's times with `fence_day` while it waits. Only the System Manager
+reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide `docs/guides/fence-times.md`.
 
 ## Tests
 
+- `tests/test_custom_hr_fence_times.py` (offline: P288 fence times: kept only from the key phone, own site, in the shift; once per request ID; deleted after the keep days; who reads a day; the missed check-in claim)
+- `tests/test_site_boundary_walk.py` (offline: the boundary walk's `seq` on `add_points` and `start`'s open session)
+- `tests/test_send_token.py` (offline: the send-only token: who may have one, what it is accepted by, what ends it,
+  never kept in plain text)
 - `tests/test_custom_hr.py` (offline)
 - `tests/test_custom_hr_face.py` (offline: face matching rules, consent, engine slot, stored records)
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)

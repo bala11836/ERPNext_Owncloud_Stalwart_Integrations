@@ -69,7 +69,9 @@ class Cache:
         self.data[key] = value
 
     def delete_value(self, key):
+        # As Frappe's: the key is made (site prefix) before it is deleted; a key kept unmade is dropped too.
         self.data.pop(key, None)
+        self.data.pop(self.make_key(key), None)
 
     def make_key(self, key):
         return 'site1|' + key
@@ -197,7 +199,11 @@ from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_in_cue_seconds': 30,
             'check_in_offline_allowed': 'yes', 'same_network_rule': 'no', 'same_network_check_minutes': 15,
             'second_device_idle_minutes': 30, 'second_device_max_hours': 4, 'apple_signin_approvals': 'no',
-            'apple_pay_limit': 25000}
+            'apple_pay_limit': 25000,
+            # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
+            # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
+            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24, 'pay_resend_after_rollback': 'no',
+            'decision_web_view_unsigned': 'yes'}
 
 
 def b64(data):
@@ -566,6 +572,27 @@ class NoCheckInNoWork(Site):
         self.sign_in('phone')
         self.refused('no_check_in', presence.guard, 'approve')
 
+    def test_p290_leaves_out_only_the_check_in_and_is_not_remembered(self):
+        # P290: face_registration_decide on a first registration, while the deciding person has no confirmed face.
+        self.sign_in('phone')
+        presence.checked_in.return_value = False
+        presence.guard('approve', check_in=False)
+        self.refused('no_check_in', presence.guard, 'approve')  # the next approve of the request is checked again
+        self.sign_in('qr', sid='s2')
+        self.refused('phone_only', presence.guard, 'approve', None, None, None, False)
+
+    def test_p290_keeps_the_suspension_and_the_away_day(self):
+        presence.checked_in.return_value = False
+        fake.db.incidents['INC-9'] = Incident(name='INC-9', user='pm@x', day=datetime.date(2026, 12, 2), state='Suspended')
+        self.sign_in('phone')
+        self.refused('key_suspended', presence.guard, 'approve', None, None, None, False)
+        fake.db.incidents.clear()
+        fake.cache = Cache()  # the suspension is cached for a few minutes
+        presence.away_today.return_value = 'on_leave'
+        self.sign_in('phone', sid='sid-2')
+        self.refused('away_today', presence.guard, 'approve', None, None, None, False)
+        self.assertEqual(len(fake.db.incidents), 1, 'the day is flagged as for any approve')
+
 
 class QueuedCheckIn(Site):
     """D1: an own check-in waiting to sync on the key phone counts, when the phone shows it signed."""
@@ -800,6 +827,18 @@ class TheCheckIn(Site):
         self.addCleanup(SETTINGS.__setitem__, 'check_in_offline_allowed', 'yes')
         self.refused('offline_check_in_off', presence.check_in_proof, data, photo)
 
+    def test_a_late_saves_document_stands_in_for_the_own_signature(self):
+        # P217 (S10), BG-S11: verified already (send_token.late_document); what was sent is still compared with it.
+        self.sign_in('phone')
+        data, photo = self.payload(offline=True, device_captured_at='2026-12-02T08:55:00', cue='turn_left')
+        document = {k: data.get(k) for k in rules.CHECK_IN_SIGNED}
+        document.update(user='pm@x', photo_sha256=rules.photo_digest(photo))
+        bare = {k: v for k, v in data.items() if k not in ('signed', 'signature')}
+        self.assertEqual(presence.check_in_proof(bare, photo, document=document)['cue_offline'], 1)
+        self.refused('signature_mismatch', presence.check_in_proof, dict(bare, latitude=12.6), photo, document)
+        self.refused('signature_mismatch', presence.check_in_proof, bare, b'another photo', document)
+        self.refused('signature_needed', presence.check_in_proof, bare, photo)  # neither: refused
+
     def test_the_key_cannot_be_checked(self):
         self.sign_in('phone')
         data, photo = self.payload()
@@ -813,11 +852,11 @@ class WhereItIsChecked(unittest.TestCase):
     CALLS = {
         'custom_hr/service.py': {'submit_entry': 'submit', 'verify_entry': 'verify', 'hr_confirm': 'approve',
                                  'review_many': 'approve', 'review_entry': 'approve'},
-        'custom_hr/attendance_exception.py': {'review': 'approve'},
+        'custom_hr/attendance_exception.py': {'review': 'approve', 'record_day': 'approve'},  # P243 (R18)
         'custom_hr/face_service.py': {'confirm_registration': 'approve'},
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},
-        'notifications/approvals.py': {'decide': 'approve'},
+        'notifications/approvals.py': {'decide': 'approve', 'amend': 'approve'},  # P238: amend from the phone
         'phone_app/signup.py': {'confirm_identity': 'verify', 'approve': 'approve', 'refuse_request': 'approve',
                                 'confirm_rekey': 'approve'},  # P174's re-key: the project manager's confirmation
         # the independent review (H1): vendor onboarding, KYC and bank changes, profile requests, face phone rights
@@ -827,12 +866,31 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_api.py': {'face_phone_lift': 'approve', 'face_unblock': 'approve'},
         # the join's review: deciding work from home with the leave, whatever save set the leave's status
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
+        # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
+        'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
+        # P234: the admin's page of waiting thin clients, after the admin check and the site's setup
+        'private_network/waiting.py': {'approve': 'approve', 'refuse': 'approve'},
+        # P2xx (R29): HR's writes for other people from the key phone
+        'custom_hr/hr_writes.py': {'leave_apply': 'approve', 'leave_cancel': 'approve', 'attendance_mark': 'approve',
+                                   'attendance_correct': 'approve', 'contact_save': 'approve',
+                                   'leave_allocate': 'approve', 'allocation_decide': 'approve'},
+        # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
+        'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
+                                     'site_change': 'approve'},
+        # Q6 on #383: HR's requests for other people from the key phone
+        'custom_hr/hr_requests.py': {'make': 'approve', 'decide': 'approve', 'cancel': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
-        'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review', 'team_request_decide',
-        'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide')} | {
-        ('notifications/api.py', 'approval_decide')} | {
+        'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review',
+        'attendance_exception_record_day', 'team_request_decide',
+        'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide',
+        # needs 8, 9, 10 on #225 (admin_phone; save_site and create_shifts only on the key phone's path)
+        'admin_role_set', 'admin_user_enable', 'admin_setting_set', 'save_site', 'create_shifts',
+        # Q5/Q6 on #383: the second HR manager's decision on leave days (hr_writes.allocation_decide) and another
+        # HR person's decision on a request (hr_requests.decide)
+        'hr_leave_allocation_decide', 'hr_request_decide')} | {
+        ('notifications/api.py', 'approval_decide'), ('notifications/api.py', 'approval_amend')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
     def test_no_whitelisted_decision_is_left_out(self):
@@ -841,7 +899,7 @@ class WhereItIsChecked(unittest.TestCase):
         import re
         decision = re.compile(r'^(approve|reject|refuse|decide|review|verify|hr_confirm|confirm_identity|lift|'
                               r'.*_decide|.*_review|.*_lift|.*unblock|.*_resolve|.*_reject|.*_approve|.*_confirm|'
-                              r'confirm_.*|review_.*|approve_.*|reject_.*)$')
+                              r'confirm_.*|review_.*|approve_.*|reject_.*|amend|.*_amend)$')
         app = ROOT / 'erpnext_drive_integrations'
         for path in sorted(app.rglob('*.py')):
             if 'test' in path.name:
@@ -863,7 +921,8 @@ class WhereItIsChecked(unittest.TestCase):
             found = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
             for name, action in functions.items():
                 body = found[name].body
-                statements = [ast.unparse(s) for s in body[:4]]
+                # The docstring, the import, S1's `approve_off` check and S10's `presence.decides` may come first.
+                statements = [ast.unparse(s) for s in body[:5]]
                 self.assertTrue(any(s.startswith(f"presence.guard('{action}'") for s in statements),
                                 f'{module}:{name}')
 
@@ -872,7 +931,9 @@ class WhereItIsChecked(unittest.TestCase):
         self.assertIn('"presence": "erpnext_drive_integrations.custom_hr.presence_hooks"', hooks)
         self.assertIn('if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):', hooks)
         from erpnext_drive_integrations.custom_hr import presence_hooks as h
-        self.assertEqual(h.auth_hooks, ['erpnext_drive_integrations.custom_hr.presence.check_request'])
+        # BG-1b: the send-only token is read first, so the presence check sees the request as its person.
+        self.assertEqual(h.auth_hooks, ['erpnext_drive_integrations.custom_hr.send_token.authenticate',
+                                        'erpnext_drive_integrations.custom_hr.presence.check_request'])
         for event in ('validate', 'before_update_after_submit', 'before_cancel', 'before_submit'):
             self.assertIn(event, h.doc_events['*'])
         self.assertIn('Submission Queue', h.doc_events)
@@ -880,7 +941,8 @@ class WhereItIsChecked(unittest.TestCase):
                          'erpnext_drive_integrations.custom_hr.presence.bulk_workflow_approval')
         for target in [v for e in h.doc_events.values() for v in e.values()] + h.auth_hooks + list(
                 h.override_whitelisted_methods.values()):
-            self.assertTrue(hasattr(presence, target.rsplit('.', 1)[1]), target)
+            module = sys.modules.get(target.rsplit('.', 1)[0]) or __import__(target.rsplit('.', 1)[0], fromlist=['x'])
+            self.assertTrue(hasattr(module, target.rsplit('.', 1)[1]), target)
 
     def test_the_rest_routes_that_run_paying_methods_are_checked(self):
         text = (ROOT / 'erpnext_drive_integrations/notifications/entry_points.py').read_text(encoding='utf-8')
@@ -922,7 +984,7 @@ class WhereItIsChecked(unittest.TestCase):
                         capture.index('return wfh_check_in('))
         self.assertIn('submitted_at=now_datetime(),**proof))', body('wfh_check_in'))
         correct = body('self_correct')
-        self.assertLess(correct.index("presence.check_in_proof(data,sent_photo_bytes(data.get('photo')))"), correct.index('wfh_correct('))
+        self.assertLess(correct.index("presence.check_in_proof(data,sent_photo_bytes(data.get('photo')),document=late)"), correct.index('wfh_correct('))
         self.assertIn("_own_from_key_phone('Check out with the phone that holds your key.')", body('self_checkout'))
         self.assertLess(body('self_checkout').index('_own_from_key_phone('), body('self_checkout').index('wfh_check_out('))
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')
@@ -1127,10 +1189,670 @@ class SigninService(unittest.TestCase):
         with self.assertRaises(signin_service.Unavailable):
             signin_service.end_second_device_sessions('nobody@x')
 
+    def held(self, answer):
+        # The sign-up side's answer whether the key waits for its proof after an undone new phone (sixth review, 1).
+        asked = []
+        stub = types.ModuleType('erpnext_drive_integrations.phone_app.signup')
+        stub.key_on_hold = lambda user, key_pk: asked.append((user, key_pk)) or answer
+        patch = mock.patch.dict(sys.modules, {stub.__name__: stub})
+        patch.start()
+        self.addCleanup(patch.stop)
+        package = sys.modules.get('erpnext_drive_integrations.phone_app')
+        if package is not None:
+            patch = mock.patch.object(package, 'signup', stub, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return asked
+
     def test_the_phone_keys_public_key_verifies(self):
+        asked = self.held(False)
         key = signin_service.phone_public_key('pm@x')
         self.assertIn('spki', key)
         rules._public_key(key)  # an EC P-256 key
+        self.assertEqual(len(asked), 1)
+
+    def test_a_key_waiting_for_its_proof_signs_nothing_sixth_review_1(self):
+        asked = self.held(True)
+        with self.assertRaises(signin_service.Unavailable):
+            signin_service.phone_public_key('pm@x')
+        self.assertEqual(asked[0][0], 'pm@x')
+        self.assertIsNone(fake.cache.get_value(signin_service._key_cache('pm@x')), 'a held key is never cached')
+
+
+DECIDED = ('Field Team Request', 'Field Attendance Entry')
+
+
+class SignedDecisions(Site):
+    """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over that
+    very request. These fail if an unsigned, changed, moved, late, reused or wrongly kinded signature passes; if a
+    web page or an Apple sign-in passes while their owner-only switch has its stricter default; or if an unsigned
+    decision is refused while the owner's switch `decision_signature` is no (the owner's exception, any site)."""
+
+    METHOD = 'erpnext_drive_integrations.custom_hr.api.verify'
+
+    def setUp(self):
+        super().setUp()
+        for key, value in (('decision_web_view_unsigned', 'no'),):
+            self.addCleanup(SETTINGS.__setitem__, key, SETTINGS[key])
+            SETTINGS[key] = value
+        self.addCleanup(SETTINGS.__setitem__, 'decision_signature', 'yes')
+
+    def app_request(self, body=b'{"name":"FAE-1","request_id":"rrrrrrrrrrrrrrrrrrrr"}', path=None,
+                    request_id='r' * 20, header=None, version=None):
+        """The key phone's app (a native token from a phone sign-in), POSTing `body` to `path`."""
+        self.sign_in('phone')
+        fake.local.cloud_native_binding = _Row(device='phone')
+        fake.local.request = types.SimpleNamespace(path=path or '/api/method/' + self.METHOD, method='POST',
+                                                   get_data=lambda: body)
+        fake.local.form_dict = {'request_id': request_id} if request_id else {}
+        if version is not None:
+            fake.local.form_dict['version'] = version
+        fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
+        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.NO_RELEASE_LOCAL,
+                     presence.NEW_ENTRIES_LOCAL, presence.DECIDES_LOCAL):
+            if hasattr(fake.local, name):
+                delattr(fake.local, name)
+
+    def header(self, body=b'{"name":"FAE-1","request_id":"rrrrrrrrrrrrrrrrrrrr"}', private=None,
+               kind=rules.DECISION, **changes):
+        document = dict(user='pm@x', method=self.METHOD, request_id='r' * 20, body_sha256=rules.body_digest(body),
+                        signed_at='2026-12-02T10:59:30', clock_offset_s=0)
+        document.update(changes)
+        raw, signature = signed(private or self.private, kind, document)
+        return f'{raw}.{signature}'
+
+    def test_a_signed_decision_passes_once(self):
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        presence.guard('approve')  # one check per request: the same signature covers every action in it
+        self.app_request(header=value)
+        self.refused('signature_used', presence.guard, 'verify')
+
+    def test_a_strict_signature_counts_once_even_with_a_kept_answer_P241(self):
+        # pn_join: its answer (a join key) is never kept, so a kept App Request under the same ID never lets it repeat.
+        value = self.header()
+        with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'):
+            self.app_request(header=value)
+            presence.require_signed_decision('approve', strict=True)
+            self.app_request(header=value)
+            presence.require_signed_decision('approve')  # a decision: the kept answer lets the resend pass
+            self.app_request(header=value)
+            self.refused('signature_used', lambda: presence.require_signed_decision('approve', strict=True))
+
+    def test_pn_join_through_the_real_signed_decision_P241(self):
+        # Review of #360: the join key is made only after the real P217 check passed, and once per signature.
+        from erpnext_drive_integrations.custom_hr import app_settings, send_token
+        from erpnext_drive_integrations.private_network import phone
+        method = 'erpnext_drive_integrations.custom_hr.api.pn_join'
+        body = b'{"request_id":"rrrrrrrrrrrrrrrrrrrr"}'
+        made = []
+        maker = types.SimpleNamespace(
+            phone_key=lambda tag, seconds, ephemeral: made.append(seconds) or ('one-time-key-value', '17'),
+            expire_phone_key=lambda *a: None)
+        values = {'private_network': 'yes', 'private_network_roles': [], 'private_network_key_minutes': 10,
+                  'private_network_joins_per_day': 6}
+        config = {'phones': {'control_url': 'https://vpn.example.com', 'server_address': '100.100.0.1:443'}}
+        for patch in (mock.patch.object(app_settings, 'values', return_value=values),
+                      mock.patch.object(phone, '_config', return_value=config),
+                      mock.patch.object(phone, '_maker', return_value=maker),
+                      mock.patch.object(phone, 'count_join', return_value=1),
+                      mock.patch.object(send_token, 'in_use', return_value=False),
+                      mock.patch.object(send_token, 'key_mark', return_value='f' * 64),
+                      mock.patch.object(send_token, '_sign_in_ends_at',
+                                        return_value=NOW[0] + datetime.timedelta(days=1)),
+                      mock.patch.object(presence, 'suspended', return_value=False),
+                      mock.patch.object(fake, 'get_roles', create=True, return_value=['Employee'])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app_request(body=body, path='/api/method/' + method)
+        self.refused('signature_needed', phone.join)
+        self.app_request(body=body, path='/api/method/' + method, header=self.header(body=b'{}', method=method))
+        self.refused('signature_mismatch', phone.join)
+        self.assertEqual(made, [], 'no key without a valid signature')
+        value = self.header(body=body, method=method)
+        self.app_request(body=body, path='/api/method/' + method, header=value)
+        self.assertEqual(phone.join()['key'], 'one-time-key-value')
+        self.app_request(body=body, path='/api/method/' + method, header=value)
+        self.refused('signature_used', phone.join)
+        self.assertEqual(len(made), 1, 'one key per signature')
+
+    def test_the_one_use_mark_outlives_every_time_the_signature_could_still_pass_M5(self):
+        kept = []
+        real = fake.cache.set
+        with mock.patch.object(fake.cache, 'set', side_effect=lambda key, value, ex=None, nx=False:
+                               kept.append(ex) or real(key, value, ex=ex, nx=nx)):
+            self.app_request(header=self.header())
+            presence.guard('verify')
+        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'signed_at may lie a window ahead: twice the window, the '
+                         'resend time and a minute')
+
+    def test_a_decision_refused_after_its_signature_passed_may_be_sent_again_S10(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        fake.db.after_rollback.run()  # the decision was refused: the request is rolled back, nothing kept
+        self.app_request(header=value)
+        presence.guard('verify')  # the app's automatic resend, the same fingerprint
+        fake.db.after_rollback.clear()  # this time it was carried out (committed): the mark stays
+        self.app_request(header=value)
+        self.refused('signature_used', presence.guard, 'verify')
+
+    def rollbacks(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        return fake.db.after_rollback
+
+    def revision_is(self, current):
+        meta = types.SimpleNamespace(has_field=lambda field: field == 'revision')
+        exists, get_value = fake.db.exists, fake.db.get_value
+        for patch in (mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta),
+                      mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, *a, **k:
+                                        doctype in DECIDED or exists(doctype, *a, **k)),
+                      mock.patch.object(fake.db, 'get_value', side_effect=lambda doctype, *a, **k:
+                                        current if doctype in DECIDED else get_value(doctype, *a, **k))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_lost_approve_and_a_lost_pay_are_resent_by_the_app_and_go_through_once_MD(self):
+        # MD, 11 December 2026: approved with the fingerprint, then the network failed; the app resends by itself.
+        rollbacks = self.rollbacks()
+        self.revision_is(3)
+        for action in ('approve', 'pay'):
+            request_id = action[0] * 20
+            body = action.encode()
+            value = self.header(request_id=request_id, body=body)
+            self.app_request(header=value, request_id=request_id, body=body)
+            presence.guard(action)
+            rollbacks.run()  # the server failed mid-way: rolled back, nothing kept
+            NOW[0] = datetime.datetime(2026, 12, 3, 10, 0)  # no signal for a day: 23 hours after the fingerprint
+            self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+            self.app_request(header=value, request_id=request_id, body=body, version='3')
+            self.refused('decision_too_old', presence.guard, action)  # past the window: only a named document
+            rollbacks.run()
+            self.app_request(header=value, request_id=request_id, body=body)
+            presence.decides('Field Team Request', 'FTR-1')
+            self.refused('stale_decision', presence.guard, action)  # and the revision it was decided on
+            rollbacks.run()
+            self.app_request(header=value, request_id=request_id, body=body, version='3')
+            presence.decides('Field Team Request', 'FTR-1')
+            presence.guard(action)  # the resend, the same signature, past decision_signature_seconds
+            rollbacks.clear()  # carried out this time (committed)
+            self.app_request(header=value, request_id=request_id, body=body)
+            self.refused('signature_used', presence.guard, action)  # never twice (no kept answer here)
+            self.app_request(header=value, request_id='x' * 20, body=body)
+            self.refused('signature_mismatch', presence.guard, action)  # another request ID never rides on it
+            NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+
+    def test_a_resend_after_decision_resend_hours_is_refused_MD(self):
+        NOW[0] = datetime.datetime(2026, 12, 3, 11, 0, 31)  # 24 hours and a minute after the fingerprint
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.revision_is(3)
+        self.app_request(header=self.header(), version='3')
+        self.refused('signature_expired', presence.guard, 'verify')
+        SETTINGS['decision_resend_hours'] = 72
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
+        self.app_request(header=self.header(), version='3')
+        presence.decides('Field Team Request', 'FTR-1')
+        presence.guard('verify')
+
+    def test_a_late_resend_over_a_changed_record_is_refused_stale_decision_Q(self):
+        # Third review, Q: never over newer server data. Past the window the resend names the revision it decided on;
+        # for the document the guard knows, that revision must still be the current one.
+        NOW[0] = datetime.datetime(2026, 12, 2, 15, 0)
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        meta = types.SimpleNamespace(has_field=lambda field: field == 'revision')
+        for current, outcome in ((4, 'stale_decision'), (3, None)):  # `version`; `revision` below
+            with mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta), \
+                    mock.patch.object(fake.db, 'exists', side_effect=lambda *a, **k: True), \
+                    mock.patch.object(fake.db, 'get_value', side_effect=lambda *a, **k: current):
+                self.app_request(header=self.header(), version='3')
+                if outcome:
+                    self.refused(outcome, presence.require_signed_decision, 'approve', 'Field Team Request', 'FTR-1')
+                else:
+                    presence.require_signed_decision('approve', 'Field Team Request', 'FTR-1')
+        self.revision_is(3)
+        self.app_request(header=self.header())
+        fake.local.form_dict['revision'] = '3'  # the calls that take `revision`
+        presence.require_signed_decision('approve', 'Field Attendance Entry', 'FAE-1')
+        self.app_request(header=self.header())  # a late call that names no document is never taken on any string
+        fake.local.form_dict['version'] = '3'
+        self.refused('decision_too_old', presence.require_signed_decision, 'approve')
+
+    def late(self, **form):
+        # A signed decision sent again four hours after the fingerprint: past decision_signature_seconds.
+        NOW[0] = datetime.datetime(2026, 12, 2, 15, 0)
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.app_request(header=self.header())
+        fake.local.form_dict.update(form)
+
+    def stored(self, values):
+        # Documents without a `revision` field; `values` answers per field asked for.
+        meta = types.SimpleNamespace(has_field=lambda field: False)
+        for patch in (mock.patch.object(fake, 'get_meta', create=True, new=lambda doctype: meta),
+                      mock.patch.object(fake.db, 'exists', side_effect=lambda *a, **k: True),
+                      mock.patch.object(fake.db, 'get_value', side_effect=lambda doctype, name, field='name', *a, **k:
+                                        values[field])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_late_resend_compares_modified_as_the_app_got_it_fifth_review_5(self):
+        moment = datetime.datetime(2026, 12, 2, 10, 0)  # str() drops the zero microseconds; rules.stamp keeps them
+        self.stored({'modified': moment})
+        for doctype in ('Phone Sign-up Request', 'Vendor Onboarding', 'Payment Entry'):
+            for form in ({'version': '2026-12-02 10:00:00.000000'}, {'modified': '2026-12-02 10:00:00.000000'},
+                         {'modified': '2026-12-02T10:00:00'}, {'version': str(moment)}):
+                self.late(**form)
+                presence.decides(doctype, 'DOC-1')
+                presence.require_signed_decision('approve')
+            self.late(modified='2026-12-02 10:00:00.000001')
+            presence.decides(doctype, 'DOC-1')
+            self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_face_decision_compares_what_its_list_handed_out_fifth_review_4(self):
+        registered = datetime.datetime(2026, 12, 1, 9, 30, 5, 120000)
+        self.stored({'pending_enrolled_at': registered, 'modified': datetime.datetime(2026, 12, 2, 10, 0)})
+        self.late(version=str(registered))  # what registrations_to_confirm hands out
+        presence.decides('Face Enrolment', 'EMP-1', field='pending_enrolled_at')
+        presence.require_signed_decision('approve')
+        self.late(version=str(registered + datetime.timedelta(seconds=1)))  # registered again since
+        presence.decides('Face Enrolment', 'EMP-1', field='pending_enrolled_at')
+        self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_undo_is_never_stale_fifth_review_Q(self):
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        self.late()  # no revision at all: the request changed since, as an Undo's request does
+        presence.decides('Phone Sign-up Request', 'PSU-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.late()
+        presence.decides('Phone Sign-up Request', 'PSU-1')
+        self.refused('stale_decision', presence.require_signed_decision, 'approve')
+
+    def test_a_late_resend_says_when_it_was_made_offline_Q8(self):
+        # Owner's answer Q8 on #383: a decision sent past the window carries the moment the phone made it.
+        self.stored({'modified': datetime.datetime(2026, 12, 2, 14, 0)})
+        fake.local.p217_made_offline = None
+        self.late()
+        presence.decides('Employee', 'EMP-1', protective=True)
+        presence.require_signed_decision('approve')
+        self.assertEqual(presence.made_offline_at(), '2026-12-02 10:59')  # signed at 10:59:30
+        fake.local.p217_made_offline = None
+        NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+        self.app_request(header=self.header())  # within the window: not made offline
+        presence.require_signed_decision('approve')
+        self.assertIsNone(presence.made_offline_at())
+
+    def test_every_call_in_the_late_resend_table_names_its_document_fifth_review_6(self):
+        # Sixth review, 3: per call, the document it names and the field it is compared on, as the table says.
+        import re
+        root = Path(__file__).resolve().parents[1]
+        app = root / 'erpnext_drive_integrations'
+        api = (app / 'custom_hr/API.md').read_text(encoding='utf-8')
+        section = api.split('#### Late resends of signed decisions', 1)[1].split('\nNo late resend', 1)[0]
+        rows = re.findall(r'^\| `([a-z_.]+)` \| ([^|]+) \| ([^|]+) \| [^|]+ \|$', section, re.M)
+        self.assertGreaterEqual(len(rows), 19)
+
+        def constant(source, name, module):
+            found = re.search(rf'^{name} = (?:["\'](.+?)["\']|rules\.(\w+))$', source, re.M)
+            if found and found.group(1):
+                return found.group(1)
+            rules_module = re.search(r'import (?:[\w, ]+, )?(\w+) as rules', source).group(1)
+            other = (app / module.split('.')[0] / f'{rules_module}.py').read_text(encoding='utf-8')
+            return re.search(rf'^{found.group(2)} = ["\'](.+?)["\']$', other, re.M).group(1)
+
+        def has_revision(doctype):
+            folder = doctype.lower().replace(' ', '_').replace('-', '_')
+            files = list(app.glob(f'*/doctype/{folder}/{folder}.json'))
+            return bool(files) and '"fieldname": "revision"' in files[0].read_text(encoding='utf-8')
+
+        for path, document, compared in rows:
+            module, name = path.rsplit('.', 1)
+            source = (app / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8')
+            body = re.search(rf'^def {name}\(.*?(?=^def |\Z)', source, re.M | re.S)
+            self.assertTrue(body, path)
+            call = re.search(r'decides\(([^)]*)\)', body.group(0))
+            self.assertTrue(call, path)
+            args = [a.strip() for a in call.group(1).split(',')]
+            compared = compared.strip().strip('`')
+            if compared == 'never stale':
+                self.assertIn('protective=True', args, path)
+                continue
+            self.assertNotIn('protective=True', args, path)
+            fields = [a.split('=', 1)[1].strip('\'"') for a in args if a.startswith('field=')]
+            if args[0] == 'doctype':  # the document the call is given
+                self.assertTrue(document.startswith('the named'), path)
+                self.assertEqual((fields, compared), ([], 'modified'), path)
+                continue
+            doctype = args[0].strip('\'"') if args[0][0] in '\'"' else constant(source, args[0], module)
+            self.assertEqual(doctype, document.strip(), path)
+            if compared in ('revision', 'modified'):
+                self.assertEqual(fields, [], path)
+                self.assertEqual(has_revision(doctype), compared == 'revision', path)
+            else:
+                self.assertEqual(fields, [compared], path)
+
+    def test_every_decided_record_gets_a_revision_b95(self):
+        # b95: a row without a revision gave the app nothing to send on a late resend.
+        import importlib
+        patch = importlib.import_module('erpnext_drive_integrations.custom_hr.patches.revision_never_empty')
+        ran = []
+        with mock.patch.object(fake.db, 'get_table_columns', create=True,
+                               new=lambda doctype: ['name', 'revision'] if doctype != 'Field Team Request' else ['name']), \
+                mock.patch.object(fake.db, 'sql', create=True, new=lambda query, *a, **k: ran.append(query)):
+            patch.execute()
+        self.assertEqual(ran, ["UPDATE `tabField Attendance Entry` SET revision=1 WHERE revision IS NULL OR revision=0",
+                               "UPDATE `tabField Attendance Exception` SET revision=1 WHERE revision IS NULL OR "
+                               "revision=0"])
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn('custom_hr.patches.revision_never_empty',
+                      (root / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8'))
+
+    def test_the_site_walk_close_carries_its_own_signature_not_a_decisions_b95(self):
+        # b95: BoundaryWalk.CLOSE is signed by the boundary signature over the walked points; it is not a decision, so
+        # X-Signed-Decision is never asked for it (API.md says so).
+        import re
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'erpnext_drive_integrations/custom_hr/site_boundary_service.py').read_text(encoding='utf-8')
+        close = re.search(r'^def close\(.*?(?=^@|^def |\Z)', source, re.M | re.S).group(0)
+        self.assertIn('verify_recording', close)
+        for gate in ('guard(', 'require_signed_decision', 'decides('):
+            self.assertNotIn(gate, close)
+        api = (root / 'erpnext_drive_integrations/custom_hr/API.md').read_text(encoding='utf-8')
+        self.assertIn('The site walk\'s close is not a decision', api)
+
+    def test_the_one_use_mark_lasts_the_resend_time_too(self):
+        kept = []
+        real = fake.cache.set
+        with mock.patch.object(fake.cache, 'set', side_effect=lambda key, value, ex=None, nx=False:
+                               kept.append(ex) or real(key, value, ex=ex, nx=nx)):
+            self.app_request(header=self.header())
+            presence.guard('verify')
+        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'a carried-out decision is never carried out again')
+
+    def test_a_payout_that_went_out_before_a_rollback_is_resent_only_with_the_owners_setting(self):
+        # Third review, 3: RazorpayX pays on the Payment Entry's submit, keyed by the entry's name, before the request
+        # commits. By default (`pay_resend_after_rollback` no) that pay keeps its mark: the person pays again by hand.
+        # With yes, and while the vendor still keys by the entry's name, the resend gets the provider's first payout.
+        rollbacks = self.rollbacks()
+        payouts = {}
+
+        def provider(entry):  # the provider's idempotency: one payout per key
+            payouts.setdefault(entry.name, len(payouts) + 1)
+
+        signed = {}
+
+        def request(doc, request_id):
+            body = request_id.encode()
+            value = signed.setdefault(request_id, self.header(request_id=request_id, body=body))  # one fingerprint
+            self.app_request(header=value, request_id=request_id, body=body)
+            with mock.patch.object(presence, 'workflow_action', return_value=None):
+                presence.on_submit(doc)
+            provider(doc)  # the vendor's on_submit, after ours
+
+        saved = Bag(doctype='Payment Entry', name='PE-7', make_bank_online_payment=1, flags={})
+        for setting, vendor, released in (('no', True, False), ('yes', False, False), ('yes', True, True)):
+            SETTINGS['pay_resend_after_rollback'] = setting
+            self.addCleanup(SETTINGS.__setitem__, 'pay_resend_after_rollback', 'no')
+            request_id = (setting + str(vendor))[0:4].ljust(20, 'z')
+            with mock.patch.object(presence, 'payout_key_is_entry_name', return_value=vendor):
+                request(saved, request_id)
+                rollbacks.run()  # e.g. the answer's own save failed after the payout
+                if released:
+                    request(saved, request_id)
+                else:
+                    self.app_request(header=signed[request_id], request_id=request_id, body=request_id.encode())
+                    with mock.patch.object(presence, 'workflow_action', return_value=None):
+                        self.refused('signature_used', presence.on_submit, saved)
+            rollbacks.clear()
+        self.assertEqual(payouts, {'PE-7': 1}, 'one payout, whatever was resent')
+        # A pay with no outside payout (here a Journal Entry) is released after a rollback, the MD's resend.
+        request(Bag(doctype='Journal Entry', name='JV-1', voucher_type='Bank Entry', flags={}), 'j' * 20)
+        rollbacks.run()
+        request(Bag(doctype='Journal Entry', name='JV-1', voucher_type='Bank Entry', flags={}), 'j' * 20)
+
+    def test_a_new_entry_inserted_then_submitted_keeps_its_mark_5(self):
+        # Third review, 5: Frappe's flags as they are: `in_insert` is True during an insert's own submit and False
+        # for a later `submit()` of the same document in the same request; after_insert notes the entry.
+        rollbacks = self.rollbacks()
+        SETTINGS['pay_resend_after_rollback'] = 'yes'
+        self.addCleanup(SETTINGS.__setitem__, 'pay_resend_after_rollback', 'no')
+        entry = Bag(doctype='Payment Entry', name='PE-NEW-1', make_bank_online_payment=1, flags={'in_insert': False})
+        body = b'new'
+        value = self.header(request_id='n' * 20, body=body)
+        self.app_request(header=value, request_id='n' * 20, body=body)
+        presence.note_new_entry(entry)  # insert() as a draft
+        with mock.patch.object(presence, 'workflow_action', return_value=None), \
+                mock.patch.object(presence, 'payout_key_is_entry_name', return_value=True):
+            presence.on_submit(entry)  # then submit() in the same request
+            rollbacks.run()
+            self.app_request(header=value, request_id='n' * 20, body=body)
+            self.refused('signature_used', presence.on_submit, entry)
+
+    def test_the_payment_apps_calls_run_under_their_request_id_4(self):
+        # Third review, 4: a pay carried out whose answer was lost: the resend gets the first answer, the guard does not
+        # run again (never `signature_used`, never "do it again").
+        kept, paid = {}, []
+
+        def once(method, request_id, action, content=None, **_):
+            if request_id not in kept:
+                kept[request_id] = action()
+            return kept[request_id]
+        from erpnext_drive_integrations.custom_hr import request_log
+        with mock.patch.object(request_log, 'once', side_effect=once), \
+                mock.patch.object(fake, 'get_attr', create=True, new=lambda path: (lambda **k: paid.append(k) or 'paid')), \
+                mock.patch.object(fake, 'call', create=True, new=lambda fn, **k: fn(**k)), \
+                mock.patch.object(presence, 'guard', side_effect=lambda *a: paid.append('guard')):
+            for _ in range(2):
+                self.assertEqual(presence.pay_make_payout_with_razorpayx(auth_id='a', docname='PE-1',
+                                                                         request_id='p' * 20), 'paid')
+        self.assertEqual(paid, ['guard', {'auth_id': 'a', 'docname': 'PE-1'}], 'paid once; the request ID is ours')
+
+    def test_the_vendors_payout_key_is_read_from_its_source(self):
+        # PAYMENT-3, a tripwire: the vendor keys a payout by the Payment Entry's name on the path that pays; if its code
+        # changes, every pay keeps its mark.
+        api = types.ModuleType('razorpayx_integration.razorpayx_integration.apis.payout')
+        maker = types.ModuleType('razorpayx_integration.razorpayx_integration.utils.payout')
+        sources = {
+            '_set_idempotency_key_header': 'self.payout_headers["X-Payout-Idempotency"] = to_hyphenated(self.source_docname)',
+            '_make_payout': 'self._set_idempotency_key_header(json)\nreturn self.post(json=json, headers=self.payout_headers)',
+            'pay': 'return self._make_payout(payout_details)',
+            'PayoutWithPaymentEntry': '{"source_docname": self.doc.name}'}
+
+        def named(name):
+            def method(self, *a):
+                return None
+            method.__name__ = name
+            return method
+        api.RazorpayXPayout = type('RazorpayXPayout', (), {n: named(n) for n in ('_set_idempotency_key_header',
+                                                                                  '_make_payout')})
+        api.RazorpayXCompositePayout = type('RazorpayXCompositePayout', (), {'pay': named('pay')})
+        api.RazorpayXLinkPayout = type('RazorpayXLinkPayout', (), {'pay': named('pay')})
+        maker.PayoutWithPaymentEntry = type('PayoutWithPaymentEntry', (), {})
+        import inspect
+        with mock.patch.dict(sys.modules, {api.__name__: api, maker.__name__: maker}), \
+                mock.patch.object(inspect, 'getsource', side_effect=lambda obj: sources[obj.__name__]):
+            self.assertTrue(presence.payout_key_is_entry_name())
+            for key, changed in (('_set_idempotency_key_header', 'self.payout_headers["X-Payout-Idempotency"] = '
+                                  'frappe.generate_hash()'),
+                                 ('_make_payout', 'return self.post(json=json)'),  # the header no longer set or sent
+                                 ('pay', 'return self.post(json=payout_details)'),  # a payout kind around it
+                                 ('PayoutWithPaymentEntry', '{"source_docname": frappe.generate_hash()}')):
+                kept = sources[key]
+                sources[key] = changed
+                self.assertFalse(presence.payout_key_is_entry_name(), key)
+                sources[key] = kept
+        self.assertFalse(presence.payout_key_is_entry_name(), 'not installed: not proven')
+
+    def test_the_new_entry_hook_is_registered_and_does_its_work_5(self):
+        # Fourth review, 5: through the hooks as Frappe reads them; fails if the presence_hooks line is removed.
+        import importlib
+        from erpnext_drive_integrations.custom_hr import presence_hooks as h
+        handlers = h.doc_events.get('Payment Entry', {}).get('after_insert')
+        handlers = [handlers] if isinstance(handlers, str) else list(handlers or [])
+        self.assertEqual(handlers, ['erpnext_drive_integrations.custom_hr.presence.note_new_entry'])
+        module, _, function = handlers[0].rpartition('.')
+        entry = Bag(doctype='Payment Entry', name='PE-NEW-9', make_bank_online_payment=1, flags={})
+        self.app_request()
+        self.assertFalse(presence.keep_mark_for(entry))
+        getattr(importlib.import_module(module), function)(entry, 'after_insert')
+        self.assertTrue(presence.keep_mark_for(entry))
+
+    def test_which_pay_keeps_its_mark(self):
+        self.assertTrue(presence.keep_mark_for(Bag(doctype='Payment Entry', make_bank_online_payment=1,
+                                                   flags={'in_insert': True})))
+        for doc in (Bag(doctype='Payment Entry', make_bank_online_payment=1, flags={}),  # saved before
+                    Bag(doctype='Payment Entry', make_bank_online_payment=0, flags={'in_insert': True}),  # no payout
+                    Bag(doctype='Journal Entry', flags={'in_insert': True}), Bag(doctype='Payment Entry')):
+            self.assertFalse(presence.keep_mark_for(doc))
+
+    def test_a_resend_whose_answer_is_kept_passes_to_its_first_answer(self):
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        self.app_request(header=value)
+        with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'
+                               and filters == {'request_id': 'r' * 20, 'user': 'pm@x'}):
+            presence.guard('verify')
+
+    def test_p290_an_exempt_decision_is_still_signed(self):
+        presence.checked_in.return_value = False
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'approve', None, None, None, False)
+
+    def test_unsigned_is_refused_and_submit_is_never_signed(self):
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'approve')
+        self.app_request(header='no-dot')
+        self.refused('signature_needed', presence.guard, 'pay')
+        self.app_request()
+        presence.guard('submit')
+
+    def test_a_changed_body_another_call_request_or_person_is_refused(self):
+        self.app_request(body=b'{"name":"FAE-2"}', header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(path='/api/method/erpnext_drive_integrations.custom_hr.api.review', header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(request_id='s' * 20, header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(request_id=None, header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(header=self.header(user='hr@x'))
+        self.refused('signature_mismatch', presence.guard, 'verify')
+
+    def test_another_kind_or_another_key_is_refused(self):
+        for kind in (rules.CHECK_IN, 'late-self-correct', rules.HEARTBEAT):
+            self.app_request(header=self.header(kind=kind))
+            self.refused('signature_invalid', presence.guard, 'verify')
+        self.app_request(header=self.header(private=key_pair()[0]))
+        self.refused('signature_invalid', presence.guard, 'verify')
+
+    def test_the_time_window_after_the_clock_difference(self):
+        SETTINGS['decision_resend_hours'] = 0  # the window alone (the resend time has its own tests)
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
+        self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
+        self.refused('signature_expired', presence.guard, 'verify')
+        self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))
+        self.refused('signature_expired', presence.guard, 'verify')
+        self.app_request(header=self.header(signed_at='2026-12-02T10:57:59', clock_offset_s=60))  # phone 1 min slow
+        presence.guard('verify')
+        self.app_request(header=self.header(signed_at='yesterday'))
+        self.refused('signature_invalid', presence.guard, 'verify')
+        SETTINGS['decision_signature_seconds'] = 600
+        self.addCleanup(SETTINGS.__setitem__, 'decision_signature_seconds', 120)
+        self.app_request(header=self.header(signed_at='2026-12-02T10:52:00'))
+        presence.guard('verify')
+
+    def test_the_key_cannot_be_checked(self):
+        self.app_request(header=self.header())
+        with mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down')):
+            self.refused('key_check_unavailable', presence.guard, 'verify')
+
+    def test_a_web_page_on_the_phone_only_with_its_switch_O3(self):
+        self.sign_in('phone')
+        self.refused('signature_needed', presence.guard, 'approve')
+        SETTINGS['decision_web_view_unsigned'] = 'yes'
+        self.sign_in('phone', sid='web-2')
+        presence.guard('approve')
+
+    def test_an_apple_sign_in_goes_unsigned_only_while_apple_signin_approvals_is_on_O2(self):
+        # The owner, 11 December 2026 on #225: allowed, but only while the existing switch is on, and each such
+        # decision recorded for the owner's daily summary; no looser path of its own.
+        self.addCleanup(SETTINGS.__setitem__, 'apple_signin_approvals', 'no')
+        fake.conf = Bag(cloud_sso_enforced=True, cloud_apple_exception_group='Apple Users')
+        claims = {'unformat_device': 'apple', 'groups': ['Apple Users']}
+        for sid, switch in (('a1', 'no'), ('a2', 'yes')):
+            SETTINGS['apple_signin_approvals'] = switch
+            fake.session = Bag(user='pm@x', sid=sid)
+            fake.flags.cloud_oidc_claims = dict(claims, sid='o-' + sid, sub='s')
+            fake.local.request = types.SimpleNamespace(path='/api/method/x', method='POST',
+                                                       cookies=types.SimpleNamespace(get=lambda k, d='': ''))
+            with mock.patch.object(sso, 'cookie'):
+                sso.on_session_creation(types.SimpleNamespace(user='pm@x'))
+            fake.flags.cloud_oidc_claims = None
+            self.forget_device()
+            with mock.patch.object(presence, 'record_apple') as recorded:
+                if switch == 'no':
+                    self.refused('signature_needed', presence.require_signed_decision, 'approve')
+                    self.assertRaises(Exception, presence.guard, 'approve')
+                    recorded.assert_not_called()
+                else:
+                    presence.guard('approve')
+                    recorded.assert_called_once()  # in the owner's daily summary (apple_daily_digest)
+            self.forget_device()
+
+    def test_switched_off_by_the_owners_exception_on_any_site(self):
+        # O1 (no only on a test site) replaced by the owner's exception (owner, 14 December 2026: "ok"): the setting
+        # as it applies (the owner's own save; a write around the page is held, app_settings.values) is obeyed on
+        # every tier, and an unsigned decision passes while it is no.
+        from erpnext_drive_integrations.custom_hr import app_settings
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'verify')  # the default: signed
+        SETTINGS['decision_signature'] = 'no'
+        for tier in (False, True):
+            with mock.patch.object(app_settings, 'test_tier', return_value=tier):
+                self.app_request()
+                presence.guard('verify')
+        SETTINGS['decision_signature'] = 'yes'
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'verify')
+        with mock.patch.dict('os.environ', {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            fake.conf = Bag(cloud_sso_enforced=True, cloud_test_copy=True)
+            self.assertTrue(app_settings.test_tier())
+            fake.conf = Bag(cloud_sso_enforced=True, cloud_test_copy='yes')
+            self.assertFalse(app_settings.test_tier())
+
+    def test_the_rule_is_pure(self):
+        document = dict(user='u', method='m', request_id='r' * 20, body_sha256='b', signed_at='2026-12-02T11:00:00')
+        sent = dict(user='u', method='m', request_id='r' * 20, body_sha256='b')
+        now = datetime.datetime(2026, 12, 2, 11, 0)
+        self.assertIsNone(rules.decision_problem(document, sent, now, 120))
+        for key in rules.DECISION_SIGNED:
+            self.assertEqual(rules.decision_problem(dict(document, **{key: None}), sent, now, 120),
+                             ('signature_mismatch', key))
+            self.assertEqual(rules.decision_problem(dict(document, **{key: 7}), dict(sent, **{key: 7}), now, 120),
+                             ('signature_mismatch', key), 'only text counts')
+        self.assertEqual(rules.decision_problem(dict(document, clock_offset_s='x'), sent, now, 120),
+                         ('signature_invalid', 'signed_at'))
+        self.assertEqual(rules.body_digest(b''), rules.body_digest(None))
+        # The resend time reaches back only: a signature from the future is held to the window.
+        for signed_at, problem in (('2026-12-01T11:00:00', None), ('2026-12-01T10:59:59', ('signature_expired',
+                                   'signed_at')), ('2026-12-02T11:02:01', ('signature_expired', 'signed_at'))):
+            self.assertEqual(rules.decision_problem(dict(document, signed_at=signed_at), sent, now, 120,
+                                                    resend_seconds=24 * 3600), problem, signed_at)
 
 
 class Settings(unittest.TestCase):

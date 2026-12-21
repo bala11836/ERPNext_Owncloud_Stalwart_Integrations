@@ -19,6 +19,9 @@ Fixed choices, set in `configure.py`:
   switching a room to it; the client discovery file (`/.well-known/matrix/client`) tells apps not to offer it
   (`io.element.e2ee.force_disable`). Matrix cannot switch encryption off in a room that already has it.
 - **The business system has a bot, `@erp`, and no admin right.** It signs in with its own token (an application service registration without a call-back address), creates the rooms, invites people and posts. Invitations from this server are accepted automatically (`auto_accept_invites`), so a person is in their site room, or in a one-to-one chat a colleague opened, without a tap. The bot cannot act as a person, and people cannot take its name.
+- **Every upload is checked for viruses** (P273, owner, 16 December 2026). The same rule module refuses an upload
+  the shared scanner finds infected, or could not check (`CI_CHAT_CONFIGURE_VIRUS_SCAN`, `on`; guide
+  [Virus scanning](../../docs/guides/virus-scanning.md)).
 - **The server name is permanent.** It is part of every address (`@name:<server name>`) and Matrix does not allow
   renaming a server. Choose it before the first start. On production it is the company's own domain (owner,
   1 December 2026; P146), while the chat service runs on its own subdomain: the stack's `links` service then serves
@@ -48,14 +51,14 @@ Services of the stack:
 | `call` | optional (calls, P140): the call server (LiveKit), on the host's own network | signalling `7880` on the host, behind the proxy; media UDP `7882` and TCP `7881` on the office network and the tailnet; relay `5349` (plain, behind the proxy's TLS) |
 | `call-auth` | optional (calls): Element's token service (lk-jwt-service), which lets people of this server into a call | `chat-call-auth:8080` on the workspace network |
 | `links` | a small web server (nginx, read-only, no privileges, no proxy) for the server name's discovery files `configure` writes (the app's link proof and return page it served until 6 December 2026 moved to the ERP host, C2) | `chat-links:8080` on the workspace network |
-| `alerts-filter` | optional, with `alerts`: our filter in front of the gateway; passes on only IDs, counts and the phone's push details (CHAT-15) | `alerts-gateway:5000` inside the stack only |
+| `alerts-filter` | optional, with `alerts`: our filter in front of the gateway; passes on only IDs, counts and the phone's push details (CHAT-16) | `alerts-gateway:5000` inside the stack only |
 | `database-synapse`, `database-mas` | one PostgreSQL each (Synapse needs the `C` locale) | inside the stack only |
 
 ## Requirements
 
 Modules: `authentik-identity`.
 
-Two host names (`chat` and `chat-auth` in the profile's `hosts`), and an OAuth2/OpenID provider in the sign-in service for MAS: confidential client, redirect address `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope is a scope mapping that returns the person's `chat_name` attribute (`deployment/scope-mappings.example.json`).
+Two host names (`chat` and `chat-auth` in the profile's `hosts`), and an OAuth2/OpenID provider in the sign-in service for MAS: confidential client, redirect address `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope is a scope mapping that returns the person's `chat_name` attribute (`deployment/scope-mappings.example.json`); for the anonymous user the sign-in service uses when it lists claims at the discovery address it returns nothing, so that hourly request logs no error, while a signed-in person without a chat name is still refused.
 
 **The chat screen for browsers (optional name).** Give the profile a third host, `chat-web`, and the proxy serves Element Web there. It must be a name of its own, never the chat server's: files people upload are served from the server's name and must not share an origin with the screen. Its configuration (`element-config.json`) names only our chat server: no other server can be picked, no guests, no identity server, no integration manager, calls only through our own call server (below), no link previews, no location sharing, nothing sent to its makers. It signs in through the sign-in service for chat as one of the two clients the authentication service knows (CHAT-9) and goes there at once. It may not be shown inside another page. For the Desk menu, set the site setting `cloud_chat_web_url` to `https://<chat-web host>/`: a "Chat" entry then opens it in its own tab. Signing out of the Desk does not sign out of the chat screen; it has its own sign-out.
 
@@ -80,7 +83,7 @@ Settings are in `deployment/stacks/inputs.json` as `CI_CHAT_CONFIGURE_*`:
   "Open the app" page at that path (`www/chat_signed_in`), as it does for mail's `/mail-signed-in`.
 - **`CHAT_PUBLIC_URL`** must be a bare `https://<host>/`, and the same as the profile's `chat` host.
 - **PKCE:** the proxy refuses a chat sign-in request that is not a GET with PKCE S256 and a 43-to-128-character
-  challenge (CHAT-16); MAS itself also accepts none, `plain`, or any challenge. Production's chat route file is
+  challenge (CHAT-17); MAS itself also accepts none, `plain`, or any challenge. Production's chat route file is
   written by the same code: `python3 tools/prepare_ingress.py --profile <production profile> --output <file>
   --chat-only`, and no route file with the chat sign-in host is written without the rule.
 - **A taken chat name** is never linked to another person (`on_conflict: fail`): such a sign-in fails.

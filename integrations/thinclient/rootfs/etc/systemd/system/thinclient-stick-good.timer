@@ -1,0 +1,11 @@
+[Unit]
+Description=Mark this stick slot good a minute after the kiosk is up
+ConditionKernelCommandLine=tc_slot
+ConditionPathExists=!/run/thinclient-menu
+
+[Timer]
+OnBootSec=90s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

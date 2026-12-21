@@ -14,9 +14,10 @@
   ],
   "stop_and_copy": [
     {"name": "drive", "containers": ["ocis-DRIVESERVICE", "collaboration-DRIVESERVICE"], "paths": ["/srv/files/data", "/srv/files/config"]},
-    {"name": "mail", "containers": ["stalwart-MAILSERVICE"], "paths": ["/var/lib/docker/volumes/MAIL_stalwart-data/_data", "/var/lib/docker/volumes/MAIL_stalwart-config/_data"]}
+    {"name": "mail", "containers": ["stalwart-MAILSERVICE"], "paths": ["/var/lib/docker/volumes/MAIL_stalwart-data/_data", "/var/lib/docker/volumes/MAIL_stalwart-config/_data"]},
+    {"name": "headscale", "containers": ["headscale-prod-headscale-1"], "start_wait_seconds": 60, "paths": ["/var/lib/docker/volumes/headscale-prod_headscale-data/_data"]}
   ],
-  "paths": ["/srv/stacks", "/data/coolify", "/var/lib/docker/volumes/erp-sites/_data", "/var/lib/docker/volumes/IDENTITY-authentik-data/_data", "/srv/invitations"],
+  "paths": ["/srv/stacks", "/data/coolify", "/var/lib/docker/volumes/erp-sites/_data", "/var/lib/docker/volumes/IDENTITY-authentik-data/_data", "/srv/invitations", "/opt/headscale"],
   "exclude": ["/srv/files/data", "/srv/stacks/dms/consume"],
   "retention": {"daily": 7, "weekly": 4, "monthly": 6}
 }

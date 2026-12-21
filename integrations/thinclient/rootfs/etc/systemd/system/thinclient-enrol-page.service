@@ -1,0 +1,14 @@
+# The Universal Client's enrolment page (P235): on 127.0.0.1 only, while the device has no company. It ends by itself
+# once the device is enrolled; the settings then arrive and the private network asks for an administrator's approval.
+[Unit]
+Description=Universal Client enrolment page (127.0.0.1 only)
+After=thinclient-enrol.service
+ConditionPathExists=/run/thinclient/enrol-needed
+
+[Service]
+ExecStart=/usr/local/sbin/thinclient-enrol serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

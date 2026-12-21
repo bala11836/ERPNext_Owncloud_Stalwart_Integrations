@@ -1,7 +1,7 @@
 {
   "services": {
     "configure": {
-      "image": "ghcr.io/element-hq/synapse@sha256:2cdc84f1de4687af89e4b7b1fe7b5f93e0ee7913243b63f79b05319cb6a8f525",
+      "image": "ghcr.io/element-hq/synapse@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550",
       "restart": "no",
       "user": "0:0",
       "entrypoint": [
@@ -37,7 +37,8 @@
         "CALL_KEY": "${CI_CHAT_CONFIGURE_CALL_KEY:?Set CI_CHAT_CONFIGURE_CALL_KEY}",
         "CALL_SECRET": "${CI_CHAT_CONFIGURE_CALL_SECRET:?Set CI_CHAT_CONFIGURE_CALL_SECRET}",
         "CALL_INTERFACES": "${CI_CHAT_CONFIGURE_CALL_INTERFACES:?Set CI_CHAT_CONFIGURE_CALL_INTERFACES}",
-        "CALL_SIGNAL_ADDRESS": "${CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS:?Set CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS}"
+        "CALL_SIGNAL_ADDRESS": "${CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS:?Set CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS}",
+        "VIRUS_SCAN": "${CI_CHAT_CONFIGURE_VIRUS_SCAN:?Set CI_CHAT_CONFIGURE_VIRUS_SCAN}"
       },
       "volumes": [
         "${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_configure_0:/configure.py:ro",
@@ -111,7 +112,7 @@
       "stop_grace_period": "60s"
     },
     "mas": {
-      "image": "ghcr.io/element-hq/matrix-authentication-service@sha256:9252ed4ae66a172864c73550eedb1e805ad52586cf1949d8172b9e6f0db44918",
+      "image": "ghcr.io/element-hq/matrix-authentication-service@sha256:35d46757d2f2848c648c497ad0ad1a3bbb34e21034d6fd49a8e75046e63c6255",
       "restart": "unless-stopped",
       "command": [
         "server"
@@ -145,7 +146,7 @@
       }
     },
     "synapse": {
-      "image": "ghcr.io/element-hq/synapse@sha256:2cdc84f1de4687af89e4b7b1fe7b5f93e0ee7913243b63f79b05319cb6a8f525",
+      "image": "ghcr.io/element-hq/synapse@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550",
       "restart": "unless-stopped",
       "environment": {
         "SYNAPSE_CONFIG_PATH": "/config/homeserver.yaml",
@@ -187,7 +188,8 @@
           "aliases": [
             "chat-synapse"
           ]
-        }
+        },
+        "scanner": {}
       },
       "stop_grace_period": "30s"
     },
@@ -419,6 +421,10 @@
     "outbound": {},
     "alerts-inner": {
       "internal": true
+    },
+    "scanner": {
+      "external": true,
+      "name": "${SCANNER_NETWORK:?Render with tools/prepare_runtime.py}"
     }
   },
   "volumes": {

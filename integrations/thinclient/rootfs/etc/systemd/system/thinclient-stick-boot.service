@@ -1,0 +1,15 @@
+# The stick and the office desktop (P222): take the good slot's boot files (shim, grub, the menu) when they are newer,
+# after "good" marked this start. A new menu is tried at the next starts and falls back by itself; new shim and grub
+# are taken only when this PC's firmware would start them (its keys, its revocation lists). Slowly, so the browser
+# does not wait.
+[Unit]
+Description=Bring the boot files up to the good slot's version
+After=thinclient-stick-good.service thinclient-stick-install.service
+ConditionKernelCommandLine=tc_slot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/thinclient-stick boot
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=15min

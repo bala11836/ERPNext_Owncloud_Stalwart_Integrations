@@ -1,5 +1,7 @@
 # Chat
 
+**Planned change (owner, 4 December 2026):** files, photos and videos shared in chat are stored only in Drive, with a link in chat (P181); see [files and links](files-and-links.md).
+
 > **Planned change (owner, 3 December 2026, P178, not built):** departments that deal with outsiders get a second, outside room. See [Outside communication](outside-communication.md).
 
 ## 1. What it is for, and who uses it
@@ -24,24 +26,32 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    changed.
 2. In the sign-in service, create an OAuth2/OpenID provider for MAS: a confidential client, redirect
    `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope
-   returns the person's `chat_name`.
+   returns the person's `chat_name` (the mapping in `deployment/scope-mappings.example.json`): a signed-in person
+   without one is refused; the anonymous evaluation the sign-in service makes for its discovery address gives no
+   claim, so it logs no error (owner, 18 December 2026).
 3. Add `chat` to the profile's `projects` and name the hosts `chat` and `chat-auth` (and `chat-web` for the Desk's
    screen; never the server's own name). Supply the provider's client secret. Render with
    `tools/prepare_runtime.py` and register the stack.
 4. The proxy sends the chat host's `/_matrix`, `/_synapse/client` and `/_synapse/mas` to Synapse, and the login,
    logout and refresh paths and the whole `chat-auth` host to MAS. `/_synapse/admin` is not routed, and client
-   registration is refused.
+   registration is refused. On the test site the route builder makes these routes; on production they are the
+   route file `deployment/production/chat.traefik.yaml` (rendered with the production domain), and a test keeps the
+   two the same. The profile puts Synapse, MAS and the chat screen on the proxy's network under the aliases
+   `chat-synapse`, `chat-mas` and `chat-web` (`extra_networks`).
 5. **Chat names:** every person needs a chat name (`firstname.initial`, a number on a clash), made once at
    onboarding and held by the sign-in service. In the ERP, the User field **Chat name** carries the same value and
    can't be changed once set.
 6. **ERP side** (site config, private): `chat_rooms` with `url` (Synapse inside the private network),
    `server_name` and `token` (the stack's bot token). Optionally `chat_spaces`, the company's list of spaces and
    rooms. Run `bench migrate`.
-7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address, so a "Chat" entry opens it.
+7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
+   may be left out, the Desk adds it), so a "Chat" entry opens it.
    **Phone app's return link (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
    default once the renderer puts in the ERP host). Android opens it in the app only when the ERP serves
    `/.well-known/assetlinks.json` with the app's signing key fingerprints: the ERP's `cloud_native_app` (`package`,
    `fingerprints`), set by SOP [native-app-link.md](../sop/native-app-link.md). The app build uses the same address.
+   Before a release, check the private profile: an explicit `CI_CHAT_CONFIGURE_APP_REDIRECT` must be removed or be
+   exactly that address, because any other value (an old private scheme) stops the chat deploy.
 8. **Phone alerts (optional):** place Google's service-account key as `fcm-key.json` in the stack's root-only key
    folder and start with `COMPOSE_PROFILES=alerts`.
 9. **Backups:** both PostgreSQL databases and the volumes `synapse-data` and `mas-config`.
@@ -136,7 +146,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Rooms and spaces | `erpnext_drive_integrations/chat_rooms/` (`rules.py`, `matrix.py`, `sync.py`, hourly `sync_all`) |
 | Tests | `tests/test_chat_stack.py`, `test_chat_web_module.py`, `test_chat_mas_templates.py`, `test_chat_rooms.py` |
 | Files sent in chat (the room check, the room's folder) | `erpnext_drive_integrations/file_links/inside.py`, `inside_rules.py`; the bot's `membership` and `alias` in `chat_rooms/matrix.py`; `tests/test_chat_files.py` |
-| Upstream register | CHAT-1 to CHAT-16 |
+| Upstream register | CHAT-1 to CHAT-17 |
 
 **Settings:**
 
@@ -149,7 +159,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_NETWORK_SUBNET` | `172.30.250.0/24` | deployment, where that range is taken |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
 | `chat_spaces` | none | admin, site config (private list) |
-| `cloud_chat_web_url` | none: no Desk entry | admin, site config |
+| `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |
 | Thread archive | 72 hours after the last message | the phone app |
 
@@ -164,6 +174,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - Work items: P18, P73, P108, P129, P139, P146, P147.
 
 ## The chat library in the phone app (owner, 6 December 2026)
+
+Each conversation is a thread in the department rooms; a one-to-one chat keeps a plain timeline (owner, 6 December
+2026, CF-4). The app's ERP and mail connections trust the same roots as chat (CH3-ERP).
 
 `matrix-rust-sdk` through its Kotlin bindings, at 0.19.0 or later (the developer moves up once a release is 14 days
 old); about 50 MB, 64-bit ARM phones first; the phone's normal trust store for the chat server, no certificate

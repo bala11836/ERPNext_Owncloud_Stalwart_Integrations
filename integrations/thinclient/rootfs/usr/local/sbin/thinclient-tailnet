@@ -1,0 +1,1233 @@
+#!/usr/bin/python3
+"""The thin client's private-network node (P194; owner, 7 December 2026).
+
+  thinclient-tailnet enabled   exit 0 when a login server is set (the services' condition), 1 otherwise
+  thinclient-tailnet prepare   mount the stick's data partition, and open its vault (TC_VAULT) for the node's state
+  thinclient-tailnet daemon    run tailscaled: its state in the stick's vault, or in memory without one
+  thinclient-tailnet weak-wipe (thinclient-stick good, P227 follow-up) the start is now good: wipe the old vault a
+                               weak PC kept untouched during its trial
+  thinclient-tailnet up        close the VNC port to everything but the private network, then join: with the
+                               state kept from an earlier start, or with the single-use key on the stick (removed
+                               once it has been used); write the node's address for the VNC service
+
+Settings: /etc/thinclient/tailnet.json (login_server, hostname_prefix, vnc_port), rendered from the profile.
+The key is never printed or logged. Without a login server, or without state and key, the node does not join and
+the VNC server never starts. A system started with no stick data (no TC_VAULT, no TC_DATA) has nowhere to keep the node's
+state, so it would need an approval at every start: there the node and the support screen do not start at all.
+(Network boot, the only such way in, was retired on 7 December 2026.)
+
+The vault (owner, 7 December 2026: "because the stick isn't encrypted = why not do it now?"): the stick's partition
+TC_VAULT holds the node's state, encrypted with LUKS2. At the first start on a PC it is made with a random key that
+exists only in memory, the key is sealed to that PC's TPM 2.0 (PCR 7, the Secure Boot state; P224: on a PC that
+systemd-boot started, PCRs 4, 7 and 9, so also to the boot programs, kernel, start-up files and command line, see
+tcseal) and the random key is then removed, so only that PC's TPM opens it. A stolen stick, or a copy, opens nowhere else: no node, no join.
+A stick moved to another PC (its TPM cannot open the vault) gets a new, empty vault sealed to that PC: the old node
+state is useless there anyway. It then asks to join without a key; the kiosk shows "This stick needs an
+administrator's approval" and a code, and an administrator approves it with one command on the control server
+(integrations/headscale/approve-thinclient.sh CODE; owner, 7 December 2026). A node whose expiry came takes the same
+path. the first join of a new stick still uses its single-use key. A PC without a TPM 2.0 binds the vault to its hardware
+fingerprint instead (owner, 7 December 2026): SHA-256 over its labelled, stable IDs (DMI product UUID, board serial,
+CPU identifier, the serial of its first internal disk, the permanent address of its first wired card; never RAM),
+weak placeholder values left out, and a key derived from it with HKDF and a random salt kept on the data partition.
+A weak PC (P227; owner, 12 December 2026: "go, narrow P227 to a and b"), one with fewer than two IDs that tell it
+apart from another PC of the same model, keeps no vault at all: its node state stays in memory, so it asks for an
+administrator's approval at every start, and a vault such a PC already had is wiped. Before, it still bound, flagged
+"-weak": a copy of its stick could then be opened by anyone who read its one or two IDs. The wipe waits until the new
+version is marked good (P227 follow-up, 14 December 2026): during a trial the old vault is kept untouched (not opened),
+so a trial that falls back starts the old version with its vault and needs no approval. Every start logs which IDs
+were found, by label only, never their values; the support report shows the same line. On a PC started from a stick
+that has fewer than two of those IDs, the stick's own USB serial number counts as one (P227 follow-up, owner,
+14 December 2026): such a PC is no longer weak, and a copy on a stick with another serial does not open the vault.
+"""
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient'))
+import tcseal  # noqa: E402  P224: the seal to what started
+import tcown  # noqa: E402  P274: the partitions of the device this start came from
+import tcwaiting  # noqa: E402  P234: tell the ERP this PC is waiting
+import tcdesks  # noqa: E402  a desk of a multi-desk PC: its node name after its PC
+import tchost  # noqa: E402  the PC's node name for its desks (tchost.PC_NAME_FILE)
+
+CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+DATA_LABEL = ''   # set below from the kernel command line (data_device); THINCLIENT_DATA_LABEL in tests
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART') or tcown.own_partition('TC_VAULT')   # P274: this device's
+VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
+VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
+VAULT_NAME = 'tcvault'
+TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
+SEAL = 'seal'   # P224: the step that seals the new vault (tcseal.seal_new), in place of a command
+UNLOCK_TRIES = 3   # a busy TPM or a passing error must not cost a new approval
+UNLOCK_WAIT = 5    # seconds between tries
+ARGON2_MEMORY_KIB = 262144   # 256 MiB for the fingerprint vault's argon2id
+CRYPTSETUP = '/usr/sbin/cryptsetup'
+CRYPTENROLL = '/usr/bin/systemd-cryptenroll'
+STICK = os.environ.get('THINCLIENT_STICK', '/usr/local/sbin/thinclient-stick')   # P224: a trial gives way (giveup)
+SOCKET = '/run/tailscale/tailscaled.sock'
+KEY_NAMES = ('tailnet-authkey',)
+TAILSCALE = '/usr/bin/tailscale'
+TAILSCALED = '/usr/sbin/tailscaled'
+
+
+def conf():
+    try:
+        with open(CONF, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) the one on the disk this start came
+    from (P274), by the label only when that disk is not known."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return tcown.own_partition('TC_DATA')
+
+
+def on_desktop():
+    """An office desktop (P195): its vault is the file on its own TC_DATA, never a plugged-in stick's TC_VAULT."""
+    return kernel_value('tc_route') == 'desktop'
+
+
+def vault_part():
+    """The stick's vault partition, when this system started from a stick and it is there; else ''."""
+    return VAULT_PART if not on_desktop() and os.path.exists(VAULT_PART) else ''
+
+
+DATA_LABEL = os.environ.get('THINCLIENT_DATA_LABEL') or data_device()
+
+
+def data_mounted():
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == DATA for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def mounted(folder):
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == folder for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def vault_status():
+    """open, locked, weak (P227: a weak PC keeps no vault) or none (a stick made before the vault, or no stick), as
+    `prepare` left it."""
+    try:
+        with open(os.path.join(RUN, 'vault-status'), encoding='utf-8') as handle:
+            return handle.read().strip() or 'none'
+    except OSError:
+        return 'none'
+
+
+def set_vault_status(value):
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    with open(os.path.join(RUN, 'vault-status'), 'w', encoding='utf-8') as handle:
+        handle.write(value + '\n')
+
+
+def state_dir():
+    """The node's state folder: in the vault when it is open; on the data partition for a stick made before the vault
+    (no TC_VAULT partition); else None (memory)."""
+    status = vault_status()
+    if status == 'open' and mounted(VAULT):
+        return os.path.join(VAULT, 'tailscale')
+    if status == 'none' and data_mounted():
+        return os.path.join(DATA, 'tailscale')
+    return None
+
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, **kw)
+
+
+# ---- binding the vault to the PC: its TPM 2.0, or without one its hardware fingerprint (owner, 7 December 2026) ----
+SYSROOT = os.environ.get('THINCLIENT_SYSROOT', '')   # tests point this at a fake /sys and /proc
+SALT_NAME = 'vault-salt'          # on the data partition: random, not secret; the key needs the PC's own IDs too
+HKDF_INFO = b'thinclient-vault-v1'
+FINGERPRINT_ORDER = ('product_uuid', 'board_serial', 'cpu', 'disk_serial', 'nic_mac')   # fixed; RAM is never used
+# P227: the IDs that tell one PC from another of the same model. The CPU's identifier is in the fingerprint, but every
+# PC of one model shares it, so it does not count towards the two a PC needs to keep a vault.
+DISTINCT_IDS = ('product_uuid', 'board_serial', 'disk_serial', 'nic_mac')
+# P227 follow-up (owner, 14 December 2026: "ok, build this in the image coming up"): on a PC started from a stick that
+# has fewer than two of those, the stick's own USB serial number (iSerial) counts as one too. It is added only then, so
+# the fingerprint (and the vault) of a PC that is not weak stays as it was. Never on a desktop (no stick).
+STICK_ID = 'stick_serial'
+WEAK_TEXTS = {'to be filled by o.e.m.', 'default string', 'not specified', 'not applicable', 'none', 'n/a',
+              'system serial number', 'system product name', 'base board serial number', '0123456789', 'unknown',
+              'chassis serial number', 'oem', 'o.e.m.', 'invalid'}
+PLACEHOLDER_UUID = re.compile(r'^03000200-0400-0500-0006-000700080009$')
+
+
+def sysfile(path):
+    try:
+        with open(SYSROOT + path, encoding='utf-8', errors='replace') as handle:
+            return handle.read()
+    except OSError:
+        return ''
+
+
+def normalise(value):
+    return ' '.join(str(value or '').split()).lower()
+
+
+def weak(value):
+    """An ID a maker left empty or as a placeholder cannot tell one PC from another."""
+    v = normalise(value)
+    bare = re.sub(r'[^0-9a-z]', '', v)
+    return (not bare or set(bare) <= {'0'} or set(bare) <= {'f'} or v in WEAK_TEXTS or bool(PLACEHOLDER_UUID.match(v))
+            or len(bare) < 4)
+
+
+def cpu_id():
+    info = {}
+    for line in sysfile('/proc/cpuinfo').splitlines():
+        if not line.strip():
+            break   # the first processor is enough
+        key, _, value = line.partition(':')
+        info[key.strip()] = value.strip()
+    parts = [info.get(k, '') for k in ('vendor_id', 'cpu family', 'model', 'stepping')]
+    return '/'.join(parts) if all(parts) else ''
+
+
+def stick_disk():
+    """The disk the stick is (its vault partition's parent), so it is never taken as the PC's own disk."""
+    try:
+        part = os.path.basename(os.path.realpath(VAULT_PART))
+        parent = os.path.realpath(f'{SYSROOT}/sys/class/block/{part}/..')
+        return os.path.basename(parent)
+    except OSError:
+        return ''
+
+
+def disk_serial():
+    skip = stick_disk()
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/block'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == skip or name.startswith(('loop', 'ram', 'zram', 'dm-', 'sr', 'md', 'fd')):
+            continue
+        if normalise(sysfile(f'/sys/block/{name}/removable')) != '0':
+            continue
+        if not os.path.exists(f'{SYSROOT}/sys/block/{name}/device'):
+            continue
+        serial = sysfile(f'/sys/block/{name}/device/serial') or sysfile(f'/sys/block/{name}/serial')
+        if not serial and not SYSROOT:
+            done = run(['udevadm', 'info', '--query=property', '--name=/dev/' + name])
+            for line in done.stdout.decode(errors='replace').splitlines():
+                if line.startswith('ID_SERIAL_SHORT='):
+                    serial = line.split('=', 1)[1]
+        if serial.strip():
+            return serial
+    return ''
+
+
+def nic_mac():
+    """The permanent address of the first wired card that sits on the PC's own bus (never a USB adapter)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('wl', 'tailscale', 'docker', 'veth', 'br')):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/pci' not in device or '/usb' in device:
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        if mac.strip():
+            return mac
+    return ''
+
+
+def stick_serial():
+    """P227 follow-up: the USB serial number (iSerial) of the stick this system started from: read from the USB device
+    above the stick's disk in sysfs, else from udev. '' on a desktop, or when there is none."""
+    if not vault_part():
+        return ''
+    disk = stick_disk()
+    if not disk:
+        return ''
+    top = os.path.realpath(SYSROOT + '/sys/devices')
+    path = os.path.realpath(f'{SYSROOT}/sys/block/{disk}/device')
+    while path.startswith(top + os.sep):
+        if os.path.isfile(os.path.join(path, 'idVendor')) and os.path.isfile(os.path.join(path, 'serial')):
+            try:
+                with open(os.path.join(path, 'serial'), encoding='utf-8', errors='replace') as handle:
+                    return handle.read()
+            except OSError:
+                return ''
+        path = os.path.dirname(path)
+    if not SYSROOT:
+        done = run(['udevadm', 'info', '--query=property', '--name=/dev/' + disk])
+        props = dict(line.split('=', 1) for line in done.stdout.decode(errors='replace').splitlines() if '=' in line)
+        if props.get('ID_BUS') == 'usb':
+            return props.get('ID_SERIAL_SHORT', '')
+    return ''
+
+
+def fingerprint():
+    """The PC's stable IDs, labelled and in a fixed order; weak ones are left out. Returns (digest, strong labels).
+    On a stick PC with fewer than two DISTINCT_IDS, the stick's USB serial is added last (P227 follow-up)."""
+    values = {'product_uuid': sysfile('/sys/class/dmi/id/product_uuid'),
+              'board_serial': sysfile('/sys/class/dmi/id/board_serial'),
+              'cpu': cpu_id(), 'disk_serial': disk_serial(), 'nic_mac': nic_mac()}
+    strong = [(k, normalise(values[k])) for k in FINGERPRINT_ORDER if not weak(values[k])]
+    if len([k for k, _ in strong if k in DISTINCT_IDS]) < 2:
+        serial = stick_serial()
+        if not weak(serial):
+            strong.append((STICK_ID, normalise(serial)))
+    text = ''.join(f'{k}={v}\n' for k, v in strong)
+    return hashlib.sha256(text.encode()).digest(), [k for k, _ in strong]
+
+
+def hkdf(ikm, salt, info, length=32):
+    """HKDF-SHA256 (RFC 5869)."""
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+    out, block, counter = b'', b'', 1
+    while len(out) < length:
+        block = hmac.new(prk, block + info + bytes([counter]), hashlib.sha256).digest()
+        out += block
+        counter += 1
+    return out[:length]
+
+
+def fingerprint_key(salt):
+    digest, strong = fingerprint()
+    return hkdf(digest, salt, HKDF_INFO), strong
+
+
+def salt_file():
+    return os.path.join(DATA, SALT_NAME)
+
+
+def write_secret(material):
+    keyfile = os.path.join(RUN, '.vault-key')
+    fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, material)
+    finally:
+        os.close(fd)
+    return keyfile
+
+
+def target():
+    return vault_target()
+
+
+def make_vault(mapper, use_tpm=True):
+    """A new vault for this PC: sealed to its TPM 2.0, or bound to its hardware fingerprint without one. A TPM that
+    will not take the seal (an office desktop whose TPM Windows owns, P195) falls back to the fingerprint."""
+    tpm = use_tpm and os.path.exists(TPM_DEVICE)
+    if tpm:
+        log('making the stick vault for this PC and sealing it to its TPM')
+        keyfile = write_secret(os.urandom(48))
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, target()],
+                 SEAL,
+                 [CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]]
+    else:
+        if weak_ids():
+            return 'weak'   # P227: no vault on a weak PC
+        if not data_mounted():
+            log('no TPM 2.0 and no data partition for the salt: the vault cannot be bound to this PC')
+            return 'locked'
+        salt = os.urandom(32)
+        key, strong = fingerprint_key(salt)
+        log('no TPM 2.0: binding the stick vault to this PC\'s hardware fingerprint (' + ', '.join(strong) + ')')
+        with open(salt_file() + '.new', 'wb') as handle:
+            handle.write(salt)
+        keyfile = write_secret(key)
+        # argon2id, LUKS2's default: the IDs behind the key can be guessed, so each guess must be slow. This binds
+        # the stick to the PC; it is not a secret (anyone holding the PC can read its IDs).
+        # The memory cost is fixed in the header: 256 MiB, so the vault still opens in a PC with little memory.
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'argon2id',
+                  '--pbkdf-memory', str(ARGON2_MEMORY_KIB), '--key-file', keyfile, target()],
+                 [CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]]
+    steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
+    try:
+        for step in steps:
+            if step == SEAL:
+                # P224: sealed to PCRs 4, 7 and 9 when systemd-boot started this PC and its event log adds up; else
+                # to PCR 7 (the Secure Boot state), as before.
+                try:
+                    tcseal.seal_new(target(), keyfile, DATA, log)
+                    continue
+                except (tcseal.SealError, OSError, ValueError) as exc:
+                    log('making the vault failed at the seal: ' + str(exc)[-200:])
+                    failed = CRYPTENROLL
+            else:
+                done = run(step)
+                if not done.returncode:
+                    continue
+                log('making the vault failed at ' + os.path.basename(step[0]) + ': '
+                    + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
+                failed = step[0]
+            run([CRYPTSETUP, 'close', VAULT_NAME])
+            if tpm and os.path.basename(failed) == os.path.basename(CRYPTENROLL):
+                log('the TPM did not take the seal: binding to the hardware fingerprint instead')
+                forget(keyfile)
+                run(['wipefs', '-a', target()])
+                return make_vault(mapper, use_tpm=False)
+            return 'locked'
+    finally:
+        forget(keyfile)
+    if not tpm:
+        os.replace(salt_file() + '.new', salt_file())
+    return 'made'
+
+
+def unlock(mapper):
+    """Open the vault with this PC's TPM, or else with its hardware fingerprint. True when it opened."""
+    if os.path.exists(mapper):
+        return True
+    if os.path.exists(TPM_DEVICE) and run([CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]).returncode == 0:
+        return True
+    try:
+        with open(salt_file(), 'rb') as handle:
+            salt = handle.read()
+    except OSError:
+        return False
+    key, _ = fingerprint_key(salt)
+    keyfile = write_secret(key)
+    try:
+        return run([CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]).returncode == 0
+    finally:
+        forget(keyfile)
+
+
+def unlock_with_retries(mapper):
+    """A few tries with a short wait before the vault is given up as another PC's: wiping it costs an approval."""
+    for attempt in range(UNLOCK_TRIES):
+        if unlock(mapper):
+            return True
+        if attempt + 1 < UNLOCK_TRIES:
+            log(f'the stick vault did not open (try {attempt + 1} of {UNLOCK_TRIES}); trying again')
+            time.sleep(UNLOCK_WAIT)
+    return False
+
+
+def weak_ids():
+    """P227: fewer than two IDs that tell this PC apart from another of the same model (DISTINCT_IDS, and on a stick PC
+    short of two of them the stick's USB serial)."""
+    return len([k for k in fingerprint()[1] if k in DISTINCT_IDS + (STICK_ID,)]) < 2
+
+
+def weak_pc():
+    """A fingerprint-bound vault on a weak PC (P227: such a PC no longer keeps one; see no_vault_on_weak_pc)."""
+    if not os.path.exists(salt_file()):
+        return False   # sealed to a TPM: the fingerprint is not used
+    return weak_ids()
+
+
+def no_vault_on_weak_pc(note=''):
+    """P227 (owner, 12 December 2026): a weak PC keeps no vault. Its node state stays in memory, so every start asks for
+    an administrator's approval; the support report and the node name ("-weak") say why."""
+    log(note or 'WEAK PC: fewer than two of its hardware IDs tell it apart from another PC, so no vault is kept: the '
+        'node state stays in memory and every start waits for an administrator\'s approval')
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    open(os.path.join(RUN, 'weak-pc'), 'w').close()
+    with open(os.path.join(RUN, 'vault-lock'), 'w', encoding='utf-8') as handle:
+        handle.write('weak\n')
+    return 'weak'
+
+
+WEAK_KEPT = os.path.join(RUN, 'weak-vault-kept')   # P227 follow-up: a weak PC's old vault, kept during a trial
+
+
+def on_trial():
+    """P227 follow-up: True when this start is a trial (thinclient-stick trial), False when it is not, None when that
+    cannot be told (then nothing is wiped)."""
+    try:
+        code = run([STICK, 'trial']).returncode
+    except OSError:
+        return None
+    return True if code == 0 else False if code == 1 else None
+
+
+def wipe_weak_vault():
+    run([CRYPTSETUP, 'close', VAULT_NAME])
+    run(['wipefs', '-a', target()])
+    try:
+        os.remove(salt_file())
+    except OSError:
+        pass
+
+
+def cmd_weak_wipe():
+    """thinclient-tailnet weak-wipe (called by thinclient-stick good): the new version is now marked good, so the old
+    vault a weak PC kept untouched during the trial is wiped. Nothing happens without the note from this start."""
+    if not os.path.exists(WEAK_KEPT):
+        return 0
+    if vault_status() == 'weak' and target() and os.path.exists(salt_file()):
+        log('the new version is marked good: the old vault kept for the trial is wiped (P227)')
+        wipe_weak_vault()
+    os.remove(WEAK_KEPT)
+    return 0
+
+
+def ids_line():
+    """P227 follow-up: which hardware IDs this PC has, by label only (never their values), and whether it is weak."""
+    found = fingerprint()[1]
+    counted = DISTINCT_IDS + ((STICK_ID,) if STICK_ID in found or vault_part() else ())
+    distinct = len([k for k in found if k in counted])
+    verdict = ('weak: fewer than two of ' if distinct < 2 else f'not weak: {distinct} of ') + ', '.join(counted)
+    return 'hardware IDs found: ' + (', '.join(found) or 'none') + f' ({verdict})'
+
+
+def note_ids():
+    """Log the IDs found and keep the line for the support report (RUN/hardware-ids)."""
+    try:
+        line = ids_line()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        line = f'hardware IDs found: not read ({exc.__class__.__name__})'
+    log(line)
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    with open(os.path.join(RUN, 'hardware-ids'), 'w', encoding='utf-8') as handle:
+        handle.write(line + '\n')
+
+
+def vault_target():
+    """The stick's vault partition; or, on an office desktop set up without a stick (P195), the vault file the
+    installer put on the TC_DATA partition. '' when there is neither."""
+    if vault_part():
+        return VAULT_PART
+    path = os.path.join(DATA, VAULT_FILE)
+    if data_mounted() and os.path.isfile(path) and os.path.getsize(path) >= 32 * 1024 * 1024:
+        return path
+    return ''
+
+
+def open_vault():
+    """Open the stick's vault for this PC, making it at the first start; another PC gets a new one and then waits for
+    an administrator's approval. Returns the status it sets: open, locked, weak (P227: no vault, approval at every
+    start) or none."""
+    if not target():
+        return 'none'
+    mapper = '/dev/mapper/' + VAULT_NAME
+    if run([CRYPTSETUP, 'isLuks', target()]).returncode != 0:
+        made = make_vault(mapper)
+        if made == 'weak':
+            return no_vault_on_weak_pc()
+        if made != 'made':
+            return 'locked'
+    elif os.path.exists(salt_file()) and weak_ids():
+        # P227: a vault bound to a weak PC's one or two IDs is wiped: a copy of the stick would open it elsewhere.
+        # P227 follow-up (14 December 2026): not during a trial. The old version (which counted the CPU) still opens
+        # it if the trial falls back; the wipe comes once the new version is marked good, or at a start that is not
+        # a trial. Until then the vault is neither opened nor touched, and the PC runs as weak.
+        trial = on_trial()
+        if trial is not False:
+            log('the stick vault is bound to a weak PC\'s hardware IDs; '
+                + ('this start is a trial, so it is kept untouched (not opened) until the new version is marked good'
+                   if trial else 'it cannot be told whether this start is a trial, so it is kept untouched for now'))
+            os.makedirs(RUN, mode=0o755, exist_ok=True)
+            open(WEAK_KEPT, 'w').close()
+            return no_vault_on_weak_pc()
+        log('the stick vault is bound to a weak PC\'s hardware IDs: it is wiped and no vault is kept')
+        wipe_weak_vault()
+        return no_vault_on_weak_pc()
+    elif not unlock_with_retries(mapper):
+        # P227 follow-up: a stick PC that counts its stick's serial now. A vault bound before (to the PC's one or two
+        # IDs, by an older version) does not open with the new set. During a trial it is kept untouched, so a fallback
+        # to the older version still opens it; once the new version is marked good it is wiped (weak-wipe), and the
+        # next start makes a vault bound to the new set. Not a trial: a new vault now, as below.
+        if os.path.exists(salt_file()) and STICK_ID in fingerprint()[1] and on_trial() is not False:
+            os.makedirs(RUN, mode=0o755, exist_ok=True)
+            open(WEAK_KEPT, 'w').close()
+            return no_vault_on_weak_pc(
+                'the stick vault does not open with this PC\'s IDs and the stick\'s serial (bound before the stick\'s '
+                'serial counted, or on another PC); this start is a trial (or cannot tell), so it is kept untouched '
+                'and the node stays in memory; it is wiped once the new version is marked good, and the next start '
+                'binds a new vault to the new set')
+        # P224: what changed since the vault was sealed, for the support report (the seal's records are on TC_DATA)
+        changed = tcseal.changed_pcrs(DATA)
+        if changed:
+            log('what changed since the vault was sealed: ' + tcseal.reason_text(changed))
+            with open(os.path.join(RUN, 'seal-failed'), 'w', encoding='utf-8') as handle:
+                handle.write(tcseal.reason_text(changed) + '\n')
+        # P224's safety net: a trial (a new version, or new boot files) whose seal was not right must not cost the PC
+        # its saved state and an approval. The trial gives way, the PC restarts into the good start (whose seal is
+        # kept until the next good start), and the vault stays as it is.
+        if run([STICK, 'giveup']).returncode == 0:
+            log('this start is a trial and the vault does not open for it: the trial gives way to the good start; '
+                'the vault is kept')
+            return 'locked'
+        log('the stick vault does not open in this PC (another PC, a changed Secure Boot state, repaired hardware, or '
+            'changed start-up files): a new vault is made for this PC, and joining waits for an administrator\'s '
+            'approval')
+        run(['wipefs', '-a', target()])
+        try:
+            os.remove(salt_file())
+        except OSError:
+            pass
+        return open_vault()
+    os.makedirs(VAULT, mode=0o700, exist_ok=True)
+    if not mounted(VAULT) and run(['mount', '-o', 'rw,nosuid,nodev,noexec', mapper, VAULT]).returncode:
+        log('the stick vault opened but could not be mounted')
+        return 'locked'
+    # P221: what holds the vault, for the support report: the TPM 2.0 seal, or the hardware fingerprint (no TPM 2.0,
+    # as on an old BIOS PC).
+    with open(os.path.join(RUN, 'vault-lock'), 'w', encoding='utf-8') as handle:
+        handle.write(('fingerprint' if os.path.exists(salt_file()) else seal_kind()) + '\n')
+    return 'open'
+
+
+def seal_kind():
+    """P224: 'tpm-boot' when a TPM token of the vault is sealed to what started (PCRs 4 and 9 among its PCRs), else
+    'tpm' (the Secure Boot state, PCR 7, only)."""
+    try:
+        tokens = tcseal.tpm_tokens(target())
+    except (tcseal.SealError, OSError, ValueError):
+        return 'tpm'
+    return 'tpm-boot' if any({4, 9} <= set(pcrs) for _, pcrs in tokens.values()) else 'tpm'
+
+
+NAME_SUFFIX = 'node-name-suffix'   # P287: on TC_DATA, the random end kept for a PC that has no ID at all
+NAME_SOURCE = 'node-name-source'   # P287: in RUN, where this start's name came from (a label), for the support report
+
+
+def wired_suffix():
+    """The last six hex digits of the first wired card's address. The cards and their order are those of the name
+    since P194 (every interface but lo, tailscale* and wl*, sorted), so no PC that has one is renamed."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('tailscale', 'wl')):
+            continue
+        mac = normalise(sysfile(f'/sys/class/net/{name}/address')).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
+            return mac[-6:]
+    return ''
+
+
+def wifi_suffix():
+    """P287: a PC without a wired card (most laptops): the last six hex digits of its built-in Wi-Fi card's permanent
+    address. A USB Wi-Fi adapter is left out (it moves from PC to PC), and so is an address the system made up (the
+    "locally administered" bit: a random address used while scanning)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if not name.startswith('wl'):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/usb' in device or not os.path.exists(f'{SYSROOT}/sys/class/net/{name}/device'):
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        mac = normalise(mac).replace(':', '')
+        if re.fullmatch(r'[0-9a-f]{12}', mac) and not weak(mac) and not int(mac[:2], 16) & 2:
+            return mac[-6:]
+    return ''
+
+
+def ids_suffix():
+    """P287: no network card to name the PC by: six hex digits of a hash of the first of its own IDs that tells it apart
+    (the firmware's product UUID, the board's serial, the internal disk's serial; on a stick PC with none of those,
+    the stick's USB serial). Only the hash's end is shown, never the ID."""
+    values = (('product_uuid', lambda: sysfile('/sys/class/dmi/id/product_uuid')),
+              ('board_serial', lambda: sysfile('/sys/class/dmi/id/board_serial')),
+              ('disk_serial', disk_serial), (STICK_ID, stick_serial))
+    for label, read in values:
+        value = read()
+        if not weak(value):
+            digest = hashlib.sha256(f'thinclient-name-v1\n{label}={normalise(value)}\n'.encode()).hexdigest()
+            return digest[-6:], label
+    return '', ''
+
+
+def kept_suffix():
+    """P287: a PC with no ID at all: a random end, kept on the data partition so the name stays at the next start."""
+    path = os.path.join(DATA, NAME_SUFFIX)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            got = handle.read().strip()
+        if re.fullmatch(r'[0-9a-f]{6}', got):
+            return got, 'kept'
+    except OSError:
+        pass
+    made = os.urandom(3).hex()
+    if data_mounted():
+        try:
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(made + '\n')
+            return made, 'kept'
+        except OSError:
+            pass
+    return made, 'memory'
+
+
+def node_suffix():
+    """(six hex digits, where they came from). Never empty (P287, 17 December 2026: a laptop without a wired card
+    joined as the bare prefix, so two such PCs would share one name and one support report)."""
+    for source, read in (('wired card', wired_suffix), ('Wi-Fi card', wifi_suffix)):
+        try:
+            got = read()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            got = ''
+        if got:
+            return got, source
+    try:
+        got, label = ids_suffix()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        got, label = '', ''
+    if got:
+        return got, 'hardware ID ' + label
+    got, where = kept_suffix()
+    return got, ('random, kept on the data partition' if where == 'kept' else 'random, for this start only')
+
+
+def hostname(prefix):
+    """prefix-<six hex digits> (node_suffix), so each PC has its own stable name; the source goes to the log and to
+    the support report, by label only."""
+    suffix, source = node_suffix()
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        with open(os.path.join(RUN, NAME_SOURCE), 'w', encoding='utf-8') as handle:
+            handle.write(source + '\n')
+    except OSError:
+        pass
+    log(f'node name from: {source}')
+    return f'{prefix}-{suffix}' + weak_suffix()
+
+
+def weak_suffix():
+    return '-weak' if os.path.exists(os.path.join(RUN, 'weak-pc')) else ''
+
+
+def firewall(port):
+    """VNC is answered only from the private network: a packet to the VNC port from any other interface is dropped,
+    even one sent to the private-network address over the office network."""
+    rules = (f'table inet thinclient_vnc\n'
+             f'delete table inet thinclient_vnc\n'
+             f'table inet thinclient_vnc {{\n'
+             f'  chain input {{ type filter hook input priority -10; policy accept;\n'
+             f'    tcp dport {int(port)} iifname != "tailscale0" drop\n'
+             f'  }}\n'
+             f'}}\n')
+    subprocess.run(['nft', '-f', '-'], input=rules.encode(), check=True)
+
+
+def status():
+    result = subprocess.run([TAILSCALE, '--socket', SOCKET, 'status', '--json'], capture_output=True, timeout=20)
+    try:
+        return json.loads(result.stdout or b'{}')
+    except ValueError:
+        return {}
+
+
+def wait_backend(seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        state = status().get('BackendState')
+        if state and state not in ('NoState', 'Starting'):
+            return state
+        time.sleep(1)
+    return status().get('BackendState') or ''
+
+
+def key_file():
+    for folder in (DATA, RUN):
+        for name in KEY_NAMES:
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+    return ''
+
+
+def forget(path):
+    """The single-use key is spent: overwrite it, then remove it."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'r+b') as handle:
+            handle.write(b'\0' * size)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.remove(path)
+    except OSError:
+        pass
+
+
+APPROVAL_PORT = 8767
+APPROVAL_PREFIX = 'hskey-authreq-'
+# P236: thinclient-profile-ctl's sign that the company offers Personal on this computer now (the start page reads it)
+PERSONAL_OFFER = os.path.join(os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages'), 'personal-offered.js')
+
+
+def approval_code(url):
+    """The part of the control server's /register/<auth id> an administrator types, in groups of four."""
+    m = re.search(r'/register/([A-Za-z0-9_-]+)$', url or '')
+    if not m:
+        return ''
+    code = m.group(1)
+    if code.startswith(APPROVAL_PREFIX):
+        code = code[len(APPROVAL_PREFIX):]
+    return ' '.join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+DESK_URL = os.environ.get('THINCLIENT_DESK_URL_FILE', '/etc/thinclient/desk-url')
+
+
+def desk_url():
+    """The Desk's address (written by thinclient-settings), or '' when there is none yet."""
+    try:
+        with open(DESK_URL, encoding='utf-8') as handle:
+            url = handle.read().strip()
+    except OSError:
+        return ''
+    return url if re.fullmatch(r'https://[^\s"\'<>\\]+', url) else ''
+
+
+PENDING = os.path.join(RUN, 'enrol-pending.json')   # P235 one code: a Universal Client waiting for its first approval
+
+
+def first_approval():
+    """The company server's address while a Universal Client waits for its first approval (thinclient-enrol begin),
+    else {}. Shown on the approval page; its Desk is used only to tell the ERP that the PC waits."""
+    try:
+        with open(PENDING, encoding='utf-8') as handle:
+            got = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) and got.get('server') else {}
+
+
+# A desk of a multi-desk PC (owner, 19 December 2026, "go A, texts fine"): its own approval page says "desk", not
+# "stick" (found in the test round of 19 December 2026: a desk showed the stick's wording).
+TEXT_DESK_APPROVAL = "This desk needs an administrator's approval."
+TEXT_DESK_SEND_CODE = 'Send this code to your administrator.'
+APPROVAL_GONE_POLLS = 3   # polls in a row that find no program before the page opens the Desk (a restart is shorter)
+
+
+def approval_page(code, desk='', server='', is_desk=False):
+    """The page with the code. It asks its own program for the code every 3 seconds; once the program has stopped
+    (approved, or given up for now) it opens the Desk itself, so the browser is not restarted (P207, 10 December 2026:
+    every restart blanked the screen and played the start again). The program counts as stopped only after
+    APPROVAL_GONE_POLLS polls in a row find none: a settings change restarts it, and the page must not leave the code
+    during that restart (one code per desk, 19 December 2026). A Universal Client's first approval (P235 one code)
+    says so and names the company server's address typed on the first-start page. A desk VM (is_desk) shows the
+    owner's desk texts only, with its code."""
+    poll = ('<script>const desk=' + json.dumps(desk).replace('<', '\\u003c') + ';let gone=0;'
+            'setInterval(async()=>{try{const d=await (await fetch("/code",{cache:"no-store"})).json();gone=0;'
+            'if(d.code)document.getElementById("code").textContent=d.code}'
+            f'catch(e){{if(desk&&++gone>={APPROVAL_GONE_POLLS})location.replace(desk)}}}},3000);</script></body>')
+    if is_desk:
+        return ('<!doctype html><meta charset="utf-8">'
+                '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
+                f'<h1>{html.escape(TEXT_DESK_APPROVAL, quote=False)}</h1>'
+                f'<p>{html.escape(TEXT_DESK_SEND_CODE, quote=False)}</p>'
+                f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>' + poll)
+    if server:
+        heading = 'This PC needs your company administrator\'s approval'
+        why = (f'<p>Company server: <b>{html.escape(server)}</b>. This PC joins the company and gets its settings only '
+               'once the company\'s administrator approves this code.</p>'
+               '<p>Wrong address? Restart the PC: it asks for the address again.</p>')
+    else:
+        heading = 'This stick needs an administrator\'s approval'
+        why = '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
+    return ('<!doctype html><meta charset="utf-8">'
+            '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
+            f'<h1>{heading}</h1>' + why +
+            '<p>Give this code to an administrator:</p>'
+            f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
+            '<p>This page goes on by itself once it is approved.</p>' + poll)
+
+
+def serve_approval(get_code):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == '/code':
+                body, kind = json.dumps({'code': get_code()}).encode(), 'application/json'
+            else:
+                body, kind = (approval_page(get_code(), desk_url(), first_approval().get('server', ''),
+                                            is_desk=bool(tcdesks.desk_number())).encode(), 'text/html; charset=utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', kind)
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+    server = ThreadingHTTPServer(('127.0.0.1', APPROVAL_PORT), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def kiosk(show_approval):
+    """Show the approval page: the browser may be on any page (the Desk's sign-in, the Wi-Fi page), so it is restarted
+    once to open it; that happens only when a PC is new or its time ran out. Afterwards no restart (P207): the page
+    opens the Desk itself once its program has stopped."""
+    flag = os.path.join(RUN, 'approval-needed')
+    if show_approval:
+        open(flag, 'w').close()
+        subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+    elif os.path.exists(flag):
+        os.remove(flag)
+        # P236 with P207 (single-update test, 13 December 2026): the approval page opens the Desk itself, so a company
+        # that offers Personal here would never show its Work/Personal choice after an approval. Then the browser is
+        # restarted once more: it opens the start page, which offers the choice (or goes on to the Desk).
+        if os.path.exists(PERSONAL_OFFER):
+            subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+
+
+PENDING_JOIN = os.path.join(RUN, 'tailnet-pending.json')   # a join waiting for an approval: its server and node name
+
+
+def pending_code(server, name, st=None):
+    """The code of a join that this service asked for earlier at this start, to the same server under the same name,
+    and that still waits for an administrator's approval at tailscaled; '' when there is none. A settings change
+    restarts this service (thinclient-settings, tailnet group); asking again would give a second code for the same
+    PC or desk (found in the test round of 19 December 2026: one desk showed two codes), so it waits on the first."""
+    try:
+        with open(PENDING_JOIN, encoding='utf-8') as handle:
+            got = json.load(handle)
+    except (OSError, ValueError):
+        return ''
+    if not isinstance(got, dict) or got.get('server') != server or got.get('name') != name or not server or not name:
+        return ''
+    st = status() if st is None else st
+    if st.get('BackendState') != 'NeedsLogin':
+        return ''
+    return approval_code(st.get('AuthURL') or '')
+
+
+def note_pending(server, name):
+    try:
+        with open(PENDING_JOIN + '.new', 'w', encoding='utf-8') as handle:
+            json.dump({'server': server, 'name': name}, handle)
+        os.replace(PENDING_JOIN + '.new', PENDING_JOIN)
+    except OSError:
+        pass
+
+
+def wait_for_approval(base, server=''):
+    """Join without a key: the control server gives a code, the kiosk shows it, an administrator approves it. When a
+    join asked for earlier at this start (same server, same name) still waits (pending_code), it waits on that one:
+    the same code stays on the screen, and the browser is not restarted again."""
+    args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
+    name = next((a.split('=', 1)[1] for a in base if a.startswith('--hostname=')), '')
+    shown = {'code': pending_code(server, name)}
+    proc = None
+    if shown['code']:
+        log('the approval asked for before this restart still waits; its code stays: ' + shown['code'])
+        if not os.path.exists(os.path.join(RUN, 'approval-needed')):
+            kiosk(True)
+    else:
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        note_pending(server, name)
+    page = serve_approval(lambda: shown['code'])
+    stop = announcer(lambda: shown['code'], name)
+    try:
+        while proc is None or proc.poll() is None:
+            st = status()
+            if st.get('BackendState') == 'Running':
+                break
+            code = approval_code(st.get('AuthURL') or '')
+            if proc is None and not code:
+                # the earlier request is gone (it ran out at the server): ask anew
+                log('the approval asked for before is gone; asking again')
+                proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                note_pending(server, name)
+            elif code and code != shown['code']:
+                first = not shown['code']
+                shown['code'] = code
+                log('waiting for an administrator\'s approval; code ' + code)
+                if first:
+                    kiosk(True)
+            time.sleep(3)
+        if proc is not None:
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                log('the join did not finish in time; it is stopped and tried again later')
+                proc.kill()
+                proc.wait()
+    finally:
+        stop.set()
+        page.shutdown()
+        if shown['code']:
+            kiosk(False)
+        try:
+            os.unlink(PENDING_JOIN)
+        except OSError:
+            pass
+    return status().get('BackendState') == 'Running'
+
+
+def announcer(get_code, name, every=tcwaiting.ANNOUNCE_SECONDS):
+    """P234: while the PC waits, tell the ERP once a minute (and at once when the code changes) that it is waiting,
+    so the admin's page lists it with its code. In its own thread: the screen and the wait never depend on it. Returns
+    the event that stops it."""
+    import threading
+    stop = threading.Event()
+
+    def run():
+        sent = ('', 0.0)
+        while not stop.is_set():
+            code = get_code().replace(' ', '')
+            if code and (code != sent[0] or time.monotonic() - sent[1] >= every):
+                try:
+                    # P235 one code: before its first approval the PC knows its company's Desk only from the
+                    # signed settings it read but does not use yet (thinclient-enrol begin), for this message only.
+                    desk = desk_url() or first_approval().get('desk', '')
+                    ok = tcwaiting.announce(desk, code, tcwaiting.machine_key_fingerprint(state_file()), name)
+                except Exception:  # noqa: BLE001 - the next minute tries again; the wait goes on
+                    ok = False
+                if ok and code != sent[0]:
+                    log("the admin's page lists this PC as waiting")
+                sent = (code, time.monotonic())
+            stop.wait(3)
+    threading.Thread(target=run, daemon=True).start()
+    return stop
+
+
+def has_state_place():
+    """A stick's vault or data partition, or a desktop's TC_DATA partition: somewhere the node's state survives a
+    restart. A network-booted PC has none."""
+    return bool(vault_part()) or os.path.exists(DATA_LABEL) or data_mounted()
+
+
+def cmd_enabled():
+    """The services' condition: a login server is set, and the node's state can be kept. Without a place for the
+    state the node would ask for an approval at every start, so on a network-booted PC it does not start."""
+    if not conf().get('login_server'):
+        return 1
+    if not has_state_place():
+        log('no stick and no data partition to keep the node in, so no node and no support screen')
+        return 1
+    return 0
+
+
+TPM_TABLE = os.environ.get('THINCLIENT_TPM_TABLE', '/sys/firmware/acpi/tables/TPM2')
+TPM_WAIT = 30   # seconds
+
+
+def wait_for_tpm():
+    """The vault now opens early in the start (8 December 2026), and a TPM's device can appear a few seconds after the
+    disks. A PC whose firmware lists a TPM 2.0 waits for it, so the vault is never wrongly bound to the hardware
+    fingerprint or made anew (which would cost the stick its approval)."""
+    if not os.path.exists(TPM_TABLE):
+        return
+    for _ in range(TPM_WAIT):
+        if os.path.exists(TPM_DEVICE):
+            return
+        time.sleep(1)
+    log('the firmware lists a TPM 2.0 but it did not appear in time; the vault waits for an approval if it does not open')
+
+
+def cmd_prepare():
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    if vault_status() == 'open' and mounted(VAULT):
+        return 0   # already opened by thinclient-vault.service at the start
+    wait_for_tpm()
+    note_ids()
+    if os.path.exists(DATA_LABEL) and not data_mounted():
+        os.makedirs(DATA, mode=0o700, exist_ok=True)
+        done = subprocess.run(['mount', '-o', 'rw,nosuid,nodev,noexec', DATA_LABEL, DATA], capture_output=True)
+        if done.returncode:
+            log('the stick data partition could not be mounted; the node keeps its state in memory')
+    set_vault_status(open_vault())
+    folder = state_dir()
+    if folder:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        os.chmod(folder, 0o700)
+    return 0
+
+
+def state_file():
+    """tailscaled's state file: in the state folder, or else in a root-only folder under /run (P234). /run is held in
+    memory, so a weak PC's node is still gone at the next start (P227), as with `mem:` before; the file only lets the
+    waiting PC read the machine key's public half for the admin's page."""
+    folder = state_dir()
+    return os.path.join(folder or os.path.join(RUN, 'tailscale'), 'tailscaled.state')
+
+
+def cmd_daemon():
+    folder = state_dir()
+    state = state_file()
+    if not folder:
+        os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
+        os.chmod(os.path.dirname(state), 0o700)
+    args = [TAILSCALED, f'--state={state}', f'--socket={SOCKET}', '--port=41641']
+    if folder:
+        args.append(f'--statedir={folder}')
+    log('node state: ' + ('kept in the stick vault' if vault_status() == 'open' else
+                          'in memory: a weak PC keeps no vault, so it is approved at every start (P227)'
+                          if vault_status() == 'weak' else
+                          'kept on the stick (made before the vault)' if folder else 'in memory'))
+    os.execv(TAILSCALED, args)
+
+
+def cmd_up():
+    c = conf()
+    server = c.get('login_server') or ''
+    if not server:
+        log('no login server set: the node does not join')
+        return 0
+    firewall(c.get('vnc_port', 5900))
+    signin_route(c, joined=False)   # until joined, sign-in uses the public address (and a group member is refused)
+    status = vault_status()
+    if status == 'locked':
+        log('not joined: the stick vault could not be made or opened (see the SOP)')
+        return 0
+    desk = tcdesks.desk_number()
+    # A desk of a multi-desk PC is named after its PC, <PC's node name>-d<N> (owner, 19 December 2026, "go A"); its own
+    # name when its PC does not say within tcdesks.PCNAME_WAIT seconds.
+    name = (tcdesks.pc_name_for_desk(desk) if desk else '') or hostname(c.get('hostname_prefix') or 'thinclient')
+    if desk:
+        log(f'desk {desk}: node name {name}')
+    common = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', '--accept-dns=false',
+              '--accept-routes=false', '--timeout=90s']
+    base = common[:4] + [f'--hostname={name}'] + common[4:]
+    state = wait_backend()
+    if state == 'NeedsLogin':
+        key = key_file()
+        if not key:
+            if not wait_for_approval(base, server):
+                log('not joined: the approval did not come')
+                return 1
+            log('joined after an administrator\'s approval')
+            key = ''
+        if key:
+            done = subprocess.run(base + [f'--auth-key=file:{key}'], capture_output=True, timeout=120)
+            if done.returncode:
+                log('joining with the key failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+                return 1
+            forget(key)
+            log('joined with the single-use key; the key is removed')
+    else:
+        done = subprocess.run(base, capture_output=True, timeout=120)
+        if done.returncode:
+            log('starting the node failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+            return 1
+        log('joined with the saved state')
+    ip = subprocess.run([TAILSCALE, '--socket', SOCKET, 'ip', '-4'], capture_output=True, timeout=20).stdout.decode().strip()
+    if not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', ip):
+        log('the node has no private-network address yet')
+        return 1
+    path = os.path.join(RUN, 'tailnet-ip')
+    with open(path + '.new', 'w', encoding='utf-8') as handle:
+        handle.write(ip + '\n')
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+    log('private-network address written for the VNC service')
+    if not desk:
+        keep_node_name(name)
+    signin_route(c, joined=True)
+    return 0
+
+
+def keep_node_name(name):
+    """The PC's node name for its desks (tchost.PC_NAME_FILE): a desk is named <PC's node name>-d<N>."""
+    path = tchost.PC_NAME_FILE
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        with open(path + '.new', 'w', encoding='utf-8') as handle:
+            handle.write(name + '\n')
+        os.chmod(path + '.new', 0o644)
+        os.replace(path + '.new', path)
+    except OSError:
+        pass
+
+
+HOSTS = os.environ.get('THINCLIENT_HOSTS', '/etc/hosts')
+HOSTS_BEGIN = '# thinclient-signin-begin (P193; written by thinclient-tailnet, do not edit)'
+HOSTS_END = '# thinclient-signin-end'
+
+
+def signin_route(c, joined):
+    """P193 (owner, 9 December 2026): once the node has joined, the sign-in host names go to the sign-in gate's
+    private address, so the sign-in service sees the request come through the gate, which only thin clients reach.
+    Not joined (or no gate set): the block is removed and sign-in uses the public address, where a member of the
+    "thin client only" group is refused. Only the lines between the markers are ever touched."""
+    address, hosts = c.get('signin_address') or '', list(c.get('signin_hosts') or [])
+    try:
+        with open(HOSTS, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        lines = []
+    kept, inside = [], False
+    for line in lines:
+        if line == HOSTS_BEGIN:
+            inside = True
+        elif line == HOSTS_END:
+            inside = False
+        elif not inside:
+            kept.append(line)
+    if joined and address and hosts and re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', address) \
+            and all(re.fullmatch(r'[A-Za-z0-9.-]{1,253}', h) for h in hosts):
+        kept += [HOSTS_BEGIN] + [f'{address} {h}' for h in hosts] + [HOSTS_END]
+        log(f'sign-in goes through the sign-in gate ({len(hosts)} host name(s))')
+    if kept == lines:
+        return   # nothing to change: the file is not touched
+    tmp = HOSTS + '.thinclient-new'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as handle:
+            handle.write('\n'.join(kept) + '\n')
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, HOSTS)
+    except OSError as error:
+        log(f'the hosts file could not be written ({error.__class__.__name__}); sign-in uses the public address')
+
+
+def main(argv):
+    commands = {'enabled': cmd_enabled, 'prepare': cmd_prepare, 'daemon': cmd_daemon, 'up': cmd_up,
+                'weak-wipe': cmd_weak_wipe}
+    if len(argv) != 2 or argv[1] not in commands:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return commands[argv[1]]()
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

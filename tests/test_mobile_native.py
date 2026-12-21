@@ -2269,6 +2269,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
         self.assertIn('Native libraries name Java classes that R8 left out', build)
         self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)
+        # P324: JNA and uniffi are reached by reflection, so no APK scan catches a dropped rule; pin the rules here.
+        for keep in ('-keep class com.sun.jna.** { *; }', '-keep class * implements com.sun.jna.** { *; }', '-dontwarn java.awt.**',
+                     '-keep class org.matrix.rustcomponents.sdk.** { *; }', '-keep class uniffi.** { *; }'):
+            self.assertIn(keep, rules)
+        self.assertIn('ignoreAssetsPatterns += listOf("!.svn", "!.git", "!.ds_store", "!*.scc", ".*", "<dir>_*", "!CVS", "!thumbs.db",', build)
+        self.assertIn('"!MiniFASNetV2.onnx"', build)
+        self.assertIn('"!MiniFASNetV1SE.onnx"', build)
         # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
         code = int(re.search(r'versionCode = (\d+)', build)[1])
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))

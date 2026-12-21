@@ -8,7 +8,8 @@ in minutes with no key, mouse or touchpad input; 0 = never.
   session alike. Any input brings it back at once (swayidle's resume hook in the sway configuration), and the session is
   as it was: nothing ends, nothing restarts.
 - The PC: after poweroff_minutes it powers off cleanly (systemctl poweroff), only at the sign-in page: never while
-  someone is signed in (thinclient-profile-ctl's "presence") and never while an update or an install is being written.
+  someone is signed in (thinclient-profile-ctl's "presence"), never while an update or an install is being written,
+  and never on a PC that offers the build VM (P279; owner, 21 December 2026: "only screen off").
   In the last NOTICE_SECONDS the monitor comes back on with a notice ("This PC turns off in 60 s - move the mouse to
   keep it on"); any input cancels it.
 
@@ -30,6 +31,11 @@ NOTICE_FILE = os.environ.get('THINCLIENT_POWER_NOTICE', '/run/thinclient/power-n
 BUSY_UNITS = ('thinclient-stick-update.service', 'thinclient-stick-boot.service', 'thinclient-stick-install.service',
               'thinclient-stick-good.service', 'thinclient-install.service', 'thinclient-buildvm.service')
 BUSY_PROGRAMS = ('thinclient-stick', 'thinclient-install', 'thinclient-erase-install', 'thinclient-make-stick')
+# P279 and P251 (owner, 21 December 2026: "suspend is set to off on systems with buildvm enabled. only screen off."):
+# while the build VM is offered on this PC (thinclient-buildvm check writes this mark when every condition but the
+# VM's own system holds, and deletes it otherwise), the PC never powers itself off, so the admin can reach it at any
+# time; the monitor still goes off.
+BUILDVM_ON_FILE = os.environ.get('THINCLIENT_BUILDVM_ON', '/run/thinclient/buildvm-on')
 
 
 def settings(path=None):
@@ -78,8 +84,11 @@ def notice_text(left):
     return f'This PC turns off in {max(0, int(left))} s — move the mouse to keep it on'
 
 
-def busy(systemctl, proc='/proc'):
-    """True while an update or an install is being written. systemctl(units): True when one of them is active."""
+def busy(systemctl, proc='/proc', buildvm_on=None):
+    """True while an update or an install is being written, or while the build VM is offered on this PC (its mark,
+    BUILDVM_ON_FILE). systemctl(units): True when one of them is active."""
+    if os.path.exists(buildvm_on or BUILDVM_ON_FILE):
+        return True
     if systemctl(BUSY_UNITS):
         return True
     try:

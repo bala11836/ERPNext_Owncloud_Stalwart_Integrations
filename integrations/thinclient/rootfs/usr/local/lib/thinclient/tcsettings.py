@@ -163,6 +163,15 @@ DEFAULTS = {
         'cpu_percent': 50,           # the VM's processor ceiling: this share of all the PC's processor threads
         'disk_gb': 60,               # the VM's disk (TC_BUILD on the PC's own disk) must be at least this big
         'idle_stop_minutes': 10,     # no connection and no work for this long: the VM shuts down, all goes back
+        # P279 (owner, 21 December 2026: "At night, with nobody working, it isn't competing with anyone. / then it can
+        # get maximum, say 7gb"; then "yes" to "the build VM's ceiling follows sign-in (about 6 GB on 8 GB, measured
+        # first), and is stopped if a person signs in mid-build"). Nobody signed in: the VM's ceiling is the PC's memory
+        # less this (what the PC and its sign-in page use). PROVISIONAL: to be measured on a real 8 GB desktop before
+        # the number is fixed (1792 leaves about 6 GB on an 8 GB PC).
+        'host_reserve_mb': 1792,
+        # Someone signs in: the VM gives its memory back (balloon) down to memory_percent within this time, or it is
+        # stopped (the person comes first; the admin runs the build again).
+        'give_back_minutes': 3,
         # The VM's build user takes the admins' SSH keys (admin.ssh_keys, P287): one list for every admin door.
     },
     # P287 (owner, 17 December 2026: "you should be able to probe and see inside without waiting forever"; then "dont
@@ -254,6 +263,7 @@ LIMITS = {
     'update.remind_hours': (1, 24),
     'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
     'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
+    'builds.host_reserve_mb': (1024, 16384), 'builds.give_back_minutes': (1, 15),
     'admin.ssh_keys': (0, 10),
     'host.min_memory_gb': (8, 64), 'host.desks_max': (1, 4), 'host.desk_memory_mb': (1024, 16384),
     'host.seats': (0, 32), 'host.bluetooth_hold_seconds': (30, 600),
@@ -593,7 +603,8 @@ def builds_errors(s):
                                   'its address (1a2b3c)')
             if all(isinstance(m, str) for m in b[name]) and len(set(b[name])) != len(b[name]):
                 errors.append(f'builds.{name}: a thin client is listed twice')
-    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes'):
+    for key in ('memory_percent', 'cpu_percent', 'disk_gb', 'idle_stop_minutes', 'host_reserve_mb',
+                'give_back_minutes'):
         _int(errors, 'builds.' + key, b[key])
     return errors
 

@@ -297,6 +297,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `builds.cpu_percent` | `50` | 10 to 90 (P279): the VM's processor ceiling (`CPUQuota`) as a share of all the PC's processor threads, and its processors (at least one); always at the lowest priority (`CPUWeight=idle`, nice 19, idle I/O). |
 | `builds.disk_gb` | `60` | 30 to 200 (P279): the size of the VM's disk (`TC_BUILD`, a partition of our own on the PC's own disk). The check makes it at exactly this size in the disk's largest free space when every earlier condition holds (no other partition is touched); with too little free space, the report says how much there is. A bigger value later does not grow an existing `TC_BUILD`. |
 | `builds.idle_stop_minutes` | `10` | 5 to 120 (P279; owner: "if not under use, the vm will not hold the resources"): no connection open and no work (the VM under 30 % of one thread) for this long, and the VM shuts down cleanly; its memory and processor time go back to the thin client. |
+| `builds.host_reserve_mb` | `1792` | 1024 to 16384 (P279; owner, 21 December 2026: "At night, with nobody working, it isn't competing with anyone"): while nobody is signed in (and no desks run), the VM's ceiling is the PC's memory less this, never below `builds.memory_percent`'s (about 6 GB on an 8 GB PC). **Provisional:** measured on a real 8 GB desktop (what the PC and its sign-in page use) before the number is fixed. |
+| `builds.give_back_minutes` | `3` | 1 to 15 (P279; owner, 21 December 2026): when someone signs in, the VM gives memory back (balloon) down to `builds.memory_percent` within this time, or it is stopped (the person comes first; the admin runs the build again). A VM that is working when someone signs in is stopped at once. |
 | (keys) | | P279 uses P287's `admin.ssh_keys` (above): the same keys open the build VM's user `build` (no passwords, no root inside the VM). None: the VM is never offered. `builds.admin_keys` (draft of 16 December 2026) was never released and is gone. All `builds.*` stay out of the signed file at their defaults, so images built before P279 still take the file. |
 | `localsend.receive` | `true` | true or false (P308, in the signed file; owner, 20 December 2026): others' LocalSend apps may send to this thin client while a person is signed in; the Desk asks Accept or Decline and saves accepted files in the person's Drive, Personal, Downloads (see "LocalSend"). |
 | `localsend.send` | `true` | true or false (P308): the person may send any file they can open in Drive to a LocalSend device (owner: not only from Downloads). |
@@ -1009,15 +1011,20 @@ journal and the support report.
   or SPICE module, and the build VM never opens a screen (`-display none`) even where P281's desks add
   `qemu-system-gui`), the users `tcbuild` (QEMU after its start) and `tcbuildproxy` (the connection proxy), and the units. Only
   `thinclient-buildvm-check.service` and `thinclient-buildvm-fetch.timer` are enabled.
-- **The check** (at every start, and again whenever the signed `builds` or `admin` group changes): on for this thin
-  client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); started from this PC's own disk, never a stick
-  or a USB disk (P274's `tcown.own_disk`, then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on
+- **The check** (at every start, before anyone signs in, and again whenever the signed `builds` or `admin` group
+  changes): on for this thin client (`builds.enabled`, `builds.machines`, `builds.skip_machines`); never on a laptop
+  (owner, 21 December 2026: the firmware's chassis type, `/sys/class/dmi/id/chassis_type`: 8, 9, 10, 11, 14, 30, 31
+  or 32; a Lenovo V15 reports 10); next to Windows only when chosen (the Windows installer's question: its mark
+  `build-vm` = `yes` on TC_DATA; a thin-client-only PC needs no choice); started from this PC's own disk, never a stick
+  or a USB disk (P274's `tcown.own_disk`; next to Windows the disk that holds TC_DATA, from `tc_data=` on the kernel
+  line, as P281's desks find it; then the disk's `removable` flag and its bus); `/dev/kvm`; QEMU; `TC_BUILD` on
   the same disk, at least `builds.disk_gb`; at least one admin key (`admin.ssh_keys`, P287); at least 1024 MB for the VM
   within the memory share; the VM's system on `TC_BUILD`. The first that fails is the reason
   (`/run/thinclient/buildvm/status.json`, root only; the journal; the report), and nothing listens.
 - **`TC_BUILD` is made by the check** when everything else but the VM's system holds (an admin key and enough memory
   included: a PC nobody could use gives up no disk space) and the disk's largest free space (a GPT disk;
-  P266's "Remove Windows" frees Windows' space) holds `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
+  P266's "Remove Windows" frees Windows' space; next to Windows the room the installer left on yes) holds
+  `builds.disk_gb`: `sgdisk` adds one entry of exactly that size
   there (type 8300, name `TC_BUILD`), `partx --add` tells the running kernel of that one partition (the running
   system's own partitions are never re-read), then `mkfs.ext4 -L TC_BUILD`. No other partition is moved, resized or
   written; a partition that has any filesystem is never formatted. When the kernel cannot be told, it is found after the
@@ -1063,11 +1070,22 @@ journal and the support report.
   minute; no proxy connection and under 30 % of one thread since the last round for `builds.idle_stop_minutes`, and
   the VM is stopped: `system_powerdown` through QMP, up to 120 s, then ended. Its service, cgroup, memory and firewall
   rule are gone.
+- **Memory follows sign-in** (owner, 21 December 2026): QEMU is given the night memory (the PC's memory less
+  `builds.host_reserve_mb`, less 256 MB for QEMU); while someone is signed in the balloon holds it at
+  `builds.memory_percent` and `MemoryMax` is that share. Every idle round (`tcbuildvm.memory_step`): nobody signed in
+  (thinclient-profile-ctl's `presence`, as P251 asks it) and no desks running: `MemoryMax` up first, then the balloon
+  lets the VM have the night memory. Someone signs in: a VM that is working (over 30 % of a thread) is stopped at once;
+  otherwise the balloon takes it down, `MemoryMax` follows once it got there, and a VM that has not given it back within
+  `builds.give_back_minutes` is stopped. With desks running, or when the sign-in state cannot be read, it keeps the day
+  share. Never swap or zram (`MemorySwapMax=0` on the unit and at every change).
 - **The person at the PC first:** `CPUWeight=idle`, nice 19, idle I/O class, `IOWeight=1`, no swap,
   `OOMScoreAdjust=1000`, and the service (and its download) in `tcbuildvm.slice` (shipped here): a top-level slice
   with the idle weight, so the VM is last against `system.slice` (the kiosk and the PC's services), `user.slice` and
   P281's `thinclient-host.slice` (the desks) alike. Its name has no dash: systemd nests `a-b.slice` under `a.slice`,
-  where an idle weight would only count against its siblings. The idle power-off (P251) waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
+  where an idle weight would only count against its siblings. The idle power-off (P251) never happens on a PC that
+  offers the build VM (owner, 21 December 2026: "suspend is set to off on systems with buildvm enabled. only screen
+  off."): the check writes `/run/thinclient/buildvm-on` when every condition but the VM's system holds
+  (`tcpower.BUILDVM_ON_FILE`), and the power-off also waits while the VM runs (`tcpower.BUSY_UNITS`); the monitor still
   goes off.
 - **Inside the VM** (built by `buildvm/`): Debian 13, user `build` (no password, no sudo; root locked), SSH by key
   only for `build`, git, rootless Podman (with `docker` commands), Temurin JDK 17 (default) and 21, Gradle 9.9.4, and

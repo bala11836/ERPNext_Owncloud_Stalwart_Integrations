@@ -1250,7 +1250,7 @@ class MobileNativeTests(unittest.TestCase):
         decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
-        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
+        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true, cause))'
         self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.

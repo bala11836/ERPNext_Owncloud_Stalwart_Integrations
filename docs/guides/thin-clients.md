@@ -4187,15 +4187,27 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   same version. Facts of 21 December 2026 (Lenovo V15 G4): TC_DATA 4083 MB, 1527 MB in use (two versions 710 + 704 MB,
   journal 48 MB, an older copy 65 MB). The steps (`tcdeskroom`):
   1. **Looked at, nothing changed if any fails:** both copies of the partition table whole and the same; the TC_DATA
-     partition is the one the menu found, not mounted, FAT32 by its own boot sector (and `vfat` by lsblk), its two FATs
-     the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a free-cluster count, are accepted); no
-     `TC_DESKS` and no 1 GB free; the clusters in use plus `host.desk_room_margin_mb` fit in what TC_DATA keeps; no
-     cluster beyond the new end is in use by no file. Every file's SHA-256 is taken.
+     partition is the one the menu found (its name and where it starts; a start the kernel does not tell is refused),
+     not mounted and held open by the stick alone (`O_EXCL`, until the partition table is written, so nothing can mount
+     it meanwhile), of the type the installer gives it (systemd-boot's XBOOTLDR since P305, or a basic data partition
+     with P296's hidden and no-letter attributes: Windows mounts neither, so a Windows resumed from Fast Startup cannot
+     write an old copy of it back), FAT32 by its own boot sector (and `vfat` by lsblk), its backup boot sector in the
+     reserved sectors, its two FATs the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a
+     free-cluster count, are accepted); no `TC_DESKS` and no 1 GB free; the clusters in use plus
+     `host.desk_room_margin_mb` fit in what TC_DATA keeps; no cluster beyond the new end is in use by no file. Every
+     file's SHA-256 is taken.
   2. **TC_DATA made smaller in place:** each cluster in use beyond the new end is copied to a free one before it and
-     read back; then the files, folders and the first folder are pointed at the copies; the old clusters are freed
-     last. At every moment every file reads the same; a stop part-way leaves at most clusters in use by no file. Then
-     every file's SHA-256 is compared and `fsck.fat -n` runs again, and only then is the file system's size lowered.
-     Its ID (`tc_data=` on the start lines), label and files do not change.
+     read back from the disk itself (the kernel's cached copy dropped first, `BLKFLSBUF`, so a failing or fake-capacity
+     disk is caught); then the files, folders and the first folder are pointed at the copies; the old clusters are
+     freed last. At every moment every file reads the same. A stop part-way leaves clusters in use by no file (the
+     copies, or the old clusters), whose chain may end in a cluster of a live file; `fsck.fat` frees them one by one,
+     and so does the next run of this step: when `fsck.fat -n`'s only finding is such clusters ("Reclaimed ... unused
+     clusters") and the stick's own walk finds them too, they are freed and logged, then the step runs again. (A stop
+     between the two FATs' copies of one sector, or between the boot sector and its backup, is refused at the next
+     run, nothing changed; a disk check repairs it.) Then every file's SHA-256 is compared, read again from the disk,
+     and `fsck.fat -n` runs again, and only then is the file system's size lowered. Its ID (`tc_data=` on the start
+     lines), label and files do not change. A refusal after anything was changed counts as a failure, never as
+     "nothing was changed".
   3. **The partition table:** TC_DATA's entry ends 1 GB earlier (type, ID, name, attributes unchanged), `TC_DESKS` (a
      Linux data partition, whole MiB) takes the room; both copies, the backup first. The kernel is told (`partx`) and
      `TC_DESKS` gets ext4; if that last part does not work, the PC makes the file system at its next start
@@ -4207,10 +4219,12 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   in what TC_DATA keeps (room for the next versions' growth). The stick reads it from its own applied settings, else
   the default.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcdeskroom.py` (new: `Fat32` with `walk`, `hashes`, `relocate`,
-  `shrink`; `read_table`, `write_table`, `plan`, `needed`, `make_room`, `fsck_fine`), `rootfs/usr/local/sbin/thinclient-menu`
+  `shrink`, `drop_cache`, `lost`, `free`; `read_table`, `write_table`, `plan`, `needed`, `windows_leaves_alone`,
+  `make_room`, `fsck_fine`, `fsck_state`), `rootfs/usr/local/sbin/thinclient-menu`
   (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `DESKS_DONE`, `DESKS_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
   `do_desks`, `lines`, `facts`), `tchost.DESKS_PART_MB` (1024), `tcsettings.py` (`host.desk_room_margin_mb`). Tests:
-  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk),
+  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk;
+  one and eight sectors per cluster, 512-byte and 4K sectors, long names, a stop part-way and the run after it),
   `tests/test_thinclient_menu.py`.
 - **Not proven on a real PC yet:** the whole step on a PC next to Windows (the Lenovo V15 G4 is the first), and how
   long the move takes there. A later Windows `install.cmd` Upgrade still makes a TC_DATA under 4 GB that sits right

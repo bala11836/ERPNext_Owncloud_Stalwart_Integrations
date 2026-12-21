@@ -3,6 +3,7 @@ import java.net.URISyntaxException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.nio.ByteOrder
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -611,7 +612,7 @@ tasks.register("checkReleaseContents") {
                         val n = ZipEntry(e.name)
                         if (!done && e.name.startsWith("lib/") && e.name.endsWith(".so")) {
                             n.method = ZipEntry.STORED; n.size = bytes.size.toLong(); n.compressedSize = bytes.size.toLong()
-                            n.crc = java.util.zip.CRC32().also { it.update(bytes) }.value
+                            n.crc = CRC32().also { it.update(bytes) }.value
                             done = true
                         }
                         o.putNextEntry(n); o.write(bytes); o.closeEntry()

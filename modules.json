@@ -203,6 +203,8 @@
         "tests/test_desk_pane_menus.py",
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
+        "tests/test_desk_localsend.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
@@ -224,6 +226,8 @@
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_app_switch.py",
+        "tests/test_desk_localsend.py",
         "tests/test_narrow_layout.py",
         "tests/test_loading_cover.py",
         "tests/test_slash_search.py",
@@ -591,7 +595,8 @@
         "tools/prepare_native_drive_clients.py",
         "tests/test_mail_picker.py",
         "tests/test_downloads_to_drive.py",
-        "tests/test_drive_open_dialog.py"
+        "tests/test_drive_open_dialog.py",
+        "tests/test_drive_recent.py"
       ],
       "depends_on": [
         "authentik-identity"
@@ -600,7 +605,8 @@
         "tests/test_rebuild_templates.py",
         "tests/test_mail_picker.py",
         "tests/test_downloads_to_drive.py",
-        "tests/test_drive_open_dialog.py"
+        "tests/test_drive_open_dialog.py",
+        "tests/test_drive_recent.py"
       ],
       "upstream": [
         {
@@ -1023,6 +1029,8 @@
       "paths": [
         "deployment/**",
         "tools/build_erp_core.py",
+        "tools/erp_image_record.py",
+        "tests/test_erp_image_record.py",
         "tools/prepare_erp_image.py",
         "tests/test_prepare_erp_image.py",
         "tools/prepare_runtime.py",

@@ -224,12 +224,15 @@ class PC:
             os.unlink(png)
         where = f' video0 {head}' if head is not None else ''
         self.hmp(f'screendump /w/shots/{self.name}-{label}.png -f png{where}')
-        tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 10, every=0.2)
+        # 30 s (was 10): on a loaded machine (two runners and the Windows PC) QEMU wrote a dump after 10 s, and the
+        # reading then stopped the case with "No such file" (round 20261221-1354dea, erase-uefi-heading)
+        if not tclib.wait_for(lambda: os.path.exists(png) and os.path.getsize(png) > 0, 30 * self.factor, every=0.2):
+            self.note(f'   {self.name}: no screenshot {label} in {30 * self.factor:.0f} s')
         return png
 
     def read_screen(self, label, shoot=True):
-        if shoot:
-            self.shot(label)
+        if shoot and not os.path.exists(self.shot(label)):
+            return ''   # no picture: read as an empty screen, so a waiting loop tries again
         return self.box.inner('ocr', self.name, label, timeout=120).stdout
 
     def screen_check(self, label, plus=(), minus=(), shoot=True):

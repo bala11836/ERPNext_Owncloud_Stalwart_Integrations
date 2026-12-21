@@ -309,4 +309,16 @@ class WaitCheckTest {
         WaitCheck.runOnce(app)
         assertEquals("counted as read: no ring later either", emptyMap<Int, String?>(), shown())
     }
+
+    /** Recheck of 190015033: a check that ends after a sign-out keeps no list, so the next sign-in still gets its ring. */
+    @Test
+    fun signedOutDuringTheCall_keepsNoList() {
+        reply = { SendBox.forgetToken(app); listing(1, 2) }
+        WaitCheck.runOnce(app)
+        assertEquals(emptyMap<Int, String?>(), shown())
+        assertTrue(SendBox.keepToken(app, SendToken("T".repeat(43), me, System.currentTimeMillis())))
+        reply = { listing(1, 2) }
+        WaitCheck.runOnce(app)
+        assertEquals("not counted as read: rings now", rung("2 waiting for you"), shown())
+    }
 }

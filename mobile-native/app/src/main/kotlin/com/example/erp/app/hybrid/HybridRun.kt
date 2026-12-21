@@ -404,11 +404,13 @@ class HybridRun internal constructor(private val session: Session, private val s
                 run = HybridRun(Session(qr, scope, parts.now()), scope, parts, onState)
                 run.begin()
                 return run
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable: Thread.start() without resources throws OutOfMemoryError; the gate opens then too.
                 Log.e(TAG, "a fault while starting: ${e.javaClass.simpleName}")
                 run?.abandon()
                 qr.wipe()
                 Gate.leave()
+                if (e is VirtualMachineError) throw e
                 onState(RunState.Ended(HybridWords.FAULT, done = false))
                 return null
             }

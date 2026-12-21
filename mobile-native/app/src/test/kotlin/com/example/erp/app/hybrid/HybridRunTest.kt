@@ -538,7 +538,7 @@ class HybridRunTest {
     }
 
     /** Parts that count what a run touches; nothing here connects anywhere. */
-    private class Counting(clock: () -> Long = { 1_000L }, threads: Boolean = true, relayWaits: Boolean = false) {
+    private class Counting(clock: () -> Long = { 1_000L }, threads: Boolean = true, relayWaits: Boolean = false, startError: Throwable? = null) {
         val states: MutableList<RunState> = Collections.synchronizedList(mutableListOf())
         @Volatile
         var relays = 0
@@ -553,7 +553,11 @@ class HybridRunTest {
             },
             announce = { _, _ -> adverts++; {} },
             now = clock,
-            startThread = { work, name -> check(threads) { "a pretend fault starting a thread" }; Thread(work, name).apply { isDaemon = true }.start() },
+            startThread = { work, name ->
+                startError?.let { throw it }
+                check(threads) { "a pretend fault starting a thread" }
+                Thread(work, name).apply { isDaemon = true }.start()
+            },
         )
 
         fun ended() = states.filterIsInstance<RunState.Ended>().lastOrNull()
@@ -616,6 +620,17 @@ class HybridRunTest {
         assertEquals(before, broken.states.size)
         assertNull("the newer sign-in is still open", next.ended())
         assertEquals(HybridWords.BUSY, com.example.erp.core.hybrid.Gate.enter(com.example.erp.core.hybrid.Hybrid.parseQr(Computer().qrText)))
+    }
+
+    @Test
+    fun outOfMemoryWhileStartingOpensTheGateAndIsThrownOn() { // Opus review of P322: Thread.start() without resources
+        val broken = Counting(startError = OutOfMemoryError("a pretend thread that cannot start"))
+        val thrown = runCatching { HybridRun.start(scope, Computer().qrText, broken.parts) { broken.states += it } }.exceptionOrNull()
+        assertTrue("the error is not swallowed", thrown is OutOfMemoryError)
+        val next = Counting(relayWaits = true)
+        val run = HybridRun.start(scope, Computer().qrText, next.parts) { next.states += it }
+        assertNotNull("the gate is open again", run)
+        runs += run!!
     }
 
     @Test

@@ -440,7 +440,15 @@ class MobileNativeTests(unittest.TestCase):
         alerts = main['AlertCenter.kt']
         self.assertIn('if (PhoneReports.onPush(this, message.data)) return', alerts)
         self.assertIn('PhoneReports.install(this)', alerts)
-        self.assertIn('if (door is Door.In) PhoneReports.afterStart(app, transport)', main['Account.kt'])
+        self.assertIn('if (door is Door.In) PhoneReports.afterStart(app)', main['Account.kt'])
+        # The review of 75484458d: one sign-in per pass (its number read with the person, sent through transportFor),
+        # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
+        self.assertRegex(reports, r'val made = account\.signInNumber[\s\S]{0,200}account\.user\?\.let \{ SignedIn\(hash\(it\), account\.transportFor\(made\)\) \}')
+        self.assertIn('me.transport.call(METHOD, args,', reports)
+        self.assertIn('.setUserAuthenticationRequired(false)', reports)
+        self.assertIn('const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000', reports)
+        self.assertIn('const val PUSH_GAP_MS = 10L * 60 * 1000', reports)
+        self.assertIn('private val FINAL = setOf(400, 413, 417)', reports)
         self.assertIn('PhoneReports.ReportingNote()', main['AppFrame.kt'])
         # The owner, 10:38Z: the parts that work as keys are blanked, always, no switch; marked by the screens themselves.
         self.assertIn('for (key in KeyFields.now()) canvas.drawRect(', screens)

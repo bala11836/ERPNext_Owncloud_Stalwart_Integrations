@@ -1,36 +1,73 @@
 package com.example.erp.app
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
-/** P331 (#225, 21 Dec 2026): phone reports: the scrub, the size cap, keeping and sending, the one push kind. */
+/**
+ * P331 (#225, 21 Dec 2026; the review of 75484458d): phone reports: the scrub, the size caps, sealed keeping with an
+ * age limit, sending under one sign-in and stopping at the first answer that is not final, the push's gap and kind,
+ * nobody signed in, and the phone's exit record read only after each person's own cut.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PhoneReportsTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
-    private var person = "a"
+    private val calls = mutableListOf<Pair<String, Map<String, String?>>>()
+    private var reply: Reply = Reply.Answer(200)
+    private val transport = Transport { method, args, _ -> synchronized(calls) { calls += method to args }; reply }
+    private fun me(who: String = "a") = PhoneReports.SignedIn(who, transport)
+    private val logs = mutableListOf<Pair<Int, Long>>()
+
+    /** Plays the key store: the bytes reversed and changed, so nothing readable is on the disk. */
+    private val fakeLock = object : PhoneReports.Lock {
+        override fun seal(plain: ByteArray) = byteArrayOf(7) + plain.reversedArray().map { (it.toInt() xor 0x5a).toByte() }
+        override fun open(sealed: ByteArray) = if (sealed.firstOrNull() != 7.toByte()) null else sealed.drop(1).map { (it.toInt() xor 0x5a).toByte() }.reversed().toByteArray()
+    }
 
     @Before
     fun clean() {
-        PhoneReports.kept(app).forEach { it.delete() }
-        PhoneReports.who = { person }
+        File(app.noBackupFilesDir, "phone-reports").deleteRecursively()
+        File(app.noBackupFilesDir, "phone-report-exits-seen.txt").delete()
+        File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
+        PhoneReports.lock = fakeLock
+        PhoneReports.signIn = { me() }
+        PhoneReports.logOf = { pid, since -> synchronized(logs) { logs += pid to since }; "12-21 10:08:23.123  4321  4350 E App: failed" }
     }
 
     @After
-    fun after() = PhoneReports.kept(app).forEach { it.delete() }
+    fun after() = clean()
+
+    private fun keepReport(id: String, owner: String = "a", now: Long = System.currentTimeMillis()) =
+        PhoneReports.keep(app, owner, JSONObject().put("report_id", id).put("kind", "request").toString(), now)
+
+    private fun end(reason: Int, at: Long, pid: Int) = shadowOf(app.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+        ApplicationExitInfoBuilder.newBuilder().setProcessName(app.packageName).setPid(pid).setReason(reason).setTimestamp(at).build(),
+    )
+
+    private fun waitFor(what: () -> Boolean) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!what() && System.currentTimeMillis() < until) Thread.sleep(20)
+    }
 
     @Test
     fun theScrubRemovesSecretsAndMessagesButKeepsTheLine() {
@@ -54,6 +91,13 @@ class PhoneReportsTest {
             "message=\"the person's words\"" to "person's words",
             "mail to a.person@example.test" to "a.person@",
             "called +919876543210" to "9876543210",
+            // Review of 75484458d (item 7).
+            """{"Authorization":"Bearer abc123xyz"}""" to "abc123xyz",
+            "pair a1b2c3d4e5f6a7b:0f9e8d7c6b5a4f3" to "a1b2c3d4e5f6a7b",
+            "the reply carried a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5 back" to "a1b2c3d4e5f6a7b8",
+            "call +91 98765 43210 now" to "98765",
+            "call 98765-43210" to "43210",
+            "call +91-98765-43210" to "43210",
         )
         for ((line, secret) in cases) {
             val out = PhoneReports.scrub(line)
@@ -64,30 +108,9 @@ class PhoneReportsTest {
         val plain = "12-21 10:08:23.123  4321  4350 W SendJob: a pass ended, 3 waiting"
         assertEquals(plain, PhoneReports.scrub(plain))
         assertEquals("Bearer [removed]", PhoneReports.scrub("Bearer [removed]"))
-    }
-
-    @Test
-    fun aRequestTakesOneReportWithTheScreenPartsPicture() {
-        val screens = PhoneReports.screenNow
-        PhoneReports.screenNow = { PhoneReports.Shot("INBOX", "QUJD", null) }
-        PhoneReports.signed = { Transport { _, _, _ -> Reply.NoConnection("no signal") } }
-        try {
-            assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND, "run" to "rm -rf /", "setting" to "x")))
-            val until = System.currentTimeMillis() + 10_000
-            while (PhoneReports.kept(app).isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
-            Thread.sleep(100)
-            val kept = PhoneReports.kept(app).single().readText().split("\n", limit = 2)
-            assertEquals(person, kept[0])
-            val report = JSONObject(kept[1])
-            assertEquals("request", report.getString("kind"))
-            assertEquals("INBOX", report.getString("screen"))
-            assertEquals("QUJD", report.getString("screenshot"))
-            assertEquals("1", report.getString("screen_captured"))
-            // Nothing of the push but its kind is read.
-            assertFalse(kept[1].contains("rm -rf") || kept[1].contains("setting"))
-        } finally {
-            PhoneReports.screenNow = screens
-        }
+        // Five-digit process and thread numbers are the line's own start, never a phone number; long plain words stay.
+        val header = "12-21 10:08:23.123 98765 43210 I ApprovalDocumentPage: SignedDecisionResendSchedulerForApprovals waits"
+        assertEquals(header, PhoneReports.scrub(header))
     }
 
     @Test
@@ -120,42 +143,60 @@ class PhoneReportsTest {
     }
 
     @Test
-    fun atMostFiveAreKeptAndEachGoesOnceUnderItsOwnPerson() {
-        repeat(7) {
-            PhoneReports.keep(app, "a", JSONObject().put("report_id", "id$it").put("kind", "request").toString())
-            Thread.sleep(2)
+    fun keptReportsAreSealedAtMostFiveAndNeverOlderThanFourteenDays() {
+        repeat(7) { keepReport("id$it", now = 1_000_000L + it) }
+        val now = 1_000_010L
+        assertEquals(PhoneReports.KEEP, PhoneReports.kept(app, now).size)
+        // Sealed: nothing of the report or its owner is readable on the disk.
+        for (file in PhoneReports.kept(app, now)) assertFalse(String(file.readBytes(), Charsets.ISO_8859_1).contains("report_id"))
+        assertEquals("a", PhoneReports.open(PhoneReports.kept(app, now).first())?.first)
+        // 14 days on: deleted unsent.
+        assertEquals(PhoneReports.KEEP, PhoneReports.kept(app, 1_000_002L + PhoneReports.MAX_AGE_MS).size)
+        assertTrue(PhoneReports.kept(app, 1_000_007L + PhoneReports.MAX_AGE_MS).isEmpty())
+        // A report that cannot be sealed is not kept at all (never in plain text).
+        PhoneReports.lock = object : PhoneReports.Lock {
+            override fun seal(plain: ByteArray): ByteArray? = null
+            override fun open(sealed: ByteArray): ByteArray? = null
         }
-        assertEquals(PhoneReports.KEEP, PhoneReports.kept(app).size)
-        val calls = mutableListOf<Pair<String, Map<String, String?>>>()
-        var reply: Reply = Reply.NoConnection("no signal")
-        val transport = Transport { method, args, _ -> calls += method to args; reply }
-        // No signal: the first is tried, the rest wait; nothing is lost.
-        PhoneReports.send(app, transport)
-        assertEquals(1, calls.size)
-        assertEquals(PhoneReports.KEEP, PhoneReports.kept(app).size)
-        // Locked or signed out (refused on the phone): kept.
-        reply = Reply.Answer(401)
-        calls.clear()
-        PhoneReports.send(app, transport)
-        assertEquals(PhoneReports.KEEP, calls.size)
-        assertEquals(PhoneReports.KEEP, PhoneReports.kept(app).size)
-        // Taken: gone, oldest first, the two oldest were dropped when kept.
-        reply = Reply.Answer(200)
-        calls.clear()
-        PhoneReports.send(app, transport)
-        assertEquals(listOf("id2", "id3", "id4", "id5", "id6"), calls.map { it.second["report_id"] })
+        keepReport("plain")
+        assertTrue(PhoneReports.kept(app).isEmpty())
+    }
+
+    @Test
+    fun eachGoesOnceOldestFirstUnderItsOwnSignIn() {
+        repeat(3) { keepReport("id$it", now = System.currentTimeMillis() - 10 + it) }
+        PhoneReports.send(app, me())
+        assertEquals(listOf("id0", "id1", "id2"), calls.map { it.second["report_id"] })
         assertTrue(calls.all { it.first == PhoneReports.METHOD })
         assertEquals(setOf("report_id", "kind"), calls.first().second.keys)
         assertTrue(PhoneReports.kept(app).isEmpty())
     }
 
     @Test
+    fun finalRefusalsDeleteAndEveryOtherAnswerKeepsAndStops() {
+        for (status in listOf(400, 413, 417)) {
+            keepReport("final$status")
+            reply = Reply.Answer(status)
+            PhoneReports.send(app, me())
+            assertTrue("$status", PhoneReports.kept(app).isEmpty())
+        }
+        for (answer in listOf(Reply.Answer(429), Reply.Answer(401), Reply.Answer(403), Reply.Answer(500), Reply.Answer(503), Reply.NoConnection("no signal"))) {
+            clean()
+            calls.clear()
+            keepReport("first", now = System.currentTimeMillis() - 1)
+            keepReport("second")
+            reply = answer
+            PhoneReports.send(app, me())
+            assertEquals("$answer: stops at the first", 1, calls.size)
+            assertEquals("$answer: both kept", 2, PhoneReports.kept(app).size)
+        }
+    }
+
+    @Test
     fun anotherPersonsReportIsDeletedNeverSent() {
-        PhoneReports.keep(app, "a", JSONObject().put("report_id", "x").toString())
-        person = "b"
-        var sent = 0
-        PhoneReports.send(app, Transport { _, _, _ -> sent++; Reply.Answer(200) })
-        assertEquals(0, sent)
+        keepReport("x", owner = "a")
+        PhoneReports.send(app, me("b"))
+        assertTrue(calls.isEmpty())
         assertTrue(PhoneReports.kept(app).isEmpty())
     }
 
@@ -165,5 +206,103 @@ class PhoneReportsTest {
         assertFalse(PhoneReports.onPush(app, mapOf("kind" to "send_wake")))
         assertFalse(PhoneReports.onPush(app, emptyMap()))
         assertTrue(PhoneReports.kept(app).isEmpty())
+    }
+
+    @Test
+    fun aRequestTakesOneReportWithTheScreenPartsPictureAndOnlyThePushKind() {
+        val screens = PhoneReports.screenNow
+        PhoneReports.screenNow = { PhoneReports.Shot("INBOX", "QUJD", null) }
+        reply = Reply.NoConnection("no signal")
+        try {
+            assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND, "run" to "rm -rf /", "setting" to "x")))
+            waitFor { PhoneReports.kept(app).isNotEmpty() }
+            Thread.sleep(100)
+            val (owner, text) = PhoneReports.open(PhoneReports.kept(app).single())!!
+            assertEquals("a", owner)
+            val report = JSONObject(text)
+            assertEquals("request", report.getString("kind"))
+            assertEquals("INBOX", report.getString("screen"))
+            assertEquals("QUJD", report.getString("screenshot"))
+            assertEquals("1", report.getString("screen_captured"))
+            assertFalse(text.contains("rm -rf") || text.contains("setting"))
+            // The log is this process's, from this person's own start.
+            assertEquals(android.os.Process.myPid(), logs.single().first)
+            assertEquals(PhoneReports.mark(app)?.start, logs.single().second)
+        } finally {
+            PhoneReports.screenNow = screens
+        }
+    }
+
+    @Test
+    fun atMostOneReportByPushInTenMinutes() {
+        assertTrue(PhoneReports.pushAllowed(app, 1_000_000))
+        assertFalse(PhoneReports.pushAllowed(app, 1_000_000 + PhoneReports.PUSH_GAP_MS - 1))
+        assertTrue(PhoneReports.pushAllowed(app, 1_000_000 + PhoneReports.PUSH_GAP_MS))
+        // A second push right after the first takes nothing.
+        reply = Reply.NoConnection("no signal")
+        File(app.noBackupFilesDir, "phone-report-last-push.txt").delete()
+        PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
+        waitFor { PhoneReports.kept(app).isNotEmpty() }
+        PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND))
+        Thread.sleep(500)
+        assertEquals(1, PhoneReports.kept(app).size)
+    }
+
+    @Test
+    fun aPushWhileSignedOutTakesNothingAndKeepsWhatIsKept() {
+        keepReport("kept")
+        PhoneReports.signIn = { null }
+        assertTrue(PhoneReports.onPush(app, mapOf("kind" to PhoneReports.KIND)))
+        Thread.sleep(500)
+        assertEquals(1, PhoneReports.kept(app).size)
+        assertTrue(calls.isEmpty())
+        assertFalse(File(app.noBackupFilesDir, "phone-report-last-push.txt").exists())
+    }
+
+    @Test
+    fun theFirstReadOnlyMarksTheTimeThenACrashBecomesAReportWithItsOwnPid() {
+        end(ApplicationExitInfo.REASON_CRASH, at = 2_000, pid = 41)
+        PhoneReports.readExits(app, "a", now = 3_000)
+        assertTrue("an end from before the first read is never reported", PhoneReports.kept(app).isEmpty())
+        assertEquals(PhoneReports.Mark(3_000, "a", 3_000), PhoneReports.mark(app))
+        end(ApplicationExitInfo.REASON_CRASH, at = 4_000, pid = 42)
+        PhoneReports.readExits(app, "a", now = 5_000)
+        val report = JSONObject(PhoneReports.open(PhoneReports.kept(app).single())!!.second)
+        assertEquals("crash", report.getString("kind"))
+        assertEquals(42, logs.single().first)
+        assertEquals("app_ended", report.getString("screen_note"))
+        // Only this person's ends are in the report's list.
+        val exits = JSONArray(report.getString("exits"))
+        assertEquals(1, exits.length())
+        assertEquals(42, exits.getJSONObject(0).getInt("pid"))
+        // Read once only.
+        PhoneReports.readExits(app, "a", now = 6_000)
+        assertEquals(1, PhoneReports.kept(app).size)
+    }
+
+    @Test
+    fun aNewPersonNeverGetsAnEarlierPersonsEnd() {
+        PhoneReports.readExits(app, "a", now = 1_000)
+        end(ApplicationExitInfo.REASON_ANR, at = 2_000, pid = 51)
+        // B signs in before A's next start: A's freeze is never B's report, and is not in B's list.
+        PhoneReports.readExits(app, "b", now = 3_000)
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        assertEquals(PhoneReports.Mark(3_000, "b", 3_000), PhoneReports.mark(app))
+        assertEquals(0, PhoneReports.exits(app, PhoneReports.mark(app)!!.start).length())
+        // An end recorded with a time after now (a clock set back) moves B's cut past it too.
+        end(ApplicationExitInfo.REASON_CRASH, at = 9_000, pid = 52)
+        PhoneReports.readExits(app, "c", now = 4_000)
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        assertEquals(9_000L, PhoneReports.mark(app)?.cut)
+    }
+
+    @Test
+    fun theStartIsNeverHeld() {
+        val gate = CountDownLatch(1)
+        PhoneReports.signIn = { gate.await(5, TimeUnit.SECONDS); null }
+        val began = System.nanoTime()
+        PhoneReports.afterStart(app)
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began) < 1_000)
+        gate.countDown()
     }
 }

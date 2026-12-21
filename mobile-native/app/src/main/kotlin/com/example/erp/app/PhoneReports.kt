@@ -47,7 +47,13 @@ object PhoneReports {
     const val KEEP = 5
     private const val DIR = "phone-reports"
     private const val SEEN = "phone-report-exits-seen.txt"
-    private const val LOG_LINES = 5000
+    private const val LAST_PUSH = "phone-report-last-push.txt"
+
+    /** A kept report older than this is deleted unsent (the server keeps none longer either). */
+    const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
+
+    /** At most one report by push in this time. */
+    const val PUSH_GAP_MS = 10L * 60 * 1000
     private const val EXITS = 10
 
     /** Each exit's description is cut here, so the 10 stay within the server's 16,384 characters of `exits`. */
@@ -60,11 +66,25 @@ object PhoneReports {
     const val TOO_LARGE = "too_large"
     const val FAILED = "failed"
 
-    /** Whose reports these are (a hash of the signed-in account, never sent); a test sets its own. */
-    internal var who: (Context) -> String = { hash(Account.of(it).user.orEmpty()) }
+    /** The person signed in now, read once: the hash of the account (never sent) and a connection bound to that sign-in. */
+    internal class SignedIn(val who: String, val transport: Transport)
 
-    /** The phone's normal sign-in; a test sets its own. Locked or signed out: refused on the phone, nothing sent. */
-    internal var signed: (Context) -> Transport = { Account.of(it).transport }
+    /**
+     * Who is signed in, with the sign-in's number read first and the connection bound to it ([Account.transportFor]):
+     * after a sign-out or another person's sign-in every call of it answers 401 and nothing goes under the next one's
+     * token. Null when nobody is signed in: then nothing is taken, sent or deleted. A test sets its own.
+     */
+    internal var signIn: (Context) -> SignedIn? = { context ->
+        val account = Account.of(context)
+        val made = account.signInNumber
+        account.user?.let { SignedIn(hash(it), account.transportFor(made)) }
+    }
+
+    /** The phone's own log of process [pid] since [since] (ms); a test sets its own (the computer has no `logcat`). */
+    internal var logOf: (pid: Int, since: Long) -> String = ::log
+
+    /** Seals each kept report ([KeyStoreLock]); a test sets its own (the computer has no key store). */
+    internal var lock: Lock = KeyStoreLock
 
     /** The screen part, its only two uses (P331: removed after the first 3 months, with ScreenCapture.kt). */
     private fun installScreens(app: Application) = ScreenCapture.install(app) // screen part
@@ -76,14 +96,18 @@ object PhoneReports {
     /**
      * A push: true when it asked for a report (and is done with here). Only its kind is read; whatever else it carries
      * is ignored, so it can never be a command or a setting. Off the push's own thread, so alerts are never held up.
+     * Nobody signed in: nothing (kept reports stay). At most one report by push in [PUSH_GAP_MS].
      */
     fun onPush(context: Context, data: Map<String, String>): Boolean {
         if (data["kind"] != KIND) return false
         val app = context.applicationContext
         thread(name = "phone-report") {
             try {
-                take(app, "request", Process.myPid(), Instant.now(), screenNow())
-                send(app, signed(app))
+                val me = signIn(app) ?: return@thread
+                if (!pushAllowed(app, System.currentTimeMillis())) return@thread
+                val mark = claim(app, me.who)
+                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start)
+                send(app, me)
             } catch (e: Exception) {
                 // A report never ends the app; what was kept goes at the next start.
             }
@@ -91,34 +115,77 @@ object PhoneReports {
         return true
     }
 
-    /** After a start answer of a signed-in person (Account.start, off the main thread): an end of the app, then the sending. */
-    fun afterStart(context: Context, transport: Transport) {
-        try {
-            readExits(context)
-        } catch (e: Exception) {
-            // The phone's exit record failed to read: what is kept still goes; read again at the next start.
-        }
-        try {
-            send(context, transport)
-        } catch (e: Exception) {
-            // Never in the way of the start: tried again at the next one.
+    /**
+     * After a start answer of a signed-in person (Account.start): on its own thread, so the start is never held: an end
+     * of the app since this person's cut, then the sending.
+     */
+    fun afterStart(context: Context) {
+        val app = context.applicationContext
+        thread(name = "phone-report-start") {
+            val me = try {
+                signIn(app)
+            } catch (e: Exception) {
+                null
+            } ?: return@thread
+            try {
+                readExits(app, me.who)
+            } catch (e: Exception) {
+                // The phone's exit record failed to read: what is kept still goes; read again at the next start.
+            }
+            try {
+                send(app, me)
+            } catch (e: Exception) {
+                // Tried again at the next start.
+            }
         }
     }
 
-    /** The newest crash, freeze or native crash since the last read becomes a report with its own run's log. */
+    /** At most one report by push in [PUSH_GAP_MS] (by the phone's clock; a clock set back opens it). */
     @Synchronized
-    internal fun readExits(context: Context, now: Long = System.currentTimeMillis()) {
+    internal fun pushAllowed(context: Context, now: Long): Boolean {
+        val file = File(context.noBackupFilesDir, LAST_PUSH)
+        val last = runCatching { file.readText().trim().toLong() }.getOrNull()
+        if (last != null && now in last until last + PUSH_GAP_MS) return false
+        runCatching { file.writeText(now.toString()) }
+        return true
+    }
+
+    /** Whose ends the phone's exit record may report: [cut] the newest end read, [owner] the person, [start] their first cut. */
+    internal data class Mark(val cut: Long, val owner: String, val start: Long)
+
+    private fun markFile(context: Context) = File(context.noBackupFilesDir, SEEN)
+
+    internal fun mark(context: Context): Mark? = runCatching {
+        markFile(context).readText().split("\n").let { Mark(it[0].trim().toLong(), it[1].trim(), it[2].trim().toLong()) }
+    }.getOrNull()
+
+    private fun save(context: Context, mark: Mark) = runCatching { markFile(context).writeText("${mark.cut}\n${mark.owner}\n${mark.start}") }
+
+    /**
+     * [who]'s mark: a person not yet seen here (the first read, or another person than before) starts after every end
+     * the phone already holds, so the first start of a new person never reports an earlier person's run.
+     */
+    @Synchronized
+    internal fun claim(context: Context, who: String, now: Long = System.currentTimeMillis()): Mark {
+        mark(context)?.takeIf { it.owner == who }?.let { return it }
+        val cut = maxOf(now, ends(context, 0).maxOfOrNull { it.timestamp } ?: now)
+        return Mark(cut, who, cut).also { save(context, it) }
+    }
+
+    /** The phone's record of how the app's runs ended, newest first (Android 11 and later; empty below). */
+    private fun ends(context: Context, most: Int): List<android.app.ApplicationExitInfo> = if (Build.VERSION.SDK_INT < 30) emptyList()
+    else runCatching { context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, most) }.getOrNull().orEmpty()
+
+    /** The newest crash, freeze or native crash after [who]'s cut becomes a report with its own run's log. */
+    @Synchronized
+    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis()) {
         if (Build.VERSION.SDK_INT < 30) return
-        val file = File(context.noBackupFilesDir, SEEN)
-        val before = file.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-        val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 0)
-        // The first read only marks the time: ends from before are not reported.
-        if (before == null) return file.writeText(now.toString())
-        val fresh = ends.filter { it.timestamp > before }
-        fresh.maxOfOrNull { it.timestamp }?.let { file.writeText(it.toString()) }
+        val mark = claim(context, who, now)
+        val fresh = ends(context, 0).filter { it.timestamp > mark.cut }
+        fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it)) }
         val end = fresh.filter { it.reason in ENDS }.maxByOrNull { it.timestamp } ?: return
         val screen = end.processStateSummary?.let { CrashReport.screen(String(it)) }
-        take(context, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED))
+        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start)
     }
 
     // The REASON_ constants are ints the compiler copies in; ENDS is only read under SDK_INT >= 30.
@@ -131,9 +198,13 @@ object PhoneReports {
     /** The screen's code name, its picture (JPEG, base64) or why there is none. */
     data class Shot(val screen: String?, val picture: String?, val note: String?)
 
-    /** This app's own log of process [pid] only (the phone shows an app no other app's lines), newest lines last. */
-    private fun log(pid: Int): String = try {
-        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "$LOG_LINES", "--pid=$pid").redirectErrorStream(true).start()
+    /**
+     * This app's own log of process [pid] only (the phone shows an app no other app's lines), from [since] (ms: the
+     * person's own start, so no earlier person's lines), newest lines last.
+     */
+    private fun log(pid: Int, since: Long): String = try {
+        val from = "%d.%03d".format(java.util.Locale.ROOT, since / 1000, since % 1000)
+        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", from, "--pid=$pid").redirectErrorStream(true).start()
         try {
             process.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -144,18 +215,18 @@ object PhoneReports {
         ""
     }
 
-    /** How the app's last runs ended (Android 11 and later), newest first, with their times; descriptions scrubbed too. */
-    private fun exits(context: Context): JSONArray {
+    /** How the app's runs ended since [since] (this person's start; Android 11 and later), newest first; descriptions scrubbed. */
+    internal fun exits(context: Context, since: Long): JSONArray {
         val list = JSONArray()
         if (Build.VERSION.SDK_INT < 30) return list
-        runCatching { context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, EXITS) }.getOrNull()?.forEach {
+        ends(context, 0).filter { it.timestamp > since }.take(EXITS).forEach {
             list.put(JSONObject().put("at", Instant.ofEpochMilli(it.timestamp).toString()).put("reason", it.reason).put("status", it.status)
                 .put("importance", it.importance).put("pid", it.pid).put("pss_kb", it.pss).put("rss_kb", it.rss).put("description", it.description?.let(::scrub)?.take(DESCRIPTION_CHARS) ?: JSONObject.NULL))
         }
         return list
     }
 
-    private fun take(context: Context, kind: String, pid: Int, at: Instant, shot: Shot) {
+    private fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long) {
         val id = UUID.randomUUID().toString()
         val fields = JSONObject()
             .put("report_id", id).put("kind", kind).put("occurred_at", at.toString()).put("taken_at", Instant.now().toString())
@@ -164,8 +235,8 @@ object PhoneReports {
             .put("screen", shot.screen ?: JSONObject.NULL).put("screen_note", shot.note ?: JSONObject.NULL)
             // Timings: how long this process had run when asked (a request only; an ended run's own is not known).
             .put("process_started_ms", if (pid == Process.myPid()) runCatching { (android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()).toString() }.getOrNull() else null)
-            .put("exits", exits(context).toString())
-        keep(context, who(context), fit(fields, scrub(log(pid)), shot.picture))
+            .put("exits", exits(context, since).toString())
+        keep(context, who, fit(fields, scrub(logOf(pid, since)), shot.picture))
     }
 
     /** P331: the visible line that says reporting is on (More). */
@@ -207,57 +278,115 @@ object PhoneReports {
 
     private fun dir(context: Context) = File(context.noBackupFilesDir, DIR)
 
-    /** The reports kept, oldest first. */
-    internal fun kept(context: Context): List<File> = dir(context).listFiles()?.sortedBy { it.name }.orEmpty()
-
+    /** The reports kept, oldest first; one older than [MAX_AGE_MS] (by the time in its name) is deleted unsent. */
     @Synchronized
-    internal fun keep(context: Context, owner: String, report: String) {
+    internal fun kept(context: Context, now: Long = System.currentTimeMillis()): List<File> =
+        dir(context).listFiles()?.sortedBy { it.name }.orEmpty().filter { file ->
+            val at = file.name.substringBefore('-').toLongOrNull()
+            (at != null && now - at <= MAX_AGE_MS).also { if (!it) file.delete() }
+        }
+
+    /** [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed. Then at most [KEEP]. */
+    @Synchronized
+    internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis()) {
         if (report.toByteArray().size > MAX_BYTES) return
+        val sealed = lock.seal((owner + "\n" + report).toByteArray()) ?: return
         val dir = dir(context).apply { mkdirs() }
         try {
-            File(dir, "${System.currentTimeMillis()}-${UUID.randomUUID()}.txt").writeText(owner + "\n" + report)
+            File(dir, "$now-${UUID.randomUUID()}.bin").writeBytes(sealed)
         } catch (e: IOException) {
             return // no space: nothing kept
         }
-        kept(context).dropLast(KEEP).forEach { it.delete() }
+        kept(context, now).dropLast(KEEP).forEach { it.delete() }
+    }
+
+    /** A kept report's owner and text, or null when it does not open (another key, damaged). */
+    internal fun open(file: File): Pair<String, String>? = try {
+        lock.open(file.readBytes())?.toString(Charsets.UTF_8)?.split("\n", limit = 2)?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    } catch (e: IOException) {
+        null
     }
 
     /**
-     * Each kept report, oldest first, under [transport]: gone once the server took it or refused it for good; kept on
-     * anything else (locked, no signal, a busy server). Another person's report is deleted, never sent.
+     * Each kept report, oldest first, under [me]'s own sign-in: gone once the server took it (2xx) or refused it for
+     * good (400, 413, 417); on anything else (429, 401, 403, 5xx, no answer) it is kept and the rest wait for the next
+     * start. A report of another person, or one that does not open, is deleted, never sent.
      */
     @Synchronized
-    internal fun send(context: Context, transport: Transport) {
-        val me = who(context)
+    internal fun send(context: Context, me: SignedIn) {
         for (file in kept(context)) {
-            val parts = try {
-                file.readText().split("\n", limit = 2)
-            } catch (e: IOException) {
-                continue
-            }
-            val report = parts.getOrNull(1)?.let { runCatching { JSONObject(it) }.getOrNull() }
-            if (parts[0] != me || report == null) {
+            val opened = open(file)
+            val report = opened?.let { runCatching { JSONObject(it.second) }.getOrNull() }
+            if (opened == null || opened.first != me.who || report == null) {
                 file.delete()
                 continue
             }
             val args = report.keys().asSequence().associateWith { key -> report.opt(key)?.takeIf { it != JSONObject.NULL }?.toString() }
-            val reply = transport.call(METHOD, args, report.optString("report_id"))
-            if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete()
-            else if (reply !is Reply.Answer) break // no signal: the rest waits as well
+            val reply = me.transport.call(METHOD, args, report.optString("report_id"))
+            if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete() else break
         }
     }
 
     /** Refusals that would come again for the same report (invalid, too large, a rule of the server). */
     private val FINAL = setOf(400, 413, 417)
 
+    /** Seals and opens a kept report. */
+    internal interface Lock {
+        fun seal(plain: ByteArray): ByteArray?
+        fun open(sealed: ByteArray): ByteArray?
+    }
+
+    /**
+     * P331's own key in Android's key store (AES-256-GCM): no fingerprint and usable while the screen is locked (a push
+     * may ask then), as the second safe's (SendSafe); never in StrongBox (too slow for 2 MB). Made at its first use.
+     */
+    private object KeyStoreLock : Lock {
+        private const val ALIAS = "phone-report-key"
+        private const val STORE = "AndroidKeyStore"
+        private const val AES_GCM = "AES/GCM/NoPadding"
+        private const val IV_BYTES = 12
+
+        @Synchronized
+        private fun key(): javax.crypto.SecretKey {
+            val store = java.security.KeyStore.getInstance(STORE).apply { load(null) }
+            (store.getKey(ALIAS, null) as? javax.crypto.SecretKey)?.let { return it }
+            val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS, android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(false)
+                .setUnlockedDeviceRequired(false)
+                .build()
+            return javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec) }.generateKey()
+        }
+
+        override fun seal(plain: ByteArray): ByteArray? = try {
+            val cipher = javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.ENCRYPT_MODE, key()) }
+            cipher.iv + cipher.doFinal(plain)
+        } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
+            null
+        }
+
+        override fun open(sealed: ByteArray): ByteArray? = try {
+            if (sealed.size <= IV_BYTES) null
+            else javax.crypto.Cipher.getInstance(AES_GCM).apply { init(javax.crypto.Cipher.DECRYPT_MODE, key(), javax.crypto.spec.GCMParameterSpec(128, sealed, 0, IV_BYTES)) }
+                .doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun hash(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
     private val RULES: List<Pair<Regex, String>> = listOf(
-        // Authorization headers and bearer tokens.
-        Regex("""(?i)\b(proxy-)?authorization\s*[:=]\s*("[^"]*"|(\w+\s+)?[^\s,;"}]+)""") to "authorization: [removed]",
+        // Authorization headers and bearer tokens, also as JSON ("Authorization":"...").
+        Regex("""(?i)"?\b(proxy-)?authorization"?\s*[:=]\s*("[^"]*"|(\w+\s+)?[^\s,;"}]+)""") to "authorization: [removed]",
         Regex("""(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+""") to "Bearer [removed]",
         // Cookies: the rest of the line.
         Regex("""(?i)\b(set-)?cookie\s*[:=][^\n]*""") to "cookie: [removed]",
+        // An API key and its secret as the server makes them (15 + 15), with or without a name before them.
+        Regex("""(?<![A-Za-z0-9])[A-Za-z0-9]{15}:[A-Za-z0-9]{15}(?![A-Za-z0-9])""") to "[removed]",
         // Signed tokens (three base64url parts).
         Regex("""eyJ[\w-]*\.[\w-]+\.[\w-]*""") to "[removed]",
         // A message's text by its name (name=..., name: ... or "name":"..."): quoted, or else the rest of the line.
@@ -269,8 +398,13 @@ object PhoneReports {
         // Mail addresses and long numbers (phone numbers).
         Regex("""[\w.+-]+@[\w-]+(\.[\w-]+)+""") to "[removed]",
         Regex("""(?<![\w.:])\+?\d{10,13}(?![\w.])""") to "[removed]",
-        // Any other long run that looks like a key or token (push tokens, opaque tokens): 32 or more of base64url.
-        Regex("""[A-Za-z0-9_\-:+/=]{32,}""") to "[removed]",
+        // Phone numbers written with spaces or dashes: a mobile (98765 43210, +91-98765-43210) or any with a country code.
+        Regex("""(?<![\w.:+])(\+?91[\s-]?)?[6-9]\d{4}[\s-]\d{5}(?![\w.])""") to "[removed]",
+        Regex("""\+\d{1,3}([\s-]\d{2,5}){2,4}(?![\w.])""") to "[removed]",
+        // Sign-in tokens and codes without a name (30 letters and digits, with at least one digit: never a plain word).
+        Regex("""(?<![A-Za-z0-9])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{30,}(?![A-Za-z0-9])""") to "[removed]",
+        // Any other long run that looks like a key or token (push tokens): 32 or more of base64url, with a digit.
+        Regex("""(?<![A-Za-z0-9_\-:+/=])(?=[A-Za-z0-9_\-:+/=]*\d)[A-Za-z0-9_\-:+/=]{32,}""") to "[removed]",
     )
 
     /**
@@ -278,5 +412,12 @@ object PhoneReports {
      * message bodies, mail addresses and phone numbers are replaced by `[removed]`. More is removed than needed rather
      * than less (a long ID of a record goes too).
      */
-    fun scrub(text: String): String = RULES.fold(text) { out, (rule, with) -> rule.replace(out, with) }
+    fun scrub(text: String): String = text.split('\n').joinToString("\n") { line ->
+        HEADER.matchEntire(line)?.let { it.groupValues[1] + clean(it.groupValues[2]) } ?: clean(line)
+    }
+
+    /** A log line's own start (time, process, thread, level): never cleaned, so its numbers are never taken for a phone number. */
+    private val HEADER = Regex("""(\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}\s+\d+\s+\d+\s+[VDIWEFA]\s)(.*)""")
+
+    private fun clean(text: String): String = RULES.fold(text) { out, (rule, with) -> rule.replace(out, with) }
 }

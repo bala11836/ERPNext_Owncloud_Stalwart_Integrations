@@ -188,7 +188,7 @@ class Settings(unittest.TestCase):
         self.assertEqual({k: v[:3] for k, v in rules.SETTINGS.items()},
                          {'idle_minutes': (10, 2, 60), 'retention_days': (90, 30, 365), 'short_minutes': (5, 1, 30),
                           'short_per_day': (3, 1, 20), 'short_gap_minutes': (30, 0, 240),
-                          'localsend_retention_days': (365, 30, 3650)})
+                          'localsend_retention_days': (365, 30, 3650), 'ticket_max_hours': (24, 1, 24)})
         self.assertEqual({k: v[0] for k, v in rules.SWITCHES.items()}, {'short_sessions': True})
         s = rules.clean({})
         self.assertTrue(s['short_sessions'])              # short sessions on by default
@@ -224,6 +224,8 @@ class Settings(unittest.TestCase):
             self.assertEqual(self.code({key: low - 1}), 'tc_setting_out_of_range', key)
             self.assertEqual(self.code({key: high + 1}), 'tc_setting_out_of_range', key)
             self.assertEqual(self.code({key: 'soon'}), 'tc_setting_not_a_number', key)
+        rules.check({'ticket_max_hours': 24})
+        self.assertEqual(self.code({'ticket_max_hours': 25}), 'tc_setting_out_of_range')   # P350: never past 24
         rules.check({'short_sessions': 0})
         rules.check({'short_sessions': True})
         self.assertEqual(self.code({'short_sessions': 2}), 'tc_setting_out_of_range')
@@ -450,7 +452,7 @@ class Ticket(unittest.TestCase):
 
     def test_a_ticket_is_read_back_and_a_changed_one_refused(self):
         t = rules.make_ticket(self.KEY, SID, 'ann@example.com', 'personal', 'thinclient-a1b2c3', 'Asia/Kolkata', 1)
-        self.assertEqual(rules.read_ticket(self.KEY, t)['u'], 'ann@example.com')
+        self.assertEqual(rules.read_ticket(self.KEY, t, 1, 24)['u'], 'ann@example.com')
         version, body, mac = t.split('.')
         claim = json.loads(rules._unb64(body))
         claim['u'] = 'boss@example.com'
@@ -459,8 +461,49 @@ class Ticket(unittest.TestCase):
                     rules.make_ticket(rules.ticket_key('another key'), SID, 'ann@example.com', 'work',
                                       'thinclient-a1b2c3', '', 1)):
             with self.assertRaises(rules.Refused) as caught:
-                rules.read_ticket(self.KEY, bad)
+                rules.read_ticket(self.KEY, bad, 1, 24)
             self.assertEqual(caught.exception.code, 'tc_bad_ticket')
+
+    def _signed(self, claim):
+        body = json.dumps(claim, separators=(',', ':'), sort_keys=True).encode()
+        return 'v1.' + rules._b64(body) + '.' + rules._b64(rules.hmac.new(self.KEY, b'v1.' + body,
+                                                                          rules.hashlib.sha256).digest())
+
+    def test_the_ticket_age_counts_from_its_signed_time(self):
+        """MD, 21 December 2026: a ticket older than 24 hours, or more than 5 minutes ahead, is refused."""
+        issued = 1_800_000_000
+        t = rules.make_ticket(self.KEY, SID, 'ann@example.com', 'work', 'thinclient-a1b2c3', '', issued)
+        self.assertEqual(rules.read_ticket(self.KEY, t, issued + 23 * 3600 + 59 * 60, 24)['u'], 'ann@example.com')
+        self.assertEqual(rules.read_ticket(self.KEY, t, issued - 300, 24)['t'], issued)   # 5 min ahead: allowed
+        for now, hours in ((issued + 24 * 3600 + 60, 24), (issued - 301, 24), (issued - 3600, 24),
+                           (issued + 2 * 3600, 1)):
+            with self.assertRaises(rules.Refused) as caught:
+                rules.read_ticket(self.KEY, t, now, hours)
+            self.assertEqual(caught.exception.code, 'tc_old_ticket', (now - issued, hours))
+
+    def test_a_changed_time_or_a_ticket_without_one_is_refused(self):
+        issued = 1_800_000_000
+        t = rules.make_ticket(self.KEY, SID, 'ann@example.com', 'work', 'thinclient-a1b2c3', '', issued)
+        version, body, mac = t.split('.')
+        claim = json.loads(rules._unb64(body))
+        claim['t'] = issued + 30 * 86400            # a newer time, kept under the old signature
+        forged = '.'.join([version, rules._b64(json.dumps(claim, separators=(',', ':'), sort_keys=True).encode()),
+                           mac])
+        good = dict(claim, t=issued)
+        no_time = {k: v for k, v in good.items() if k != 't'}
+        for bad in (forged, self._signed(no_time), self._signed(dict(good, t=str(issued))),
+                    self._signed(dict(good, t=float(issued))), self._signed(dict(good, t=True))):
+            with self.assertRaises(rules.Refused) as caught:
+                rules.read_ticket(self.KEY, bad, issued, 24)
+            self.assertEqual(caught.exception.code, 'tc_bad_ticket')
+
+    def test_the_age_is_an_admin_setting_of_24_hours_by_default(self):
+        self.assertEqual(rules.clean({})['ticket_max_hours'], 24)
+        self.assertEqual(rules.clean({'ticket_max_hours': 8})['ticket_max_hours'], 8)
+        self.assertEqual(rules.clean({'ticket_max_hours': 0})['ticket_max_hours'], 24)
+        self.assertEqual(rules.clean({'ticket_max_hours': 1})['ticket_max_hours'], 1)
+        self.assertEqual(rules.clean({'ticket_max_hours': 25})['ticket_max_hours'], 24)   # never longer than 24
+        self.assertEqual(rules.clean({'ticket_max_hours': 1000})['ticket_max_hours'], 24)
 
 
 # ---------- the calls, end to end on a small Frappe ----------
@@ -560,7 +603,7 @@ class Calls(CallsBase):
         self.assertEqual((first['short'], first['policy']['ends_at'], first['policy']['end_reason'],
                           first['policy']['warn_seconds']), (True, self.now + 300, 'short-session', 60))
         self.assertTrue(self.row(f'{1:032x}')['short'])
-        self.assertEqual(rules.read_ticket(api._key(), first['ticket'])['h'], 1)
+        self.assertEqual(rules.read_ticket(api._key(), first['ticket'], self.now, 24)['h'], 1)
         self.event(first['ticket'], 'start', self.now)
         self.assertEqual(self.ticket('personal', f'{2:032x}')['error'], 'tc_short_gap')      # one still open
         self.now += 300
@@ -712,6 +755,27 @@ class CallsMore(CallsBase):
         got = self.event('v1.e30.AAAA', 'start', self.T0)
         self.assertEqual((got['ok'], got['error']), (False, 'tc_bad_ticket'))
         self.assertEqual(FRAPPE.local.response['http_status_code'], 403)
+
+    def test_an_old_ticket_adds_nothing_and_the_setting_counts(self):
+        t = self.ticket('work')['ticket']
+        self.now = self.T0 + 23 * 3600 + 59 * 60
+        self.assertTrue(self.event(t, 'beat', self.now)['ok'])
+        FRAPPE.store.rows.clear()                           # deleted: an old ticket must not write it again
+        self.now = self.T0 + 24 * 3600 + 60
+        got = self.event(t, 'beat', self.now)
+        self.assertEqual((got['ok'], got['error']), (False, 'tc_old_ticket'))
+        self.assertEqual(FRAPPE.local.response['http_status_code'], 403)
+        self.assertEqual(FRAPPE.store.rows, {})
+        FRAPPE.single['ticket_max_hours'] = 48              # out of range: the 24-hour default is kept
+        try:
+            self.assertEqual(self.event(t, 'beat', self.now)['error'], 'tc_old_ticket')
+            FRAPPE.single['ticket_max_hours'] = 1           # the admin's shorter limit is applied
+            self.now = self.T0 + 3601
+            self.assertEqual(self.event(t, 'beat', self.now)['error'], 'tc_old_ticket')
+            self.now = self.T0 + 3599
+            self.assertTrue(self.event(t, 'beat', self.now)['ok'])
+        finally:
+            FRAPPE.single.pop('ticket_max_hours')
 
     def test_a_clock_far_ahead_is_held_back(self):
         answer = self.ticket('work')
@@ -908,6 +972,13 @@ class LocalSendRecord(CallsBase):
         self.assertEqual(self.report(t, user='ann@example.com', device='thinclient-a1b2c3'), {'ok': True})
         self.assertEqual(len(FRAPPE.store.transfers), 1)
 
+    def test_an_old_ticket_adds_no_transfer(self):
+        t = self.ticket('work')['ticket']
+        self.now = self.T0 + 24 * 3600 + 60
+        got = self.report(t, at=self.now)
+        self.assertEqual((got['error'], FRAPPE.local.response['http_status_code']), ('tc_old_ticket', 403))
+        self.assertEqual(FRAPPE.store.transfers, {})
+
     def test_a_forged_ticket_or_a_personal_session_is_refused(self):
         self.assertEqual(self.report('v1.e30.AAAA')['error'], 'tc_bad_ticket')
         t = self.ticket('personal', SID2)['ticket']
@@ -968,10 +1039,11 @@ class LocalSendRecord(CallsBase):
                          ('', 0, 'LS_john ? (192.168.1.20)'))
 
     def test_the_retention_job(self):
-        t = self.ticket('work')['ticket']
         for n, days_ago in enumerate((10, 364, 366, 4000)):
             self.now = self.T0 - days_ago * 86400 + 10
             FRAPPE.store.rows.clear()                       # the session's row is gone: no window to check
+            t = self.ticket('work')['ticket']               # a ticket of that day (a ticket lasts 24 hours)
+            FRAPPE.store.rows.clear()
             self.report(t, id=f'{n:032x}', at=self.now)
         self.now = self.T0
         self.assertEqual(localsend_api.purge(), 2)

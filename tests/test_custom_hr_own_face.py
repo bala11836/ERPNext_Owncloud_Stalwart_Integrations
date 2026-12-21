@@ -50,6 +50,7 @@ class OwnFace(unittest.TestCase):
         self.faces = {'EMP-A': {'registration': [unit(1), unit(2)], 'adaptive': [unit(3)]},
                       'EMP-B': {'registration': [unit(9)], 'adaptive': []}}
         self.blocked = set()
+        self.untrusted = set()  # records whose user link does not count (#391's stamp)
 
         def get_value(doctype, filters, field=None):
             if doctype == 'Employee':
@@ -62,6 +63,7 @@ class OwnFace(unittest.TestCase):
         frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists)
         self.frappe = frappe
         self.switch = 'yes'
+        self.line = 0.45
         self.binding = {'device': 'phone'}
         self.send_only = False
         hr = 'erpnext_drive_integrations.custom_hr'
@@ -77,10 +79,11 @@ class OwnFace(unittest.TestCase):
                 active_templates=lambda model, employees: {e: self.faces[e] for e in employees if e in self.faces}),
             hr + '.app_settings': types.SimpleNamespace(value=lambda key: self.switch),
             hr + '.face_settings': types.SimpleNamespace(
-                values=lambda: {'match_line': 0.45, 'days_without_contact_wipe': 7}),
+                values=lambda: {'match_line': self.line, 'days_without_contact_wipe': 7}),
             hr + '.handshake': types.SimpleNamespace(clock=lambda: {'server_now_utc': '2026-12-21T10:00:00+00:00'}),
             hr + '.send_token': types.SimpleNamespace(in_use=lambda: self.send_only),
             hr + '.access': types.SimpleNamespace(require_user=lambda: frappe.session.user),
+            hr + '.hr_writes': types.SimpleNamespace(link_counts=lambda employee, user: employee not in self.untrusted),
             'erpnext_drive_integrations.portal.mobile': types.SimpleNamespace(
                 token_binding_now=lambda: self.binding,
                 binding_device=lambda b: b.get('device') if b is not None else None),
@@ -164,6 +167,26 @@ class OwnFace(unittest.TestCase):
         del self.faces['EMP-A']  # a first registration still waiting has no templates in use
         self.assertEqual(self.call()['registered'], False)
 
+    def test_a_link_that_does_not_count_gets_no_face_no_offer_and_no_files(self):
+        # An HR user sets Employee B's user_id to their own account (a = 'a@x' now points at EMP-B): the stamp does not
+        # count, so neither B's face nor the offer nor the model files come.
+        self.employees['a@x'] = 'EMP-B'
+        self.untrusted.add('EMP-B')
+        answer = self.call()
+        self.assertEqual(answer['registered'], False)
+        self.assertNotIn('templates', answer)
+        self.assertIsNone(self.own.offer('a@x'))
+        self.assertFalse(self.own.wants_files('a@x'))
+        self.untrusted.clear()
+        self.assertEqual(self.call()['employee'], 'EMP-B')
+
+    def test_a_raised_match_line_gives_a_new_version(self):
+        first = self.call()
+        self.line = 0.5
+        again = self.call(version=first['version'])
+        self.assertNotIn('unchanged', again)
+        self.assertEqual(again['match_line'], 0.5)
+
     def test_unchanged_for_the_version_held_and_a_new_version_after_re_registration(self):
         first = self.call()
         self.assertEqual((first['match_line'], first['wipe_after_days'], first['model_id']), (0.45, 7, 'aura-1'))
@@ -188,10 +211,10 @@ class OwnFace(unittest.TestCase):
         self.assertEqual(len(self.logged), 1)  # an unchanged answer carries no face
 
     def test_bootstrap_offers_it_only_with_the_switch_and_an_employee(self):
-        self.assertEqual(self.own.offer('EMP-A'), {'consent_text': self.own.CONSENT_TEXT, 'consent_version': '1'})
-        self.assertIsNone(self.own.offer(None))
+        self.assertEqual(self.own.offer('a@x'), {'consent_text': self.own.CONSENT_TEXT, 'consent_version': '1'})
+        self.assertIsNone(self.own.offer('nobody@x'))
         self.switch = 'no'
-        self.assertIsNone(self.own.offer('EMP-A'))
+        self.assertIsNone(self.own.offer('a@x'))
 
     def test_the_face_files_for_the_hint(self):
         self.assertTrue(self.own.wants_files('a@x'))
@@ -206,7 +229,12 @@ class Shape(unittest.TestCase):
         self.assertIn("@frappe.whitelist(methods=['GET'])\n@face_settings.limited(30, methods=('GET',))", api)
         self.assertNotIn('allow_guest', api.split('def own_face(')[0].rsplit('@frappe.whitelist', 1)[1])
         boot = (ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
-        self.assertIn('own_face=own_face.offer(employee)', boot)
+        self.assertIn('own_face=own_face.offer(user)', boot)
+
+    def test_a_fixed_hourly_number_for_the_limit(self):
+        from erpnext_drive_integrations.custom_hr import face_settings
+        self.assertEqual(face_settings.limit(30)(), 30)
+        self.assertTrue(callable(face_settings.limit('capture_per_hour')))
 
 
 if __name__ == '__main__':

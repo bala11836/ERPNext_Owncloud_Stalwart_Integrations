@@ -813,6 +813,7 @@ class Account(
         // P349: the own face for the check-in hint first, only when the server offers it and the person said yes (own thread).
         if (door is Door.In) com.example.erp.face.OwnFaceKeep.started(app, this)
         (door as? Door.In)?.facts?.let {
+            com.example.erp.face.OwnFaceKeep.faceWork = Access.faceWork(it)
             if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this)
             else when (com.example.erp.face.OwnFaceKeep.filesWanted(app)) {
                 true -> com.example.erp.face.FaceFiles.start(app, com.example.erp.face.FaceLine.of(this))

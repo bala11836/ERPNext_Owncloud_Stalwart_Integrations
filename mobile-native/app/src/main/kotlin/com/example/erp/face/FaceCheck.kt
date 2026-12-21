@@ -276,6 +276,8 @@ internal class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?
     var cueSeen = false
     /** P349: the own copy matched ("Looks like you"); shown only, never sent or decided on. */
     var hint by mutableStateOf(false)
+    /** P349: the person's own copy is kept here, so "not registered on this phone" would mislead. */
+    var ownCopy by mutableStateOf(false)
 }
 
 /** P172 (O30): the check-in's step as the trial's session asks it (the trial's own words and measures). */
@@ -372,6 +374,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             // check-in above (the server's match stays final); a mismatch shows nothing.
             val reading = s.template
             launch(kotlinx.coroutines.Dispatchers.IO) {
+                check.ownCopy = OwnFaceKeep.held(context)
                 if (OwnFaceKeep.looksLikeYou(context, target, reading)) {
                     check.hint = true
                     OwnFaceKeep.shown.value = true
@@ -494,7 +497,8 @@ internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: C
                 for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
             }
         }
-        else -> Text(d.words, fontSize = 17.sp, color = Color.Black)
+        // P349: with the person's own copy kept, the phone does hold their face: not "not registered on this phone".
+        else -> Text(if (check.own && check.ownCopy && d.outcome == FaceOutcome.NOT_REGISTERED) com.example.erp.core.OwnFace.SENT_FOR_CHECK else d.words, fontSize = 17.sp, color = Color.Black)
     }
     check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
     if (check.own && check.hint) Text("✓ " + com.example.erp.core.OwnFace.LOOKS_LIKE_YOU, fontSize = 17.sp, color = GREEN)

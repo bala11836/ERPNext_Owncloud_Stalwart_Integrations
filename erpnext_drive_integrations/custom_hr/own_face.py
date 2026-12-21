@@ -5,7 +5,7 @@ The phone keeps it sealed with its data key in its no-backup folder and only sho
 (`face_service.check_own_face`) stays the only decision. Answered only:
 
 * to the caller about the caller: `own_face` takes no employee or user, so another person's face can never be asked
-  for (the Employee is the one whose `user_id` is the session's user);
+  for (the Employee is the one whose `user_id` is the session's user, and only when that link counts: #391's stamp);
 * to the phone app's own sign-in (`from_phone_app`): the request carries our native app's checked token
   (portal/mobile.validate) whose sign-in device is `phone`, and no send-only token. A Desk or browser session, a
   tablet, a QR sign-in, an API key or another OAuth client is refused (`phone_app_only`), so face templates never
@@ -52,12 +52,17 @@ def from_phone_app():
 
 
 def employee_of(user):
-    return frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'name')
+    """The caller's active Employee record, only when its link to the user counts (#391's stamp,
+    `hr_writes.link_counts`): an HR user who sets another person's record to their own account gets nothing."""
+    from erpnext_drive_integrations.custom_hr import hr_writes
+    employee = frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'name')
+    return employee if employee and hr_writes.link_counts(employee, user) else None
 
 
-def offer(employee):
-    """bootstrap's `own_face`: the consent sentence and its version, or None (the switch off, or no Employee)."""
-    if not employee or not switched_on():
+def offer(user):
+    """bootstrap's `own_face`: the consent sentence and its version, or None (the switch off, or no Employee whose
+    link counts)."""
+    if not switched_on() or not employee_of(user):
         return None
     return {'consent_text': CONSENT_TEXT, 'consent_version': CONSENT_VERSION}
 
@@ -65,7 +70,7 @@ def offer(employee):
 def wants_files(user):
     """The face model files for a person the hint is offered to (the owner, 21 December 2026: every phone that shows
     the hint downloads the model once). Only the public model files; no other person's face."""
-    return switched_on() and bool(employee_of(user))
+    return switched_on() and bool(employee_of(user))  # the link must count (employee_of)
 
 
 def _templates(employee):
@@ -84,8 +89,9 @@ def _templates(employee):
     return (model_id, [face_crypto.pack_template(t) for t in found]) if found else None
 
 
-def version_of(model_id, packed):
-    return hashlib.sha256('|'.join([model_id, *packed]).encode()).hexdigest()[:16]
+def version_of(model_id, packed, match_line):
+    """Changes with the model, the templates and the match line, so a raised line reaches the phone too."""
+    return hashlib.sha256('|'.join([model_id, repr(float(match_line)), *packed]).encode()).hexdigest()[:16]
 
 
 def no_store():
@@ -115,7 +121,7 @@ def own_face(version=None, consent_version=None):
     if not found:
         return {**now, 'registered': False}
     model_id, packed = found
-    current = version_of(model_id, packed)
+    current = version_of(model_id, packed, settings['match_line'])
     if version and str(version) == current:
         return {**now, 'registered': True, 'unchanged': True, 'version': current}
     frappe.logger('own_face').info({'user': user, 'version': current})

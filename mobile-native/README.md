@@ -302,10 +302,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   The person's own confirmed face only (the server takes no employee and answers only this app's phone sign-in; another
   user's answer is refused here too), sealed with the fingerprint's data key in the no-backup folder. It only adds
   "Looks like you" to one's own check-in; a mismatch shows nothing, never refuses or waits, and nothing it decides is
-  sent: the server's match stays final. Deleted at sign-out, another person, a deactivation, the server's wipe order,
-  a key erase or new fingerprint (every `PhoneFaces.wipe`), every `Safe.wipe`, a new face version, `registered:
-  false`, a no on the card, and when the proven time passes `wipe_after_days` (1 to 30); a time that cannot be trusted
-  only locks it.
+  sent: the server's match stays final. Deleted at sign-out, another person, a deactivation, a key erase or new
+  fingerprint (every `PhoneFaces.wipe`; for people with face work also the server's wipe order), every `Safe.wipe`, a new face version, `registered:
+  false`, a no on the card, and when the proven time passes `wipe_after_days` (1 to 30, checked at every app start);
+  a time that cannot be trusted only locks it. "Remove my face from this phone" on My attendance takes the yes back. A
+  person without face work keeps the plain check-in camera; the model reads the photo for the hint only.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left

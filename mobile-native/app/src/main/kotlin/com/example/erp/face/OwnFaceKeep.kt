@@ -4,20 +4,33 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.example.erp.app.Account
 import com.example.erp.app.Look
 import com.example.erp.app.MainButton
 import com.example.erp.app.OutlineButton
 import com.example.erp.app.Panel
+import com.example.erp.app.R
 import com.example.erp.app.Safe
 import com.example.erp.app.Session
 import com.example.erp.core.Door
@@ -39,8 +52,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * Fetched only when the server offers it (`own_face` in bootstrap) and the person said yes on the consent card. A yes
  * also brings the face files (the P324 model download, [FaceFiles]) to a phone without face work, Wi-Fi only; the hint
  * needs them, since without them no reading of the selfie exists (owner, 21 Dec: every phone that shows the hint
- * downloads the model once). Deleted at every [PhoneFaces.wipe] (sign-out, another person, a deactivation, the
- * server's wipe order, a key erase or a new fingerprint, all through FaceKit) and at every [com.example.erp.app.Safe]
+ * downloads the model once). Deleted at every [PhoneFaces.wipe] (sign-out, another person, a deactivation, a key erase or
+ * a new fingerprint, all through FaceKit; with face work also the server's wipe order) and at every [com.example.erp.app.Safe]
  * wipe, when the server says `registered: false` or sends a new version, when the person says no, and when the proven
  * time since the last good answer passes `wipe_after_days`. A time that cannot be trusted only locks it (rule 7).
  */
@@ -68,6 +81,12 @@ object OwnFaceKeep {
     internal var filesHere: (Context) -> Boolean = { FaceKit.available(it) }
     /** Starts the face files' download (a seam for the tests). */
     internal var startFiles: (Context, FaceLine) -> Unit = { c, l -> FaceFiles.start(c, l) }
+    /** The model's 512 numbers for a check-in photo (a data URL), or null (a seam for the tests). */
+    internal var photoFace: (Context, String) -> FloatArray? = ::readPhoto
+    /** Whether the signed-in person has face work (Account, at each start); true until a start said otherwise. */
+    @Volatile var faceWork = true
+    /** True while a copy is kept: the "Remove my face from this phone" row shows. */
+    val hasCopy = MutableStateFlow(false)
     @Volatile internal var upAtAnswer: Long? = null
     @Volatile private var wipes = 0
     private val worker = Executors.newSingleThreadExecutor()
@@ -89,7 +108,39 @@ object OwnFaceKeep {
         val app = context.applicationContext
         val person = (account.door as? Door.In)?.person
         set(app, person?.ownFace, person?.user, FaceLine.of(account))
-        worker.execute { refreshNow(app) }
+        worker.execute { startCheck(app) }
+    }
+
+    /** At each start: a copy past its days goes now, not only at the next own check-in; then the fetch. */
+    internal fun startCheck(context: Context) {
+        val app = context.applicationContext
+        usable(app)
+        hasCopy.value = held(app)
+        refreshNow(app)
+    }
+
+    /** Whether a copy is kept on this phone (locked or not). */
+    fun held(context: Context): Boolean = file(context).baseFile.exists()
+
+    /**
+     * P349: a person without face work whose face files are here only for the hint (not inside a field build) keeps the
+     * plain camera at check-in: the hint never changes the check-in's camera, its live gate or its sentences.
+     */
+    fun plainCamera(context: Context): Boolean = !faceWork && !FaceFiles.inApp(context)
+
+    /**
+     * The hint for a photo of the plain camera: the model reads it off the main thread, after the photo was given to
+     * the check-in, which does not wait for it. A match sets [shown]; anything else shows nothing.
+     */
+    fun hintFromPhoto(context: Context, employee: String, photo: String) {
+        val app = context.applicationContext
+        shown.value = false
+        if (offer == null || !filesHere(app)) return
+        worker.execute {
+            val token = wipes
+            val face = try { photoFace(app, photo) } catch (e: RuntimeException) { Log.e(TAG, "the photo was not read: ${e.javaClass.simpleName}"); null }
+            if (token == wipes && OwnFace.hint(face, usable(app), employee)) shown.value = true
+        }
     }
 
     /** [started]'s state (the tests set it directly). A server that stopped offering it: the copy goes. */
@@ -178,6 +229,7 @@ object OwnFaceKeep {
                 f.failWrite(out)
                 throw e
             }
+            hasCopy.value = true
         }
         val up = clock.up(app)
         val anchor = FacePhone.utcMs(utc) ?: networkNow(app)
@@ -247,6 +299,7 @@ object OwnFaceKeep {
         wipes++
         upAtAnswer = null
         shown.value = false
+        hasCopy.value = false
         File(app.noBackupFilesDir, DIR).deleteRecursively()
         prefs(app).edit(commit = true) { clear() }
     }
@@ -267,5 +320,45 @@ internal fun OwnFaceConsent() {
         Text(offer.consentText, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         MainButton(OwnFace.CONSENT_YES, { OwnFaceKeep.answer(context, true); open = false })
         OutlineButton(OwnFace.CONSENT_NO, { OwnFaceKeep.answer(context, false); open = false })
+    }
+}
+
+/** The model's numbers for one still photo (a data URL): FaceKit's engine, started if needed, as the face check reads. */
+private fun readPhoto(context: Context, photo: String): FloatArray? {
+    val bytes = android.util.Base64.decode(photo.substringAfter("base64,"), android.util.Base64.NO_WRAP)
+    val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    try {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { FaceKit.start(context) }
+        val until = android.os.SystemClock.elapsedRealtime() + 20_000
+        var engine = FaceKit.engine
+        while (engine == null && android.os.SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(100)
+            engine = FaceKit.engine
+        }
+        val e = engine ?: return null
+        return synchronized(e) { e.read(bitmap, e.analyse(bitmap, android.os.SystemClock.uptimeMillis()))?.let { e.auraEmbed(it.face) } }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/**
+ * P349: the person takes back their yes: the copy goes at once (the card asks again only after a new sentence). Shown
+ * only while a copy is kept; a 48 dp row with its icon and words.
+ */
+@Composable
+internal fun OwnFaceRemove() {
+    val context = LocalContext.current
+    val kept by OwnFaceKeep.hasCopy.collectAsState()
+    if (!kept) return
+    OutlinedButton(
+        { OwnFaceKeep.answer(context, false) },
+        Modifier.fillMaxWidth().heightIn(min = Look.Touch),
+        shape = RoundedCornerShape(Look.Touch / 2),
+        border = BorderStroke(2.dp, Look.Bad),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.Bad),
+    ) {
+        Icon(painterResource(R.drawable.ic_cross_mark), contentDescription = null, modifier = Modifier.padding(end = 10.dp))
+        Text(OwnFace.REMOVE, style = MaterialTheme.typography.labelLarge)
     }
 }

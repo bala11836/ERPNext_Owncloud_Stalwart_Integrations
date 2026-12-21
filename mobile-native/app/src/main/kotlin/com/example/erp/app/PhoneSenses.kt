@@ -60,13 +60,19 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
     @Composable
     fun Camera() {
         val ask = asking.value ?: return
-        val answer = { shot: FaceShot? -> answerOnce(asking, ask, shot) }
         val context = LocalContext.current
+        // P349: a person without face work whose face files came only for the own-face hint keeps the plain camera; the
+        // model then reads the photo for the hint alone, after the photo is given (the check-in is not changed).
+        val hintOnly = remember { com.example.erp.face.OwnFaceKeep.plainCamera(context) }
+        val answer = { shot: FaceShot? ->
+            if (hintOnly && ask.selfie && shot != null) ask.who?.let { com.example.erp.face.OwnFaceKeep.hintFromPhoto(context, it.employee, shot.photo) }
+            answerOnce(asking, ask, shot)
+        }
         // SecureOn: a worker's live face never shows in a screenshot or in the phone's list of recent apps (MD, 30 Nov).
         AppDialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // Without them the F-1 camera, which also takes the photo by itself with no button (cleanup 2.47).
-            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue, ask.step, ask.calm)
+            if (remember { FaceKit.available(context) } && !hintOnly) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue, ask.step, ask.calm)
             // With a step, FaceCamera gives a photo only after it saw the step done (O30); b136: with [Ask.step] the
             // camera asks the step itself and names the step the photo was taken after.
             else if (ask.step != null) FaceCamera(ask.selfie, step = ask.step, calm = ask.calm, onStepped = { photo, held -> answer(photo?.let { FaceShot(it, cue = held?.step?.cue, step = held) }) }) { answer(null) }

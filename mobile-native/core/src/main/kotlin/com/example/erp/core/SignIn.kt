@@ -448,8 +448,8 @@ object SignIn {
         "72a591ce189d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
-        // 21 Dec 2026 (additive): c2f55e5d6f97, P349 on the owner's main 33a98440: the `own_face` call and bootstrap's `own_face` offer.
-        "c2f55e5d6f97",
+        // 21 Dec 2026 (additive): cbed8e6f3223, P349 on the owner's main 33a98440: the `own_face` call and bootstrap's `own_face` offer.
+        "cbed8e6f3223",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

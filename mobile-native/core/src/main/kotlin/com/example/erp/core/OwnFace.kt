@@ -36,6 +36,10 @@ object OwnFace {
     const val CONSENT_TITLE = "A quick face hint at check-in?"
     const val CONSENT_YES = "Yes, keep my face on this phone"
     const val CONSENT_NO = "No, thanks"
+    /** The row that takes the yes back while a copy is kept. */
+    const val REMOVE = "Remove my face from this phone"
+    /** Said instead of "not registered on this phone" while the person's own copy is kept. */
+    const val SENT_FOR_CHECK = "The photo is sent and the company system checks it."
 
     /** Our sentence when the server sends none (the server's `own_face.CONSENT_TEXT` is the same). */
     const val CONSENT = "Keep a protected copy of your own registered face on this phone? It only shows \"Looks like you\" " +

@@ -83,7 +83,7 @@ def bootstrap():
     return dict(user=user,signin_user=signin_user(user),full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         fence_times=fence_times.applies(user),
         # P349: the own-face hint's consent sentence and version while the owner's switch is on; else None.
-        own_face=own_face.offer(employee),
+        own_face=own_face.offer(user),
         hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.

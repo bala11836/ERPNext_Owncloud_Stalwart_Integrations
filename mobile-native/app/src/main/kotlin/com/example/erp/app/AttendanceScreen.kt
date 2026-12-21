@@ -1232,6 +1232,8 @@ private fun OwnHome(
             else if (days.size >= HrRead.ATTENDANCE_MOST) Text(OLDER_NOT_SENT_DAYS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
     }
+    // P349: the person's own way to take back their yes, shown only while a copy of their face is kept.
+    com.example.erp.face.OwnFaceRemove()
 }
 
 /** How many of the newest days the list shows at first and adds per "Show older days" (the server sends up to 100). */

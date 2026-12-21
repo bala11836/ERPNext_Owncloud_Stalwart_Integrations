@@ -93,8 +93,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   anyone else's), kept in the app's no-backup folder. After the selfie it shows "✓ Looks like you" on a match and
   nothing otherwise; the check-in is never refused, delayed or changed by it, and the server's match stays final.
   The copy goes at sign-out, another person, a deactivation, a key erase or new fingerprint, a new registration, a
-  "No, thanks", and after `days_without_contact_wipe` days without the server. The server sends it only to the app's
-  own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet).
+  "No, thanks", a tap on "Remove my face from this phone" (My attendance), and after `days_without_contact_wipe`
+  days without the server. A person without face work keeps the plain check-in camera. The server sends the copy only
+  to the app's own phone sign-in (`own_face`, `phone_app_only` for a browser, Desk or tablet), and only for an Employee
+  record whose user link counts (#391's stamp).
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on

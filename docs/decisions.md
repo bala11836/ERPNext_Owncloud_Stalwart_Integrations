@@ -13340,16 +13340,20 @@ check themselves in keep their existing workflows.
   final"; the owner's agent, 21 December 2026: "`own_face` must refuse any call that doesn't come from the app's phone
   sign-in"):**
   - `custom_hr.face_api.own_face(version, consent_version)` (GET) answers the caller's own confirmed face only; it
-    takes no employee, so no other person's face can be asked for. A waiting registration or a blocked face answers
+    takes no employee, so no other person's face can be asked for, and the caller's Employee counts only when its
+    user link counts (#391's stamp, `hr_writes.link_counts`; else no face, no offer, no model files). A waiting registration or a blocked face answers
     `registered: false`.
   - It answers only the phone app's own sign-in: our native app's checked token whose device is `phone`, and no
     send-only token (`phone_app_only` otherwise). Chosen over the registered face phone (`face_download`'s
     `device_id`) because most people who check themselves in have no registered face phone; the token's device is
     set at the app's sign-in and is the one the request trace records. A cookie session's device is not taken.
   - The phone keeps it sealed with its data key in the no-backup folder and wipes it wherever it wipes the face files
-    (sign-out, another person, deactivation, the server's wipe order, a key erase or new fingerprint), on a new
-    version, on `registered: false`, on a "no", and after `days_without_contact_wipe` of proven time; an untrusted
-    clock only locks it. The hint never refuses, delays or changes a check-in; nothing it decides is sent.
+    (sign-out, another person, deactivation, a key erase or new fingerprint, every emptying of the safe; for people with
+    face work also the server's wipe order), on a new
+    version, on `registered: false`, on a "no", and after `days_without_contact_wipe` of proven time (checked at every app start too); an untrusted
+    clock only locks it. "Remove my face from this phone" on My attendance takes the yes back. The hint never
+    refuses, delays or changes a check-in; nothing it decides is sent: a person without face work keeps the plain
+    camera and the model reads the given photo for the hint only.
   - The owner's switch `own_face_hint` (owner only, default no) offers it in bootstrap's `own_face` with the consent
     sentence and its version; a new sentence raises the version and every phone asks again. While it is yes, the face
     model files are also listed for a person offered the hint (public model files only).

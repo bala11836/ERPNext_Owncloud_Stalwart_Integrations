@@ -83,6 +83,8 @@ class OwnFaceKeepTest {
         OwnFaceKeep.clock = PhoneClock
         OwnFaceKeep.filesHere = { FaceKit.available(it) }
         OwnFaceKeep.startFiles = { c, l -> FaceFiles.start(c, l) }
+        OwnFaceKeep.photoFace = { _, _ -> null }
+        OwnFaceKeep.faceWork = true
         Safe.wipe(app)
         Session.lock()
     }
@@ -166,6 +168,41 @@ class OwnFaceKeepTest {
         assertTrue(OwnFaceKeep.looksLikeYou(app, employee, vector(1)))
         Session.lock()
         assertNull("locked: not known, the files are left as they are", OwnFaceKeep.filesWanted(app))
+    }
+
+    @Test fun aHintOnlyPersonKeepsThePlainCameraAndTheHintComesFromThePhoto() {
+        // Without face work (and no field build): the check-in's camera stays the plain one, exactly as without the hint.
+        OwnFaceKeep.faceWork = false
+        assertTrue(OwnFaceKeep.plainCamera(app))
+        OwnFaceKeep.faceWork = true
+        assertFalse("face work keeps the face check", OwnFaceKeep.plainCamera(app))
+        keptCopy()
+        OwnFaceKeep.photoFace = { _, photo -> assertEquals("data:image/jpeg;base64,AAAA", photo); vector(1) }
+        OwnFaceKeep.hintFromPhoto(app, employee, "data:image/jpeg;base64,AAAA")
+        waitFor { OwnFaceKeep.shown.value }
+        OwnFaceKeep.photoFace = { _, _ -> vector(2) }
+        OwnFaceKeep.hintFromPhoto(app, employee, "data:image/jpeg;base64,AAAA")
+        assertFalse("a new photo starts without the last hint", OwnFaceKeep.shown.value)
+        Thread.sleep(200)
+        assertFalse("a mismatch shows nothing", OwnFaceKeep.shown.value)
+    }
+
+    @Test fun anExpiredCopyGoesAtAppStart() {
+        keptCopy()
+        clock.up += 3 * day
+        answer = { Reply.NoConnection("none") }
+        OwnFaceKeep.startCheck(app)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.hasCopy.value)
+    }
+
+    @Test fun removeMyFaceTakesTheYesBack() {
+        keptCopy()
+        assertTrue(OwnFaceKeep.hasCopy.value)
+        OwnFaceKeep.answer(app, false)
+        assertFalse(kept.exists())
+        assertFalse(OwnFaceKeep.hasCopy.value)
+        assertEquals(false, OwnFaceKeep.consent(app))
     }
 
     @Test fun keptInTheNoBackupFolder() {

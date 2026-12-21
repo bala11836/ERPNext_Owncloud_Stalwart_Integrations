@@ -264,7 +264,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `fence_times` | P288: true when this person's key phone notes site entries and exits: the owner's `fence_times` is yes, the person checks themselves in and accepted agreement version 6 or later; false otherwise |
-| `own_face` | P349: `{consent_text, consent_version}` while the owner's `own_face_hint` is yes and the person has an Employee record: the one-time question on the phone about the "Looks like you" hint (see `own_face`); null otherwise |
+| `own_face` | P349: `{consent_text, consent_version}` while the owner's `own_face_hint` is yes and the person has an Employee record whose user link counts (#391): the one-time question on the phone about the "Looks like you" hint (see `own_face`); null otherwise |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
 | `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
@@ -2208,7 +2208,8 @@ hint never refuses, delays or changes a check-in, and the server's own match sta
 
 Takes `version` (the version the phone holds, optional) and `consent_version` (bootstrap's `own_face.consent_version`,
 the sentence the person answered yes to). **No employee or user argument:** the person is always the caller (the Employee
-whose `user_id` is the session's user), so another person's face can never be asked for.
+whose `user_id` is the session's user, and only when that link counts: #391's stamp, `hr_writes.link_counts`), so
+another person's face can never be asked for.
 
 Answered only to the phone app's own sign-in: our native app's checked token whose sign-in device is `phone`, and no
 send-only token. A Desk or browser session, a tablet, a QR or Apple sign-in, an API key or another OAuth client is
@@ -2223,8 +2224,8 @@ the owner's switch is no), `consent_changed` (417, `consent_version` is not the 
 | otherwise | `{user, employee, registered: true, version, model_id, templates, match_line, wipe_after_days, server_now_utc}` |
 
 `templates`: at most 20, registration first, then the self-update ones, each Base64 of 512 little-endian float32 (as in
-the face download). `version`: 16 hex characters of the SHA-256 of the model and the templates, so a re-registration or
-a self-update gives a new one. `match_line` is Field Face Settings' (phone and server); `wipe_after_days` is
+the face download). `version`: 16 hex characters of the SHA-256 of the model, the match line and the templates, so a re-registration, a
+self-update or a changed match line gives a new one. `match_line` is Field Face Settings' (phone and server); `wipe_after_days` is
 `days_without_contact_wipe`. One log line per answer that carries a face (who and the version, never the numbers).
 
 ### `face_sync` (POST)
@@ -2377,7 +2378,7 @@ worker's site are told. Answers `name`, `state` (`Unblocked`).
 `face_addon_manifest` answers `files[]` (`name`, `kind`: `face`, `voice` or `notice` (a licence file), `version`,
 `size`, `sha256`, `required`) and `face_part`: the face part's files for people whose role needs them (HR, the admin, supervisors
 and engineers of an enabled site; not project managers) and, since P349, for anyone offered the own-face hint
-(`own_face_hint` yes and an Employee record: the public model files only, so that phone can read its own selfie), the voice
+(`own_face_hint` yes and an Employee record whose link counts: the public model files only, so that phone can read its own selfie), the voice
 files and the notices for anyone signed in. The list comes from the publisher pins (`deployment/face-models.json`,
 written into the folder by `tools/fetch_face_addon.py`): the face part is `auraface_glintr100.onnx`,
 `face_landmarker.task`, `strangers.bin`, (optional) `ict468.bin`, and the

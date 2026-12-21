@@ -186,10 +186,13 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P298 (MD, 21 December 2026: the site map upload runs only inside the private network): the upload is never
+    # passed on this route, in any path form (/api/method/, v1, v2, any case); the server refuses it too when the
+    # caller is signed in or came through the sign-in gateway (site_map._from_private_side).
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer
-        [A-Za-z0-9._~+/-]+=*$`)
+        [A-Za-z0-9._~+/-]+=*$`) && !PathRegexp(`(?i)site_map\.upload`)
       entryPoints:
       - https
       priority: 325

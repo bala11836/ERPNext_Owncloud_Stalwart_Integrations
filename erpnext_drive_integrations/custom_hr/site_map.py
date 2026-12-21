@@ -19,6 +19,7 @@ import gzip
 import hashlib
 import hmac
 import json
+import re
 import struct
 import urllib.parse
 
@@ -97,20 +98,40 @@ def check_map(site, info):
             raise RuleError('The map file does not cover the site.', 'map_wrong_place')
 
 
-def _body():
+def _body(cap):
+    """The request body, or None when it says (or turns out) larger than `cap`: the declared length is checked before
+    the body is read (the Opus review of 21 December 2026)."""
     request = getattr(frappe, 'request', None)
-    return request.get_data() if request is not None else b''
+    if request is None:
+        return b''
+    if (request.content_length or 0) > cap:
+        return None
+    data = request.get_data()
+    return None if len(data) > cap else data
+
+
+def _from_private_side():
+    """MD, 21 December 2026: the upload runs only inside the private network. The map-maker sends no sign-in, so a
+    signed-in caller (a staff bearer token on the public gateway's route, a browser session) or a request that passed
+    the sign-in gateway (it adds the X-authentik-* headers) is not the map-maker and is refused."""
+    return frappe.session.user == 'Guest' and not frappe.get_request_header('X-Authentik-Username')
+
+
+def file_name(site, version):
+    """The stored file's name: the site's name kept to safe characters (no path separators, no dots run together)."""
+    safe = re.sub(r'[^A-Za-z0-9_-]+', '-', str(site)).strip('-')[:60] or 'site'
+    return f'{FILE_PREFIX}{safe}-{int(version)}.pmtiles'
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def upload(site):
     """The map-maker's upload: the whole PMTiles file as the request body, only with the upload token. Answers
     {ok, site, version, sha256, size_bytes}; refusals `not_allowed` (403), `map_too_large` (413), `site_unknown`,
-    `map_invalid`, `map_credit_missing`, `map_wrong_place` (409)."""
-    if not token_ok(frappe.get_request_header(HEADER)):
+    `map_invalid`, `map_credit_missing`, `map_wrong_place` (409). Only from the private side ([_from_private_side])."""
+    if not _from_private_side() or not token_ok(frappe.get_request_header(HEADER)):
         return refuse(RuleError('Not allowed.', 'not_allowed'), 403)
-    data = _body()
-    if len(data) > max_bytes():
+    data = _body(max_bytes())
+    if data is None:
         return refuse(RuleError('The map file is too large.', 'map_too_large'), 413)
     try:
         if not site or not frappe.db.exists('Field Site', site):
@@ -125,7 +146,7 @@ def upload(site):
     digest = hashlib.sha256(data).hexdigest()
     # Private, attached to nothing and owned by Administrator (the upload runs as Guest): no Frappe file rule gives it to
     # anyone; only `site_map_file` hands it out, after `_may_see` (the Opus review of P298).
-    saved = frappe.get_doc(dict(doctype='File', file_name=f'{FILE_PREFIX}{site}-{version}.pmtiles', content=data,
+    saved = frappe.get_doc(dict(doctype='File', file_name=file_name(site, version), content=data,
                                 is_private=1))
     saved.flags.ignore_permissions = True
     caller = frappe.session.user

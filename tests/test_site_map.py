@@ -53,7 +53,7 @@ class Bag(dict):
 
 class World:
     sites, files, members, roles, deleted = {}, {}, [], {}, []
-    header, body = None, b''
+    header, body, length, extra, reads = None, b'', None, {}, 0
 
 
 class File(Bag):
@@ -81,8 +81,18 @@ def fake_frappe():
     f.local = types.SimpleNamespace(response=Bag())
     f.conf = {'custom_hr_site_map': {'upload_token_sha256': hashlib.sha256(TOKEN.encode()).hexdigest()}}
     f.get_roles = lambda user=None: World.roles.get(user, [])
-    f.get_request_header = lambda key, default=None: World.header if key == 'X-Site-Map-Token' else default
-    f.request = types.SimpleNamespace(get_data=lambda: World.body)
+    f.get_request_header = lambda key, default=None: (World.header if key == 'X-Site-Map-Token'
+                                                      else World.extra.get(key, default))
+
+    class Request:
+        @property
+        def content_length(self):
+            return World.length
+
+        def get_data(self):
+            World.reads += 1
+            return World.body
+    f.request = Request()
 
     def throw(message, exc=Exception):
         raise exc(message)
@@ -121,6 +131,78 @@ def fake_frappe():
     return f, utils
 
 
+def gateway_match(rule, host, path, method, headers, query):
+    """A small evaluator of the gateway's router rules (Traefik v3 syntax) for one request."""
+    import re as regex
+    tokens = []
+    for part in regex.finditer(r'(\s+)|(&&|\|\||!|\(|\)|[A-Za-z]+\((?:\s*(?:`[^`]*`|"[^"]*")\s*,?)*\s*\))|(.)', rule):
+        assert part.group(3) is None, f'cannot read this rule at {part.start()}: {rule}'
+        if part.group(2):
+            tokens.append(part.group(2))
+    position = [0]
+
+    def matcher(token):
+        name = token[:token.index('(')]
+        args = [a or b for a, b in regex.findall(r'`([^`]*)`|"([^"]*)"', token)]
+        if name == 'Host':
+            return host.lower() in [a.lower() for a in args]
+        if name == 'Path':
+            return path == args[0]
+        if name == 'PathPrefix':
+            return path.startswith(args[0])
+        if name == 'PathRegexp':
+            return regex.search(args[0].replace('(?i)', ''), path, regex.I if '(?i)' in args[0] else 0) is not None
+        if name == 'Method':
+            return method == args[0]
+        if name in ('Header', 'HeaderRegexp'):
+            value = headers.get(args[0].lower())
+            if value is None:
+                return False
+            if name == 'Header':
+                return value == args[1]
+            return regex.search(args[1].replace('(?i)', ''), value, regex.I if '(?i)' in args[1] else 0) is not None
+        if name in ('Query', 'QueryRegexp'):
+            value = query.get(args[0])
+            if value is None:
+                return False
+            return value == args[1] if name == 'Query' else regex.search(args[1], value) is not None
+        raise AssertionError(f'unknown matcher {name}: look at this rule')
+
+    def peek():
+        return tokens[position[0]] if position[0] < len(tokens) else None
+
+    def take():
+        position[0] += 1
+        return tokens[position[0] - 1]
+
+    def unary():
+        token = take()
+        if token == '!':
+            return not unary()
+        if token == '(':
+            value = either()
+            assert take() == ')'
+            return value
+        return matcher(token)
+
+    def both():
+        value = unary()
+        while peek() == '&&':
+            take()
+            value = unary() and value
+        return value
+
+    def either():
+        value = both()
+        while peek() == '||':
+            take()
+            value = both() or value
+        return value
+    result = either()
+    assert peek() is None, rule
+    return result
+
+
 class Response:
     """werkzeug's Response, as far as the download uses it."""
     def __init__(self, body, status=200, mimetype=None):
@@ -156,7 +238,7 @@ class SiteMap(unittest.TestCase):
         World.members[:] = [dict(parent='S1', user=PM, enabled=1)]
         World.roles.clear()
         World.roles[ADMIN] = ['System Manager']
-        World.header, World.body = TOKEN, a_map()
+        World.header, World.body, World.length, World.extra, World.reads = TOKEN, a_map(), None, {}, 0
         self.as_user('Guest')
 
     def as_user(self, user):
@@ -202,6 +284,36 @@ class SiteMap(unittest.TestCase):
             self.frappe.conf['custom_hr_site_map'] = {
                 'upload_token_sha256': hashlib.sha256(TOKEN.encode()).hexdigest()}
         self.assertEqual(World.files, {})
+
+    def test_only_the_map_maker_on_the_private_side_uploads(self):
+        # The Opus review of 21 December 2026 (MD: private network only): a staff bearer token passes the public
+        # gateway's /api/ route, so a signed-in caller is refused even with the right token, and so is a request that
+        # came through the sign-in gateway (it carries X-authentik-* headers).
+        for user in (ADMIN, PM, OTHER):
+            self.as_user(user)
+            with self.subTest(user=user):
+                self.refused(self.upload(), 'not_allowed', 403)
+        self.as_user('Guest')
+        World.extra = {'X-Authentik-Username': 'someone'}
+        self.refused(self.upload(), 'not_allowed', 403)
+        self.assertEqual((World.files, World.reads), ({}, 0), 'nothing kept, the body not even read')
+        World.extra = {}
+        self.assertTrue(self.upload()['ok'])
+
+    def test_a_declared_length_over_the_cap_is_refused_before_reading(self):
+        World.length = 33 * 1024 * 1024
+        self.refused(self.upload(), 'map_too_large', 413)
+        self.assertEqual(World.reads, 0)
+        World.length = None  # no declared length (chunked): the body read is checked too
+        World.body = b'P' * (33 * 1024 * 1024)
+        self.refused(self.upload(), 'map_too_large', 413)
+
+    def test_the_kept_file_s_name_has_only_safe_characters(self):
+        World.sites['../a/b c\\d'] = Bag(name='../a/b c\\d', latitude=17.44, longitude=78.40)
+        self.assertTrue(self.upload('../a/b c\\d')['ok'])
+        self.assertEqual(World.files['FILE-1'].file_name, 'site-map-a-b-c-d-1.pmtiles')
+        self.assertEqual(self.m.file_name('...', 3), 'site-map-site-3.pmtiles')
+        self.assertEqual(self.m.file_name('S1', 2), 'site-map-S1-2.pmtiles')
 
     def test_a_wrong_file_is_refused_and_nothing_is_kept(self):
         for body, code, status in ((b'not a map at all' * 10, 'map_invalid', 409),
@@ -253,18 +365,47 @@ class SiteMap(unittest.TestCase):
         self.refused(self.m.site_map_file('S2'), 'map_missing')
         self.refused(self.m.site_map('NOPE'), 'site_unknown')
 
-    def test_no_gateway_route_opens_the_upload(self):
-        # The audit of 21 December 2026 (proposal I): the upload goes only to the ERP's own address on the private side;
-        # on the public address the sign-in gateway stops it (the map-maker never follows its redirect). A route that
-        # lets it through is the owner's decision: this fails until it is made on purpose.
+    def test_no_gateway_route_passes_the_upload(self):
+        # MD, 21 December 2026: the upload runs only inside the private network. Every router of every gateway file is
+        # evaluated (Host, Path, PathPrefix, PathRegexp, Method, Header(Regexp), Query(Regexp); &&, ||, !, brackets)
+        # for the upload's real paths with a staff bearer token and the upload token: none may take it past the
+        # sign-in gate. The gate's own routes (Authentik's forward-auth, and the plain-http redirect to it) may: there
+        # Authentik adds X-authentik-username, which the server refuses (test_only_the_map_maker_on_the_private_side_
+        # uploads). A matcher this small evaluator does not know fails the test, so a new kind of rule is looked at.
         import yaml
-        rules = []
+        routers, middlewares = [], {}
         for path in sorted((ROOT / 'deployment').rglob('*.y*ml')):
             for doc in yaml.safe_load_all(path.read_text(encoding='utf-8')):
-                http = (doc or {}).get('http') if isinstance(doc, dict) else None
-                rules += [str(r.get('rule')) for r in ((http or {}).get('routers') or {}).values() if isinstance(r, dict)]
-        self.assertTrue(rules)
-        self.assertEqual([r for r in rules if 'site_map' in r or 'X-Site-Map-Token' in r], [])
+                http = doc.get('http') if isinstance(doc, dict) else None
+                middlewares.update(((http or {}).get('middlewares')) or {})
+                for name, router in (((http or {}).get('routers')) or {}).items():
+                    if isinstance(router, dict) and 'rule' in router:
+                        routers.append((path.name, name, router['rule'], [m.split('@')[0] for m in router.get('middlewares') or []]))
+
+        def gate(names):
+            for m in names:
+                spec = middlewares.get(m) or {}
+                if 'redirectScheme' in spec:
+                    return True
+                if 'X-authentik-username' in ((spec.get('forwardAuth') or {}).get('authResponseHeaders') or []):
+                    return True
+            return False
+        self.assertTrue(any(gate(m) for _, n, _, m in routers if n == 'erp-public'), 'the sign-in gate itself is seen')
+        self.assertGreater(len(routers), 20)
+        method = 'erpnext_drive_integrations.custom_hr.site_map.upload'
+        paths = [f'/api/{v}method/{method}' for v in ('', 'v1/', 'v2/')] + [f'/api/method/{method.upper()}']
+        headers = {'authorization': 'Bearer abc.DEF-123', 'x-site-map-token': TOKEN,
+                   'content-type': 'application/octet-stream'}
+        for host in ('erp.example.com', 'test.example.com'):
+            for path in paths:
+                taken = [(f, n) for f, n, rule, names in routers
+                         if not gate(names) and gateway_match(rule, host, path, 'POST', headers, {'site': 'S1'})]
+                self.assertEqual(taken, [], (host, path))
+        # The evaluator itself: the phone's normal calls still take the bearer route.
+        bearer = next(rule for _, n, rule, _ in routers if n == 'cloud-native-bearer')
+        self.assertTrue(gateway_match(bearer, 'erp.example.com', '/api/method/' + method.replace('upload', 'site_map'),
+                                      'GET', headers, {}))
+        self.assertFalse(gateway_match(bearer, 'erp.example.com', '/api/method/x', 'GET', {}, {}))
 
     def test_no_public_file_and_no_guest_read(self):
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/site_map.py').read_text(encoding='utf-8')

@@ -37,7 +37,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '18bc581c5304'  # renewed 21 December 2026: P298 merged with the owner's main 6e7fe5b7 (3140ae79b584), then `site_map_file` answers with no-store and nosniff (the audit of 21 December); additive, no minimum raised.
+FINGERPRINT = '5612f99a564c'  # renewed 21 December 2026: P298 after the Opus review: `site_map.upload` only from the private side (no sign-in, not through the sign-in gateway), its length checked before reading (18bc581c5304); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

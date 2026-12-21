@@ -476,7 +476,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 OPENER = urllib.request.build_opener(_NoRedirect)
-GATEWAY = ('the upload was sent elsewhere ({code}): the sign-in gateway stops it on the public address. Send to the '
+GATEWAY = ('the ERP itself did not answer the upload ({code}): the sign-in gateway stops it on the public address. Send to the '
            "ERP's own address on the server or private network (--allow-http there); see tools/site_map/README.md")
 
 
@@ -490,8 +490,8 @@ def upload(server, site, data, token, allow_http=False):
             raise Refused(GATEWAY.format(code=error.code))
         try:
             body = json.load(error)
-        except ValueError:
-            body = {'ok': False, 'code': f'http_{error.code}', 'message': error.reason}
+        except ValueError:  # a page (the sign-in gateway's 401/403), not the ERP's answer
+            raise Refused(GATEWAY.format(code=error.code))
     except ValueError:  # a page, not the server's answer (a sign-in page shown in its place)
         raise Refused(GATEWAY.format(code='not an answer of the ERP'))
     if not isinstance(body, dict):

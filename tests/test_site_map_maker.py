@@ -276,6 +276,13 @@ class Upload(unittest.TestCase):
             with self.assertRaises(m.Refused) as caught:
                 m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
         self.assertIn('not_allowed', str(caught.exception))
+        for status in (401, 403, 502):  # a page instead of the ERP's answer: the gateway, said as such
+            page = m.urllib.error.HTTPError('u', status, 'No', {}, io.BytesIO(b'<html>sign in</html>'))
+            with mock.patch.object(m.OPENER, 'open', side_effect=page):
+                with self.assertRaises(m.Refused) as caught:
+                    m.upload('https://erp.example.org', 'S', b'PMTiles', TOKEN)
+            self.assertIn(f'({status})', str(caught.exception))
+            self.assertIn('private network', str(caught.exception))
 
     def test_a_redirect_is_never_followed_so_the_token_stays_here(self):
         # The audit of 21 December 2026: on the public address the sign-in gateway answers the upload with a redirect

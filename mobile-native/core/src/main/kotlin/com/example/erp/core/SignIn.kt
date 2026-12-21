@@ -454,6 +454,8 @@ object SignIn {
         "3140ae79b584",
         // 21 Dec 2026 (additive): 18bc581c5304, then `site_map_file` answers with no-store and nosniff.
         "18bc581c5304",
+        // 21 Dec 2026 (additive): 5612f99a564c, then the site map upload only from the private side (Opus review).
+        "5612f99a564c",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

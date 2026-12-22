@@ -9,6 +9,7 @@ import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.Outcome
 import com.example.erp.core.Reply
+import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.SignInConfig
@@ -294,6 +295,9 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
+    /** Runs after a call left, before its answer is handed on, by its method; what it gives is the answer instead, null: the server's own. */
+    @Volatile private var onTheWay: (String) -> Reply? = { null }
+
     /** Runs while a picture is on its way (cleanup 2.40). */
     @Volatile private var duringPicture: () -> Unit = {}
 
@@ -310,7 +314,7 @@ class AccountTest {
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer, streamed)
 
                 override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean, go: () -> Boolean): Reply =
-                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start, go)
+                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start, go).let { onTheWay(method) ?: it }
 
                 override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, go: () -> Boolean, seen: (((String) -> String?, Long) -> Unit)?): Fetched =
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, go, seen)
@@ -685,6 +689,186 @@ class AccountTest {
         assertEquals("nor its times", emptyMap<String, Any?>(), plain("decision-reminder"))
         OutboxStore.of(app).forget()
         Unit
+    }
+
+    /** A decision's try left and ends without a usable answer: no connection, or a busy server. */
+    private val lostEnds = listOf(Reply.NoConnection("reset"), Reply.Answer(503), Reply.Answer(429))
+
+    /**
+     * P319 (Opus B1): the decision of [callId] is `busy` until its [last] try, which left; [meanwhile] happens before that
+     * try ends as [end]. Then [after], with what the page was told.
+     */
+    private fun meanwhileOnTheWay(last: Int, end: Reply, meanwhile: (Account, Pretend) -> Unit, after: (Account, Pretend, SaveResult) -> Unit) = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(List(last - 1) { 409 to """{"code": "busy"}""" })
+        var tries = 0
+        onTheWay = { m ->
+            if (m == method && ++tries == last) {
+                meanwhile(account, server)
+                end
+            } else null
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onTheWay = { null }
+        }
+        assertEquals("$end: its last try", last, tries)
+        after(account, server, said)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    private fun nothingWaits(case: String, said: SaveResult) {
+        assertTrue("$case: open, so the outbox can be read", Session.isOpen)
+        assertEquals("$case: nothing kept", emptyList<String>(), OutboxStore.of(app).waiting.map { it.id })
+        assertNull("$case: no reminder", app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(DecisionReminder.LATE_ID))
+        assertFalse("$case: nor said to be kept", said.kept)
+    }
+
+    /** P319 (Opus B1): signed out while a try is on its way, the next person (or the same one) in with a new key: never kept for them. */
+    @Test
+    fun sd6_aDecisionOnItsWayAtTheSignOutIsNeverKeptForTheNextSignIn() {
+        for (next in listOf("b@example.com", "a@example.com")) for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                account.signOut()
+                server.user = next
+                signIn(account, server)
+                app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.WRAPPED, "the-next-locked-data-key").commit()
+                Session.open(ByteArray(32) { 9 })
+                assertTrue(account.opened())
+                assertEquals(next, account.user)
+            }) { _, server, said ->
+                nothingWaits("$next, try $last, $end", said)
+                assertEquals("only what left before", last, server.requests.count { it.path.endsWith(com.example.erp.core.OtherApprovals.DECIDE) })
+            }
+        }
+    }
+
+    /** P319 (Opus B1): the account switched off meanwhile: the outbox was erased, key and user stay; the decision does not come back. */
+    @Test
+    fun sd6_aDecisionOnItsWayAsTheAccountIsSwitchedOffIsNotKeptAgain() {
+        for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                server.valid.clear()
+                server.tokenCode = "account_disabled"
+                account.transport.call(ping, emptyMap(), "req_" + "5".repeat(16))
+                assertFalse(account.door is Door.In)
+            }) { _, _, said -> nothingWaits("try $last, $end", said) }
+        }
+    }
+
+    /** P319 (Opus B1), the other way: the server only ended the sign-in: the decision is kept, and goes once the same person signs in again. */
+    @Test
+    fun sd6_aDecisionOnItsWayAsTheServerEndsTheSignInIsKeptAndSentAtTheNext() {
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        for (last in 1..2) for (end in lostEnds) {
+            meanwhileOnTheWay(last, end, { account, server ->
+                serverEndsIt(server, account)
+                assertTrue(account.door is Door.Out)
+            }) { account, server, said ->
+                val box = OutboxStore.of(app)
+                assertTrue("try $last, $end: said kept", said.kept)
+                val header = box.decisionHeader(callId)
+                assertNotNull("try $last, $end: kept", header)
+                signIn(account, server)
+                assertTrue(open(account))
+                server.requests.clear()
+                server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
+                box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+                assertEquals("sent, with its own header", listOf(header), server.requests.filter { it.path.endsWith(method) }.map { signedHeader(it) })
+                assertTrue(box.waiting.isEmpty())
+            }
+        }
+    }
+
+    /**
+     * P319 (Opus B1): whether the decision may be kept is asked and the decision written under the lock a wipe holds from
+     * its first step to its last, so no wipe fits between the two.
+     */
+    @Test
+    fun sd6_keepingADecisionWaitsForTheLockOfTheWipe() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val answered = java.util.concurrent.CountDownLatch(1)
+        onTheWay = { m -> if (m == method) Reply.NoConnection("reset").also { answered.countDown() } else null }
+        val box = OutboxStore.of(app)
+        val save = thread(start = false) { Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId)) }
+        try {
+            synchronized(account) {
+                save.start()
+                assertTrue(answered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                save.join(500)
+                assertTrue("it waits", save.isAlive)
+                assertTrue("nothing written yet", box.waiting.isEmpty())
+            }
+            save.join(10_000)
+            assertEquals("then kept", callId, box.waiting.single().id)
+        } finally {
+            onTheWay = { null }
+            save.join(10_000)
+            box.forget()
+        }
+        Unit
+    }
+
+    /**
+     * P319 (Opus S2): the server ends the sign-in between the tries with a 401 that carries a code (here a header's): that is
+     * about the sign-in, not the decision, so the kept decision and its reminder stay.
+     */
+    @Test
+    fun sd17_a401WithACodeKeepsTheKeptDecision() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}"""))
+        onBusyPause = {
+            server.valid.clear()
+            server.acceptsWhatItIssues = false
+            server.refusalHeader = """WWW-Authenticate: Bearer error="invalid_token""""
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        assertTrue("the sign-in ended", account.door is Door.Out)
+        assertTrue("said kept", said.kept)
+        assertEquals("still kept", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+        assertNotNull("with its reminder", app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(DecisionReminder.LATE_ID))
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** The same with `account_disabled`: the unsent work goes, the kept decision too, and nothing says it is kept. */
+    @Test
+    fun sd17_a401OfAnAccountSwitchedOffStillErasesTheKeptDecision() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(409 to """{"code": "busy"}"""))
+        onBusyPause = {
+            assertEquals("kept before the wait", callId, OutboxStore.of(app).keptDecision(callId)?.id)
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+        }
+        val said = try {
+            Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        } finally {
+            onBusyPause = {}
+        }
+        nothingWaits("account_disabled", said)
     }
 
     /** Opus b137 recheck: after `busy`, an answer not final by the outbox's rule (unsafe, a gateway's code-less 403) leaves it kept. */

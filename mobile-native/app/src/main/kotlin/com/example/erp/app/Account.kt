@@ -443,12 +443,33 @@ class Account(
     val signedIn: Boolean get() = door is Door.In
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
-        val mine = expect ?: generation
+        // P319: the sign-in's number last, so a wipe between these reads leaves the others old and nothing is kept.
+        val begun = Begun(PhoneLock.keyId(app), outbox.erasures, expect ?: generation)
         val reply = signedOnce(method, args, trackingId, read, expect)
         if (read || !SignedDecision.resends(method)) return reply
-        // P319: its later tries wait seconds: bound to this sign-in, so never sent under one that began meanwhile.
-        return decided(method, args, trackingId, reply, mine)
+        return decided(method, args, trackingId, reply, begun)
     }
+
+    /**
+     * P319 (Opus B1): under what a decision began. Its later tries go only under the same sign-in ([signIn]). It is kept only
+     * while the phone still holds that person's things ([stillTheirs]): the lock's key ([keyId]) and the outbox ([erasures])
+     * are the same. Never by [signIn]: the server ending a sign-in moves it too, and there the decision stays.
+     */
+    private class Begun(val keyId: String?, val erasures: Int, val signIn: Int)
+
+    /** No sign-out asked for or done since, and no erase of the outbox done or due (`no_access`, `account_disabled`). */
+    private fun stillTheirs(begun: Begun) =
+        !signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)
+
+    /**
+     * [OutboxStore.keepDecision], asked and written under this account's lock: [wipe] and this class's erases of the outbox
+     * hold it from their first step to their last, so none fits between the two. The order is theirs: this lock, then the
+     * outbox's, then the open safe's; nothing that holds one of those asks for this one. Asked before the lock too, so
+     * nobody waits here for a wipe that hangs. The lock's own erase ([PhoneLock], 5 misses) does not hold it: what is
+     * written beside it is sealed with the lost key, and a new key starts with an empty safe.
+     */
+    private fun keepFor(begun: Begun, method: String, args: Map<String, String?>, requestId: String, header: String): Boolean =
+        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }
 
     /**
      * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
@@ -459,7 +480,8 @@ class Account(
      * answer, no signal or a busy server: kept in the outbox with its header, and said so ([Reply.kept]). A decision
      * sent without a header (none was made) is not kept.
      */
-    private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, expect: Int?): Reply {
+    private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, begun: Begun): Reply {
+        val expect = begun.signIn
         val requestId = args["request_id"] ?: trackingId
         val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
         var answer = reply
@@ -477,7 +499,7 @@ class Account(
         while (true) {
             if (answer is Reply.Answer && answer.fields["code"] == SignedDecision.USED) {
                 // SD9 runs once per call: a second `signature_used` is kept like `in_progress`.
-                if (usedAsked) return kept(method, args, requestId, header, answer)
+                if (usedAsked) return kept(method, args, requestId, header, answer, begun)
                 usedAsked = true
                 val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
                 // SD12 (the outbox's own clocks, corrected as its deadlines): still not received long after the first send (the server's abandoned-call time has passed): it can
@@ -486,21 +508,23 @@ class Account(
                     if (keptHere) outbox.remove(requestId)
                     return Reply.Answer(answer.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
                 }
-                if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, answer)
+                if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, answer, begun)
                 answer = signedOnce(method, args, trackingId, read = false, expect = expect)
                 continue
             }
             if (!SignedDecision.busy(answer) || inOutbox || tries >= SignedDecision.BUSY_TRIES) break
-            if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && outbox.keepDecision(method, args, requestId, header)
+            if (tries == 0) keptHere = hours > 0 && outbox.keptDecision(requestId) == null && keepFor(begun, method, args, requestId, header)
             busyPause(SignedDecision.BUSY_WAIT_MS * ++tries)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
-        if (SignedDecision.keeps(answer)) return kept(method, args, requestId, header, answer)
+        if (SignedDecision.keeps(answer)) return kept(method, args, requestId, header, answer, begun)
         if (!keptHere) return SignedDecision.onlyWithSignal(answer, hours)
         // Opus b137: what this call kept goes only on an answer final by the outbox's own rule (done, or a coded
         // refusal that lasts); anything else (locked or signed out, a gateway's page, an unsafe connection) stays kept.
-        val final = answer is Reply.Answer && (answer.status in 200..299 || Outbox.lasting(method, answer.fields["code"], answer.frappe))
-        if (!final) return when (answer) {
+        // Opus S2: a 401 is about the sign-in, whatever its code: never final here. What an erase or a sign-out took
+        // meanwhile (`account_disabled` too) is not said to be kept.
+        val final = answer is Reply.Answer && answer.status != 401 && (answer.status in 200..299 || Outbox.lasting(method, answer.fields["code"], answer.frappe))
+        if (!final) return if (!stillTheirs(begun)) answer else when (answer) {
             is Reply.Answer -> answer.copy(kept = true)
             is Reply.NoConnection -> answer.copy(kept = true)
             is Reply.Unsafe -> answer
@@ -509,12 +533,12 @@ class Account(
         return answer
     }
 
-    /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it. */
-    private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply): Reply {
+    /** SD6: [reply] kept in the outbox with its [header] and said so; as it was when the outbox cannot keep it, or not for them any more ([keepFor]). */
+    private fun kept(method: String, args: Map<String, String?>, requestId: String, header: String, reply: Reply, begun: Begun): Reply {
         // P311 (SD15): a kind with 0 hours is never kept; said so in the phone's own words.
         val hours = SettingsInUse.windows.hours(method, args)
         if (hours == 0) return SignedDecision.onlyWithSignal(reply, hours)
-        if (!outbox.keepDecision(method, args, requestId, header)) return reply
+        if (!keepFor(begun, method, args, requestId, header)) return reply
         return when (reply) {
             is Reply.NoConnection -> reply.copy(kept = true)
             is Reply.Answer -> reply.copy(kept = true)

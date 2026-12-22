@@ -317,9 +317,15 @@ class OutboxStore private constructor(private val app: Context) {
     /** OB7: the newest waiting own check-in's `<signed>.<signature>`, for the header; null when none waits. */
     fun pendingCheckIn(): String? = waiting.lastOrNull { it.header != null }?.header
 
+    /** P319: how often the outbox was erased in this run (a wipe, a refused account): a decision on its way then is not kept again. */
+    @Volatile
+    var erasures = 0
+        private set
+
     /** The memory goes with the safe (sign-out, another person): nothing of it is kept after the wipe. */
     @Synchronized
     fun forgetMemory() {
+        erasures++
         memo = null
         DECISIONS.forget()
         changes++

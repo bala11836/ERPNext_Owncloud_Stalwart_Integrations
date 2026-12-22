@@ -554,7 +554,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     with the sign-out's mark (P331) while there is no note; that mark alone counts a start too. Refused by Android: the
     block stays. From the fourth start on the app waits five seconds for a wipe that hangs, then shows the page. An
     alert, a due reminder, the entry for decisions waiting to send (P319: one already shown goes), a new delivery address, a site crossing, a text message and the send job ask `Account.wipeDue`
-    first and do nothing. A note the storage refuses: the wipe runs
+    (the waiting decisions' entry and the send job `Account.signOutDue`, which includes the tap on "Sign out") first and do nothing. A note the storage refuses: the wipe runs
     again each time the app comes back to the front (`MainActivity.onStart`), as long as this run lives.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.

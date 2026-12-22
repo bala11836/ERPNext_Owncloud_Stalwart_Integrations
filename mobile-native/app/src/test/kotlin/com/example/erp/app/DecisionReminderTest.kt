@@ -132,34 +132,38 @@ class DecisionReminderTest {
     }
 
     /**
-     * P323: a sign-out's wipe is not finished (one that hangs runs beside the app), the decision is still kept: neither a job
-     * nor leaving the app says that it waits, and an entry already shown goes. Without the note the same three say it.
+     * P331, P323: from the tap on "Sign out" (the app may be left while the last phone reports go, at most 5 s) to the end of
+     * its wipe (one that hangs runs beside the app) the decision may still be kept: neither a job nor leaving the app says
+     * that it waits, and an entry already shown goes. Without either note the same three say it.
      */
     @Test
-    fun whileASignOutIsUnfinishedNoReminderComesAndTheShownOneGoes() {
+    fun whileASignOutIsAskedForOrUnfinishedNoReminderComesAndTheShownOneGoes() {
         assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
-        val note = app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE)
+        val notes = mapOf("tapped" to (Account.FILE to Account.SIGN_OUT_DUE), "wipe due" to (Account.WIPING to Account.WIPE_STARTED))
         val ways = mapOf<String, () -> Unit>(
+            "the app is left" to { DecisionReminder.left(app) },
             "a reminder's job" to { DecisionReminder.started.set(0); Session.lock(); DecisionReminder.remind(app, late = true) },
             "the job at a window's end" to { Session.lock(); DecisionReminder.recount(app) },
-            "the app is left" to { DecisionReminder.left(app) },
         )
-        for ((way, run) in ways) {
+        val wrong = mutableListOf<String>()
+        for ((due, where) in notes) for ((way, run) in ways) {
+            val note = app.getSharedPreferences(where.first, Context.MODE_PRIVATE)
             Session.open(ByteArray(32) { 7 })
             DecisionReminder.left(app)
             assertNotNull("$way: shown before", entry())
             run()
-            assertEquals("$way, no wipe due", "1 decision is waiting to send. Open the app to send it.", title())
+            assertEquals("$way, no sign-out", "1 decision is waiting to send. Open the app to send it.", title())
             Session.open(ByteArray(32) { 7 })
-            note.edit().putBoolean(Account.WIPE_STARTED, true).commit()
+            note.edit().putBoolean(where.second, true).commit()
             try {
                 run()
-                assertNull("$way: nothing is shown", entry())
-                for (job in listOf(DecisionReminder.NETWORK_ID, DecisionReminder.LATE_ID, DecisionReminder.END_ID)) assertNull("$way: job $job", jobs.getPendingJob(job))
+                if (entry() != null) wrong += "$due, $way: shown"
+                for (job in listOf(DecisionReminder.NETWORK_ID, DecisionReminder.LATE_ID, DecisionReminder.END_ID)) if (jobs.getPendingJob(job) != null) wrong += "$due, $way: job $job"
             } finally {
-                note.edit().clear().commit()
+                note.edit().remove(where.second).commit()
             }
         }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     /** P319 (M1): a window's end changes the entry shown by itself, silently; after the last one it says so, and never vanishes. */

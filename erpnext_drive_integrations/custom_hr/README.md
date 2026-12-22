@@ -189,7 +189,9 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
   and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
-  (`attendance_exception.allows_hr_attendance`).
+  (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
+  exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
+  or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -211,8 +213,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
 - **Closing** needs a cause, and the action taken unless the cause is `Supervisor` (P316: no follow-up); a closed
   exception is final. The first review of an open one puts it Under review.
 - **Answered at the rejection** (P316; owner, 20 December 2026): `review` / `review_many` may send a `cause` with
-  `Reject`. The exception then opens closed (`Supervisor`, nobody is told) or Under review until the action taken is
-  written (`Process`, `Technical`, `Other`).
+  `Reject`. The exception then opens closed (`Supervisor`) or Under review until the action taken is written
+  (`Process`, `Technical`, `Other`).
+- **HR told of a day closed as the supervisor's mistake** (P325; owner and MD, 21 December 2026): when a `Supervisor`
+  cause closes the exception at the Reject, `tell_hr_closed` tells the people who may record that worked day (the HR
+  Heads and the site's HR Execs, checked on this exception and only those `allows_hr_attendance` lets record that day,
+  never the one who rejected): bell plus an `inform` record (reason
+  `supervisor_mistake`, state `Closed`, the text `exception_rules.HR_CLOSED_TEXT`, which names nobody). Not after
+  that day's payroll; once (one exception per entry); a failure is rolled back to its savepoint and logged, never
+  failing the rejection.
 - **What was done, tapped** (P316): for `Technical` and `Process` the review may send one of `action_choices` as
   `action_choice`; it is kept apart from the typed note with who tapped it and when (`action_choice_by`, `_at`).
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell

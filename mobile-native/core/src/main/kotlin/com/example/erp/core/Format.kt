@@ -60,6 +60,9 @@ object Format {
     /** 26-Nov-26 (or the server's `date_format`) */
     fun date(day: LocalDate): String = ways.let { if (it.pattern == TWO_DIGITS && day.year !in 2000..2099) WHOLE_YEAR else it.day }.format(day)
 
+    /** "12-Dec": the short date (or the server's `date_format` without the year), inside a sentence (P325). */
+    fun dayShort(day: LocalDate): String = ways.dayShort.format(day)
+
     /** "03-Dec 18:04": the short date and the time, for lists (the face pages). */
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 

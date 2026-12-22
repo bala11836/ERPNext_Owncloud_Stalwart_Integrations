@@ -3445,6 +3445,8 @@ class AccountTest {
         assertFalse("the reports' own key is gone", lock.made)
     }
 
+    private fun sending() = Thread.getAllStackTraces().keys.any { it.name == "phone-report-last" }
+
     private fun sentReports(server: Pretend) = server.requests.filter { it.path.endsWith(PhoneReports.METHOD) }
 
     /**
@@ -3508,7 +3510,6 @@ class AccountTest {
         until("A is in") { account.door is Door.In }
         withReports(limitMs = { until("the report is at the server") { server.gateWaits.get() == 1 }; 1L }) { lock ->
             val held = java.util.concurrent.CountDownLatch(1)
-            val sending = { Thread.getAllStackTraces().keys.any { it.name == "phone-report-last" } }
             server.gateS = 30
             server.gate = PhoneReports.METHOD to held
             server.scripted[PhoneReports.METHOD] = ArrayDeque(listOf(503 to "{}"))
@@ -3530,9 +3531,11 @@ class AccountTest {
 
     /**
      * P331 (the owner's review of 259da64e4): the app is closed while the last reports are being sent. The next start of
-     * its process ([ErpApp], before any screen, job, alert or receiver) signs the person out: everything goes, nothing
-     * more is sent, and the sign-in cannot be taken up again. The next start is played inside the wait, where the wipe
-     * of the closed run has not begun; what it left is written down there, before that run goes on in this test.
+     * its process ([Account.finishSignOut], which [ErpApp] calls before any screen, job, alert or receiver) signs the
+     * person out: everything goes, nothing more is sent, and the sign-in cannot be taken up again. The next start is
+     * played inside the wait, where the wipe of the closed run has not begun; what it left is written down there, before
+     * that run goes on in this test. Not the whole `ErpApp.onCreate`: its look at the kept reports would wait here for the
+     * hanging send, which a new process does not have. The wipe itself waits for no send: that one still hangs after it.
      */
     @Test
     fun p331_aSignOutWhoseAppIsClosedWhileSendingIsDoneAtTheNextStart() = Pretend().use { server ->
@@ -3547,8 +3550,9 @@ class AccountTest {
             seen += "still the person's until the next start" to storedRaw().containsKey(Account.TOKENS)
             Session.lock() // the process is gone: nothing open, no account made yet
             one.set(null, null)
-            (app as ErpApp).onCreate()
+            Account.finishSignOut(app)
             val next = one.get(null) as Account?
+            seen += "the sending still hangs" to sending()
             seen += "the door" to next?.door
             seen += "nobody" to next?.user
             seen += "the safe" to storedRaw()
@@ -3568,14 +3572,50 @@ class AccountTest {
                 held.countDown()
                 one.set(null, before)
             }
+            until("the closed run's sending ends") { !sending() }
             assertEquals(
                 listOf(
-                    "still the person's until the next start" to true, "the door" to Door.Out(Account.SIGNED_OUT), "nobody" to null,
+                    "still the person's until the next start" to true, "the sending still hangs" to true, "the door" to Door.Out(Account.SIGNED_OUT), "nobody" to null,
                     "the safe" to nothing, "the plain file, the mark in it" to nothing, "the lock's key" to false,
                     "the reports" to emptyList<String>(), "calls for the reports" to 1, "taken up again" to false,
                 ),
                 seen,
             )
+        }
+    }
+
+    /**
+     * P331 (the review of 4a238991e): a wipe that fails at the next start (played at the sign-up's file, after the lock and
+     * the safe) neither keeps the app from starting nor leaves anyone signed in, and the start after it does the wipe.
+     */
+    @Test
+    fun p331_aWipeThatFailsAtTheStartStartsTheAppAndIsDoneAtTheNextOne() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        var failed = 0
+        val failing = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == SignupStore.FILE && !PhoneLock.hasKey(app)) { failed++; throw IllegalStateException("played") }
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+        try {
+            one.set(null, null)
+            Account.finishSignOut(failing)
+            assertEquals("the wipe failed", 1, failed)
+            val next = one.get(null) as Account
+            assertEquals(Door.Out(null), next.door)
+            assertEquals("no sign-in left to open", nothing, storedRaw())
+            assertEquals("the mark stays", true, plain(Account.FILE)[Account.SIGN_OUT_DUE])
+            one.set(null, null)
+            Account.finishSignOut(app)
+            assertEquals(Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
+            assertEquals("done: the plain file, the mark in it", nothing, plain(Account.FILE))
+        } finally {
+            one.set(null, before)
         }
     }
 

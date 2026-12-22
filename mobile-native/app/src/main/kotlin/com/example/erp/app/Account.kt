@@ -1115,7 +1115,7 @@ class Account(
             val why = try {
                 wipe()
                 SIGNED_OUT
-            } catch (e: Exception) { // never an app that cannot start; the mark stays, so the next start tries again
+            } catch (e: Exception) { // an exception never keeps the app from starting (an Error does); the mark stays: the next start tries again
                 android.util.Log.w("Account", "a sign-out could not be finished: ${e.javaClass.simpleName}")
                 null
             }
@@ -1214,7 +1214,6 @@ class Account(
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)
         ChatStore.forget(app) // item 12; PhoneLock.forget does it too
-        prefs.edit(commit = true) { clear() }
         SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
         outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
         onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
@@ -1228,6 +1227,8 @@ class Account(
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
         SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
+        // Last: a sign-out's mark ([SIGN_OUT_DUE]) is in this file, so a wipe cut short anywhere above is done again.
+        prefs.edit(commit = true) { clear() }
     }
 
     companion object {

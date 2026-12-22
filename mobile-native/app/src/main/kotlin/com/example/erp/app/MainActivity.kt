@@ -287,6 +287,7 @@ class MainActivity : FragmentActivity() {
      * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
      */
     private fun withLockKey(next: (String?) -> Unit) {
+        if (signingOut) return next(SIGNING_OUT) // as [readLock]: a sign-up link tapped meanwhile never reads the lock mid-wipe
         if (lock.state() == KeyState.PRESENT) return next(null)
         if (asking) return next("Another fingerprint question is open. Try again.")
         asking = true

@@ -19,8 +19,8 @@ discussion that led to a decision is not repeated here.
   storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
   process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
   attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
-  server after a closed app: the tokens until they end by themselves (the phone's copies are erased) and the phone's
-  alert address until the next person signs in there; a phone without its key shows no alert.
+  server after a closed app: the tokens, the send-only token and the mail sign-in among them, until they end by
+  themselves (the phone's copies are erased) and the phone's alert address until the next person signs in there; a phone without its key shows no alert.
 - **The notice to the person (the owner, 22 December 2026: "go"; replaces the plan of 21 December 2026, which had it in
   test builds only):** on every phone where reports are switched on, also production in the first 3 months, once for each
   person, before the app's screens, with one OK button. The words are the owner's; the title is "This is a test app" in

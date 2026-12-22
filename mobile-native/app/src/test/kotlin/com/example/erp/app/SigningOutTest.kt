@@ -112,6 +112,20 @@ class SigningOutTest {
         assertEquals("the lock's file is left to the wipe", true, lockFile.contains(PhoneLock.WRAPPED))
     }
 
+    /** The review of 4a238991e: a sign-up link's fingerprint question, asked for in those seconds. */
+    @Test
+    fun aFingerprintQuestionOfTheSignUpReadsNoLockWhileTheSignOutRuns() {
+        java.security.Security.addProvider(PlayedKeyStore())
+        assertTrue(account.beginSignOut())
+        val activity = screen().get()
+        var answer: String? = "not answered"
+        val next: (String?) -> Unit = { answer = it }
+        MainActivity::class.java.getDeclaredMethod("withLockKey", Function1::class.java).apply { isAccessible = true }.invoke(activity, next)
+        assertEquals("Signing you out\u2026", answer)
+        assertNull("not read as a key the phone removed", PhoneLock(app).loss)
+        assertTrue("the lock's file is left to the wipe", lockFile.contains(PhoneLock.WRAPPED))
+    }
+
     private companion object {
         const val REQUEST = "Your phone becomes your key." // the lead of "Request access"
     }

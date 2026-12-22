@@ -182,8 +182,9 @@ For the first 3 months the release app sends the app team a report of its own st
   it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for this") a sign-out kept them.
 - **The app closed during the try** (swiped away, the phone switched off): the sign-out was marked on the phone first, so
   the next start of the app wipes everything before any screen, job or alert, and sends nothing. The server was not told
-  then: the access token ends within an hour, the sign-in at its longest age (30 days as set by default), and this
-  phone's alert address stays with the person until someone signs in on the phone; the phone's own copies are erased, and
+  then, so it still holds what the phone has erased: the access token ends within an hour, the sign-in at its longest age
+  (30 days as set by default), the send-only token and the mail sign-in until each ends by itself, and this phone's
+  alert address stays with the person until someone signs in on the phone; the phone's own copies are erased, and
   a phone without its key shows no alert. An administrator can end the sign-in sooner. A phone too full to take the mark
   makes no try: it wipes at once and tells the server as usual.
 - **One state for every screen:** while "Signing you out…" runs, Back does nothing, and an app screen opened again shows

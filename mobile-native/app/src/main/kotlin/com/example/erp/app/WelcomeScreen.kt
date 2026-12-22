@@ -258,6 +258,8 @@ private fun Working(checking: Boolean, gateLine: String?) {
     )
 }
 
+internal const val SIGNING_OUT = "Signing you out…"
+
 /**
  * P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap,
  * and Back does nothing (on Android 9 to 11 it would end the screen).
@@ -269,7 +271,7 @@ internal fun SigningOut() {
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("Signing you out…", centre = true)
+            Title(SIGNING_OUT, centre = true)
         },
         buttons = {},
     )

@@ -54,6 +54,8 @@ boundary changes.
 - Only those two people's own check-ins confirm it; check-ins by others inside it do not.
 - If that check-in is rejected later, the zone is always "not confirmed on site" again, also when one of them has checked
   in there since: one of them checks in inside it once more.
+- The admin acts on an Error Log entry "Drawn zone still confirmed by a rejected check-in": that step failed and is not
+  tried again by itself, so the zone still counts. Stop using that zone and have it drawn or walked again.
 - A corner walk can also confirm it (the walked corners replace the drawn ones and go back to the approver); the
   server takes it, the app does not offer it yet.
 

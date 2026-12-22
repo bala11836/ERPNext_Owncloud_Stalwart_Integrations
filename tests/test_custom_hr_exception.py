@@ -464,7 +464,7 @@ class HrClosedNotice(Base):
 
 class DrawnZoneAfterARejection(Base):
     """P298 (owner, 22 December 2026): a rejected check-in no longer confirms a zone drawn on the map; asked once, for
-    the entry rejected, by either way of rejecting, and never in the way of the rejection."""
+    the entry rejected, by either way of rejecting, and a failure of it leaves the rejection as it is."""
     def setUp(self):
         super().setUp()
         from erpnext_drive_integrations.custom_hr import site_zones
@@ -476,7 +476,7 @@ class DrawnZoneAfterARejection(Base):
         self.rejected()
         self.assertEqual(self.asked, [('FAE-1', 'pm@x')])
         self.m.service.review_entry('FAE-1', 'Reject')
-        self.assertEqual(self.asked, [('FAE-1', 'pm@x')] * 2, 'a repeat asks again: it puts right what failed')
+        self.assertEqual(self.asked, [('FAE-1', 'pm@x')] * 2, 'a new rejection request asks again')
         self.entry('FAE-2')
         self.m.service.review_entry('FAE-2', 'Approve')
         self.assertEqual(len(self.asked), 2)
@@ -488,7 +488,7 @@ class DrawnZoneAfterARejection(Base):
             self.frappe.session.user = 'hr@x'
             self.m.service.hr_confirm(name, decision)
         self.m.service.hr_confirm('FAE-1', 'Reject')
-        self.assertEqual(self.asked, [('FAE-1', 'hr@x')] * 2, 'and again on a repeat')
+        self.assertEqual(self.asked, [('FAE-1', 'hr@x')] * 2, 'and again for a new request')
 
     def test_a_failure_is_logged_and_the_rejection_stands(self):
         from erpnext_drive_integrations.custom_hr import site_zones

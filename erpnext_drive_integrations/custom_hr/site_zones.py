@@ -31,7 +31,6 @@ Calls (see API.md "Site zones"): `zones` (GET), `zone_settings`, `propose_circle
 no names and no numbers.
 """
 
-import hashlib
 import json
 
 import frappe
@@ -52,7 +51,8 @@ LABEL_MAX = 60
 PEOPLE_LIMIT = 20
 PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts that are not enabled are dropped
 RECORD = 'site-zone'  # the Activity Log subject of zone decisions
-OFF_LOGGED_SECONDS = 30 * 24 * 3600  # one Error Log entry per cause while drawing is off, about as long as it is kept
+OFF_LOGGED = 'custom_hr:drawing-off'  # why drawing is off, already in the Error Log; cleared once the limits read again
+OFF_LOGGED_SECONDS = 30 * 24 * 3600  # about as long as an Error Log entry is kept
 NOT_NOW = ('no_check_in', 'send_only')  # guard refusals that only mean "not approvable now" (add_zone)
 
 
@@ -127,7 +127,7 @@ def drawn_capability():
 def drawn_values():
     """P298 (owner and MD, 22 December 2026): a walk's limits, but the largest area is a drawing's own: the admin's
     `drawn_max_area_m2` (Phone App Settings), never above `max_area_m2`. A limit that cannot be used switches off drawing
-    only: logged once (per cause) and refused `drawing_off`, never in the way of `bootstrap` or a check-in."""
+    only: logged once in 30 days (again for another cause, or after it was corrected) and refused `drawing_off`, never in the way of `bootstrap` or a check-in."""
     from erpnext_drive_integrations.custom_hr import app_settings
     try:
         limits = values()
@@ -136,13 +136,14 @@ def drawn_values():
         if largest <= limits['min_area_m2']:
             raise RuleError('The largest drawn zone must be above the smallest site area.', 'setting_invalid')
     except Exception as error:  # noqa: BLE001  whatever is wrong with a limit, only drawing stops
-        logged = 'custom_hr:drawing-off:' + hashlib.sha256(repr(error).encode()).hexdigest()[:16]
-        if not frappe.cache.get_value(logged):  # every `bootstrap` comes here
-            frappe.cache.set_value(logged, 1, expires_in_sec=OFF_LOGGED_SECONDS)
+        if frappe.cache.get_value(OFF_LOGGED) != repr(error):  # every `bootstrap` comes here
+            frappe.cache.set_value(OFF_LOGGED, repr(error), expires_in_sec=OFF_LOGGED_SECONDS)
             # defer_insert: a read's own rows may be rolled back
             frappe.log_error(title='Drawing zones on the map is off: a limit cannot be used', defer_insert=True)
         raise RuleError('Zones cannot be drawn on the map now: a setting needs correcting. Ask the admin.',
                         'drawing_off')
+    if frappe.cache.get_value(OFF_LOGGED):
+        frappe.cache.delete_value(OFF_LOGGED)
     return {**limits, 'max_area_m2': largest}
 
 

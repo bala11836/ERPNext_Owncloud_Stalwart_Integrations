@@ -13,6 +13,7 @@ does not match its published checksum is used.
 """
 import contextlib
 import gzip
+import http.client
 import importlib.util
 import io
 import json
@@ -322,18 +323,59 @@ class Buildings(unittest.TestCase):
         for listed, real in (('305B', 305), ('74.7KB', 76_481), ('2.1MB', 2_247_168)):
             with self.subTest(listed=listed):
                 self.assertTrue(real <= m.listed_bytes(listed) <= real * 1.05)
-        for listed in (None, '', 'big', '1', '-1KB', '1e9MB', '99999999MB', '5GB'):
+        for listed in (None, '', 'big', '1', '-1KB', '1e9MB', '99999999MB', '5GB', '512MB', '999999MB'):
             with self.subTest(listed=listed), self.assertRaises(m.Refused):
                 m.listed_bytes(listed)
+
+    def index(self, size='1KB'):
+        return f'Location,QuadKey,Url,Size\nX,123301331,https://example.org/p.gz,{size}\n'.encode()
+
+    def fetched(self, index, part):
+        """fetch_buildings with these answers (bytes: sent whole)."""
+        answers = [io.BytesIO(a) if isinstance(a, bytes) else a for a in (index, part)]
+        with mock.patch.object(m.FETCHER, 'open', side_effect=answers):
+            return m.fetch_buildings(BOX, 'https://example.org/index.csv')['features']
+
+    def test_an_answer_cut_off_is_refused_never_no_buildings(self):
+        # The Opus review of f7a7e5fa6: a read with a limit does not raise when the connection closes early, so a part of
+        # 0 bytes, or cut between two gzip members, was "no buildings" and the good map was replaced.
+        def answer(body, sent):
+            """A real HTTPResponse that announces all of `body` and closes after `sent` bytes of it."""
+            head = f'HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n'.encode()
+            response = http.client.HTTPResponse(mock.Mock(makefile=lambda mode: io.BytesIO(head + body[:sent])))
+            response.begin()
+            return response
+
+        lines = (FIXTURES / 'buildings.geojsonl').read_bytes().splitlines(keepends=True)
+        first = gzip.compress(lines[0])
+        part, index = first + gzip.compress(b''.join(lines[1:])), self.index()
+        self.assertEqual(len(self.fetched(answer(index, len(index)), answer(part, len(part)))), 3, 'whole')
+        for sent in (0, len(first), len(part) - 1):
+            with self.subTest(sent=sent), self.assertRaisesRegex(m.Refused, 'a building part arrived cut off'):
+                self.fetched(index, answer(part, sent))
+        for sent in (0, index.index(b'X,')):
+            with self.subTest(index=sent), self.assertRaisesRegex(m.Refused, 'the building index arrived cut off'):
+                self.fetched(answer(index, sent), part)
+
+    def test_a_part_or_index_that_cannot_be_read_is_said_in_words(self):
+        good = gzip.compress(b'{}\n')
+        for why, part in (('EOFError', good[:-4]), ('BadGzipFile', b'<html>sign in</html>'), ('error', good[:10] + b'\xff' * 20),
+                          ('UnicodeDecodeError', gzip.compress(b'\xff\xfe\n'))):
+            with self.subTest(why=why), self.assertRaisesRegex(m.Refused, rf'cannot be unpacked \({why}\)'):
+                self.fetched(self.index(), part)
+        with self.assertRaisesRegex(m.Refused, r'a building part cannot be read \(JSONDecodeError\)'):
+            self.fetched(self.index(), gzip.compress(b'{"type": "Fea\n'))
+        with self.assertRaisesRegex(m.Refused, 'the building index cannot be read'):
+            self.fetched(b'<html>sign in</html>', good)
+        with mock.patch.object(m, 'MAX_INDEX', 10), self.assertRaisesRegex(m.Refused, 'the building index is larger'):
+            self.fetched(self.index(), good)
 
     def test_a_part_is_read_and_unpacked_up_to_its_listed_size_only(self):
         # The owner's agent on e4c6437ad: a part's download and what it unpacks to had no limit.
         lines = (FIXTURES / 'buildings.geojsonl').read_bytes()
 
         def fetched(part, size='1KB'):
-            index = io.BytesIO(f'Location,QuadKey,Url,Size\nX,123301331,https://example.org/p.gz,{size}\n'.encode())
-            with mock.patch.object(m.FETCHER, 'open', side_effect=[index, part]):
-                return m.fetch_buildings(BOX, 'https://example.org/index.csv')['features']
+            return self.fetched(self.index(size), part)
 
         class Endless(io.BytesIO):
             def read(self, size=-1):
@@ -341,7 +383,7 @@ class Buildings(unittest.TestCase):
                 return b'x' * size
 
         self.assertEqual(len(fetched(io.BytesIO(gzip.compress(lines)))), 3)
-        with self.assertRaisesRegex(m.Refused, 'larger than the index lists'):
+        with self.assertRaisesRegex(m.Refused, 'a building part is larger than it may be'):
             fetched(Endless())
         for what, bomb in (('one line', b' ' * 30_000_000), ('many lines', b'\n' * 30_000_000)):
             with self.subTest(what=what), self.assertRaisesRegex(m.Refused, 'unpacks to far more'):

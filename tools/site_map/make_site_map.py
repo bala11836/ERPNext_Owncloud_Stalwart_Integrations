@@ -39,6 +39,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 STAC = 'https://earth-search.aws.element84.com/v1/search'
@@ -298,49 +299,72 @@ def clip_buildings(lines, bbox):
     return {'type': 'FeatureCollection', 'features': out}
 
 
+MAX_INDEX = 64 << 20  # the most the building index may be (22 December 2026: 6 MB)
+MAX_PART = 512 << 20  # the most one packed part may be, whatever the index lists (the largest that day: 299.6 MB)
+
+
 def listed_bytes(size):
     """The most bytes a part of the index's `Size` ("74.7KB", of the packed file) may have: the index rounds to one
     decimal, so a tenth of the unit more."""
     found = re.fullmatch(r'(\d{1,6}(?:\.\d{1,3})?)(B|KB|MB)', str(size or '').strip())
     if not found:
         raise Refused(f'the building index lists no usable size ({str(size)[:40]}); the server keeps its current map')
-    return math.ceil((float(found[1]) + 0.1) * {'B': 1, 'KB': 1 << 10, 'MB': 1 << 20}[found[2]])
+    most = math.ceil((float(found[1]) + 0.1) * {'B': 1, 'KB': 1 << 10, 'MB': 1 << 20}[found[2]])
+    if most > MAX_PART:
+        raise Refused(f'the building index lists a part of {size}, more than 512 MB; the server keeps its current map')
+    return most
 
 
 def building_parts(index_lines, keys):
     """(address, the most bytes) of each part of the index in these quadkeys."""
-    wanted = set(keys)
-    return [(row['Url'], listed_bytes(row.get('Size'))) for row in csv.DictReader(index_lines)
-            if row.get('QuadKey') in wanted]
+    wanted, rows = set(keys), csv.DictReader(index_lines)
+    if not {'QuadKey', 'Url', 'Size'} <= set(rows.fieldnames or ()):  # another page: never "no buildings here"
+        raise Refused('the building index cannot be read; the server keeps its current map')
+    return [(row['Url'], listed_bytes(row['Size'])) for row in rows if row['QuadKey'] in wanted]
 
 
 MAX_UNPACKED = 20  # a part unpacks to at most this many times its listed size (the real ones: about 5)
 
 
+def whole(answer, most, what):
+    """All of an answer of at most `most` bytes. A read with a limit does not say that the connection closed early: what
+    is left of the announced length (`length`) does."""
+    data = answer.read(most + 1)
+    if len(data) > most:
+        raise Refused(f'{what} is larger than it may be; the server keeps its current map')
+    if not data or getattr(answer, 'length', None):
+        raise Refused(f'{what} arrived cut off; the server keeps its current map')
+    return data
+
+
 def part_lines(answer, most):
     """The lines of one packed part, unpacked one at a time: refused as soon as more than `most` bytes arrive, more than
     `MAX_UNPACKED` times that come out, or one line is larger than all of a map's details may be."""
-    packed = answer.read(most + 1)
-    if len(packed) > most:
-        raise Refused('a building part is larger than the index lists; the server keeps its current map')
-    left = most * MAX_UNPACKED
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as part:
-        while line := part.readline(min(left, MAX_DETAILS) + 1):
-            left -= len(line)
-            if left < 0 or len(line) > MAX_DETAILS:
-                raise Refused('a building part unpacks to far more than it should; the server keeps its current map')
-            yield line.decode('utf-8')
+    packed, left = whole(answer, most, 'a building part'), most * MAX_UNPACKED
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(packed)) as part:
+            while line := part.readline(min(left, MAX_DETAILS) + 1):
+                left -= len(line)
+                if left < 0 or len(line) > MAX_DETAILS:
+                    raise Refused('a building part unpacks to far more than it should; the server keeps its current map')
+                yield line.decode('utf-8')
+    except (EOFError, OSError, zlib.error, ValueError) as error:
+        raise Refused(f'a building part cannot be unpacked ({type(error).__name__}); the server keeps its current map')
 
 
 def fetch_buildings(bbox, index_url=BUILDINGS_INDEX):
     with FETCHER.open(https_only(index_url), timeout=300) as answer:
-        parts = building_parts(io.TextIOWrapper(answer, encoding='utf-8'), quadkeys_for(bbox))
+        index = whole(answer, MAX_INDEX, 'the building index').decode('utf-8', 'replace')
+    parts = building_parts(io.StringIO(index), quadkeys_for(bbox))
 
     def lines():
         for url, most in parts:
             with FETCHER.open(https_only(url), timeout=300) as answer:
                 yield from part_lines(answer, most)
-    return clip_buildings(lines(), bbox)
+    try:
+        return clip_buildings(lines(), bbox)
+    except ValueError as error:  # a line that is not GeoJSON
+        raise Refused(f'a building part cannot be read ({type(error).__name__}); the server keeps its current map')
 
 
 # ---------- credits and metadata (pure) ----------

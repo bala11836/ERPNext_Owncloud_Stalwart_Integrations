@@ -830,8 +830,8 @@ class Drawn(Faked):
         self.addCleanup(patch.stop)
         self.cached = {}
         patch = mock.patch.object(self.frappe, 'cache', types.SimpleNamespace(
-            get_value=self.cached.get, set_value=lambda key, value, expires_in_sec: self.cached.update({key: value})),
-            create=True)
+            get_value=self.cached.get, set_value=lambda key, value, expires_in_sec: self.cached.update({key: value}),
+            delete_value=self.cached.pop), create=True)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -1062,6 +1062,11 @@ class Drawn(Faked):
         self.largest, self.frappe.conf['custom_hr_boundary'] = '20 ha', {}
         self.assertIsNone(self.z.drawn_capability())
         self.assertEqual(len(self.logged), 2, 'another cause is said too')
+        self.largest = 200_000
+        self.assertIsNotNone(self.z.drawn_capability())
+        self.largest = '20 ha'
+        self.assertIsNone(self.z.drawn_capability())
+        self.assertEqual(len(self.logged), 3, 'corrected and broken again: said again')
         self.assertTrue(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['ok'])
 
     def test_the_phone_and_the_server_say_the_same_about_a_drawing_too_large(self):

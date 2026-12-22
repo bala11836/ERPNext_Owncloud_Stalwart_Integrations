@@ -873,7 +873,7 @@ def drawn_zones(failed,run):
     """P298: what a check-in does to the site's zones drawn on the map: kept, it may confirm them on site
     (site_zones.confirm_by_check_in); rejected, it takes that back (site_zones.unconfirm_rejected). Never stops the
     check-in or its rejection: `run` (given site_zones) goes under a savepoint, any failure is undone and logged as
-    `failed`."""
+    `failed`. The one exception is a database deadlock: the database undoes the whole request, which fails and is sent again."""
     try:
         frappe.db.savepoint('drawn_zone_confirm')
     except Exception:  # noqa: BLE001  no savepoint: not done, and said
@@ -1019,7 +1019,7 @@ def hr_confirm(name,decision,remarks='',revision=None):
         if doc.state=='Approved' and decision=='Approve' and not checkout_only:
             return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
         if doc.state=='Rejected' and decision=='Reject':
-            drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a repeat puts right what failed
+            drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a new request asks again, a resend does not
             return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
                     'exception':attendance_exception.exception_of(doc.name)}
     fail_rule(domain.may_hr_confirm,user,may_confirm_away(doc.site,user),bool(doc.get('hr_confirmation_required')),doc.state,
@@ -1400,7 +1400,7 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         name=attendance_exception.exception_of(doc.name)
-        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a repeat puts right what failed
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))  # a new request (current revision) asks again, a resend does not
         # #460 review: the state the exception has, so the app says what happened and not what this repeat asked for.
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
                 'exception':name,'exception_state':attendance_exception.state_of(name)}

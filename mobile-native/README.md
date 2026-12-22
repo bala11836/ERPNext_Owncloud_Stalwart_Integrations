@@ -1410,11 +1410,11 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   never a fallback); On only after one call was answered through the tunnel (PN25), checked again at every resume, unlock
   and start answer (PN28), and after a refused certificate or pin Not joined with the calls kept in the tunnel until the
   app locks or restarts; the node then starts only after the next start answer (PN27); not joined, the app tries again
-  by itself at the network's return and at the recovery passes, one try at a time, and asks for that start answer when it
+  by itself at the network's return and, with the fallback no, at the recovery passes, one try at a time, and asks for that start answer when it
   is what is missing (PN29); `X-App-Private-Network: 1` goes with every call while the library is
   in the app and the phone can load it (PN26: a statement, no proof). While the node is not joined,
   the server's calls use the normal route only when
-  `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" (sign-in, the
+  `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" as long as a sign-in is on the phone, also locked or past the offline hours (sign-in, the
   start answer and the join excepted; the rule read at every call, and kept on the phone for a background send and the
   time before the start answer), unsent work stays and goes by itself once joined. More → This phone shows
   "Company network: Off / Joining / On / Not joined" (mark and words, with the reason) and "Background running" (the

@@ -53,7 +53,9 @@ discussion that led to a decision is not repeated here.
     `private_network_fallback` stays yes until this is tested on the test site (guide, switch-on item 9).
   - **Work goes by itself (22 December 2026, after the last review of the app part):** with the fallback no, a node that
     could not start or was refused left waiting work on the phone until the next lock and unlock. The open app now
-    tries again when the network returns and at its recovery passes, never more than one try at a time.
+    tries again when the network returns and at its recovery passes, never more than one try at a time. The calls are
+    held as long as a sign-in is on the phone, also while it is locked, past its offline hours or asked to update. So an
+    app too old to be let in keeps its waiting work until the update: the owner decides before the fallback is set to no.
 - **Why:** the owner's 14 December rule (only a narrow service makes phone keys); one leaked token must not open the
   other kind; an untagged node under `admin` would reach every server; a rebuilt Headscale restarts its ids.
 - **Where:** guide `docs/guides/private-network.md` section 8; SOP `docs/sop/thin-client-approval.md` C1;

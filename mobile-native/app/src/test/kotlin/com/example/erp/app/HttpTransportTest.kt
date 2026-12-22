@@ -1133,7 +1133,7 @@ class HttpTransportTest {
     /** b83: once the limit has passed the gate runs no more work (no open, write or progress of the ended call). */
     @Test
     fun aClosedGateRunsNoMoreWork() {
-        val gate = HttpTransport.Gate()
+        val gate = HttpTransport.Gate(Speed.begin("frappe.ping", null) { false })
         var ran = 0
         assertEquals(1, gate.unlessEnded { ++ran })
         gate.close()
@@ -1144,7 +1144,7 @@ class HttpTransportTest {
     /** b83: a write on its way when the limit passes ends before close() returns (the late answer comes after it). */
     @Test(timeout = 10_000)
     fun aWriteOnItsWayEndsBeforeTheGateCloses() {
-        val gate = HttpTransport.Gate()
+        val gate = HttpTransport.Gate(Speed.begin("frappe.ping", null) { false })
         val inside = java.util.concurrent.CountDownLatch(1)
         val done = java.util.concurrent.atomic.AtomicBoolean()
         val writer = thread { gate.unlessEnded { inside.countDown(); Thread.sleep(300); done.set(true) } }

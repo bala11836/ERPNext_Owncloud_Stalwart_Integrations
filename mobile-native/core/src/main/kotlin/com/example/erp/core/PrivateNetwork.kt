@@ -34,9 +34,9 @@ package com.example.erp.core
  * |     | built for the name, never the certificates as sent) matches | are listed while the certificate changes, no gap)   |
  * | PN18| no key in the chain matches, an empty chain, or no pins     | refused: the connection fails as unsafe (fail closed) |
  * | PN19| not joined, the fallback (B73) yes (the default)            | the normal route, and This phone says so           |
- * | PN20| not joined, the fallback no, signed in                      | the server's calls held (no connection; unsent work |
- * |     |                                                             | stays and goes by itself), except sign-in, start, join |
- * | PN21| signed out, or the setting off                              | never held: sign-in uses the public address (3f)    |
+ * | PN20| not joined, the fallback no, a sign-in on the phone (also   | the server's calls held (no connection; unsent work |
+ * |     | locked, past the offline hours, or an update asked for)     | stays and goes by itself), except sign-in, start, join |
+ * | PN21| no sign-in on the phone, or the setting off                 | never held: sign-in uses the public address (3f)    |
  * | PN22| This phone's row                                            | Off / Joining / On / Not joined, with a fixed line  |
  * | PN23| `pn_join` refused with one of the server's codes            | the app's own sentence for that code; else FAILED   |
  * | PN24| the join is a signed decision: no fingerprint yet, or one   | nothing sent / not sent again: This phone offers    |
@@ -50,8 +50,8 @@ package com.example.erp.core
  * | PN28| the node is up at a resume, an unlock, a start answer or a  | checked again (PN25), also while it says On; a check |
  * |     | network's return                                            | that never got its turn changes nothing then        |
  * | PN29| not joined, and the network returns or a recovery pass runs | tried again by itself, no tap: the join or the check |
- * |     | (core Recovery: 5 s, 15 s, 60 s, then every 5 minutes while | (PN25), or after a refusal (PN27) the start answer; |
- * |     | the calls are held)                                         | one try at a time; then what waits is sent          |
+ * |     | (core Recovery: 5 s, 15 s, 60 s, then every 5 minutes; only | (PN25), or after a refusal (PN27) the start answer; |
+ * |     | while a sign-in's calls are held)                           | one try at a time; then what waits is sent          |
  */
 object PrivateNetwork {
     enum class Want { OFF, NOT_IN_BUILD, NO_PINS, JOIN }

@@ -122,6 +122,7 @@ class Account(
      * Set when [fresh] is a pair renewed while the app was locked: the key it belongs to. Once that key is gone (erased,
      * a fingerprint added), the pair is never used or sealed under the next key (second review, 1 Dec).
      */
+    @Volatile
     private var freshKey: String? = null
 
     /**
@@ -438,6 +439,13 @@ class Account(
 
     /** True while someone is signed in and the app shows their screens. */
     val signedIn: Boolean get() = door is Door.In
+
+    /**
+     * P241 (PN20): whether a sign-in is on this phone, whatever the door says (locked, past the offline hours, an update
+     * asked for): the private network's hold rule is about its calls. Not [user], which stays after the server ended a
+     * sign-in. Read at every call, on any thread: it takes no lock of this class or of [Session] and opens nothing.
+     */
+    val holdsSignIn: Boolean get() = waitingPair() != null || safe.sealed(TOKENS) != null
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         val reply = signedOnce(method, args, trackingId, read, expect)

@@ -115,8 +115,9 @@ object PrivateLink {
     }
 
     /**
-     * PN20, PN21: whether someone is signed in, read at every call; the open app sets the account's. A process the open
-     * app did not start runs only a background send, which is always for a signed-in person: true.
+     * PN20, PN21: whether a sign-in is on this phone (also locked, or past the offline hours), read at every call; the app's
+     * screen sets the account's ([Account.holdsSignIn]). A process without a screen runs only a background send, which is
+     * always for a signed-in person: true.
      */
     @Volatile
     var signedIn: () -> Boolean = { true }
@@ -163,8 +164,8 @@ object PrivateLink {
     /** PN29: the refused pins are waited out (PN27) and no node is up: only a new start answer helps, so the app asks for one by itself. */
     val needsStart: Boolean get() = waits && up == null
 
-    /** PN29: the server's calls wait for the node, so the app tries by itself (MainActivity) until it is On. */
-    val holding: Boolean get() = holdRule() && status != PrivateNetwork.Status.ON
+    /** PN29: a sign-in's calls wait for the node, so the app tries by itself (MainActivity) until it is On; never after a sign-out. */
+    val holding: Boolean get() = holdRule() && signedIn() && status != PrivateNetwork.Status.ON && status != PrivateNetwork.Status.OFF
 
     /** The settings in use now, or the kept rule: hold the server's calls while not joined. */
     private fun holdRule(): Boolean = SettingsInUse.now.let { it.privateNetwork && !it.privateNetworkFallback } || kept
@@ -227,7 +228,7 @@ object PrivateLink {
     fun holds(uri: URI): Boolean {
         if (uri.host == null || uri.host != server) return false
         val method = uri.path.orEmpty().takeIf { it.startsWith(API) }?.removePrefix(API)
-        // Read at every call (Opus review): the settings in use or the kept rule, and the account's sign-in now.
+        // Read at every call (Opus review): the settings in use or the kept rule, and whether a sign-in is on this phone now.
         return PrivateNetwork.held(on = holdRule(), fallback = false, signedIn = signedIn(), joined = up?.host == uri.host, method = method)
     }
 

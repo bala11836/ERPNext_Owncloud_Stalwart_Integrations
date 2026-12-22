@@ -206,7 +206,8 @@ the admin key: without the service configured phones never join, whatever else i
    call was answered through the tunnel, with the certificate and the pins checked. When they are refused it says Not
    joined and the calls stay in the tunnel, refused there, also with `private_network_fallback` = yes, until the app
    locks or restarts. After that no node runs: with the fallback yes the app works over the normal connection, with it no
-   only the sign-in, the start answer and the join go out. The node starts again only after the next start answer, which
+   only the sign-in, the start answer and the join go out, as long as a sign-in is on the phone: also while the app is
+   locked, past its offline hours, or asked to update. The node starts again only after the next start answer, which
    brings corrected pins. The check is repeated at every return to the app, unlock, start answer and return of the
    phone's network. No answer through the tunnel counts as a failed join. While it is not joined the open app tries
    again by itself when the network returns and, with the fallback no, at growing pauses up to 5 minutes; after refused
@@ -360,6 +361,9 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    test site.** An app without the node library and a 32-bit phone are told no and hold nothing; an app with it is told
    yes. The gateway passes the header on (it removes only the sign-in service's own headers). Until then the fallback
    stays yes.
+10. **Before it is set to no, the owner decides about apps that must update.** With the fallback no, an app too old to be
+   let in never starts its node, so its waiting work stays on the phone until the update. A check-in made without signal
+   that waits longer than its one day is then closed as not sent, and the person is told.
 
 **Setup checklist.** 1. Every item above, and the owner's switch-on date. 2. Own relay on, public relay list empty, on the
 control server. 3. The key service's settings and the phones' values in the site config; deploy. 4. On the test site:

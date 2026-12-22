@@ -327,10 +327,11 @@ class MainActivity : FragmentActivity() {
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
 
     /**
-     * P241 (PN29): a recovery pass tries the private network again while it is not joined. [Recover] paces it (after a
-     * network's return, then 5 s, 15 s, 60 s, every 5 minutes) and goes on while the server's calls wait for it ([onNetwork]).
+     * P241 (PN29): a recovery pass tries the private network again while the server's calls wait for it. [Recover] paces it
+     * (after a network's return, then 5 s, 15 s, 60 s, every 5 minutes). Not with the fallback yes: the work goes the normal
+     * way then, and every try would lead new calls into a tunnel that may be dead ([sendLater] and a resume still try).
      */
-    private val onNetworkPass: () -> Unit = { if (PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.NOT_JOINED) followAgain() }
+    private val onNetworkPass: () -> Unit = { if (PrivateLink.holding && PrivateLink.status == com.example.erp.core.PrivateNetwork.Status.NOT_JOINED) followAgain() }
 
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
@@ -806,7 +807,7 @@ class MainActivity : FragmentActivity() {
         account.onSendsWaiting = inAppGone // P353: alerts wait for this phone: Inbox is read again
         PrivateLink.changed = onNetwork
         PrivateLink.load(applicationContext)
-        PrivateLink.signedIn = { account.signedIn }
+        PrivateLink.signedIn = { account.holdsSignIn } // PN20: not the door: a locked or stuck app holds as well
         companyNetwork = PrivateLink.shown()
         door = account.door
         noticeDue = account.reportsNoticeDue()

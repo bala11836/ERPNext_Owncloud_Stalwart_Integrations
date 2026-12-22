@@ -537,6 +537,23 @@ class PrivateLinkTest {
         assertFalse("nothing changed", follow(pins = emptyList()))
     }
 
+    /** PN29: the app tries by itself only while a sign-in's calls wait: not with the fallback, not On, not after a wipe or with nobody signed in. */
+    @Test
+    fun onlyASignInsHeldCallsAreWaitedFor() {
+        settings(fallback = true)
+        follow(check = { Reply.NoConnection("dead") })
+        assertFalse("the fallback yes", PrivateLink.holding)
+        settings(fallback = false)
+        assertTrue(PrivateLink.holding)
+        PrivateLink.signedIn = { false }
+        assertFalse("nobody is signed in", PrivateLink.holding)
+        PrivateLink.signedIn = { true }
+        follow()
+        assertFalse("On", PrivateLink.holding)
+        Safe.wipe(app)
+        assertFalse("after a wipe", PrivateLink.holding)
+    }
+
     /** PN27: a check that passed after the lock took its node never ends the wait of a refusal. */
     @Test
     fun aLatePassedCheckNeverEndsTheWait() {

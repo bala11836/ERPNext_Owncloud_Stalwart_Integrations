@@ -144,29 +144,36 @@ def may_see_entry(entry, user):
     return bool(row) and may_see(row, user)
 
 
-def allows_hr_attendance(employee, attendance_date, user, paid=None):
+def allows_hr_attendance(employee, attendance_date, user, paid=None, exception=None):
     """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
     P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
     employee and date is open (Open or Under review) or closed at the rejection as the supervisor's mistake (P316),
     and only while payroll for that day is not done; never a project manager (they approve, they do not record), the person
-    who marked it or the worker. The project manager's review then links it."""
+    who marked it or the worker. The project manager's review then links it.
+
+    P325 (owner, 22 December 2026, #225): any matching exception of that worker and day counts (the Desk guard), so
+    one site's open problem never keeps another site's HR Exec from recording a day closed at their own site;
+    `exception` (record_day, the notice) asks about that one exception only."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not user or user == 'Guest' or project_manager_anywhere(user):
         return False
     where = {'kind': rules.REJECTION, 'employee': employee, 'attendance_date': attendance_date}
     # P316: or one closed at the rejection as the supervisor's mistake, before payroll (`_day_recordable`).
-    name = (frappe.db.get_value(DOCTYPE, {**where, 'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
-            or frappe.db.get_value(DOCTYPE, {**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
-                                             'cause': ['in', list(rules.NO_FOLLOW_UP)]}, 'name'))
-    if not name:
+    rows = (frappe.get_all(DOCTYPE, filters={**where, 'state': ['in', list(rules.NOT_CLOSED)]}, fields=['name'])
+            + frappe.get_all(DOCTYPE, filters={**where, 'state': rules.CLOSED, 'closed_at_reject': 1,
+                                               'cause': ['in', list(rules.NO_FOLLOW_UP)]}, fields=['name']))
+    names = [row['name'] for row in rows if exception in (None, row['name'])]
+    if not names:
         return False
-    doc = frappe.get_doc(DOCTYPE, name)
-    if not _day_recordable(doc, paid):
-        return False
-    if user in set(concerned(doc)) - {None, ''}:
-        return False
-    return is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)
+    if paid is None:
+        paid = _paid(employee, attendance_date)
+    for name in names:
+        doc = frappe.get_doc(DOCTYPE, name)
+        if (_day_recordable(doc, paid) and user not in set(concerned(doc)) - {None, ''}
+                and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user))):
+            return True
+    return False
 
 
 def _paid(employee, day):
@@ -332,10 +339,10 @@ def tell_opened(doc):
 
 def hr_to_tell(doc):
     """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and this site's HR
-    Execs who may record that worked day. The rules are checked against this exception itself, and the person must
-    also pass `allows_hr_attendance` (which `record_day` and the Desk guard use), so only people who can record it are
-    told; payroll is asked once in `tell_hr_closed`. Never a project manager, the person who rejected it, the person
-    who marked it or the worker."""
+    Execs who may record that worked day, checked against this exception itself and through `allows_hr_attendance`
+    for this exception (as `record_day` checks it), so only people who can record it are told; payroll is asked once
+    in `tell_hr_closed`. Never a project manager, the person who rejected it, the person who marked it or the
+    worker."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
     site = doc.get('site')
@@ -347,9 +354,9 @@ def hr_to_tell(doc):
     about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
     return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
                   if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p))
-                  # P325: it looks at the worker's first open exception of the day (else any closed at rejection), so
-                  # another site's one can keep this site's HR Exec from recording it (and from being told); see the PR's proposal.
-                  and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False))
+                  # P325: this exception only, so another site's open one that day never hides it (owner, 22 Dec).
+                  and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False,
+                                           exception=doc.name))
 
 
 def tell_hr_closed(doc):
@@ -636,7 +643,8 @@ def _may_record(doc, user, paid=None):
     # decides how a confirmed worker is recorded.
     return bool(record_day_on() and (doc.get('kind') or rules.REJECTION) == rules.REJECTION and doc.get('employee')
                 and not doc.get('face_capture') and _day_recordable(doc, paid)
-                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user, paid))
+                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), user, paid,
+                                         exception=doc.get('name')))
 
 
 def record_day(name, status=None, reason=None, revision=None, attendance_record=None):

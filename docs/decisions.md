@@ -13536,6 +13536,11 @@ check themselves in keep their existing workflows.
 - **Small fix outside P325, in the same change:** reading a notification in the Inbox (`team_tasks.inbox.read`) also
   reads the person's `inform` records about that thing, so no 4-hour notice mail follows a notice already read. This
   also fixes the project manager change notice, which had the same gap.
+- **Two sites, one day (owner, 22 December 2026, #225):** "fix it now, in #484, as your PR body proposes. Pass the
+  exception from record_day, and accept any matching exception in the Desk guard. Add a test with two sites'
+  exceptions on one day." `allows_hr_attendance` no longer takes the worker's first open exception of the day: the Desk
+  guard accepts any matching one, and `record_day` (and the notice) ask about their own exception only, so one site's
+  open problem never keeps another site's HR Exec from being told and from recording.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
   `custom_hr/attendance_exception.py` (`tell_hr_closed`, `hr_to_tell`), `custom_hr/exception_rules.py`,

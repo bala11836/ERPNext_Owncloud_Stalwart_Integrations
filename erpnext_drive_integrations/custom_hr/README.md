@@ -189,7 +189,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   recorded (submitted only), linked with the reason; written in the Activity Log; the project manager still reviews
   and closes. Not for a rejected face capture's exception (its worker is only the server's suggestion). Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
   it is allowed to a reviewer for the employee and date of an open rejection exception
-  (`attendance_exception.allows_hr_attendance`).
+  (`attendance_exception.allows_hr_attendance`). P325 (owner, 22 December 2026): the guard accepts any matching
+  exception of that worker and day; `record_day` asks about its own exception only.
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction

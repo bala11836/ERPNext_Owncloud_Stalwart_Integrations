@@ -1333,7 +1333,7 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 |---|---|
 | `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
 | `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
-| `own_record` (403) | the person captured or verified an entry of that worker on that day (also an earlier version, sent again since), at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
+| `own_record` (403) | the person captured or verified an entry of that worker on that day (also an earlier version, sent again since), or took a face capture of them that day that was rejected, at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `version_needed` | no `revision` sent |

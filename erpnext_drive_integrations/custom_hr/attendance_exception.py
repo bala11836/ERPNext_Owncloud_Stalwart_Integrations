@@ -14,7 +14,7 @@ Two kinds open an exception:
   approval screen names, the same way as a supervisor review; at most one per person in seven days. It has no
   entry.
 
-P325: an exception closed at the rejection as the supervisor's mistake tells HR (`tell_hr_closed`): HR may still
+P325: an exception closed at the rejection as the supervisor's mistake tells HR (`tell_hr`): HR may still
 record that worked day until payroll.
 
 HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
@@ -186,11 +186,16 @@ def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=
 
 def _own_mark(employee, attendance_date, user):
     """Whether this person captured or verified any of the worker's entries of that day, at any site, in any state,
-    also in an earlier version (`service.verified_before`)."""
+    also in an earlier version (`service.verified_before`), or took a face capture of the worker that day that the
+    project manager rejected (owner, 22 December 2026): the worker their phone named, or the one the server
+    recognised. A capture that names nobody counts for nobody."""
     rows = frappe.get_all('Field Attendance Entry', filters={'employee': employee, 'attendance_date': attendance_date},
                           fields=['name', 'captured_by', 'verified_by'])
     return (any(user in (row.get('captured_by'), row.get('verified_by')) for row in rows)
-            or service.verified_before([row['name'] for row in rows], user))
+            or service.verified_before([row['name'] for row in rows], user)
+            or any(frappe.db.exists('Field Face Capture', {'state': 'Rejected', 'captured_by': user, field: employee,
+                                                           'attendance_date': attendance_date})
+                   for field in ('claimed_employee', 'suggested_employee')))
 
 
 def refuse_own_mark():
@@ -249,8 +254,8 @@ def _insert(values):
     doc.insert(ignore_permissions=True)
     if doc.state != rules.CLOSED:  # P316: one closed at once waits for nobody
         tell_opened(doc)
-    elif doc.get('closed_at_reject'):  # P325: but HR may still record the worked day
-        tell_hr_closed(doc)
+    if doc.get('kind') == rules.REJECTION and doc.get('employee'):  # P325: a day HR may record
+        tell_hr(doc)
     return doc.name
 
 
@@ -360,10 +365,10 @@ def tell_opened(doc):
 
 
 def hr_to_tell(doc):
-    """P325: whom a day closed at the rejection as the supervisor's mistake is told: the HR Heads and this site's HR
+    """P325: who may record a rejected day, to be told of it (`tell_hr`): the HR Heads and this site's HR
     Execs who may record that worked day, checked against this exception itself and through `allows_hr_attendance`
     for this exception (as `record_day` checks it), so only people who can record it are told; payroll is asked once
-    in `tell_hr_closed`. Never a project manager, the person who rejected it, the person who marked it or the
+    in `tell_hr`. Never a project manager, the person who rejected it, the person who marked it or the
     worker."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
@@ -381,26 +386,32 @@ def hr_to_tell(doc):
                                            exception=doc.name))
 
 
-def tell_hr_closed(doc):
-    """P325 (owner and MD, 21 December 2026): an exception closed at the rejection as the supervisor's mistake tells
-    HR, who may still record the worked day: their bell and Inbox ("For my information", silent, in the 4-hour mail
-    when unread), once. Nothing when payroll for that day is done. A failure here never fails the rejection: what it
-    wrote is rolled back and logged."""
+def tell_hr(doc):
+    """HR's notice of a rejected day they may still record: their bell and Inbox ("For my information", silent, in the
+    4-hour mail when unread), once per exception, naming nobody. P325 (owner and MD, 21 December 2026): one closed at
+    the rejection as the supervisor's mistake tells everyone of `hr_to_tell`. Owner, 22 December 2026: one that opens
+    tells the HR Heads when no HR Exec of the site may record the day; an HR Exec who may is told with the project
+    managers (`people_to_tell`). Nothing when payroll for that day is done. A failure here never fails the rejection:
+    what it wrote is rolled back and logged."""
     frappe.db.savepoint('hr_closed_notice')
     try:
         if _paid(doc.get('employee'), doc.get('attendance_date')):
             return
-        people = hr_to_tell(doc)
+        people, text, reason = hr_to_tell(doc), rules.HR_CLOSED_TEXT, rules.HR_CLOSED_REASON
+        if doc.get('state') != rules.CLOSED:
+            if set(people) & set(people_to_tell(doc)):
+                return
+            text, reason = rules.HR_HEADS_TEXT, None
         for person in people:
-            service.notify(person, rules.HR_CLOSED_TEXT, _link(doc))
+            service.notify(person, text, _link(doc))
         if _feature('notifications'):
             from erpnext_drive_integrations.notifications import rules as notice_rules
             from erpnext_drive_integrations.notifications import service as notices
-            notices.notify(people, notice_rules.INFORM, DOCTYPE, doc.name, reason=rules.HR_CLOSED_REASON,
-                           state=rules.CLOSED, site=doc.get('site'), text=rules.HR_CLOSED_TEXT)
+            notices.notify(people, notice_rules.INFORM, DOCTYPE, doc.name, reason=reason, state=doc.get('state'),
+                           site=doc.get('site'), text=text)
     except Exception:
         frappe.db.rollback(save_point='hr_closed_notice')
-        frappe.log_error(title="HR not told of a day closed as the supervisor's mistake")
+        frappe.log_error(title='HR not told of a rejected day they may record')
 
 
 def _alert_key(name):

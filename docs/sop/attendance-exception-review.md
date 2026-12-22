@@ -46,7 +46,8 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
   person it is about. When that leaves nobody (the site's only project manager under review, the item set to
   "Project manager"), the **HR Head** reviews it; the same for a supervisor review.
 - **HR Exec** of the project, or the **HR Head:** record the corrected day's attendance by hand when the worker did
-  work (step 6), never one who marked or verified that worker on that day, at any site: then the HR Head, or another
+  work (step 6), never one who marked or verified that worker on that day, at any site (a face capture of the worker
+  that was rejected counts as a mark): then the HR Head, or another
   HR Exec of the project, does; a project manager never records it, they link it. They see the exceptions of their projects.
 - **Admin:** sees every exception, reviews none.
 - **Supervisor or engineer** who marked the entry, or the supervisor under review: answers questions; cannot review
@@ -59,6 +60,9 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
 - As soon as one appears: the reviewers (a rejection: the site's project managers, and its HR Exec, who may have
   to record a day; a supervisor review: whom the approval screen names) get a notice in the bell and an item in
   their Inbox ("Attendance waiting"); the admin's alert inbox carries it too.
+- When no HR Exec of the site may record the day (there is none, or each marked or checked that worker that day), the
+  **HR Heads** get one silent notice (owner, 22 December 2026): "A day was rejected, and no HR Exec of the site may
+  record it. If the worker worked that day, record it before payroll."
 - An exception still open after the days set in **Field Attendance Exception Settings** (3 by default) is reminded
   of, and again every so many days until it is closed.
 - Aim to close each exception within that time.

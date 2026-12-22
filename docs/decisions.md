@@ -13695,6 +13695,26 @@ check themselves in keep their existing workflows.
   HRMS-3 and FRAPPE-40; tests in `tests/test_custom_hr_exception.py` (`EarlierVerifiers`) and
   `tests/test_notification_service.py` (`NoticeMail`). No contract change. AI-assisted by Claude Code.
 
+### A rejected face capture counts as a mark; the HR Heads are told when no HR Exec may record (P325, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "A rejected face capture counts as having marked that worker for the
+  own-mark rule", and "The HR Heads are told when no HR Exec of that site may record the day".
+- **Rejected face capture:** `_own_mark` also asks for a Field Face Capture of that attendance date in the state
+  `Rejected`, taken by the person, whose worker is the one the phone named (`claimed_employee`) or the one the server
+  recognised (`suggested_employee`); either is enough, also when they differ. Only a project manager's `reject` sets
+  that state: a check that finds no face or another person's face only sends the capture to them. A capture that names
+  nobody counts for nobody, and one that still waits does not count. There is no other limit back in time: only the day
+  itself is asked for, and the record stays when its photo is deleted.
+- **HR Heads:** when a rejection's exception opens (Open or Under review) and no HR Exec of the site may record the day
+  (there is none, or each marked or verified that worker), the HR Heads who may record it get one silent notice: bell,
+  Inbox "For my information", the 4-hour mail when unread. `tell_hr` (before, `tell_hr_closed`) does this and the notice
+  of a day closed at the rejection. It is asked once, when the exception opens; nothing after that day's payroll.
+- **Why information and not a decision:** an HR Head does not review a rejection, so a decision would wait for them,
+  with reminders, until the project manager closes it. The daily reminder is unchanged and does not go to them.
+- **Where:** guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`;
+  `custom_hr/attendance_exception.py`, `custom_hr/exception_rules.py` (`HR_HEADS_TEXT`), an index on Field Face Capture;
+  tests in `tests/test_custom_hr_exception.py`. No contract change. AI-assisted by Claude Code.
+
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
 - **Decided:** MD, 21 December 2026: "ok go with private network and 24 hours"; the owner agreed on #225 (P350), with

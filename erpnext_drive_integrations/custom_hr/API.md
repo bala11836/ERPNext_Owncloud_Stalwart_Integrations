@@ -3171,7 +3171,7 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 |---|---|---|---|
 | `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show `credit` on the map at all times; `site_unknown`, `not_allowed` (403) |
 | `site_map_file` (GET) | as `site_map` | `site` | the file's bytes (`application/octet-stream`, a download named `site-map-<version>.pmtiles`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`); check it against `sha256`; `map_missing`, `site_unknown`, `not_allowed` (403) |
-| `upload` (POST) | the map-maker only: header `X-Site-Map-Token` | `site` (query); the whole PMTiles file as the request body (`application/octet-stream`) | `{ok, site, version, sha256, size_bytes}`; the version goes up by one and the previous file is removed; `not_allowed` (403; also when no token hash is set), `map_too_large` (413), `site_unknown`, `map_invalid` (not PMTiles v3, unreadable metadata, bad bounds or zooms), `map_credit_missing` (the metadata's `attribution` must hold "Contains modified Copernicus Sentinel data"), `map_wrong_place` (the bounds do not hold the site's point) |
+| `upload` (POST) | the map-maker only: header `X-Site-Map-Token` | `site` (query); the whole PMTiles file as the request body (`application/octet-stream`) | `{ok, site, version, sha256, size_bytes}`; the version goes up by one and the previous file is removed; `not_allowed` (403; also when no token hash is set), `map_too_large` (413), `site_unknown`, `map_invalid` (not PMTiles v3, tiles that are not JPEG, metadata that cannot be read or unpacks to more than 8 MB, bad bounds or zooms), `map_credit_missing` (the metadata's `attribution` must hold "Contains modified Copernicus Sentinel data"), `map_wrong_place` (the bounds do not hold the site's point) |
 
 - The file's metadata (gzip JSON) carries `attribution` (the full credit), `scene_id`, `scene_date`, `cloud_cover`,
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
@@ -3179,7 +3179,9 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
   keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file `upload` keeps.
   Frappe reads the whole body before `upload` runs, so the real limits are also Frappe's `max_file_size` (default
-  25 MB) and the frontend's body limit (nginx `client_max_body_size`): set both to at least `max_mb`. The
+  25 MB) and the frontend's body limit (nginx `client_max_body_size`). Set `max_mb` to 25 to match them; do not
+  raise `max_file_size` or the frontend's limit for the maps, because that raises the largest body of every route
+  that is open without a sign-in too. A site's map is a few MB. The
   map-maker reaches the ERP directly on the server's private side (MD, 21 December 2026). `upload` refuses a caller
   who is signed in or whose request passed the sign-in gateway (`X-authentik-username`), and every request whose path
   is not exactly its own `/api/method/...site_map.upload` (`not_allowed`, 403), so Frappe's `cmd` form never reaches

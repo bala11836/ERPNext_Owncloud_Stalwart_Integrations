@@ -15,13 +15,13 @@ Calls (API.md "Site map"):
 
 Settings (site config `custom_hr_site_map`; default, range): `max_mb` 32 (1 to 256), the largest map file taken.
 """
-import gzip
 import hashlib
 import hmac
 import json
 import re
 import struct
 import urllib.parse
+import zlib
 
 import frappe
 from frappe.utils import now_datetime
@@ -31,6 +31,7 @@ from erpnext_drive_integrations.custom_hr.domain import RuleError, at_own_path
 HEADER = 'X-Site-Map-Token'
 UPLOAD = 'erpnext_drive_integrations.custom_hr.site_map.upload'
 MAX_MB = (32, 1, 256)
+MAX_DETAILS = 8 << 20  # the unpacked details (credit, building outlines): about 32,000 buildings
 SENTINEL_CREDIT = 'Contains modified Copernicus Sentinel data'
 FILE_PREFIX = 'site-map-'
 
@@ -63,9 +64,11 @@ def token_ok(given):
 
 def read_pmtiles(data):
     """What the server needs from a PMTiles v3 file: {min_zoom, max_zoom, bounds [w, s, e, n], metadata}, or a
-    refusal (`map_invalid`). Only the header and the metadata are read; the tiles are the app's."""
+    refusal (`map_invalid`). Only the header and the metadata are read; the tiles are the app's (JPEG only)."""
     if len(data) < 127 or data[:7] != b'PMTiles' or data[7] != 3:
         raise RuleError('This is not a PMTiles version 3 file.', 'map_invalid')
+    if data[99] != 3:
+        raise RuleError('The map file\'s tiles are not JPEG pictures.', 'map_invalid')
     offsets = struct.unpack_from('<11Q', data, 8)
     meta_offset, meta_length = offsets[2], offsets[3]
     internal, min_zoom, max_zoom = data[97], data[100], data[101]
@@ -75,12 +78,15 @@ def read_pmtiles(data):
     raw = data[meta_offset:meta_offset + meta_length]
     try:
         if internal == 2:
-            raw = gzip.decompress(raw)
-        elif internal != 1:
-            raise ValueError('compression')
+            unpack = zlib.decompressobj(31)  # gzip, never unpacked past MAX_DETAILS (a small file can hold gigabytes)
+            raw = unpack.decompress(raw, MAX_DETAILS)
+            if not unpack.eof or unpack.unused_data:
+                raise ValueError('cut off, too large, or more behind it')
+        elif internal != 1 or len(raw) > MAX_DETAILS:
+            raise ValueError('compression or size')
         metadata = json.loads(raw.decode('utf-8'))
-    except (OSError, ValueError, EOFError):
-        raise RuleError('The map file\'s details cannot be read.', 'map_invalid')
+    except (ValueError, zlib.error, RecursionError):
+        raise RuleError('The map file\'s details cannot be read or are too large.', 'map_invalid')
     if not isinstance(metadata, dict) or not (-180 <= west < east <= 180 and -90 <= south < north <= 90) \
             or not min_zoom <= max_zoom <= 22:
         raise RuleError('The map file\'s place or zooms are not valid.', 'map_invalid')

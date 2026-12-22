@@ -31,7 +31,7 @@ Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a 
 
 - The Sentinel-2 picture: downloaded whole and checked against the SHA-256 and size that Earth Search publishes for
   it (`file:checksum`, `file:size`). No published checksum, or a mismatch: nothing is sent, the server keeps its map. It stops
-  reading as soon as more than the published size arrives (2 GB at most when no size is published).
+  reading as soon as more than the published size arrives (2 GB at most when no size is published); a published size over 2 GB is refused before the download.
 - The relief (Copernicus DEM on AWS) and the building outlines (Microsoft's index lists each part's size only): their
   sources publish no checksum, so they are fetched over HTTPS only. A relief cell that cannot be read is left out.
 - The Earth Search answer itself is read over HTTPS; it carries the picture's checksum.

@@ -202,7 +202,7 @@ def published_sha256(asset):
     return None
 
 
-MAX_PICTURE_BYTES = 2 << 30  # the most a picture without a published size may be (a full tile is a few hundred MB)
+MAX_PICTURE_BYTES = 2 << 30  # the most a picture may be, whatever size is published (a full tile is a few hundred MB)
 
 
 def checked_download(asset, path, opener=None):
@@ -213,6 +213,8 @@ def checked_download(asset, path, opener=None):
         raise Refused('the scene publishes no SHA-256 for its picture; the server keeps its current map')
     expected_size = asset.get('file:size')
     expected_size = expected_size if isinstance(expected_size, int) and expected_size > 0 else None
+    if expected_size and expected_size > MAX_PICTURE_BYTES:
+        raise Refused('the scene publishes a picture larger than 2 GB; the server keeps its current map')
     limit = expected_size or MAX_PICTURE_BYTES
     digest, size = hashlib.sha256(), 0
     with (opener or urllib.request.urlopen)(asset['href'], timeout=600) as answer, open(path, 'wb') as out:

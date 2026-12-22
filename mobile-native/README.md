@@ -908,8 +908,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   server decides), offered only when `bootstrap` has `drawn_zones` (the shape limits and the check-in margin). The
   site's own map file (one Sentinel-2 picture per site made by the server's map-maker) comes from
   `site_map.site_map` (`map`, bounds west, south, east, north), is checked (size and SHA-256) and kept sealed with the
-  app's data key, so the page also works without signal; a plain copy for the map engine (MapLibre Native, OpenGL ES
-  build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
+  app's data key, so the page also works without signal, or while the server is busy or something in front of it answers (408, 429, a
+  gateway's 404); only the server's own answer (no `map`, or a refusal's `code`) removes it. A plain copy for the map
+  engine (MapLibre Native, OpenGL ES build) lives only while the page is open. Taps make corners (7 decimals), a corner is dragged to move it, tapped to
   pick it ("Delete corner N"), Undo and Clear; the extra room the server allows is shown as a band; "Close the shape"
   checks the shape as the server checks a walked boundary and shows the area ("About 1.2 hectares"). The credit and
   the photo's date are always on solid panels over the map. Then the zone's name, one fingerprint ("Sign the fence",

@@ -1078,7 +1078,7 @@ changes them in the site form or from the phone with `zone_settings`):
 **Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
 made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
 `custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
-is kept, never the token) and `max_mb` (default 32, 1–256, the largest file taken). Tests: `tests/test_site_map.py`,
+is kept, never the token) and `max_mb` (default 32, 1–256, the largest file taken; 25 is advised, Frappe's own limit: API.md "Site map"). Tests: `tests/test_site_map.py`,
 `tests/test_site_map_maker.py` (offline, no network).
 
 ### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)

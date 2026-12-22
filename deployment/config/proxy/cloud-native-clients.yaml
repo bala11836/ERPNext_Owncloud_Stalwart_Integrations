@@ -221,8 +221,10 @@ http:
       tls: {}
     # P298 (MD, 21 December 2026: the site map upload runs only inside the private network): the upload is never
     # passed on this route, in every path form (/api/method/, v1, v2, any case) and the cmd form (?cmd=..., which the
-    # phone never sends); the server refuses it too when the caller is signed in or came through the sign-in gateway
-    # (site_map._from_private_side).
+    # phone never sends). The real guard is the server's own-path check (domain.at_own_path, called by
+    # site_map._from_private_side): the upload answers only at its own /api/method/ path, so a `cmd` on any other
+    # route, in the query or in a body the gateway does not see, is refused there; so is a signed-in caller and one
+    # that came through the sign-in gateway.
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

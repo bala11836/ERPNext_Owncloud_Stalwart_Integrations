@@ -100,6 +100,26 @@ class SiteMapsTest {
         assertTrue(stored().isEmpty())
     }
 
+    /** Only the server's own word removes the kept map: never a busy server, a limit or a page from something in between. */
+    @Test
+    fun aPassingAnswerKeepsTheMapAndTheServersOwnRefusalRemovesIt() {
+        maps.open("SITE-A")
+        for (passing in listOf(Reply.Answer(408), Reply.Answer(429), Reply.Answer(404), Reply.Answer(403), Reply.Answer(503), Reply.Answer(200), Reply.Answer(409, fields = mapOf("code" to "busy")))) {
+            answer = passing
+            val got = maps.open("SITE-A")
+            assertTrue("$passing: $got", got is SiteMapGot.Ready && got.fromCopy)
+            assertEquals("$passing", SiteMapGot.NoAnswer, maps.open("SITE-B"))
+            assertEquals("$passing", 2, stored().size)
+        }
+        for ((status, code) in listOf(403 to "not_allowed", 409 to "site_unknown")) {
+            answer = ready("v1")
+            maps.open("SITE-A")
+            answer = Reply.Answer(status, fields = mapOf("ok" to "false", "code" to code))
+            assertEquals(code, SiteMapGot.NotReady, maps.open("SITE-A"))
+            assertTrue(code, stored().isEmpty())
+        }
+    }
+
     @Test
     fun closeDeletesTheOpenCopiesAndRemoveTheKeptMap() {
         val got = maps.open("SITE-A") as SiteMapGot.Ready

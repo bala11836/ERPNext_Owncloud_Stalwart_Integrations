@@ -104,7 +104,7 @@
   `site_boundary.offset` and `site_boundary.corner` hold the rules and the maths; the app's rules are core
   `BoundaryWalk` (W27-W32).
 - Drawn zones (P298): per site (Field Site, `zone_settings`) `drawn_needs_site_confirm` on (`1`/`0`). Site maps (site config `custom_hr_site_map`): `upload_token_sha256`
-  (none: no upload), `max_mb` 32 (1–256).
+  (none: no upload), `max_mb` 32 (1–256; 25 is advised, Frappe's own `max_file_size`, which stays as it is).
 - Drawn zones and site maps (P298): `custom_hr/site_zones.py` (`propose_drawn`, `confirm_by_check_in`,
   `confirm_by_walk`), `custom_hr/site_boundary_service.py` (`start` with `confirm`), `custom_hr/service.py`
   (`confirm_drawn_zones` after an own check-in), `custom_hr/site_map.py` (`upload`, `site_map`, `site_map_file`),

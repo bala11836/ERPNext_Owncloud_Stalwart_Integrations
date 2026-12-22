@@ -214,6 +214,12 @@ class Checksum(unittest.TestCase):
                     self.assertEqual(os.listdir(folder), [])
             self.assertLessEqual(Endless.reads, 4, 'stopped at the first chunk past the limit')
 
+    def test_a_published_size_over_the_ceiling_is_refused_before_anything_is_read(self):
+        opener = mock.Mock(side_effect=AssertionError('nothing is asked for'))
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(m.Refused):
+            m.checked_download(self.asset(size=m.MAX_PICTURE_BYTES + 1), Path(folder) / 'visual.tif', opener)
+        opener.assert_not_called()
+
     def test_make_uses_the_checked_download_and_a_wrong_picture_is_never_uploaded(self):
         scene = dict(stac()[0])
         scene['assets'] = {'visual': dict(self.asset(), href='https://example.org/a/TCI.tif')}

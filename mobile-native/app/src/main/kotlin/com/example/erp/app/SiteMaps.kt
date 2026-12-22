@@ -95,7 +95,7 @@ class ServerSiteMaps(
         val reply = reader.call(DrawnFence.SITE_MAP, mapOf("site" to site), UUID.randomUUID().toString())
         val kept = keptInfo(site)
         val answer = reply as? Reply.Answer
-        if (answer == null || answer.status in 500..599) return if (reply is Reply.Unsafe) SiteMapGot.Failed(reply.sentence) else kept?.let { plain(site, it, true, began) } ?: SiteMapGot.NoAnswer
+        if (answer == null || passing(answer)) return if (reply is Reply.Unsafe) SiteMapGot.Failed(reply.sentence) else kept?.let { plain(site, it, true, began) } ?: SiteMapGot.NoAnswer
         if (answer.status == 401 || answer.status in 300..399) return SiteMapGot.Failed(com.example.erp.core.Why.SIGNED_OUT.sentence)
         val map = answer.takeIf { it.status in 200..299 }?.let { DrawnFence.siteMap(ServerAttendance.nested(it.fields["map"])) }
             ?: return SiteMapGot.NotReady.also { remove(site) }
@@ -122,6 +122,17 @@ class ServerSiteMaps(
                 SiteMapGot.Failed(DAMAGED)
             }
         }
+    }
+
+    /**
+     * Not the server's word about this map (as `DrawnFence.afterPropose`): it is busy or down, or something in front of it
+     * answered (a gateway's 404 during a deploy, a page). "No map" is only its own answer: `ok` with no `map`, or a `code`.
+     */
+    private fun passing(answer: Reply.Answer): Boolean = when (answer.status) {
+        401, in 300..399 -> false // signed out, said below
+        408, 429, in 500..599 -> true
+        in 200..299 -> answer.fields["ok"] == null
+        else -> answer.fields["code"] in setOf(null, "busy", "in_progress")
     }
 
     /** The kept map opened into a plain copy for the engine. */

@@ -2,8 +2,8 @@
 
 These checks fail if a map can be uploaded without the upload token or with a wrong one, if the token check works
 without a kept token hash, if a file that is not PMTiles, one without the Copernicus Sentinel credit, one that does not
-cover the site or one above the size limit is kept, if the file is not private or not attached to its site, if the
-version does not go up or the old file stays, if the upload answers at any path but its own (Frappe's `cmd` form), or
+cover the site or one above the size limit is kept, if the file is not private or is attached to anything, if the
+version does not go up or the old file stays, if a small file can unpack into gigabytes of details or its tiles are not JPEG, if the upload answers at any path but its own (Frappe's `cmd` form), or
 if anyone but the admin and the site's people can read the map's details or its bytes. The map file is made by the real map-maker's writer (tools/site_map/make_site_map.py), so the
 tool's output and the server's reading of it cannot drift apart.
 """
@@ -369,6 +369,29 @@ class SiteMap(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             self.m.read_pmtiles(bytes(data))
         self.assertEqual(caught.exception.code, 'map_invalid')
+
+    def test_details_that_cannot_be_read_or_unpack_too_large_are_refused(self):
+        def with_details(raw, packing=2, tiles=3):
+            data = bytearray(a_map())
+            struct.pack_into('<2Q', data, 24, len(data), len(raw))
+            data[97], data[99] = packing, tiles
+            return bytes(data) + raw
+
+        good = b'{"attribution": "x"}'
+        padded = good + b' ' * self.m.MAX_DETAILS  # valid JSON, only too large
+        for name, data in (('unpacks too large', with_details(gzip.compress(padded))),
+                           ('plain, too large', with_details(padded, packing=1)),
+                           ('cut off', with_details(gzip.compress(good)[:-9])),
+                           ('a second part behind it', with_details(gzip.compress(good) + gzip.compress(b' '))),
+                           ('broken deflate', with_details(gzip.compress(good)[:10] + b'\xff' * 40)),
+                           ('not gzip', with_details(good)),
+                           ('nested too deep', with_details(gzip.compress(b'[' * 1_000_000))),
+                           ('PNG tiles', with_details(gzip.compress(good), tiles=2))):
+            with self.subTest(name), self.assertRaises(self.m.RuleError) as caught:
+                self.m.read_pmtiles(data)
+            self.assertEqual(caught.exception.code, 'map_invalid', name)
+        for data in (with_details(gzip.compress(good)), with_details(good, packing=1)):
+            self.assertEqual(self.m.read_pmtiles(data)['metadata'], {'attribution': 'x'})
 
     def test_only_the_admin_and_the_site_s_people_read_the_map(self):
         self.upload()

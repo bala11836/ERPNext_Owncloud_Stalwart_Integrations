@@ -1471,7 +1471,7 @@ nearly all of it is the native engines for two phone kinds (64-bit and 32-bit AR
 
 **Compressed libraries (P324 P1, 21 Dec 2026):** `packaging.jniLibs.useLegacyPackaging = true`. The native libraries are
 compressed in the APK (about 162 MB to 81.0 MB to download, for the first install and every update alike; the release
-APK measured 80,977,155 bytes in checkReleaseContents' log line); the phone unpacks its own kind into the app's library
+APK measured 80,979,999 bytes in checkReleaseContents' log line); the phone unpacks its own kind into the app's library
 folder at install, so the app takes about 23 MB more storage and install and update take a little longer. Every engine (ONNX Runtime, MediaPipe, LiteRT, JNA and chat's engine, the
 node library) loads its library by name, so nothing reads one straight from the APK. Each 64-bit library is still
 aligned for 16 KB pages inside the file (ELF). `checkApk` refuses a library stored uncompressed, and

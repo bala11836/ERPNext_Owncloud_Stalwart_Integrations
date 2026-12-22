@@ -197,10 +197,15 @@ def leave_day(doc):
 
 def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
-    if not doc.get('custom_field_entry') and leave_day(doc):return
     # Asked of whoever creates it, submits a draft (Frappe runs validate at the submit too), or changes whose day,
     # which day or what a draft says (owner's agent, 22 December 2026, #484).
-    asked=doc.is_new() or doc.docstatus==1 or any(doc.has_value_changed(f) for f in ('employee','attendance_date','status'))
+    asked=doc.is_new() or doc.docstatus==1 or any(doc.has_value_changed(f) for f in ('employee','attendance_date','status','half_day_status'))
+    if not doc.get('custom_field_entry') and leave_day(doc):
+        # Half a day of leave leaves the other half worked: made again by hand (cancelled, then a new one), it follows
+        # the two rules too (P325). A leave approval's own insert and submit run no validate.
+        if doc.status=='Half Day' and asked and not doc.flags.field_service:
+            _refuse_other_half(doc.employee,doc.attendance_date)
+        return
     managed=asked and (frappe.db.exists('Field Worker Assignment',{'employee':doc.employee})
                        or frappe.db.get_value('Employee',doc.employee,'custom_field_attendance_required'))
     if (doc.get('custom_field_entry') or managed) and not doc.flags.field_service:
@@ -222,9 +227,11 @@ def before_submit_attendance(doc, method=None):
     """P316 (#460 review): a field worker's day recorded without field evidence (HR by hand in the Desk, HR's record_day
     on the phone, HR's marks) is checked for payroll again when it is submitted, not only when first saved: a draft
     saved before payroll and submitted after a salary slip covers the day is refused (`payroll_done`, the owner's Q9
-    and Q14 on #383). Leave days made by HRMS and approved field entries keep their own paths. Hooked on before_submit
-    and on_submit, as presence_hooks does: a save with ignore_validate skips before_submit."""
-    if doc.get('custom_field_entry') or leave_day(doc):
+    and Q14 on #383). Leave days made by HRMS and approved field entries keep their own paths; a Half Day of
+    leave only as the leave's own approval makes it, with `ignore_validate` (HRMS v16.60.2, leave_application.py, lines
+    348 to 350; P325). Hooked on before_submit and on_submit, as presence_hooks does: a save with ignore_validate skips
+    before_submit."""
+    if doc.get('custom_field_entry') or (leave_day(doc) and (doc.status != 'Half Day' or doc.flags.ignore_validate)):
         return
     if (frappe.db.exists('Field Worker Assignment', {'employee': doc.employee})
             or frappe.db.get_value('Employee', doc.employee, 'custom_field_attendance_required')):
@@ -244,6 +251,15 @@ def _other_half_refusal(employee, day):
     return None
 
 
+def _refuse_other_half(employee, day):
+    from erpnext_drive_integrations.custom_hr import attendance_exception, hr_writes
+    refusal = _other_half_refusal(employee, day)
+    if refusal == 'own_record':
+        attendance_exception.refuse_own_mark()
+    if refusal:
+        hr_writes.stop(hr_writes.PAYROLL_DONE)
+
+
 def before_change_attendance(doc, method=None):
     """The other half set by an approved Attendance Request (P325). HRMS writes it with `db_set`, which runs no validate,
     only `before_change`, before the value is stored (HRMS v16.60.2, attendance_request.py
@@ -254,13 +270,7 @@ def before_change_attendance(doc, method=None):
             or (old.get('half_day_status') or '') == (doc.get('half_day_status') or '')
             or (old.get('leave_application') or '') != (doc.get('leave_application') or '')):
         return
-    refusal = _other_half_refusal(old.employee, old.attendance_date)
-    if refusal == 'own_record':
-        from erpnext_drive_integrations.custom_hr import attendance_exception
-        attendance_exception.refuse_own_mark()
-    if refusal:
-        from erpnext_drive_integrations.custom_hr import hr_writes
-        hr_writes.stop(hr_writes.PAYROLL_DONE)
+    _refuse_other_half(old.employee, old.attendance_date)
 
 
 # Shown after the refusal's own sentence (docs/decisions.md, P325): the tool marks many people in one go.

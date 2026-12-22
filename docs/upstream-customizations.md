@@ -1166,7 +1166,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   two rules, then calls HRMS's own with everything it was sent. An approved Attendance Request is caught at `Attendance`
   `before_change`, which Frappe (v16.63.1) runs in `Document.db_set` before the value is stored. Relies on the tool's
   path and argument names (`mark_half_day`, `half_day_employee_list`, `half_day_status`, `date`), on the request
-  writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone).
+  writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
+  a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.

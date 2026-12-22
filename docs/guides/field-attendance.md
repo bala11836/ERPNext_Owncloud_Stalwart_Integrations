@@ -225,7 +225,8 @@ the online face checks went, by day and site or one failed check at a time:
   Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status
   (22 December 2026). A leave day is left to Frappe HR and not asked, only while an approved leave application covers
   that day: **On Leave** (the whole day) or a **Half Day**, with a leave type. Without one, or once it is cancelled, the
-  day is asked, and checked for payroll, like any other (owner, 22 December 2026). The **other
+  day is asked, and checked for payroll, like any other (owner, 22 December 2026). A Half Day of leave made or submitted
+  by hand is still asked the two rules below, because its other half is worked. The **other
   half of a submitted Half Day** (Frappe HR's **Employee Attendance Tool**, or an approved **Attendance Request**) follows
   the same two rules: not by who captured or verified the worker that day, and not once payroll for the day is done. In
   the tool one refused person refuses the whole list, by name, and nobody is marked (22 December 2026). A problem links only a **submitted** Attendance

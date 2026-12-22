@@ -13639,7 +13639,8 @@ check themselves in keep their existing workflows.
 - **Drafts:** `guards.validate_attendance` asked only who creates a field worker's Attendance. Now who submits a draft,
   or changes its employee, date or status, is asked the same (`hr_attendance_refusal`): who captured or verified the
   worker that day is refused with `own_record`, and anyone who may not create the record may not submit it either.
-  Not asked: a draft that is, or is changed to, On Leave with a leave type (below). Payroll keeps its own refusal at
+  Not asked: a draft that is, or is changed to, On Leave with a leave type (below; closed the same day: only under an
+  approved leave, see "On Leave without an approved leave"). Payroll keeps its own refusal at
   the submit (`payroll_done`).
 - **No draft is left behind (review of this change):** a draft is submitted while HR may still record the day; after
   the problem is closed it is refused as a new record is. So a problem links only a submitted Attendance: `correction`
@@ -13675,7 +13676,12 @@ check themselves in keep their existing workflows.
 - **What:** who captured or verified the worker that day, at any site, is refused (`own_record`); a field worker's day
   that a submitted salary slip covers is not changed (`payroll_done`). Both also hold when half of the day is approved
   leave (the other half is worked) and for a Half Day made by an approved field entry. Another HR person before payroll
-  is not affected, and setting the value the day already has asks nothing.
+  is not affected. The tool asks nothing where the value stays the same, though HRMS still writes the shift, late entry,
+  early exit and `modify_half_day_status` it was sent.
+- **Made again by hand (review):** a Half Day of approved leave was outside the Desk guard, so it could be cancelled and
+  made again with the other half Present. Who creates or submits it, or changes a draft's day or halves, is now asked the
+  two rules too. Only the day a leave approval makes itself stays free: HRMS saves it with `ignore_validate`
+  (`leave_application.py`, lines 348 to 350).
 - **The attendance tool:** our function runs in place of HRMS's, asks first, then runs HRMS's own. One refused person refuses the
   whole call before anything is written, with their names, so nobody is left out unseen. The write permission comes
   first, so nobody else learns whose payroll is done.
@@ -13685,9 +13691,12 @@ check themselves in keep their existing workflows.
   the same rules for the Administrator, whom those rules leave out.
 - **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
   that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
+- **Checked in HRMS's source:** no other HRMS module calls `mark_employee_attendance` (only its own tests import it), so
+  every use goes through the call we replace.
 - **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
   successfully"); a database trigger (not a supported extension point).
-- **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `before_change_attendance`, `mark_employee_attendance`),
+- **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `validate_attendance`,
+  `before_submit_attendance`, `before_change_attendance`, `mark_employee_attendance`),
   `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
   `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
 

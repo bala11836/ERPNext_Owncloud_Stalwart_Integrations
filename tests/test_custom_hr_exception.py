@@ -2114,7 +2114,7 @@ class DeskDrafts(Base):
         doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=self.DAY, status='Present', docstatus=0), **more)
         stored = dict(doc, **(before or {}))
         doc.update(is_new=lambda: new, has_value_changed=lambda f: stored.get(f) != doc.get(f),
-                   flags=types.SimpleNamespace(field_service=more.get('service', False)))
+                   flags=Row(field_service=more.get('service', False), ignore_validate=more.get('ignore_validate')))
         self.frappe.session.user = user
         try:
             save = lambda: self.guards.validate_attendance(doc)
@@ -2152,7 +2152,32 @@ class DeskDrafts(Base):
                 self.assertEqual(self.desk('marker@x', **half), 'own_record')
         self.assertIsNone(self.desk('hr2@x', **half), 'an HR person who may record the day')
         self.leaves = [leave]
-        self.assertIsNone(self.desk('marker@x', **half), "Frappe HR's own leave day")
+        self.assertIsNone(self.desk('hr2@x', **half), 'a leave day needs no problem')
+
+    def test_a_half_day_of_leave_made_again_by_hand_follows_the_two_rules(self):
+        """Review of P325: cancelled, then made again with its leave type and the other half Present."""
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        paid = set()
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in paid)
+        self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
+                            half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
+        half = dict(status='Half Day', leave_type='Casual Leave', half_day_status='Present')
+        ways = {'new': dict(new=True), 'submitted': dict(docstatus=1), 'changed': dict(before={'half_day_status': 'Absent'})}
+        for way, how in ways.items():
+            with self.subTest(way):
+                self.assertEqual(self.desk('marker@x', **how, **half), 'own_record')
+                self.assertEqual(self.desk('sup@x', **how, **half), 'own_record')
+                self.assertIsNone(self.desk('hr2@x', **how, **half), 'another HR person, before payroll')
+        self.assertIsNone(self.desk('marker@x', {'late_entry': 1}, **half), 'nothing of the day changed')
+        self.assertIsNone(self.desk('marker@x', docstatus=1, service=True, **half), "the approval's own record")
+        paid.add('EMP-1')
+        for way, how in ways.items():
+            with self.subTest(way, paid=True):
+                self.assertEqual(self.desk('hr2@x', **how, **half), 'payroll_done')
+        submit = lambda **flags: self.code(lambda: self.guards.before_submit_attendance(
+            Row(half, employee='EMP-1', attendance_date=self.DAY, flags=Row(flags))))
+        self.assertEqual(submit(), 'payroll_done')
+        self.assertIsNone(submit(ignore_validate=True), "Frappe HR's leave approval, as it makes the day")
 
     def test_on_leave_is_free_of_the_two_rules_only_under_an_approved_leave_of_the_whole_day(self):
         """Owner, 22 December 2026, on #495 (P325)."""
@@ -2190,7 +2215,10 @@ class DeskDrafts(Base):
         self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
         self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
                             half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
+        doc['flags'] = Row(ignore_validate=True)  # a leave approval's own submit
         self.assertIsNone(self.code(lambda: self.guards.before_submit_attendance(doc)))
+        self.leaves = []
+        self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done', 'the flag alone frees nothing')
 
     def test_the_guides_queries_list_the_drafts_nobody_can_submit(self):
         import sqlite3

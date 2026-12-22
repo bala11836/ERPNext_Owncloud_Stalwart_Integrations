@@ -13611,3 +13611,20 @@ check themselves in keep their existing workflows.
   `custom_hr/API.md` ("review and review_many"), guide
   `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
   `SheetReviewTest.kt`. AI-assisted by Claude Code.
+
+### The automatic check-out locks as a batch does: the Employee row first, one entry at a time (P332 follow-up, 22 December 2026)
+
+- **Asked (owner's agent, 22 December 2026, after #477):** "the auto check-out job `close_due_entries`
+  (`checkout.py:33`) locks entries in its own order, with no Employee lock first. So it could deadlock with a batch
+  that holds several entry locks, and the whole batch then fails and the phone resends. Please take the Employee lock
+  first there too, in a later PR, or tell me why it can't deadlock."
+- **Fact:** the job read up to 500 due entries and locked each one in `auto_checkout_at` order inside one
+  transaction, so it held entry locks of many employees at once; `review_many` locks Employee rows, then their
+  entries. The two orders could form a cycle.
+- **What:** each due entry is closed in its own transaction: the entry's Employee row (`FOR UPDATE`, never refusing a
+  former employee, as `hr_writes._lock`), then the entry, the same re-check as before, the write, a commit. A row
+  that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
+  on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
+  order stay.
+- **Where:** `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `custom_hr/test_checkout.py`.
+  AI-assisted by Claude Code.

@@ -68,6 +68,8 @@ class OwnFaceKeepTest {
         assertTrue(kept.exists())
     }
 
+    private val checksAsBuilt = FaceKit.checks
+
     @Before
     fun setUp() {
         Session.open(ByteArray(32) { 7 })
@@ -90,6 +92,7 @@ class OwnFaceKeepTest {
         FaceKit.wipeStored = { c -> Store.wipe(c.applicationContext); PhoneFaces.wipe(c, files = true) }
         FaceKit.forgetMemory = { FaceKit.store.forgetInMemory(); FaceKit.trialStore.forgetInMemory(); FaceKit.voice.sayAs = emptyMap() }
         FaceKit.closeVoice = { FaceKit.voice.close() }
+        FaceKit.checks = checksAsBuilt
         FaceKit.started = false
         FaceKit.made = null
         FaceKit.engine = null
@@ -268,6 +271,18 @@ class OwnFaceKeepTest {
         assertTrue("one engine shared by the hint and the face screen", hint === screen)
         assertTrue("never the wiped one", hint !== old)
         assertEquals("built once", 1, builds)
+    }
+
+    @Test fun anEngineIsShownOnlyWhenItsSelfChecksPassed() {
+        val made = standIn()
+        FaceKit.build = { made }
+        FaceKit.checks = { "Self-check FAILED: Rules self-test 3 failed · Self-check passed · main processor" }
+        FaceKit.finishStart(app, FaceKit.generationNow)
+        assertNull("the rules failed: no engine for any screen", FaceKit.engine)
+        assertTrue(FaceKit.status.value.startsWith("Self-check FAILED"))
+        FaceKit.checks = { "Self-check passed · main processor · 0 strangers loaded · Rules self-test ok" }
+        FaceKit.finishStart(app, FaceKit.generationNow)
+        assertTrue("passed: the engine is shown", FaceKit.engine === made)
     }
 
     @Test fun aStartThatBeganBeforeTheWipeShowsNothingAfterIt() {

@@ -91,21 +91,27 @@ object FaceKit {
     /** The wipe count when a start or build began (the tests read it). */
     internal val generationNow: Long get() = synchronized(engineLock) { generation }
 
+    /** The self-checks' status line for a new engine (a seam for the tests: MediaPipe and the models cannot run there). */
+    internal var checks: (Engine) -> String = { made ->
+        // Every identity rule, on this phone, before anything can be registered (lesson E20).
+        val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
+        Log.i("Rules", "selftest $rules")
+        val maths = selfCheck(made.model)
+        (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
+            (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
+    }
+
     /**
      * [start]'s work on the face thread: the engine and its self-checks. P349: a wipe while it ran wins; nothing of this
-     * start is shown after it (the next face screen starts again). The engine is shown only once its checks ran.
+     * start is shown after it (the next face screen starts again). The engine is shown only when the self-checks passed
+     * (the identity rules and the maths, "Self-check passed"); after a failure the status says so and [engine] stays
+     * null, so no screen reads an engine that failed its checks (owner, #482, 22 Dec 2026).
      */
     internal fun finishStart(app: Context, began: Long) {
         var e: Engine? = null
         val said = try {
             val made = engineOnly(app) ?: error("the face engine could not be made")
-            // Every identity rule, on this phone, before anything can be registered (lesson E20).
-            val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
-            Log.i("Rules", "selftest $rules")
-            val maths = selfCheck(made.model)
-            e = made
-            (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
-                (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
+            checks(made).also { if (it.startsWith("Self-check passed")) e = made }
         } catch (t: Throwable) {
             Log.e("Start", "could not start", t)
             "Could not start: ${t.javaClass.simpleName}: ${t.message}"

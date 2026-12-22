@@ -395,7 +395,9 @@ class MainActivity : FragmentActivity() {
         val made = account.signInNumber
         work {
             // b108: the pins only as the company system sent them (PN13, PN14).
-            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings)) {
+            // PN25: On only after one reading call was answered through the tunnel.
+            val check = { account.readerFor(made).call(com.example.erp.core.PrivateNetwork.CHECK_CALL, emptyMap(), java.util.UUID.randomUUID().toString()) }
+            PrivateLink.follow(applicationContext, on, account.signedIn, host, com.example.erp.core.PrivateNetwork.pins(settings), check) {
                 // PN24: a join is a signed decision; only right after the person's fingerprint for it ([joinNetwork]),
                 // with a new request ID each time; otherwise nothing is sent and This phone offers "Join".
                 com.example.erp.core.PrivateNetwork.joinOrAsk(DECISIONS.armedFor()) {

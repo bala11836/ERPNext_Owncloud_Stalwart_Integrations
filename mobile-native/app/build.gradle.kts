@@ -577,9 +577,11 @@ fun checkApk(apk: File, notices: File) {
         // still in the dex files (a missing one is a crash on the phone; proguard-rules.pro keeps them).
         val named = arm64.values.flatMap { bytes ->
             // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
-            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite|com/sun/jna)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
+            // go and pn: the private network's node library (gomobile), in a build with it.
+            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite|com/sun/jna|(?<![a-z0-9_./-])(?:go|pn))(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
         }.toSortedSet()
         check(named.isNotEmpty()) { "No Java class names found in the native libraries: the scan itself is broken" }
+        if (arm64.keys.any { it.endsWith("/libgojni.so") }) check("go/Seq" in named && named.any { it.startsWith("pn/") }) { "The scan did not find the node library's Java classes" }
         val dropped = named.filter { "L$it;" !in dex }
         check(dropped.isEmpty()) { "Native libraries name Java classes that R8 left out (keep them in proguard-rules.pro): $dropped" }
     }

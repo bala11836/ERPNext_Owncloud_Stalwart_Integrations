@@ -620,6 +620,31 @@ class HttpTransportTest {
         HttpTransport(address("https", "erp.example.com"), "x".repeat(40))
     }
 
+    /** P241 (core PN26): every call says that this app can join the private network, only while it carries the node library. */
+    @Test
+    fun everyCallSaysWhetherTheAppCanJoinThePrivateNetwork() {
+        val calls = listOf<(HttpTransport) -> Unit>(
+            { it.call("custom_hr.api.anything", emptyMap(), id) },
+            { it.callAs("t", com.example.erp.core.SignIn.BOOTSTRAP, emptyMap(), id, read = true) },
+            { it.picture("t", "custom_hr.api.entry_photo", emptyMap(), id) },
+            { it.fetch("t", "custom_hr.api.face_addon", emptyMap(), java.io.File.createTempFile("part", null).also(java.io.File::deleteOnExit), 5, id) },
+        )
+        val before = PrivateLink.library
+        try {
+            for (library in listOf(null, PrivateLink.Library { _, _, _, _, _, _, _ -> error("never started") })) for ((n, call) in calls.withIndex()) {
+                PrivateLink.library = library
+                Pretend(200, "{}").use { server ->
+                    call(HttpTransport(server.base))
+                    val said = server.request.lineSequence().firstOrNull { it.startsWith("X-App-Private-Network:", ignoreCase = true) }
+                    assertEquals("call $n", if (library == null) null else "X-App-Private-Network: 1", said?.trim())
+                    assertTrue(server.request.contains("X-App-Version:"))
+                }
+            }
+        } finally {
+            PrivateLink.library = before
+        }
+    }
+
     /** Each reading call answered by its own pretend server, through the real connection (GET), as the server answers. */
     private fun served(bodies: Map<String, String>, asked: MutableList<String> = mutableListOf()) = com.example.erp.core.Transport { method, args, trackingId ->
         asked += method.substringAfterLast('.') + args.entries.filter { it.value != null }.joinToString("") { " ${it.key}=${it.value}" }

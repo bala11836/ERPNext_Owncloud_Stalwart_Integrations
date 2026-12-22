@@ -99,8 +99,11 @@ class PrivateLinkTest {
     /** A made-up pin (b108): without one the node is never joined (PN16). */
     private val pins = listOf("A".repeat(43) + "=")
 
-    private fun follow(on: Boolean = true, signedIn: Boolean = true, pins: List<String> = this.pins, host: String = "erp.example.com", join: () -> Reply = joinAnswer) =
-        PrivateLink.follow(app, on, signedIn, host, pins, join)
+    private fun follow(on: Boolean = true, signedIn: Boolean = true, pins: List<String> = this.pins, host: String = "erp.example.com", check: () -> Reply = answered, join: () -> Reply = joinAnswer) =
+        PrivateLink.follow(app, on, signedIn, host, pins, check, join)
+
+    /** PN25: the checked call through the tunnel, answered. */
+    private val answered: () -> Reply = { Reply.Answer(200) }
 
     /** The settings in use (B71 on, B73 as given), as the start answer would set them. */
     private fun settings(fallback: Boolean) {
@@ -368,17 +371,115 @@ class PrivateLinkTest {
     @Test
     fun theProxyPasswordOnlyForTheNodesProxy() {
         follow()
-        fun ask(host: String, port: Int, type: java.net.Authenticator.RequestorType) =
-            java.net.Authenticator.requestPasswordAuthentication(host, null, port, "http", "pn", "basic", null, type)
-        val got = ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY)
+        fun ask(host: String, port: Int, type: java.net.Authenticator.RequestorType, site: InetAddress? = InetAddress.getByName(loopback)) =
+            java.net.Authenticator.requestPasswordAuthentication(host, site, port, "https", "pn", "Basic", null, type)
+        // As Android asks (AuthenticatorAdapter.authenticateProxy): the address's looked-up name, normally "localhost".
+        val proxy = PrivateLink.proxyFor(server)!!.address() as java.net.InetSocketAddress
+        val got = ask(proxy.hostName, proxy.port, java.net.Authenticator.RequestorType.PROXY, proxy.address)
         assertNotNull(got)
         assertEquals("pn", got!!.userName)
         assertEquals("made-up-proxy-secret", String(got.password))
-        assertNull("another host", ask("192.0.2.1", 18123, java.net.Authenticator.RequestorType.PROXY))
+        assertNotNull("whatever name this phone gives itself", ask("localhost", 18123, java.net.Authenticator.RequestorType.PROXY))
+        assertNull("another address, whatever name it gives", ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY, InetAddress.getByName("192.0.2.1")))
+        assertNull("no address", ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY, null))
         assertNull("another port", ask(loopback, 18124, java.net.Authenticator.RequestorType.PROXY))
         assertNull("a server, not the proxy", ask(loopback, 18123, java.net.Authenticator.RequestorType.SERVER))
         PrivateLink.locked()
         assertNull("the node is down", ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY))
+    }
+
+    /** One call through a proxy that really asks for the password: 407, the password, 200. */
+    @Test
+    fun theTunnelsPasswordIsGivenWhenTheProxyAsks() {
+        ServerSocket(0, 5, InetAddress.getByName(loopback)).use { proxy ->
+            proxy.soTimeout = 5_000
+            val heads = CopyOnWriteArrayList<String>()
+            val want = "Proxy-Authorization: Basic " + java.util.Base64.getEncoder().encodeToString("pn:made-up-proxy-secret".toByteArray())
+            val reader = thread {
+                runCatching {
+                    while (heads.size < 2) proxy.accept().use { s ->
+                        val lines = s.getInputStream().bufferedReader()
+                        while (heads.size < 2) {
+                            val head = generateSequence { lines.readLine()?.takeIf { it.isNotEmpty() } }.joinToString("\n")
+                            if (head.isEmpty()) break
+                            heads += head
+                            val answer = if (want in head) "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\n\r\n{\"message\": \"pong\"}"
+                            else "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"pn\"\r\nContent-Length: 0\r\n\r\n"
+                            s.getOutputStream().write(answer.toByteArray())
+                        }
+                    }
+                }
+            }
+            PrivateLink.library = PrivateLink.Library { _, _, _, _, _, _, _ ->
+                object : PrivateLink.Running {
+                    override val port = proxy.localPort
+                    override val secret = "made-up-proxy-secret"
+                    override fun close() {}
+                    override fun leave() {}
+                }
+            }
+            val http = HttpTransport("http://$loopback:9")
+            val replies = CopyOnWriteArrayList<Reply>()
+            follow(host = loopback, check = { http.callAs(null, PrivateNetwork.CHECK_CALL, emptyMap(), java.util.UUID.randomUUID().toString(), read = true).also { replies += it } })
+            reader.join(5_000)
+            assertEquals("${replies.single()}", 200, (replies.single() as Reply.Answer).status)
+            assertEquals(2, heads.size)
+            assertFalse("not sent before it is asked for", heads[0].contains("Proxy-Authorization"))
+            assertTrue(heads[1], want in heads[1])
+            assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        }
+    }
+
+    /** PN25: a refused certificate or pin: Not joined with the reason, the calls stay in the tunnel, the normal route never opens by itself. */
+    @Test
+    fun aRefusedPinIsNotOnAndOpensNoNormalRoute() {
+        settings(fallback = true)
+        follow(check = { Reply.Unsafe("made-up") })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.FAILED} ${PrivateNetwork.HELD_LINE}", PrivateLink.shown())
+        assertNotNull("still through the tunnel", PrivateLink.proxyFor(server))
+        assertEquals(0, closed)
+        follow(check = { Reply.NoConnection("no signal") })
+        assertNotNull("no answer at a later try opens nothing either", PrivateLink.proxyFor(server))
+        assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
+        // The right pins from the company system: checked again by itself, with the same node and no new key.
+        follow(pins = listOf("B".repeat(43) + "="))
+        assertEquals(PrivateNetwork.Status.ON to PrivateNetwork.CONNECTED, PrivateLink.shown())
+        assertEquals(1, starts.size)
+        assertEquals(1, joins.size)
+        // New pins that do not match: no longer On.
+        follow(check = { Reply.Unsafe("made-up") })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
+        assertNotNull(PrivateLink.proxyFor(server))
+    }
+
+    /** PN25: no answer through the tunnel is a failed join: the fallback decides, as for every failed join. */
+    @Test
+    fun noAnswerThroughTheTunnelIsNotOn() {
+        settings(fallback = true)
+        follow(check = { Reply.NoConnection("no route") })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.FAILED} ${PrivateNetwork.FALLBACK_LINE}", PrivateLink.shown())
+        assertNull("the fallback yes: the normal way", PrivateLink.proxyFor(server))
+        assertEquals("the node is stopped", 1, closed)
+        settings(fallback = false)
+        follow(check = { Reply.NoConnection("no route") })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED to "${PrivateNetwork.FAILED} ${PrivateNetwork.HELD_LINE}", PrivateLink.shown())
+        assertNotNull("the fallback no: the tunnel stays, nothing goes the normal way", PrivateLink.proxyFor(server))
+        follow()
+        assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
+        assertEquals("rejoined with the kept node, no second key", 1, joins.size)
+    }
+
+    /** A lock or a wipe while the join is checked: never "On" for a node that is stopped. */
+    @Test
+    fun aLockDuringTheCheckIsNeverOn() {
+        ShadowLog.clear()
+        follow(check = { PrivateLink.locked(); Reply.Answer(200) })
+        assertEquals(PrivateNetwork.Status.NOT_JOINED, PrivateLink.status)
+        assertFalse(PrivateNetwork.CONNECTED == PrivateLink.line)
+        follow(check = { Safe.wipe(app); Reply.Answer(200) })
+        assertEquals(PrivateNetwork.Status.OFF, PrivateLink.status)
+        assertNull(PrivateLink.line)
+        assertFalse(ShadowLog.getLogsForTag("PrivateLink").any { it.msg == "status On" })
     }
 
     // b108, stage 3 (core rows PN13-PN23).

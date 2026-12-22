@@ -41,6 +41,10 @@ import javax.net.ssl.X509TrustManager
  * (B74, current and next, [check]; no pins: never joined); while not joined, the server's calls take the normal route
  * only when the fallback (B73) allows it, otherwise they are held as "no connection" ([holds]) and This phone says so
  * ([status], [shown]). Never a silent switch: a pin refusal is "unsafe", never a fallback.
+ *
+ * On is said only after one checked call through the tunnel (PN25, [prove]). A refused certificate or pin leaves the
+ * node up, so the server's calls stay in the tunnel and are refused there: This phone says Not joined, and the normal
+ * route does not open by itself.
  */
 object PrivateLink {
     /** One running node: the proxy's port and password (memory only), and the one name it carries. */
@@ -68,7 +72,11 @@ object PrivateLink {
     @Volatile
     var library: Library? = PnBinding.go?.let(::PnLibrary)
 
-    private class Up(val node: Running, val host: String)
+    private class Up(val node: Running, val host: String) {
+        /** PN25: its certificate or pin was refused; a later try without an answer does not open the normal route. */
+        @Volatile
+        var refused = false
+    }
 
     @Volatile
     private var up: Up? = null
@@ -152,9 +160,9 @@ object PrivateLink {
     private const val JOINED = "pn.joined"
     private const val USER = "pn"
 
-    /** PN22: the row's status and line, for This phone. */
+    /** PN22: the row's status and line, for This phone. Not joined with the node up (PN25): the calls wait, whatever the fallback. */
     fun shown(): Pair<PrivateNetwork.Status, String> = status.let { now ->
-        now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, fallback = !holdRule())
+        now to PrivateNetwork.line(now, line?.takeIf { it != PrivateNetwork.CONNECTED && it != PrivateNetwork.CONNECTING }, fallback = !holdRule() && up == null)
     }
 
     /** This phone's own words about the last Join (the fingerprint question's trouble, for example no key): on the row. */
@@ -165,8 +173,23 @@ object PrivateLink {
 
     /** Every change of the row (its state, its line, Join) is told, so the open screen never shows an old line. */
     private fun set(now: PrivateNetwork.Status) {
+        synchronized(gate) { put(now) }
+        changed()
+    }
+
+    /** Under the gate, so a lock's or a wipe's word is never overwritten by an older one ([said]). */
+    private fun put(now: PrivateNetwork.Status) {
         if (now != status) android.util.Log.i("PrivateLink", PrivateNetwork.logLine(now)) // B6.3
         status = now
+    }
+
+    /** What the check of [of] showed, only while it is still the node that is up: a lock or a wipe meanwhile has said its own. */
+    private fun said(of: Up, now: PrivateNetwork.Status, words: String) {
+        synchronized(gate) {
+            if (up !== of) return
+            line = words
+            put(now)
+        }
         changed()
     }
 
@@ -240,11 +263,13 @@ object PrivateLink {
 
     /**
      * Brings the node to what the setting and the app's state want. Off the main thread (joining waits for the network).
-     * [join] asks `pn_join` as the signed-in person.
+     * [join] asks `pn_join` as the signed-in person; [check] is one call to the server (PN25), which goes through the
+     * tunnel because the node is up by then.
      */
     @Synchronized
-    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, join: () -> Reply) {
-        if (pins != this.pins) {
+    fun follow(context: Context, on: Boolean, signedIn: Boolean, serverHost: String, pins: List<String>, check: () -> Reply, join: () -> Reply) {
+        val newPins = pins != this.pins
+        if (newPins) {
             this.pins = pins
             verifier = pinned(pins)
         }
@@ -261,8 +286,40 @@ object PrivateLink {
                 line = PrivateNetwork.CONNECTING
                 set(PrivateNetwork.Status.JOINING)
                 val refused = start(context, serverHost, join)
-                line = refused ?: PrivateNetwork.CONNECTED
-                set(if (refused == null) PrivateNetwork.Status.ON else PrivateNetwork.Status.NOT_JOINED)
+                if (refused == null) {
+                    prove(check)
+                } else {
+                    line = refused
+                    set(PrivateNetwork.Status.NOT_JOINED)
+                }
+            } else if (newPins || status != PrivateNetwork.Status.ON) {
+                prove(check) // the node is up, but not proven (with these pins): by itself, no tap
+            }
+        }
+    }
+
+    /**
+     * PN25: On only after [check], one call through the tunnel, was answered. Refused (the certificate, a pin): Not joined
+     * with the node kept up. No answer: a failed join, so the node stops where the fallback lets the app work the normal
+     * way; it stays up where the calls are held anyway, or where the server was refused before.
+     */
+    private fun prove(check: () -> Reply) {
+        val now = up ?: return // locked or wiped meanwhile
+        when (PrivateNetwork.proof(check())) {
+            PrivateNetwork.Proof.PASSED -> {
+                now.refused = false
+                said(now, PrivateNetwork.Status.ON, PrivateNetwork.CONNECTED)
+            }
+            PrivateNetwork.Proof.REFUSED -> {
+                now.refused = true
+                said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
+            }
+            PrivateNetwork.Proof.NO_ANSWER -> {
+                said(now, PrivateNetwork.Status.NOT_JOINED, PrivateNetwork.FAILED)
+                if (!now.refused && !holdRule() && synchronized(gate) { (up === now).also { if (it) up = null } }) {
+                    stop(now.node)
+                    changed() // the line's second half: the normal connection is in use
+                }
             }
         }
     }
@@ -332,12 +389,16 @@ object PrivateLink {
         return PrivateNetwork.FAILED
     }
 
-    /** The proxy's password for the app's own connections: only for a proxy question from 127.0.0.1 at this port. */
+    /**
+     * The proxy's password for the app's own connections: only for a proxy question from this phone itself at this port.
+     * The address is compared, never the host's text: Android asks with the address's looked-up name, normally
+     * "localhost" (`AuthenticatorAdapter`: `proxyAddress.getHostName()`), and passes the address itself as the site.
+     */
     private fun answerProxy(node: Running) {
         Authenticator.setDefault(object : Authenticator() {
             override fun getPasswordAuthentication(): PasswordAuthentication? {
                 val now = up?.node ?: return null
-                if (requestorType != RequestorType.PROXY || requestingHost != LOOPBACK || requestingPort != now.port || now !== node) return null
+                if (requestorType != RequestorType.PROXY || requestingSite?.isLoopbackAddress != true || requestingPort != now.port || now !== node) return null
                 return PasswordAuthentication(USER, now.secret.toCharArray())
             }
         })

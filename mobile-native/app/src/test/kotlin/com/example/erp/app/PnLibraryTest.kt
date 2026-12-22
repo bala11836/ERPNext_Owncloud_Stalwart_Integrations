@@ -32,10 +32,10 @@ class PnLibraryTest {
             fed = get
         }
 
-        override fun start(config: PnGo.Config, read: (String) -> ByteArray, write: (String, ByteArray) -> Unit): PnGo.Node {
+        override fun start(config: PnGo.Config, readState: (String) -> ByteArray, writeState: (String, ByteArray) -> Unit): PnGo.Node {
             this.config = config
-            this.read = read
-            this.write = write
+            read = readState
+            write = writeState
             return object : PnGo.Node {
                 override val port = this@Pretend.port
                 override val secret = this@Pretend.secret

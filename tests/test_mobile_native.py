@@ -892,6 +892,12 @@ class MobileNativeTests(unittest.TestCase):
         # P241 B6.1: a phone without arm64-v8a never loads the node library (this file is compiled only with -PpnShip=true).
         binding = (NATIVE / 'app/src/pn/kotlin/com/example/erp/app/PnBinding.kt').read_text(encoding='utf-8')
         self.assertIn('val go: PnGo? = if (!com.example.erp.core.PrivateNetwork.canLoad(android.os.Build.SUPPORTED_ABIS.toList())) null else object : PnGo {', binding)
+        # The store's own read and write never call themselves: the app's functions have other names.
+        self.assertIn('override fun read(key: String): ByteArray = readState(key)', binding)
+        self.assertIn('override fun write(key: String, value: ByteArray) = writeState(key, value)', binding)
+        # PN26: the header goes with every call that names the app's version, from this client only.
+        transport = kotlin['HttpTransport.kt']
+        self.assertEqual((transport.count('appHeaders(connection)'), transport.count('CAN_JOIN_HEADER')), (3, 1))
         signup = kotlin['SignUp.kt']
         self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
         self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')

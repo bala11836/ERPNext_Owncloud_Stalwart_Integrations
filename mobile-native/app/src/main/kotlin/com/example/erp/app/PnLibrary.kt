@@ -21,7 +21,7 @@ interface PnGo {
     /** Go's `SetInterfaces`: the phone's interface lines for tailscale's network monitor (Android refuses it the kernel's list). */
     fun setInterfaces(get: () -> String)
 
-    fun start(config: Config, read: (String) -> ByteArray, write: (String, ByteArray) -> Unit): Node
+    fun start(config: Config, readState: (String) -> ByteArray, writeState: (String, ByteArray) -> Unit): Node
 }
 
 /** [PrivateLink.Library] on the Go binding: the safe's "not written" becomes Go's error, the port is checked, the name is fixed. */
@@ -32,9 +32,9 @@ class PnLibrary(private val go: PnGo, private val interfaces: () -> String = ::i
             go.setInterfaces(interfaces) // Go keeps the first one only
             go.start(
                 PnGo.Config(dir, controlUrl, joinKey, hostname, host, target, UP_SECONDS),
-                read = store::read,
+                readState = store::read,
                 // A locked app or a full phone keeps nothing: Go must hear it, or the node would believe its key is kept.
-                write = { key, value -> if (!store.write(key, value)) throw IOException("pn: not kept") },
+                writeState = { key, value -> if (!store.write(key, value)) throw IOException("pn: not kept") },
             )
         } catch (e: LinkageError) {
             // The Go library could not be loaded on this phone: a failed join (the app works as before), never a crash.

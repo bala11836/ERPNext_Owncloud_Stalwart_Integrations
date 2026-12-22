@@ -252,4 +252,15 @@ class PrivateNetworkTest {
         assertFalse(PrivateNetwork.canLoad(listOf("armeabi-v7a", "armeabi")))
         assertFalse(PrivateNetwork.canLoad(emptyList()))
     }
+
+    /** PN25: only an answer that came through the tunnel proves it; a refused certificate or pin is never "no answer". */
+    @Test
+    fun whatTheCheckedCallProves() {
+        for (status in listOf(200, 302, 403, 404, 417, 500, 503)) assertEquals("$status", PrivateNetwork.Proof.PASSED, PrivateNetwork.proof(Reply.Answer(status)))
+        // The app also answers these by itself, with nothing sent.
+        for (status in listOf(401, 429)) assertEquals("$status", PrivateNetwork.Proof.NO_ANSWER, PrivateNetwork.proof(Reply.Answer(status)))
+        assertEquals(PrivateNetwork.Proof.NO_ANSWER, PrivateNetwork.proof(Reply.NoConnection("x")))
+        assertEquals(PrivateNetwork.Proof.REFUSED, PrivateNetwork.proof(Reply.Unsafe("x")))
+        assertEquals(PrivateNetwork.Proof.REFUSED, PrivateNetwork.proof(Reply.Unsafe("x", clock = true)))
+    }
 }

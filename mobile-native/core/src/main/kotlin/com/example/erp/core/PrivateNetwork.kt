@@ -41,6 +41,10 @@ package com.example.erp.core
  * | PN23| `pn_join` refused with one of the server's codes            | the app's own sentence for that code; else FAILED   |
  * | PN24| the join is a signed decision: no fingerprint yet, or one   | nothing sent / not sent again: This phone offers    |
  * |     | used, expired or too old                                    | "Join", one fingerprint, a new request ID           |
+ * | PN25| the node is up: one checked call through the tunnel         | an answer: On. The certificate or a pin refused: Not |
+ * |     | ([CHECK_CALL], [proof])                                     | joined, the node stays up (no normal route). No     |
+ * |     |                                                             | answer: a failed join (PN19, PN20)                  |
+ * | PN26| the app carries the library and this phone can load it      | [CAN_JOIN_HEADER] with every call; else never       |
  */
 object PrivateNetwork {
     enum class Want { OFF, NOT_IN_BUILD, NO_PINS, JOIN }
@@ -102,6 +106,28 @@ object PrivateNetwork {
 
     /** B6.1: the node library is built for arm64-v8a only; a phone without that ABI cannot load it (NOT_IN_BUILD). */
     fun canLoad(abis: List<String>): Boolean = "arm64-v8a" in abis
+
+    /**
+     * PN26: `1` with every call of the app's own client while the node library is in the app and this phone can load it;
+     * without it the company system answers `private_network` no, so an app that can never join holds no call. A
+     * statement of the app, no proof (API.md).
+     */
+    const val CAN_JOIN_HEADER = "X-App-Private-Network"
+
+    /** PN25: the smallest reading call of the server; only that it is answered through the tunnel counts. */
+    const val CHECK_CALL = "ping"
+
+    enum class Proof { PASSED, REFUSED, NO_ANSWER }
+
+    /**
+     * PN25: what the checked call proves. Any answer came through the certificate and pin check; not a 401 or a 429,
+     * which the app also gives by itself with nothing sent (the sign-in is over, a call the server asked to slow down).
+     */
+    fun proof(reply: Reply): Proof = when (reply) {
+        is Reply.Unsafe -> Proof.REFUSED
+        is Reply.Answer -> if (reply.status == 401 || reply.status == 429) Proof.NO_ANSWER else Proof.PASSED
+        is Reply.NoConnection -> Proof.NO_ANSWER
+    }
 
     /** B6.3: the app's own log line at each change of the row; fixed words only, never an address, key or name. */
     fun logLine(status: Status): String = "status ${status.words}"

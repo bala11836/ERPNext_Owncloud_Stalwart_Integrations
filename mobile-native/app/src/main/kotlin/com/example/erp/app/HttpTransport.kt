@@ -259,6 +259,12 @@ open class HttpTransport(
         }
     }
 
+    /** P158: the app's version; P241 (PN26): whether this app can join the private network. With every call of this client. */
+    private fun appHeaders(connection: HttpURLConnection) {
+        connection.setRequestProperty("X-App-Version", appVersion)
+        if (PrivateLink.library != null) connection.setRequestProperty(com.example.erp.core.PrivateNetwork.CAN_JOIN_HEADER, "1")
+    }
+
     private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean, took: () -> Long, sendToken: String?, decision: String? = null): Reply {
         // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
         var sent = false
@@ -271,7 +277,7 @@ open class HttpTransport(
             connection.setRequestProperty("Accept", "application/json")
             type?.let { connection.setRequestProperty("Content-Type", it) }
             connection.setRequestProperty("X-Request-ID", trackingId)
-            connection.setRequestProperty("X-App-Version", appVersion)
+            appHeaders(connection)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             sendToken?.let { connection.setRequestProperty(com.example.erp.core.BackgroundSend.HEADER, it) }
             // `no_check_in` (API.md): a check-in waiting on this phone counts. On every call of the app's own sign-in,
@@ -361,7 +367,7 @@ open class HttpTransport(
             connection.readTimeout = READ_MS
             connection.useCaches = false
             connection.setRequestProperty("X-Request-ID", trackingId)
-            connection.setRequestProperty("X-App-Version", appVersion)
+            appHeaders(connection)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             FaceAddon.range(from)?.let { connection.setRequestProperty("Range", it) }
             // Whole bytes, never a compressed stream: the length and the range are the file's own.
@@ -452,7 +458,7 @@ open class HttpTransport(
             connection.useCaches = false
             connection.setRequestProperty("Accept", "image/*")
             connection.setRequestProperty("X-Request-ID", trackingId)
-            connection.setRequestProperty("X-App-Version", appVersion)
+            appHeaders(connection)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
             // Whole bytes, and only an image: a page or a JSON answer is not a picture.

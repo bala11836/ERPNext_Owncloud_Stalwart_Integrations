@@ -10,7 +10,8 @@ internal object PnBinding {
     val go: PnGo? = if (!com.example.erp.core.PrivateNetwork.canLoad(android.os.Build.SUPPORTED_ABIS.toList())) null else object : PnGo {
         override fun setInterfaces(get: () -> String) = pn.Pn.setInterfaces { get() }
 
-        override fun start(config: PnGo.Config, read: (String) -> ByteArray, write: (String, ByteArray) -> Unit): PnGo.Node {
+        // [readState], [writeState]: other names than pn.Store's own read and write, which would call themselves below.
+        override fun start(config: PnGo.Config, readState: (String) -> ByteArray, writeState: (String, ByteArray) -> Unit): PnGo.Node {
             val c = pn.Config().apply {
                 dir = config.dir
                 controlURL = config.controlUrl
@@ -21,8 +22,8 @@ internal object PnBinding {
                 upSeconds = config.upSeconds
             }
             val node = pn.Pn.start(c, object : pn.Store {
-                override fun read(key: String): ByteArray = read(key)
-                override fun write(key: String, value: ByteArray) = write(key, value)
+                override fun read(key: String): ByteArray = readState(key)
+                override fun write(key: String, value: ByteArray) = writeState(key, value)
             })
             return object : PnGo.Node {
                 override val port: Long = node.port

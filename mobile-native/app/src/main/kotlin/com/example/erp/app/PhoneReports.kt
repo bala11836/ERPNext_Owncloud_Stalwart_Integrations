@@ -39,10 +39,13 @@ object PhoneReports {
     /** The push's kind that asks for a report (the server's `QUIET_KINDS`, sent at normal priority). */
     const val KIND = "test_report"
 
-    /** The server's caps (test_report_rules.py): the whole body 2.5 MB, the log 2 MB (UTF-8), the JPEG 1.5 MB as base64 text. */
-    const val MAX_BYTES = 2_621_440
-    const val LOG_BYTES = 2_097_152
-    const val PICTURE_BYTES = 1_572_864
+    /**
+     * The agreed size (owner's review of PR #485): a report of at most 2 MB in all, its log at most 1.5 MB (UTF-8) and its
+     * JPEG at most 0.5 MB as base64 text; under the server's own caps (test_report_rules.py: 2.5 MB, 2 MB, 1.5 MB).
+     */
+    const val MAX_BYTES = 2_097_152
+    const val LOG_BYTES = 1_572_864
+    const val PICTURE_BYTES = 524_288
     const val KEEP = 5
     private const val DIR = "phone-reports"
     private const val SEEN = "phone-report-exits-seen.txt"
@@ -153,6 +156,21 @@ object PhoneReports {
         }
     }
 
+    /**
+     * Everything P331 keeps on the phone goes: the unsent reports, the mark, the name key, the push and pause times and
+     * the reports' own key. Called at a key erase (5 misses, a new fingerprint), a deactivation (`account_disabled`,
+     * `no_access`, the server's ending codes) and the server's order to remove face work; never at a plain sign-out (the
+     * MD, 21 Dec 2026, 18:22 IST: "i said no for this"; a different person's reports go unsent at their first send).
+     * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
+     * A report being made meanwhile is dropped by its sign-in check (the sign-in's number moved first).
+     */
+    fun forget(context: Context) {
+        val dir = context.noBackupFilesDir
+        File(dir, DIR).deleteRecursively()
+        for (name in listOf(SEEN, NAME_KEY, LAST_PUSH, REST)) File(dir, name).delete()
+        KeyStoreLock.forget()
+    }
+
     /** At most one report by push in [PUSH_GAP_MS] (by the phone's clock; a clock set back opens it). */
     @Synchronized
     internal fun pushAllowed(context: Context, now: Long): Boolean {
@@ -193,8 +211,9 @@ object PhoneReports {
     /** The newest crash, freeze or native crash after [who]'s cut becomes a report with its own run's log. */
     @Synchronized
     internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), still: () -> Boolean) {
-        if (Build.VERSION.SDK_INT < 30) return
+        // Claimed on every Android, so a later request's log starts at this start (Android 10 and older keep no exit record).
         val mark = claim(context, who, now)
+        if (Build.VERSION.SDK_INT < 30) return
         val fresh = ends(context, 0).filter { it.timestamp > mark.cut }
         fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it)) }
         val end = fresh.filter { it.reason in ENDS }.maxByOrNull { it.timestamp } ?: return
@@ -376,6 +395,12 @@ object PhoneReports {
         private const val STORE = "AndroidKeyStore"
         private const val AES_GCM = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12
+
+        /** The reports' key goes (nothing it sealed is kept any more); a key store that does not answer leaves it. */
+        @Synchronized
+        fun forget() {
+            runCatching { java.security.KeyStore.getInstance(STORE).apply { load(null) }.deleteEntry(ALIAS) }
+        }
 
         @Synchronized
         private fun key(): javax.crypto.SecretKey {

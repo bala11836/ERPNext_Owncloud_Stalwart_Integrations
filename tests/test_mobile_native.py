@@ -472,9 +472,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(1f).keyField())', main['QrReader.kt'])
         self.assertIn('code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField()', main['WelcomeScreen.kt'])
         # The per-phone limits.
-        self.assertIn('const val MAX_BYTES = 2_621_440', reports)
-        self.assertIn('const val LOG_BYTES = 2_097_152', reports)
-        self.assertIn('const val PICTURE_BYTES = 1_572_864', reports)
+        self.assertIn('const val MAX_BYTES = 2_097_152', reports)
+        self.assertIn('const val LOG_BYTES = 1_572_864', reports)
+        self.assertIn('const val PICTURE_BYTES = 524_288', reports)
         self.assertIn('const val KEEP = 5', reports)
 
     def test_stand_ins_never_reach_a_real_build(self):
@@ -2348,7 +2348,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('isShrinkResources = true', release)
         rules = (NATIVE / 'app/proguard-rules.pro').read_text(encoding='utf-8')
         self.assertIn('-dontobfuscate', rules)
-        self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+public static int i\(\.\.\.\);\s+\}')
+        # P331 (owner's review of PR #485): info lines stay in the release for the phone reports; debug and verbose go.
+        self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+\}')
         self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
         self.assertIn('Native libraries name Java classes that R8 left out', build)
         self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)

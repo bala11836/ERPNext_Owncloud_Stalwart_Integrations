@@ -3,6 +3,8 @@ package com.example.erp.app
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import com.example.erp.core.AppSettings
+import com.example.erp.core.KeyLoss
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import org.json.JSONArray
@@ -138,7 +140,13 @@ class PhoneReportsTest {
         assertTrue(capped.getString("log").toByteArray().size <= 50_000)
         assertTrue(capped.getString("log").endsWith("line 40000 of the log"))
         assertEquals("1", capped.getString("log_cut"))
-        assertEquals(listOf(2_621_440, 2_097_152, 1_572_864), listOf(PhoneReports.MAX_BYTES, PhoneReports.LOG_BYTES, PhoneReports.PICTURE_BYTES))
+        assertEquals(listOf(2_097_152, 1_572_864, 524_288), listOf(PhoneReports.MAX_BYTES, PhoneReports.LOG_BYTES, PhoneReports.PICTURE_BYTES))
+        // The agreed 2 MB in all: a 2.5 MB log and the largest picture together still fit, the picture whole.
+        val huge = (1..120_000).joinToString("\n") { "line $it of a long log, as a busy day writes it" }
+        val full = PhoneReports.fit(fields, huge, "A".repeat(PhoneReports.PICTURE_BYTES))
+        assertTrue(full.toByteArray().size <= 2_097_152)
+        assertEquals(PhoneReports.PICTURE_BYTES, JSONObject(full).getString("screenshot").length)
+        assertTrue(JSONObject(full).getString("log").toByteArray().size <= PhoneReports.LOG_BYTES)
         // Under the cap: whole.
         val whole = JSONObject(PhoneReports.fit(fields, "one\ntwo", null))
         assertEquals("one\ntwo", whole.getString("log"))
@@ -429,5 +437,65 @@ class PhoneReportsTest {
         keepReport("x")
         PhoneReports.send(app, me())
         assertEquals(1, calls.size)
+    }
+
+    @Test
+    fun forgetTakesEverythingP331Keeps() {
+        seed(app)
+        File(app.noBackupFilesDir, "phone-report-last-push.txt").writeText("1")
+        File(app.noBackupFilesDir, "phone-report-rest.txt").writeText("1 1")
+        PhoneReports.forget(app)
+        assertFalse(anyHeld(app))
+        assertFalse(File(app.noBackupFilesDir, "phone-report-last-push.txt").exists())
+        assertFalse(File(app.noBackupFilesDir, "phone-report-rest.txt").exists())
+    }
+
+    @Test
+    fun aKeyEraseTakesThemAndASignOutsLockForgetKeepsThem() {
+        val settings = SettingsInUse.now
+        val lockPrefs = app.getSharedPreferences("lock", Context.MODE_PRIVATE)
+        try {
+            // The sign-out's PhoneLock.forget (the MD, 21 Dec 2026, 18:22 IST): the reports stay.
+            seed(app)
+            PhoneLock(app).forget()
+            assertTrue(allHeld(app))
+            // The set number of misses erases the key: the reports go with it.
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.LOCK_MISSES, 3)!!
+            lockPrefs.edit().clear().commit()
+            val lock = PhoneLock(app)
+            repeat(3) { lock.countMiss() }
+            assertEquals(KeyLoss.MISSES, lock.loss)
+            assertFalse(anyHeld(app))
+        } finally {
+            SettingsInUse.now = settings
+            lockPrefs.edit().clear().commit()
+        }
+    }
+
+    /** Android 10 and older keep no exit record: the start still marks this person's start, so a request has a log. */
+    @Test
+    @Config(sdk = [29])
+    fun androidTenMarksTheStartToo() {
+        PhoneReports.readExits(app, "a", now = 5_000) { true }
+        assertEquals(PhoneReports.Mark(5_000, "a", 5_000), PhoneReports.mark(app))
+        assertTrue(PhoneReports.kept(app).isEmpty())
+    }
+
+    companion object {
+        /** The P331 files as a phone keeps them: a report, the mark and the name key (for the wipe-path tests). */
+        fun seed(app: Context) {
+            File(app.noBackupFilesDir, "phone-reports").apply { mkdirs() }.resolve("1-seed.bin").writeText("sealed")
+            File(app.noBackupFilesDir, "phone-report-exits-seen.txt").writeText("1\nowner\n1")
+            File(app.noBackupFilesDir, "phone-report-name-key.bin").writeBytes(ByteArray(32) { 1 })
+        }
+
+        private fun files(app: Context) = listOf(
+            File(app.noBackupFilesDir, "phone-reports/1-seed.bin"),
+            File(app.noBackupFilesDir, "phone-report-exits-seen.txt"),
+            File(app.noBackupFilesDir, "phone-report-name-key.bin"),
+        )
+
+        fun anyHeld(app: Context) = files(app).any { it.exists() }
+        fun allHeld(app: Context) = files(app).all { it.exists() }
     }
 }

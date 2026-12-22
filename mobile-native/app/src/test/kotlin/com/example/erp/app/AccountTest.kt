@@ -1060,11 +1060,13 @@ class AccountTest {
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
             assertTrue(keepTeamMark())
+            PhoneReportsTest.seed(app)
             server.valid.clear()
             server.acceptsWhatItIssues = false
             server.tokenCode = "refresh_reused"
             assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
             assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
+            assertFalse("P331: a server's ending code takes the unsent phone reports", PhoneReportsTest.anyHeld(app))
             assertFalse("the downloaded faces go", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
             // The withdrawal, never the sign-out's FaceKit.forget: the team's unsent marks survive a safety sign-out.
@@ -2024,9 +2026,11 @@ class AccountTest {
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
         val chat = chatHeld()
+        PhoneReportsTest.seed(app)
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
+        assertFalse("P331: the unsent phone reports go", PhoneReportsTest.anyHeld(app))
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
         chatGone(chat) // review of b60, L1: chat goes with a deactivation
@@ -2129,6 +2133,7 @@ class AccountTest {
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
             val chat = chatHeld()
+            PhoneReportsTest.seed(app)
             server.valid.clear()
             server.tokenCode = "account_disabled"
             server.requests.clear()
@@ -2137,6 +2142,7 @@ class AccountTest {
             assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
             assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
             assertFalse("the downloaded faces go", faces.exists())
+            assertFalse("P331: the unsent phone reports go", PhoneReportsTest.anyHeld(app))
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
@@ -3401,5 +3407,19 @@ class AccountTest {
         server.gate = null
         // Whatever follows, the earlier person is never paired with the new number.
         assertTrue(account.signedInAs()?.second in setOf(null, "b@example.com"))
+    }
+
+    /** P331: a plain sign-out keeps the unsent phone reports (the MD, 21 Dec 2026, 18:22 IST: "i said no for this"). */
+    @Test
+    fun p331_aSignOutKeepsTheUnsentPhoneReports() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        PhoneReportsTest.seed(app)
+        try {
+            account.signOut()
+            assertTrue(PhoneReportsTest.allHeld(app))
+        } finally {
+            PhoneReports.forget(app)
+        }
     }
 }

@@ -4,6 +4,25 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Test reports from the phone, in the release app for the first 3 months (P331, 21 December 2026)
+
+- **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
+  reports in the production app for the first 3 months, as a log part and a screen part; the screen part is removed on
+  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports stay at a plain sign-out
+  (the MD, 21 December 2026, 18:22 IST: "i said no for this"); they go at a key erase, a deactivation and the server's
+  wipe order (owner's review of PR #485).
+- **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
+  screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
+  of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the
+  next start or on a `test_report` data message, under its own sign-in only.
+- **Why:** test phones are not reached by cable; their problems are seen through these reports.
+- **Alternatives:** debug builds only (no data from the real app in its first months); a screen recording
+  (MediaProjection: a prompt each time, and it would show other apps); no picture (most reports need the screen).
+- **Where:** `mobile-native/app/src/main/kotlin/com/example/erp/app/PhoneReports.kt`, `ScreenCapture.kt`,
+  `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
+  phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
 ### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
 
 - **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the

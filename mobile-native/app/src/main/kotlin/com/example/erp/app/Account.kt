@@ -660,6 +660,8 @@ class Account(
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
         if (faces) com.example.erp.face.FaceKit.withdraw(app)
+        // P331 (owner's review of PR #485): a deactivation or the server's ending code takes the unsent phone reports too.
+        if (faces) PhoneReports.forget(app)
         // The server's word (not the phone's clock: too long unused, a renewal entered by the clock alone) ends the chat
         // on this phone: the chat store, its key and the chat session (chat plan, row 7; C19).
         if (serverSaid) ChatStore.forget(app)
@@ -793,6 +795,7 @@ class Account(
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
                     val erased = eraseOutbox()
+                    PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too
                     // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     granted = emptyList()

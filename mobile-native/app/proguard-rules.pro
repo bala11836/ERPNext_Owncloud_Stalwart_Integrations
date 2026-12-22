@@ -6,11 +6,11 @@
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable
 
-# Debug, verbose and info lines are left out of the release; warnings and errors stay.
+# Debug and verbose lines are left out of the release; info, warnings and errors stay (P331: the phone reports carry
+# the app's own info lines in the first 3 months; every Log.i of the app writes fixed words, types and codes only).
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);
-    public static int i(...);
 }
 
 # ONNX Runtime (AuraFace, the voice) ships no rules: its native library looks up its Java classes, fields and methods

@@ -266,7 +266,9 @@ class PhoneFacesTest {
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         // The server's exact short answer for a phone that may hold nothing (face_phone.py:622).
         s.on(FacePhone.DOWNLOAD, ok(phoneAnswer(facePart = false, wipe = true) + ("envelope" to null)))
+        com.example.erp.app.PhoneReportsTest.seed(app)
         PhoneFaces.contactNow(app, s.line)
+        assertFalse("P331: the server's wipe order takes the phone reports", com.example.erp.app.PhoneReportsTest.anyHeld(app))
         assertNull(PhoneFaces.faces(app))
         assertNull(PhoneFaces.held(app))
         assertFalse(key.exists())

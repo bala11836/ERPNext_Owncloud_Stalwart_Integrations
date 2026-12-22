@@ -148,6 +148,36 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   decisions wait and each one's mark (`waiting` answers `{count, items: [{mark}]}` then); `app_home` needs the open
   app.
 
+### Test reports from the phone (P331)
+
+For the first 3 months the release app sends the app team a report of its own state after a problem or when asked
+(the owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that").
+
+- **What a report holds:** the app's own log (logcat of its own process only, from this person's start; info, warning
+  and error lines: the release drops only debug and verbose lines), the phone's record of how the app's runs ended
+  (Android 11 and later: reason, status, time, memory; descriptions cleaned), the current screen drawn from the app's
+  own views (no screen recording, no permission prompt; FLAG_SECURE is unchanged), the screen's code name, the app
+  and Android versions and the phone model. Field names: `custom_hr/API.md` (`upload_test_report`).
+- **Blanked in the picture, always:** fields that work as keys: passwords, invitation links and the QR reader, one-time
+  codes (`Modifier.keyField()`). Faces, bank screens, mail and chat are not blanked.
+- **Cleaned in the log before keeping:** tokens, cookies, `Authorization` values, key:secret pairs, push tokens,
+  sign-in codes, invitation links, message texts, mail addresses and phone numbers become `[removed]`.
+- **Sizes:** at most 2 MB a report (log at most 1.5 MB, newest lines kept; picture at most 0.5 MB as base64); at most
+  5 reports kept, sealed with the app's own key, deleted unsent after 14 days.
+- **When it sends:** after a crash or freeze, at the next start; and when the server sends a data message whose only
+  field is `kind: test_report` (at most one report per 10 minutes; nothing while nobody is signed in). It sends under
+  the sign-in it was made in only; after a 5xx it waits an hour, after a 429 or no answer 15 minutes.
+- **Sign-out keeps them** (the MD, 21 December 2026, 18:22 IST, on deleting unsent test reports at sign-out: "i said
+  no for this"): unsent reports, their mark and the name key stay until sent; when a different person signs in, the
+  earlier person's reports are deleted unsent at the first send.
+- **Wiped** (with the mark and the name key) at a key erase (5 wrong tries, a new fingerprint), a deactivation
+  (`account_disabled`, `no_access`, the server's ending codes) and the server's order to remove face work.
+- **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
+- **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team. Never other apps."
+- **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
+  on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
+
 ## 5. In the code
 
 - **Server:** `custom_hr/api.py` (`bootstrap`), `custom_hr/contract.py` (the fingerprint, tested by

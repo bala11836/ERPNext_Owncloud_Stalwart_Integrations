@@ -1514,7 +1514,8 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum). Since P312 it runs once per push
 (a newer push cancels the older run), only when a file under `mobile-native/` or the workflow changed (otherwise the
 job ends green with "no app file changed: app build skipped"; a push to main always builds), never for a description
-edit, and with Gradle's downloads kept between runs.
+edit, and with Gradle's downloads kept between runs. Test and build results come from the build cache while every declared input is unchanged; to force a
+fresh run by hand, add `--rerun-tasks` (for example `gradle checkAll --rerun-tasks`).
 
 **The face rules' 82 cases** (`RulesTest`, P309) need the strangers file from the face models folder, which is never in
 this repository. `gradle checkAll -PerpFaceModelsForTests=<folder>` hands the folder to the unit tests only, so the app

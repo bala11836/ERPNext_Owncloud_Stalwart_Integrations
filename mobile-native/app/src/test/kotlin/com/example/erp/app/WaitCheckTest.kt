@@ -231,6 +231,51 @@ class WaitCheckTest {
         assertNotNull(shown()[ringing])
     }
 
+    private val several = mapOf("v" to "2", "kind" to "approve_on_phone", "about" to "approvals", "mark" to mark(800))
+
+    /**
+     * P321: the Several alert (P183) names no documents. One whose own alert was lost rings at the first check after it,
+     * and no document rings twice from the check, also with the Several alert left shown.
+     */
+    @Test
+    fun aLostApprovalBesideASeveralAlert_ringsOnce() {
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "approval", "mark" to mark(1)))
+        AlertCenter.receive(app, several)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        reply = { listing(1) }
+        WaitCheck.runOnce(app)
+        assertEquals("its own alert came: no second ring", emptyMap<Int, String?>(), shown())
+        reply = { listing(1, 2) }
+        WaitCheck.runOnce(app)
+        assertEquals("the second one's alert was lost", rung("2 waiting for you"), shown())
+        manager.cancelAll()
+        WaitCheck.runOnce(app)
+        assertEquals("never twice", emptyMap<Int, String?>(), shown())
+    }
+
+    /** P321: Inbox read after a Several alert: what it listed is seen and stays quiet, a lost one that came later rings. */
+    @Test
+    fun inboxReadAfterASeveralAlert_onlyALaterLostOneRings() {
+        AlertCenter.receive(app, several)
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = emptySet(), listed = setOf(mark(1), mark(2))))
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        WaitCheck.runOnce(app)
+        assertEquals("seen in Inbox", emptyMap<Int, String?>(), shown())
+        reply = { listing(1, 2, 3) }
+        WaitCheck.runOnce(app)
+        assertEquals("the first check after it is not quiet for a new one", rung("3 waiting for you"), shown())
+    }
+
+    /** P183 and P321: Approve pressed on a computer rings on the phone, also for something the check or Inbox listed. */
+    @Test
+    fun approveOnPhone_ringsForAListedMark() {
+        WaitCheck.runOnce(app)
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "approve_on_phone", "about" to "payment", "mark" to mark(1), "alert_id" to "c".repeat(24)), once = true)
+        assertEquals(com.example.erp.core.Alerts.FROM_COMPUTER_WORDS, shown()[ringing])
+    }
+
     /** P321: once decided (its removal came), the same document waiting anew rings again; never before. */
     @Test
     fun aRemovalLetsTheSameThingRingAgain() {

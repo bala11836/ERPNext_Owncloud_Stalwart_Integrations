@@ -395,8 +395,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (one missed while offline runs when the network is back), and once after Google threw this phone's pushes away
   (`onDeletedMessages`). Something new that no shown alert stands for and that was not in the last list read (by this
   check or by Inbox) rings once with the count only ("2 waiting for you") and stays on "Approvals: in the list"; a tap
-  opens Inbox, and Inbox's next whole reading takes it away. The same thing never rings again: a late Google alert for a
-  mark in the last list read is shown quietly; a removal that applied lets the document ring again when it waits anew.
+  opens Inbox, and Inbox's next whole reading takes it away. The check never rings twice for the same thing: a late Google
+  alert for a mark in the last list read is shown quietly, except `approve_on_phone` (P183: pressed on a computer just
+  now), which always rings; a removal that applied lets the document ring again when it waits anew. A "Several approvals"
+  alert quiets nothing: it names no documents, so one whose own alert was lost still rings once, and that alert may be
+  followed by one more ring.
   Nothing runs signed out, for another person, past the offline hours, without the lock's key, with the app open, or
   while the server asks to wait. A push sent twice (a server retry) shows once: by the server's `alert_id`, else by kind,
   mark and `seq`; one without either always shows. The plain entry is always shown from the push alone, before anything

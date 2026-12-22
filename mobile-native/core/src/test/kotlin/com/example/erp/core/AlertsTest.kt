@@ -445,33 +445,29 @@ class AlertsTest {
         assertEquals(null, Alerts.missed(emptySet(), AlertState(), emptySet()))
     }
 
-    /** P321: the first check after a "Several approvals" alert (P183, no documents) stays quiet; later ones ring for anything new. */
+    /** P321: a "Several approvals" alert (P183) names no documents, so a document whose own alert was lost still rings, once. */
     @Test
-    fun p321_theFirstCheckAfterASeveralAlertIsQuiet() {
+    fun p321_aLostApprovalBesideASeveralAlertStillRings() {
         val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
-        val (shown, rang) = Alerts.handle(several, AlertState())
+        val (shown, rang) = Alerts.handle(several, AlertState(deciding = setOf(mark(1))))
         assertEquals(Strength.RING, (rang as AlertAction.Show).strength)
-        assertTrue(shown.severalUnchecked)
-        val first = setOf(mark(1), mark(2))
-        assertEquals("the Several alert rang for these", null, Alerts.missed(first, shown, emptySet()))
-        // The check cleared the flag and kept the list; the Several alert is still shown (not swiped, never removed).
-        val checked = shown.copy(severalUnchecked = false)
-        assertEquals("nothing new", null, Alerts.missed(first, checked, first))
-        assertEquals("a new document rings", "3 waiting for you", Alerts.missed(first + mark(3), checked, first))
-        // The same Several alert again never rings, so it does not hold the check back again.
-        assertEquals(checked to AlertAction.Ignore, Alerts.handle(several, checked))
+        assertEquals("each has its own alert: no ring", null, Alerts.missed(setOf(mark(1)), shown, emptySet()))
+        val both = setOf(mark(1), mark(2))
+        assertEquals("the second one's alert was lost", "2 waiting for you", Alerts.missed(both, shown, emptySet()))
+        assertEquals("never twice", null, Alerts.missed(both, shown, both))
     }
 
     /** P321: a late Google alert for something the check or Inbox already counted makes no second sound. */
     @Test
     fun p321_aCountedMarkIsShownQuietly() {
         val ring = AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING, item = mark(1))
-        assertEquals(ring.copy(strength = Strength.QUIET), Alerts.counted(ring, mark(1), setOf(mark(1))))
-        assertEquals("not counted yet: rings", ring, Alerts.counted(ring, mark(2), setOf(mark(1))))
-        assertEquals("no mark: rings", ring, Alerts.counted(ring, null, setOf(mark(1))))
+        assertEquals(ring.copy(strength = Strength.QUIET), Alerts.counted(ring, "approval", mark(1), setOf(mark(1))))
+        assertEquals("not counted yet: rings", ring, Alerts.counted(ring, "approval", mark(2), setOf(mark(1))))
+        assertEquals("no mark: rings", ring, Alerts.counted(ring, "approval", null, setOf(mark(1))))
+        assertEquals("sent from a computer just now: always rings", ring, Alerts.counted(ring, "approve_on_phone", mark(1), setOf(mark(1))))
         val returned = AlertAction.Show(Slot.REJECTED, "1 rejected", Strength.ALERT)
-        assertEquals("no second sound for a returned one either", Strength.QUIET, (Alerts.counted(returned, mark(1), setOf(mark(1))) as AlertAction.Show).strength)
-        assertEquals(AlertAction.Remove(Slot.DECIDE), Alerts.counted(AlertAction.Remove(Slot.DECIDE), mark(1), setOf(mark(1))))
+        assertEquals("no second sound for a returned one either", Strength.QUIET, (Alerts.counted(returned, "returned", mark(1), setOf(mark(1))) as AlertAction.Show).strength)
+        assertEquals(AlertAction.Remove(Slot.DECIDE), Alerts.counted(AlertAction.Remove(Slot.DECIDE), "remove", mark(1), setOf(mark(1))))
     }
 
     /** P321: a removal takes its mark off the last list read, unless it is damaged or a late one of a shown alert. */

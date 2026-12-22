@@ -93,9 +93,14 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 - **Google's alert is lost altogether** (Google down, the phone's address replaced, the tries ran out) (P321): the key
   phone asks "what waits for me" by itself every 15 minutes with the send-only token (count and marks only), also with
   the app closed, and once more when Google reports it dropped this phone's messages. Something new without an alert
-  rings once: "2 waiting for you" (count only, no name, amount or number); it never rings again for the same thing, and
-  a late Google alert for it is shown quietly. The first check after a "Several approvals" alert (P183) stays quiet (that
-  alert already rang for those documents) but keeps the list it read; later checks ring for anything new. "Remove all alerts" on the
+  rings once: "2 waiting for you" (count only, no name, amount or number); the check never rings again for the same thing
+  until its removal came and it waits anew, and a late Google alert for it is shown quietly. Approve pressed on a
+  computer ("Sent to your phone", P183) always rings, also for something already listed. **A "Several approvals" alert
+  (P183) may be followed by one more ring from the check:** that alert does not say which documents it stands for, so a
+  document whose own alert was lost rings once all the same (one ring too many rather than a silent approval).
+  One known gap: a document decided and waiting again before the next check, while its removal is lost or comes after the
+  new alert, gets that alert without a sound (the entry is shown; the reminder rings later).
+  "Remove all alerts" on the
   Alerts screen also forgets the last list read, so the next check rings once more for everything still waiting
   (accepted). Phones with the app force-stopped, or with the maker's battery saving
   on ("deep sleeping", autostart off), get neither until the app is opened: set the app's battery to Unrestricted (the

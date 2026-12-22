@@ -101,12 +101,6 @@ data class AlertState(
      * when `phone_pending` reads empty.
      */
     val several: String? = null,
-    /**
-     * P321: the Several alert rang and the background check has not read `waiting` since. That first check stays quiet
-     * (the alert already rang for those documents); later checks ring for anything new. Set by each Several alert that
-     * rings, cleared by the check, so a Several alert left shown never silences the check for long.
-     */
-    val severalUnchecked: Boolean = false,
 )
 
 object Alerts {
@@ -183,12 +177,11 @@ object Alerts {
     /**
      * A1: the background check read [listed] ("what waits for me", by mark). Something in it that no shown alert stands
      * for and that was not in the last list read ([seen], by this check or by Inbox) was missed: the words for one
-     * alert, with the count of all that waits; null when nothing new is there. The first check after a "Several
-     * approvals" alert (P183, it carries no documents) rang stays quiet ([AlertState.severalUnchecked]): the list read is
-     * still kept, so those documents never ring later either.
+     * alert, with the count of all that waits; null when nothing new is there. A "Several approvals" alert (P183) quiets
+     * nothing here: it names no documents, so one whose own alert was lost could not be told apart and would stay silent.
      */
     fun missed(listed: Set<String>, state: AlertState, seen: Set<String>): String? =
-        if ((state.several != null && state.severalUnchecked) || (listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
+        if ((listed - state.deciding - state.rejected - seen).isEmpty()) null else missedWords(listed.size)
 
     /**
      * P321: the marks of the background check's answer. Under the send-only token the server answers only
@@ -199,10 +192,11 @@ object Alerts {
 
     /**
      * P321: an alert for a [mark] in the last list read ([listed], by the background check or by Inbox) was already rung
-     * or seen: a late Google alert for it is shown quietly (its state still counts). Anything else as [action] says.
+     * or seen: a late Google alert for it is shown quietly (its state still counts). Never `approve_on_phone` (P183): the
+     * person pressed the button on a computer just now and waits for the phone to ring. Anything else as [action] says.
      */
-    fun counted(action: AlertAction, mark: String?, listed: Set<String>): AlertAction =
-        if (action is AlertAction.Show && mark != null && mark in listed) action.copy(strength = Strength.QUIET) else action
+    fun counted(action: AlertAction, kind: String?, mark: String?, listed: Set<String>): AlertAction =
+        if (action is AlertAction.Show && kind != "approve_on_phone" && mark != null && mark in listed) action.copy(strength = Strength.QUIET) else action
 
     /**
      * P321: the last list read after a removal ([data]) came: without its mark, so the same document rings again when it
@@ -344,7 +338,7 @@ object Alerts {
                     val mark = mark(data)
                     // The same alert sent twice rings once.
                     if (mark != null && mark == state.several) return state to AlertAction.Ignore
-                    return state.copy(several = mark ?: NO_ITEM, severalUnchecked = true) to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
+                    return state.copy(several = mark ?: NO_ITEM) to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
                 }
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark

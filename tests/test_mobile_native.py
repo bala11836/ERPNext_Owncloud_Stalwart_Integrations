@@ -1299,7 +1299,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
         # P332: a warned entry is sent only as a rejection, never as an approval; the button waits for the end of the
         # list (P315, owner, 20 Dec 2026), with its reason in words.
-        self.assertIn('Group.WARNED -> if (choices[r.name] == Verdict.REJECT) r to Verdict.REJECT else null', rules)
+        self.assertIn('if (rejected[row.name] == row.revision) Verdict.REJECT else Verdict.APPROVE.takeIf { g == Group.READY }', rules)
         self.assertIn('if (decided.isEmpty()) return', page)
         self.assertIn('enabled = waits == null,', page)
         self.assertNotIn('SheetReview.mine(', page)

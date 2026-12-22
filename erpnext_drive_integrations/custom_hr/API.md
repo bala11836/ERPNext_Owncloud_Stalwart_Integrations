@@ -942,20 +942,27 @@ now, also on a repeat, which keeps the first answer: #460 review).
   an entry the person verified, 417 otherwise), `not_ready`, `attendance_exists`, `remarks_too_long`, `return_off`,
   `decision_unknown`, `not_found`, `employee_inactive`.
 
-`review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
-`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
-one refusal does not stop the rest. It answers a list, one per entry:
+`review_many` takes `names` (a list of 1 to 200), and optionally `decision`, `remarks`, `site`, `cause` and
+`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …, "decision": …}` (P315): its own
+`decision` (`Approve` or `Reject`) wins over the call's `decision`, which goes for every entry without one; an entry
+with neither is refused on its own (`refused`, rule `decision_unknown`). `remarks` go with every entry. With `site`
+(P315) the list is of that site only: an entry of another site that the caller may approve refuses the whole call
+before anything changes (417, `mixed_sites` at the top); any other entry is refused on its own. `cause` (P316) goes
+only with the call's `decision` `Reject`. Each entry is reviewed on its own; one refusal does not stop the rest. It
+answers a list, one per entry:
 
 - decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`, and for a rejection
   `exception`;
 - not decided: `name`, `ok: false`, `error` (the sentence) and `code`:
   - `changed`: the entry is no longer what the person saw. Then also `state` and `revision` as they are now, and
-    `decided_by` (a user) and `decided_at` when someone has reviewed it;
+    `decided_by` (a user), `decided_by_name` (P315: the person's name, never a login) and `decided_at` when someone
+    has reviewed it;
   - `not_allowed`: this person may not review it. Nothing about the entry is told;
   - `refused`: a rule refused it (not ready for approval, HR attendance already exists, remarks over 2,000
     characters, `Return`);
   - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
-    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
+    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …; P315: `mixed_sites` for an entry moved to
+    another site after the list was checked). `code` keeps the three values above, so an
     older app reads it as before.
 
   - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
@@ -963,7 +970,9 @@ one refusal does not stop the rest. It answers a list, one per entry:
     P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
     (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
     when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
-    `outside_zones`). Nothing of it changes; it is approved with `review` on its own.
+    `outside_zones`). Nothing of it changes; it is approved with `review` on its own. The server knows which call
+    came, not what the person looked at. `hand_photo_check` "No clear face" is no warning here; the app keeps such an
+    entry out of the batch by itself.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 

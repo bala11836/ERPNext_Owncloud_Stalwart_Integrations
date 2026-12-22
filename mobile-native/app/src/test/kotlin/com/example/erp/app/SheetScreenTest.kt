@@ -115,18 +115,30 @@ class SheetScreenTest {
     private var open by mutableStateOf(true)
     private var decided = 0
     private val opened = CopyOnWriteArrayList<String>()
+    private val choices = SheetHeld()
+
+    /** Back from a worker's own page: the sheet comes on the screen again and reads anew. */
+    private fun backToTheSheet() {
+        val reads = read.count { it.method == SheetReview.APPROVALS }
+        open = true
+        compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS } > reads }
+        waitFor("Look at these first")
+    }
 
     private fun show(until: String = "Ready to approve") {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                if (open) SheetPage(server, { what, done ->
+                if (open) SheetPage(server, choices, { what, done ->
                     signed += what
                     if (hold) held = done
                     if (throws) throw IllegalStateException("the fingerprint step did not open")
                     if (!hold) done(refuse == null, refuse)
-                }, onBack = { backs++ }, onDecided = { decided++ }, onOne = { opened += it })
+                }, onBack = { backs++ }, onDecided = { decided++ }, onOne = {
+                    opened += it
+                    open = false // as Inbox does: the worker's own page takes the sheet off the screen
+                })
             }
         }
         waitFor(until)
@@ -180,6 +192,8 @@ class SheetScreenTest {
         assertEquals(0, compose.onAllNodes(hasText("Approve") and hasClickAction()).fetchSemanticsNodes().size)
         approveAll()
         waitFor("Done: 2 approved.")
+        // S19: the warned worker still waits: said, with the way to the own page.
+        shown("1 to approve on its own: open it below.")
         assertEquals(listOf("Site A: approve 2"), signed)
         val call = sent.single()
         assertEquals(SheetReview.METHOD, call.method)
@@ -191,6 +205,8 @@ class SheetScreenTest {
         assertTrue(call.args["request_id"].orEmpty().length >= 16)
         assertEquals("SITE-A", read.first { it.method == SheetReview.APPROVALS }.args["site"])
         shown("Back to the Inbox")
+        tap("Open Worker Four")
+        assertEquals(listOf("FAE-4"), opened)
     }
 
     /** P315: a Reject button per row; Undo puts it back; the question names the rejected workers. */
@@ -403,6 +419,7 @@ class SheetScreenTest {
         assertEquals(listOf("FAE-4"), opened)
         assertEquals(0, signed.size)
         assertEquals(0, sent.size)
+        backToTheSheet()
         approveAll()
         compose.waitUntil(30_000) { sent.size == 1 }
         assertFalse("FAE-4" in sent.single().args["names"].orEmpty())
@@ -421,10 +438,26 @@ class SheetScreenTest {
         shown("The company system approves these one at a time.")
         tap("Open Worker Six")
         assertEquals(listOf("FAE-6"), opened)
+        open = true
+        waitFor("Ready to approve")
         toEnd()
         tap("Approve 1 with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }
         assertEquals("""[{"name":"FAE-1","revision":2,"decision":"Approve"}]""", sent.single().args["names"])
+    }
+
+    /** S18: a Reject the server did not do stays chosen when the sheet is read again; the worker never reads "Will be approved". */
+    @Test
+    fun aRejectTheServerRefusedStaysChosen() {
+        answers += results("""{"name": "FAE-1", "ok": false, "code": "refused", "rule": "not_ready"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
+        show()
+        press("Reject", 1)
+        toEnd()
+        tap("Approve 1, reject 1, with your fingerprint")
+        waitFor("1 not decided: see why below.")
+        tap("Read the sheet again")
+        waitFor("Ready to approve")
+        shown("Will be rejected")
     }
 
     @Test
@@ -568,6 +601,22 @@ class SheetScreenTest {
         assertEquals(0, sent.size)
     }
 
+    /** S18: a choice belongs to its site: another site starts with nothing chosen, also for entries that look the same. */
+    @Test
+    fun anotherSiteDropsTheChoices() {
+        sites = twoSites
+        show(until = "Site B")
+        tap("Site A")
+        waitFor("Ready to approve")
+        press("Reject", 1)
+        shown("Will be rejected")
+        tap("Choose another site")
+        waitFor("Site B")
+        tap("Site B")
+        waitFor("Ready to approve")
+        none("Will be rejected")
+    }
+
     /** P315: after the answer, the next site is one tap away. */
     @Test
     fun afterTheAnswerTheNextSiteOpens() {
@@ -675,6 +724,24 @@ class SheetScreenTest {
         press("Reject")
         // In the list and at the right.
         assertEquals(2, compose.onAllNodesWithText("Will be rejected").fetchSemanticsNodes().size)
+        toEnd()
+        tap("Approve 1, reject 1, with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+        assertEquals(listOf("Site A: approve 1, reject 1 (Worker One)"), signed)
+    }
+
+    /** S18 with the two panes: a Reject stays when a warned worker's own page was opened and left. */
+    @Test
+    @Config(sdk = [35], qualifiers = "w1000dp-h800dp")
+    fun onATabletTheRejectStaysAfterAnotherWorkersPage() {
+        show()
+        tap("Worker One")
+        press("Reject")
+        tap("Worker Four")
+        tap("Open Worker Four")
+        assertEquals(listOf("FAE-4"), opened)
+        backToTheSheet()
+        shown("Will be rejected")
         toEnd()
         tap("Approve 1, reject 1, with your fingerprint")
         compose.waitUntil(30_000) { sent.size == 1 }

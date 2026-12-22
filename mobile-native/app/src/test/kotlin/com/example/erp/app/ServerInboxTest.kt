@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.example.erp.core.About
@@ -168,9 +169,9 @@ class ServerInboxTest {
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites, "contract" to bootContract))
             // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
-            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
+            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to (sheetRows ?: """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
                 "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
-                "location_missing": 0, "face_chosen_by": null}]"""))
+                "location_missing": 0, "face_chosen_by": null}]""")))
             com.example.erp.core.Exceptions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             com.example.erp.core.Exceptions.DETAIL -> Reply.Answer(200, fields = mapOf(
                 "name" to "FAX-7", "kind" to "Rejection", "opened_at" to "2026-12-02 09:00:00", "site" to "Site A", "entry" to "FAE-7", "employee_name" to "Worker Seven",
@@ -202,6 +203,75 @@ class ServerInboxTest {
             com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(200, fields = mapOf("value" to "[]"))
             else -> Reply.Answer(404)
         }
+    }
+
+    /** The site's sheet with every warning field; null: the older server's one row. */
+    @Volatile
+    private var sheetRows: String? = null
+
+    /** Worker Two, ready at [revision], and Worker Four, who has a warning. */
+    private fun readyAndWarned(revision: Int) = listOf(Triple("FAE-2", "Worker Two", revision), Triple("FAE-4", "Worker Four", 1)).joinToString(",", "[", "]") { (name, worker, rev) ->
+        """{"name": "$name", "employee_name": "$worker", "site": "SITE-A", "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY",
+            "attendance_status": "Present", "revision": $rev, "can_review": true""" +
+            com.example.erp.core.SheetReview.WARNING_FIELDS.joinToString("") { """, "$it": ${if (name == "FAE-4" && it == "location_missing") 1 else 0}""" }.replace(""""face_chosen_by": 0""", """"face_chosen_by": null""").replace(""""hand_photo_check": 0""", """"hand_photo_check": null""") + "}"
+    }
+
+    /** S16: the sheet's list scrolled to its end, so its button may be used. */
+    private fun toEnd() {
+        val lists = compose.onAllNodes(androidx.compose.ui.test.hasScrollAction())
+        for (i in lists.fetchSemanticsNodes().indices) lists[i].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        compose.waitForIdle()
+    }
+
+    /** The sheet open, Worker Two rejected, Worker Four's own page opened; [meanwhile]; then Back to the sheet. */
+    private fun rejectThenOpenTheWarnedOne(meanwhile: () -> Unit = {}) {
+        signedContract = "0d1b73eaf3e8"
+        sheetRows = readyAndWarned(3)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a site's attendance")
+        tap("Approve a site's attendance")
+        waitFor("Ready to approve")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[1]).performClick() // the warned one comes first
+        waitFor("Will be rejected")
+        tap("Open Worker Four")
+        waitFor("I have looked at everything above")
+        absent("Will be rejected")
+        meanwhile()
+        val reads = read.count { it.method == com.example.erp.core.SheetReview.APPROVALS }
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { read.count { it.method == com.example.erp.core.SheetReview.APPROVALS } > reads }
+        waitFor("Look at these first")
+    }
+
+    /** S18: the sheet is off the screen while a worker's own page is open; the Reject chosen before is still there after it. */
+    @Test
+    fun s18_aRejectIsStillChosenAfterAnotherWorkersOwnPage() {
+        rejectThenOpenTheWarnedOne()
+        shown("Will be rejected")
+        absent("Will be approved")
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(1)
+        assertEquals("""[{"name":"FAE-2","revision":3,"decision":"Reject"}]""", sent.single().args["names"])
+        assertEquals("Site A: reject 1 (Worker Two)", signed.single())
+    }
+
+    /** S18: the rejected entry changed meanwhile: said on its row, not approved in the step; rejected again it goes with its new revision. */
+    @Test
+    fun s18_aRejectedEntryThatChangedIsNeverApprovedInTheStep() {
+        rejectThenOpenTheWarnedOne { sheetRows = readyAndWarned(4) }
+        shown(Approvals.CHANGED)
+        absent("Will be approved")
+        absent("with your fingerprint")
+        reach(compose.onAllNodes(hasText("Reject") and hasClickAction())[0]).performClick()
+        waitFor("Will be rejected")
+        absent(Approvals.CHANGED)
+        toEnd()
+        tap("Reject 1 with your fingerprint")
+        waitSent(1)
+        assertEquals("""[{"name":"FAE-2","revision":4,"decision":"Reject"}]""", sent.single().args["names"])
     }
 
     /** R8: `team_requests`' answer; null: none wait. */

@@ -310,7 +310,7 @@ class SheetReviewTest {
         assertEquals(SheetReview.Group.NOT_MINE, g["C"])
         // Nothing chosen: the ready ones are approved, the warned one is not sent.
         assertEquals(listOf("R1" to Verdict.APPROVE, "R2" to Verdict.APPROVE), SheetReview.decided(sheet, emptyList(), emptyMap()).map { it.first.name to it.second })
-        val chosen = mapOf("R2" to Verdict.REJECT, "W1" to Verdict.REJECT, "Z1" to Verdict.REJECT, "C" to Verdict.REJECT)
+        val chosen = mapOf("R2" to 2, "W1" to 2, "Z1" to 2, "C" to 2) // each rejected on the revision shown
         assertEquals(
             listOf("R1" to Verdict.APPROVE, "R2" to Verdict.REJECT, "W1" to Verdict.REJECT),
             SheetReview.decided(sheet, emptyList(), chosen).map { it.first.name to it.second },
@@ -329,22 +329,70 @@ class SheetReviewTest {
             }
         })!!
         val warned = setOf("W3", "W17", "W29")
-        // Whatever is chosen, also an Approve for every one of them.
-        for (choices in listOf(emptyMap(), forty.associate { it.name to Verdict.APPROVE })) {
-            val sent = SheetReview.decided(forty, emptyList(), choices)
-            assertEquals(37, sent.size)
-            assertTrue(sent.none { it.first.name in warned })
-            assertEquals(37, SheetReview.args(sent, "req-0000000000000001", "SITE-A")["names"]!!.count { it == '{' })
-        }
+        val sent = SheetReview.decided(forty, emptyList(), emptyMap())
+        assertEquals(37, sent.size)
+        assertTrue(sent.none { it.first.name in warned })
+        assertEquals(37, SheetReview.args(sent, "req-0000000000000001", "SITE-A")["names"]!!.count { it == '{' })
         // Each warning field by itself, with the value that warns.
         for (field in SheetReview.WARNING_FIELDS) {
             val value = when (field) { "face_chosen_by" -> "by_hand"; "hand_photo_check" -> "Does not match"; else -> 1 }
             val one = SheetReview.rows(listOf(row("E", extra = mapOf(field to value))))!!
             assertTrue(field, SheetReview.warnings(one.single(), emptyList()).isNotEmpty())
-            assertEquals(field, emptyList<Pair<SheetReview.Row, Verdict>>(), SheetReview.decided(one, emptyList(), mapOf("E" to Verdict.APPROVE)))
+            assertEquals(field, emptyList<Pair<SheetReview.Row, Verdict>>(), SheetReview.decided(one, emptyList(), emptyMap()))
         }
         val allWarned = SheetReview.rows(listOf(row("X", warnings = emptyMap()), row("Y", extra = mapOf("other_team_mark" to 1))))!!
-        assertEquals(0, SheetReview.decided(allWarned, emptyList(), allWarned.associate { it.name to Verdict.APPROVE }).size)
+        assertEquals(0, SheetReview.decided(allWarned, emptyList(), emptyMap()).size)
+    }
+
+    /** S18: a Reject counts for the revision it was chosen on; the entry changed since is never approved in the step, and says so. */
+    @Test
+    fun s18_aRejectStaysOnItsRevisionAndNeverTurnsIntoAnApproval() {
+        val none = emptyList<TeamSite>()
+        fun one(revision: Any? = 2, mine: Any? = true, extra: Map<String, Any?> = emptyMap()) = SheetReview.rows(listOf(row("A", mine, revision, extra)))!!
+        val rejected = mapOf("A" to 2)
+        // The same revision: still rejected, also when a warning came since (the photo check makes no new revision).
+        for (same in listOf(one(), one(extra = mapOf("hand_photo_check" to "Does not match")))) {
+            assertEquals(Verdict.REJECT, SheetReview.decided(same, none, rejected).single().second)
+            assertFalse(SheetReview.changed(same.single(), none, rejected))
+        }
+        // Another revision: looked at again, not sent.
+        val newer = one(3)
+        assertEquals(SheetReview.Group.WARNED, SheetReview.group(newer.single(), none, rejected))
+        assertEquals(0, SheetReview.decided(newer, none, rejected).size)
+        assertTrue(SheetReview.changed(newer.single(), none, rejected))
+        // Rejected again on the new one: sent as that.
+        assertEquals(Verdict.REJECT, SheetReview.decided(newer, none, mapOf("A" to 3)).single().second)
+        assertFalse(SheetReview.changed(newer.single(), none, mapOf("A" to 3)))
+        // It can no longer be rejected here: not sent, and said.
+        for (gone in listOf(one(extra = mapOf("outside_zones" to 1)), one(mine = false))) {
+            assertEquals(0, SheetReview.decided(gone, none, rejected).size)
+            assertTrue(SheetReview.changed(gone.single(), none, rejected))
+        }
+        assertFalse("nothing chosen, nothing said", SheetReview.changed(newer.single(), none, emptyMap()))
+        assertEquals("This changed after you opened it. Nothing was decided. Look at it again.", Approvals.CHANGED)
+    }
+
+    /** S19: who was left for the own page is part of the answer; never those the person may not decide. */
+    @Test
+    fun s19_theEntriesLeftOutAreSaidAfterTheStep() {
+        val sheet = SheetReview.rows(listOf(row("R1"), row("W1", extra = mapOf("verification_flagged" to 1)), row("Z1", extra = mapOf("outside_zones" to 1)), row("C", mine = false)))!!
+        val left = SheetReview.leftAlone(sheet, listOf("R1"))
+        assertEquals(listOf("W1", "Z1"), left.map { it.name })
+        assertTrue(left.all { it.onItsOwn && !it.done })
+        val done = SheetReview.results(listOf(mapOf("name" to "R1", "ok" to true, "code" to "done", "state" to "Approved")), listOf("R1" to Verdict.APPROVE))
+        assertEquals("Done: 1 approved.\n2 to approve on their own: open each below.", SheetReview.summary(done + left))
+        assertFalse(SheetReview.allDone(done + left))
+        assertEquals(emptyList<SheetReview.Result>(), SheetReview.leftAlone(sheet, sheet.map { it.name }))
+    }
+
+    /** M1: only the values known to be plain are plain; a new one of the server's keeps the entry out of the step. */
+    @Test
+    fun s10_anUnknownValueOfTheFaceOrThePhotoCheckIsAWarning() {
+        fun group(field: String, value: String) = SheetReview.group(SheetReview.rows(listOf(row("E", extra = mapOf(field to value))))!!.single(), emptyList())
+        for (plain in listOf("", "matched")) assertEquals(plain, SheetReview.Group.READY, group("face_chosen_by", plain))
+        for (plain in listOf("", "Matches", "Not checked")) assertEquals(plain, SheetReview.Group.READY, group("hand_photo_check", plain))
+        for (warned in listOf("by_hand", "picked", "something_new")) assertEquals(warned, SheetReview.Group.WARNED, group("face_chosen_by", warned))
+        for (warned in listOf("Does not match", "No clear face", "Something new")) assertEquals(warned, SheetReview.Group.WARNED, group("hand_photo_check", warned))
     }
 
     /** S16 (owner, 20 Dec 2026): the reason the button waits, in words. */

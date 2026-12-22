@@ -35,6 +35,12 @@ package com.example.erp.core
  * |     |                                                         | P332: only when `warnings` is outside_zones alone |
  * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  * | S15 | a full answer ([MOST] rows; R14)                        | [MORE_WAIT] above the sheet; after deciding, read it again    |
+ * | S18 | a Reject is kept by entry name and revision             | it stays when the sheet is read again (a worker's own page    |
+ * |     |                                                         | opened and left); the entry changed since: never approved in |
+ * |     |                                                         | the step, [Approvals.CHANGED] on its row, rejected again or   |
+ * |     |                                                         | decided on its own page                                      |
+ * | S19 | entries left out of the step for their own page         | said in the answer with their Open button: the site is not   |
+ * |     |                                                         | finished                                                     |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -144,29 +150,42 @@ object SheetReview {
     /** S10: the entry page's warnings, and that some could not be read. */
     fun warnings(row: Row, sites: List<TeamSite>): List<String> = Approvals.cautions(row.page, sites) + listOfNotNull(WARNINGS_NOT_KNOWN.takeUnless { row.warningsKnown })
 
+    /**
+     * S18: a Reject was chosen for this row and no longer counts: the entry changed since ([rejected]: entry name to the
+     * revision it was chosen on), or it can no longer be rejected here. Said on the row, never dropped without a word.
+     */
+    fun changed(row: Row, sites: List<TeamSite>, rejected: Map<String, Int>): Boolean =
+        rejected[row.name]?.let { it != row.revision || group(row, sites) in setOf(Group.OWN_PAGE, Group.NOT_MINE) } ?: false
+
     /** S2: the rows I may decide, each with the revision I saw, at most [MOST]. */
     fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }.distinctBy { it.name }.take(MOST)
 
     /**
      * S12: a ready row is approved unless rejected. The server approves an entry with any warning only on its own (P215,
      * P313, P332): a warned row may be rejected here and is approved on its own page; an entry outside every zone, checked
-     * out away from the site, or whose warnings are not all known is only opened there.
+     * out away from the site, or whose warnings are not all known is only opened there. S18: one rejected on another
+     * revision ([rejected]) is looked at again like a warned one, so a Reject never turns into an approval.
      */
-    fun group(row: Row, sites: List<TeamSite>): Group = when {
+    fun group(row: Row, sites: List<TeamSite>, rejected: Map<String, Int> = emptyMap()): Group = when {
         !row.page.canReview || row.revision == null -> Group.NOT_MINE
         !row.warningsKnown || row.page.outsideZones || row.page.checkoutOutsideFence -> Group.OWN_PAGE
-        warnings(row, sites).isNotEmpty() -> Group.WARNED
+        warnings(row, sites).isNotEmpty() || (rejected[row.name] ?: row.revision) != row.revision -> Group.WARNED
         else -> Group.READY
     }
 
-    /** S12: what the step sends: each ready row (Approve unless rejected) and each warned row rejected; a warning is never approved here. */
-    fun decided(rows: List<Row>, sites: List<TeamSite>, choices: Map<String, Verdict>): List<Pair<Row, Verdict>> = mine(rows).mapNotNull { r ->
-        when (group(r, sites)) {
-            Group.READY -> r to (choices[r.name] ?: Verdict.APPROVE)
-            Group.WARNED -> if (choices[r.name] == Verdict.REJECT) r to Verdict.REJECT else null
-            else -> null
-        }
+    /** S12, S18: what the step does with this row: Reject when chosen on this revision, else Approve only when ready; null: not sent. */
+    fun choice(row: Row, sites: List<TeamSite>, rejected: Map<String, Int>): Verdict? = when (val g = group(row, sites, rejected)) {
+        Group.READY, Group.WARNED -> if (rejected[row.name] == row.revision) Verdict.REJECT else Verdict.APPROVE.takeIf { g == Group.READY }
+        else -> null
     }
+
+    /** S12: what the step sends: each ready row (Approve unless rejected) and each warned row rejected; a warning is never approved here. */
+    fun decided(rows: List<Row>, sites: List<TeamSite>, rejected: Map<String, Int>): List<Pair<Row, Verdict>> =
+        mine(rows).mapNotNull { r -> choice(r, sites, rejected)?.let { r to it } }
+
+    /** S19: the rows I may decide that the step did not send ([sent]): each still waits for its own page. */
+    fun leftAlone(rows: List<Row>, sent: Collection<String>): List<Result> =
+        mine(rows).filter { it.name !in sent }.map { Result(it.name, false, ON_ITS_OWN_PLAIN, onItsOwn = true) }
 
     /** S16: why the button waits, in words; null when it may be used. */
     fun waits(seenEnd: Boolean): String? = SCROLL_FIRST.takeIf { !seenEnd }

@@ -1031,7 +1031,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "No other requests need you right now." is the designer's, adopted by the MD, 5 Dec ("Needs fix" was too, until b125). The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
-  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S17, `SheetScreen.kt`):
+  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, P315; `core` `SheetReview` rows S1-S19, `SheetScreen.kt`):
   "Approve a site's attendance" under a live list with an attendance entry to approve, from a server that takes it; one
   site's `approvals` read live (never kept), each worker with the entry page's own warnings. "Ready to approve": the
   workers without a warning, approved unless rejected in their row. "Look at these first": the workers with a warning;
@@ -1040,7 +1040,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   out away from the site, or warnings that `approvals` did not send. The button waits until the list was seen to its
   end; the fingerprint question says the site, both counts and the rejected workers; one `review_many` call with each
   entry's revision and decision and one request ID, only online, never queued (Outbox C15); the answer per entry by its
-  `code` and `rule`. A warned worker left alone is not sent and goes on waiting.
+  `code` and `rule`. A warned worker left alone is not sent and goes on waiting; the answer says so, with the button
+  that opens the worker's page. The site and each Reject (with the entry's revision) are held by Inbox (`SheetHeld`,
+  memory only) while one worker's page is open. A Reject goes when the server did it, when it is undone or when
+  another site is chosen. An entry that changed since it was rejected is never approved in the step: it moves to
+  "Look at these first" and says "This changed after you opened it." The app locking, or leaving Inbox, closes the
+  sheet; opened again it starts with nothing rejected. A photo check of "No clear face", and any value of
+  `face_chosen_by` or `hand_photo_check` the app does not know, counts as a warning.
   **Not built:** "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):

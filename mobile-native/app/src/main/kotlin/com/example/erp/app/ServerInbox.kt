@@ -414,8 +414,9 @@ fun ServerInboxScreen(
         onJumped()
     }
     // b72: a whole site's sheet, approved in one signed step. A warned entry opens on its own page (MD, option A);
-    // Back from it comes to the sheet again, read anew.
-    var sheet by remember { mutableStateOf(false) }
+    // Back from it comes to the sheet again, read anew, with its site and every Reject still chosen: they are held here,
+    // because the sheet is off the screen meanwhile. Null: no sheet open.
+    var sheet by remember { mutableStateOf<SheetHeld?>(null) }
     val item = open
     if (item != null) {
         // PP3 (review of a86903af): said on the item's own page, above its buttons, whichever way it was opened (a
@@ -432,8 +433,8 @@ fun ServerInboxScreen(
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
-    if (sheet) {
-        SheetPage(server, sign, onBack = { sheet = false }, onDecided = { version++ }, onOne = { name ->
+    sheet?.let { held ->
+        SheetPage(server, held, sign, onBack = { sheet = null }, onDecided = { version++ }, onOne = { name ->
             // Its row of the list when the list has it (its alert's mark); otherwise the entry by its name alone.
             open = list?.firstOrNull { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" && it.name == name }
                 ?: WaitingItem("sheet:$name", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, name, null, null)
@@ -491,7 +492,7 @@ fun ServerInboxScreen(
                 }
             }
             // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
-            if (loaded && listAsOf == null && server.sheetServed() && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a site's attendance", { sheet = true })
+            if (loaded && listAsOf == null && server.sheetServed() && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a site's attendance", { sheet = SheetHeld() })
             // b120: not without a connection (the kept copy, or the list as last read): the line on top says it already.
             if (loaded && items != null && pending == null && listAsOf == null && !stale) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {

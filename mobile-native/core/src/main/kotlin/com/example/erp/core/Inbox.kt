@@ -594,6 +594,16 @@ object Approvals {
         page.remarks?.let { "Remarks: $it" },
     )
 
+    /** Every value the server can store in `face_chosen_by` and `hand_photo_check` today; any other one is a warning. */
+    private val CHOSEN_KNOWN = setOf(null, "", "matched", "picked", "by_hand")
+    private val PHOTO_KNOWN = setOf(null, "", "Matches", "Does not match", "No clear face", "Not checked")
+
+    /** One of the two has a value this app does not know. */
+    const val VALUE_NOT_KNOWN = "Its warnings could not all be read."
+
+    /** The entry changed since the person saw it. */
+    const val CHANGED = "This changed after you opened it. Nothing was decided. Look at it again."
+
     /** L2: what is out of the ordinary about it, in words: each shown with a warning mark. */
     fun cautions(page: EntryPage, sites: List<TeamSite> = emptyList()): List<String> = listOfNotNull(
         page.flagged.takeIf { it }?.let { "Flagged by the engineer: " + (page.flagRemarks ?: "no remark.") },
@@ -604,6 +614,9 @@ object Approvals {
             else -> null
         },
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
+        "The photo shows no clear face.".takeIf { page.photoCheck == "No clear face" },
+        // A value this app does not know is never taken as plain.
+        VALUE_NOT_KNOWN.takeIf { page.chosenBy !in CHOSEN_KNOWN || page.photoCheck !in PHOTO_KNOWN },
         // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
         madeBy(page, sites).takeIf { page.capturedByRemoved },
         // L4 (P159): another team's worker of the marker's department.
@@ -706,7 +719,7 @@ object Approvals {
         )
         code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
-        code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
+        code == "changed" -> Said(CHANGED, false, lookAgain = true)
         // A12 (IN-2, the owner 6 Dec): `review`'s own codes, which `hr_confirm` answers too. `own_record` may come as a 403.
         code == "not_approver" -> Said("You are not an approver of this site. Nothing was decided.", false)
         code == "own_record" -> Said("You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.", false)

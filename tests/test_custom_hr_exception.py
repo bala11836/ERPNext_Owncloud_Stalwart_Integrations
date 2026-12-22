@@ -856,7 +856,10 @@ class BatchSafety(Base):
         cautions = inbox[inbox.index('fun cautions('):][:2000]
         chosen = re.findall(r'"(\w+)" ->', cautions[cautions.index('when (page.chosenBy)'):].split('else ->')[0])
         photo = re.findall(r'page\.photoCheck == "([^"]+)"', cautions)
-        self.assertEqual(self.m.service.WARNING_VALUES, {'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)})
+        # The app is stricter in one value: it also keeps "No clear face" out of the step; here it is no warning yet.
+        self.assertEqual({'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)},
+                         {**self.m.service.WARNING_VALUES, 'hand_photo_check': ('Does not match', 'No clear face')})
+        self.assertEqual(self.m.service.WARNING_VALUES['hand_photo_check'], ('Does not match',))
 
 
 class RejectWithoutReason(Base):

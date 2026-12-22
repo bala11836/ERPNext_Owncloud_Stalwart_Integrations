@@ -13879,7 +13879,7 @@ check themselves in keep their existing workflows.
     sign-in that began meanwhile; a try already on its way may still reach the server, but whatever its end the decision
     is not kept on the phone again (nor when the account was refused and its unsent work erased); and from the tap to the
     end of the wipe (P323) no entry is shown and one already shown goes. When only the server ended the sign-in the
-    decision stays, also after a 401 with a code, and goes once the same person signs in again.
+    decision stays, also after a 401 with a code, and goes once the same person signs in again, if its time is not over.
 - **Not changed:** the server and its contract, the phone key, the fingerprint lock, the signature, the windows of
   P311, the send-only job (it never sends a decision).
 - **Where:** guide `docs/guides/device-and-presence.md` (rules table, "In the code"); SOP

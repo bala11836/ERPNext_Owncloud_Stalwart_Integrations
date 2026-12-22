@@ -14478,7 +14478,13 @@ check themselves in keep their existing workflows.
   the entry gets the new state `Cancelled`, its approval, photo and times kept; an exception of the new kind `Approved day
   cancelled` keeps the cause and the reason, closed; an Activity Log line; the notices. A refusal at any point undoes all.
 - **What does not change:** Frappe HR's own Cancel, bulk cancel and Cancel All stay refused for such a day (new sentence). The
-  worker still cannot be marked again for that shift, also by a phone that was offline, and a late check-out changes nothing.
+  worker still cannot be marked again from the site for that shift, also by a phone that was offline, and a late check-out changes
+  nothing.
+- **From the review (22 December 2026):** `hr_writes.not_paid`, which every HR write asks, now reads the salary slips with a locking
+  read: a write that waited for a lock read an old snapshot and could miss a slip submitted meanwhile. An older open problem of the
+  cancelled entry (HR refused its check-out) no longer lets HR record that day.
+- **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
+  presence rule sees no check-in. The SOP says to do it after the shift.
 - **Chosen while building:** only a day approved as Present, and only while its Attendance is as the approval left it. A leave
   or request approved later may have changed it, and cancelling it here would take that leave's day away. When the entry
   already has an exception (a check-out HR refused), the new one leaves its `entry` empty, because the link is unique in the

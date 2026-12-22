@@ -1208,6 +1208,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `on_cancel`, `leave_application.py` `cancel_attendance`). **Loud** if HRMS changes such a field itself before the cancel.
   Re-check: approve a request, cancel it and a leave in the Desk
   (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
+- **Payroll done (P24 review, v16.60.2):** `hr_writes.not_paid` reads `Salary Slip` with `LOCK IN SHARE MODE` (plain SQL, as our other
+  locked reads: `employee`, `docstatus`, `start_date`, `end_date`). Relies on HRMS's index on `employee, start_date, end_date`
+  (`salary_slip.py`, `on_doctype_update`), so only that employee's slips are locked. **Loud** if a column goes; slower and
+  more waiting (**silent**) if the index goes.
 - **HR's cancel of an approved day (P24, v16.60.2):** `attendance_exception.cancel_day` cancels the Attendance and, for half
   a day, inserts and submits a new Half Day, as the signed-in person, with `flags.field_service` for our guard. Relies on
   HRMS's HR User and HR Manager holding Create, Submit and Cancel on Attendance (`attendance.json`); on HRMS setting the

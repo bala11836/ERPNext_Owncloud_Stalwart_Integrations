@@ -486,16 +486,17 @@ PAYROLL_DONE = Invalid('Payroll for these days is done (a submitted salary slip 
                        'here. Ask the owner.', 'payroll_done')
 
 
-def payroll_done(employee, first, last=None):
-    """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed)."""
+def payroll_done(employee, first, last=None, locked=False):
+    """A submitted Salary Slip of the employee covers a day from [first] to [last] (money: fail closed). `locked`: the
+    newest committed slips (`_locked`), for a write that may have waited for a lock since its first read."""
     # Owner's answers Q9 and Q14 on #383: refused once a submitted slip covers the day (the pay is put right in the next
     # payroll); a draft slip does not block.
-    return bool(frappe.db.exists('Salary Slip', {'employee': employee, 'docstatus': 1,
-                                                 'start_date': ['<=', str(last or first)], 'end_date': ['>=', str(first)]}))
+    covering = {'employee': employee, 'docstatus': 1, 'start_date': ['<=', str(last or first)], 'end_date': ['>=', str(first)]}
+    return bool(_locked('Salary Slip', covering, ['name']) if locked else frappe.db.exists('Salary Slip', covering))
 
 
 def not_paid(employee, first, last=None):
-    if payroll_done(employee, first, last):
+    if payroll_done(employee, first, last, locked=True):
         stop(PAYROLL_DONE)
 
 

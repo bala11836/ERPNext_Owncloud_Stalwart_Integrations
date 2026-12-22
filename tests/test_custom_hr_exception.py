@@ -1035,7 +1035,7 @@ class OneTapClose(Base):
 
     def test_payroll_done_is_hr_writes_own_rule(self):
         from erpnext_drive_integrations.custom_hr import hr_writes
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: (employee, first))
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: (employee, first))
         self.assertEqual(self.real_paid('EMP-1', date(2026, 11, 30)), ('EMP-1', date(2026, 11, 30)))
 
     def test_the_desk_form_never_marks_closed_at_reject(self):
@@ -2058,7 +2058,7 @@ class PayrollAtSubmit(Base):
         self.guards = self.real_guards()
         from erpnext_drive_integrations.custom_hr import hr_writes
         self.paid = False
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: self.paid)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: self.paid)
 
     def draft(self, **more):
         doc = Row(dict(doctype='Attendance', employee='EMP-1', attendance_date=date(2026, 11, 30), status='Present'), **more)
@@ -2187,7 +2187,7 @@ class DeskDrafts(Base):
         """Review of P325: cancelled, then made again with its leave type and the other half Present."""
         from erpnext_drive_integrations.custom_hr import hr_writes
         paid = set()
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in paid)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: employee in paid)
         self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
                             half_day_date=self.DAY, from_date=self.DAY, to_date=self.DAY)]
         half = dict(status='Half Day', leave_type='Casual Leave', half_day_status='Present')
@@ -2211,7 +2211,7 @@ class DeskDrafts(Base):
     def test_on_leave_is_free_of_the_two_rules_only_under_an_approved_leave_of_the_whole_day(self):
         """Owner, 22 December 2026, on #495 (P325)."""
         from erpnext_drive_integrations.custom_hr import hr_writes
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: True)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: True)
         away = dict(status='On Leave', leave_type='Casual Leave')
         ways = {'new': dict(new=True), 'submitted': dict(docstatus=1), 'changed to it': dict(before={'status': 'Present'})}
         paid = lambda: self.code(lambda: self.guards.before_submit_attendance(
@@ -2239,7 +2239,7 @@ class DeskDrafts(Base):
 
     def test_a_half_day_without_its_leave_is_checked_for_payroll_too(self):
         from erpnext_drive_integrations.custom_hr import hr_writes
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: True)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: True)
         doc = Row(employee='EMP-1', attendance_date=self.DAY, status='Half Day', leave_type='Casual Leave')
         self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
         self.leaves = [dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=1,
@@ -2295,7 +2295,7 @@ class OtherHalf(Base):
         self.guards, self.hooks, self.paid = self.real_guards(), hooks, set()
         self.entry()
         self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: employee in self.paid)
         self.days = {e: self.half(e) for e in ('EMP-1', 'EMP-2')}
         self.written = []
 
@@ -2460,7 +2460,7 @@ class HandCancel(Base):
                                            for event in ('before_cancel', 'before_validate'))
         self.entry()
         self.entries['FAE-1'].update(captured_by='sup@x', verified_by='marker@x')
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: employee in self.paid)
         self.frappe.flags = Row()
         self.addCleanup(delattr, self.frappe, 'flags')
         base = self.frappe.db.exists
@@ -2713,7 +2713,7 @@ class CancelDay(Base):
         self.guards, self.paid, self.logged, self.refuse, self.keeps = self.real_guards(), set(), [], None, None
         self.w = hr_writes
         events = hooks.doc_events['Attendance']
-        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: employee in self.paid)
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None, locked=False: employee in self.paid)
         self.patch(hr_writes, 'offline_at', lambda: None)
         self.patch(work_from_home, 'same_human', lambda user, employee: user == self.employees.get(employee))
         self.patch(work_from_home, 'on_leave', lambda employee, day: (None, False))
@@ -2933,6 +2933,68 @@ class CancelDay(Base):
         self.assertEqual(self.code(lambda: self.act('hr@x', revision=3)), 'changed')
         self.assertEqual((len(self.exceptions), len(self.logged), len(self.saved_entries)), (1, 1, 1))
 
+    def test_the_call_does_it_once_per_request_id(self):
+        import request_log_site as site
+        from erpnext_drive_integrations.custom_hr import api
+        log = site.RealLog(self.frappe).start()
+        self.addCleanup(log.stop)
+        call = lambda what: api.attendance_day_cancel('FAE-1', what, 'Supervisor', self.WHY, 2, 'p24-cancel-000000000001')
+        first, again = call('not_there'), call('not_there')
+        self.assertEqual((first['state'], again.get('repeated'), again['exception']), ('Cancelled', True, first['exception']))
+        log.response.clear()
+        with self.assertRaises((Refused, PermissionError)) as refused:
+            call('half_day')
+        self.assertEqual(getattr(refused.exception, 'code', None) or log.response.get('code')
+                         or self.frappe.local.response.get('code'), 'request_id_mismatch')
+        self.assertEqual((len(self.exceptions), len(self.logged), len(self.saved_entries), list(self.days)), (1, 1, 1, ['ATT-1']))
+
+    def test_the_employee_is_locked_before_the_entry(self):
+        # P332's order, with the real lock_entry_for_submission: only the row locks are stood in.
+        s, f = self.m.service, self.frappe
+        real, get_value = next(v for _, n, v in self.patched if n == 'lock_entry_for_submission'), f.db.get_value
+        self.patch(f.db, 'get_value', lambda doctype, name=None, field=None, *a, **kw: self.entries[name].employee
+                   if (doctype, field) == ('Field Attendance Entry', 'employee') else get_value(doctype, name, field, *a, **kw))
+        self.patch(s, 'lock_entry_for_submission', real)
+        self.patch(s, 'lock_doc', lambda doctype, name: (self.locked.append((f'`tab{doctype}` FOR UPDATE', (name,))), self.entries[name])[1])
+        self.act()
+        self.assertEqual([(re.search(r'`tab(.+?)`', q).group(1), v[0]) for q, v in self.locked if q.endswith('FOR UPDATE')],
+                         [('Employee', 'EMP-1'), ('Field Attendance Entry', 'FAE-1')])
+
+    def test_the_worker_is_not_marked_again_for_the_shift(self):
+        # `capture` itself, as the marker's phone sends it; also late, by a phone that had no signal.
+        self.act()
+        from erpnext_drive_integrations.custom_hr import approval_rules, teams
+        s, before = self.m.service, len(self.saved_entries)
+        self.frappe.session.user = 'sup@x'
+        for name, value in (('refuse_project_manager', lambda user: None), ('require_site', lambda name: Row(name='SITE-1')),
+                            ('site_access', lambda site, role, user: role == 'Supervisor'),
+                            ('lock_employee', lambda employee: Row(name=employee, department='Site')),
+                            ('moment', lambda data: NOW), ('supervised_users', lambda *a: {'sup@x'}), ('key', lambda *a: 'KEY'),
+                            ('shift_details', lambda *a: {'attendance_date': self.DAY, 'name': 'Day'}),
+                            ('assignment', lambda *a, **k: (None, None, {'supervisor': 'sup@x'}))):
+            self.patch(s, name, value)
+        self.patch(teams, 'marking_departments', lambda *a: {'Site'})
+        self.patch(approval_rules, 'mark_scope', lambda *a: None)
+        self.entries['FAE-1']['request_id'] = 'first-mark-of-the-day'
+        for state, words in (('Approved', 'already been submitted'), ('Cancelled', 'already been submitted')):
+            self.entries['FAE-1']['state'] = state
+            with self.assertRaisesRegex(Refused, words):
+                s.capture(dict(site='SITE-1', employee='EMP-1', shift='Day', name='FAE-1', request_id='r' * 20, capture_id='c' * 20,
+                               revision=3))
+        self.assertEqual((self.entries['FAE-1']['state'], len(self.saved_entries)), ('Cancelled', before))
+
+    def test_an_older_problem_of_the_entry_does_not_record_the_day_again(self):
+        # HR refused its check-out: that problem is open and lets HR record the day, until the entry's day is cancelled.
+        may = lambda: self.m.exc.allows_hr_attendance('EMP-1', self.DAY, 'hr@x', paid=False)
+        first = self.exceptions[self.m.exc.open_for(self.entries['FAE-1'], 'pm@x')]
+        self.assertEqual((first['state'], may()), ('Open', True))
+        self.act()
+        self.assertFalse(may())
+        self.assertFalse(self.m.exc.may_record_day(first, 'hr@x'))
+        other = self.entry('FAE-2', state='Rejected')  # another entry of that day, rejected, is asked on its own
+        self.m.exc.open_for(other, 'pm@x')
+        self.assertTrue(may())
+
     def test_a_refused_half_day_leaves_nothing(self):
         """Each refusal raises, so Frappe rolls the request back, the cancelled attendance too; nothing here commits."""
         for refuse, keeps, code in (('insert', None, 'refused'), (None, 'On Leave', 'status_changed')):
@@ -2966,8 +3028,6 @@ class CancelDay(Base):
             self.assertEqual(self.code(lambda: s.review_entry('FAE-1', decision)), 'not_ready')
         self.assertEqual(self.entries['FAE-1']['state'], 'Cancelled')
         from erpnext_drive_integrations.custom_hr import checkout, presence
-        capture = (HR / 'service.py').read_text(encoding='utf-8').split('def capture(')[1].split('\ndef ')[0]
-        self.assertIn("'Approved','Rejected','Cancelled'):", capture, 'marked again, or sent late by a phone without signal')
         self.entries['FAE-1'].update(entry_type='Self', captured_by='worker@x', check_out_time=None)
         self.patch(s, '_own_from_key_phone', lambda text: None)
         self.frappe.session.user = 'worker@x'

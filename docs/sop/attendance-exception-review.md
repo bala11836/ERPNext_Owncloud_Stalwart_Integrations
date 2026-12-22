@@ -106,6 +106,8 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      worker with the app is told; tell a worker without it yourself. **Until the app shows "Cancel this day"**, write to
      the admin with the worker, the date and what was wrong, before payroll. A project manager never cancels or edits attendance.
      After payroll nobody cancels it; the pay is put right in the next payroll. A day of work from home: cancel its leave.
+     **Today's own check-in** of somebody who approves (a project manager or an engineer): cancel it only after their shift. Without
+     it they count as not checked in, and cannot submit, verify, approve or pay for the rest of the day.
    - **If a day HR recorded by hand was wrong:** HR cancels it in the **Attendance** screen. Not the person who marked
      or verified that worker that day ("You marked or checked this worker on that day ..."): another HR person does it. After payroll for that day nobody cancels it; the pay is
      put right in the next payroll. A leave day is cancelled by cancelling the leave.

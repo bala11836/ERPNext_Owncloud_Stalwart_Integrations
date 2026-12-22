@@ -242,8 +242,8 @@ from the phone, `leave_apply` and `leave_cancel` (P145, P237; see "The person's 
 **Identifiers the client makes:** `request_id` and `capture_id` are 16 to 80 characters from `A-Z a-z 0-9 _ -`.
 
 **States of an attendance entry:** `Draft`, `Pending Verification`, `Submitted`, `Verified`, `Approved`, `Rejected`,
-`Cancelled` (P24: HR cancelled an approved day; it is not counted, and the worker cannot be marked again for that
-shift), `Returned`. `Returned` comes only from before 1 December 2026: since then nobody returns an entry (neither the
+`Cancelled` (P24: HR cancelled an approved day; it is not counted, and the worker cannot be marked again from the site for
+that shift), `Returned`. `Returned` comes only from before 1 December 2026: since then nobody returns an entry (neither the
 approver nor the engineer); such entries stay readable and are still corrected. In `team`, a worker with no entry has the state `Not recorded`.
 
 **Versions:** a team capture carries the entry's `revision`, and the server refuses an edit made from an older one.
@@ -1359,7 +1359,8 @@ submit an Attendance) come back as Frappe's errors, and nothing is kept.
 (P24; owner, 22 December 2026.) HR cancels a wrong approved day. Takes `name` (the Field Attendance Entry), `what`
 (`not_there`: the worker was not there; `half_day`: the worker worked half a day), `cause` (`Supervisor`, `Process`,
 `Technical` or `Other`), `reason` (at most 500 characters), `revision` (the entry's revision the person opened; required)
-and `request_id`. A signed decision (`approve`) on the key phone; a computer's press is sent to the phone (P183).
+and `request_id`. A signed decision (`approve`) on the key phone. On a computer it is refused (`phone_only`): sending a
+Desk press to the phone (P183) comes with the Desk button.
 
 All or nothing, in one transaction: the day's HR Attendance is cancelled, never deleted; for `half_day` a new Half Day
 Attendance is recorded for the same worker, date and shift, both **as the signed-in person** (Frappe HR's own permissions and

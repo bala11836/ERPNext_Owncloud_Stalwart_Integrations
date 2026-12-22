@@ -180,6 +180,9 @@ def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=
         paid = _paid(employee, attendance_date)
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
+        # P24: HR cancelled this entry's day; an older problem of the same entry does not record it again.
+        if doc.get('entry') and (frappe.db.get_value(ENTRY, doc.entry, ['state'], as_dict=True) or {}).get('state') == 'Cancelled':
+            continue
         if (_day_recordable(doc, paid) and user not in set(concerned(doc)) - {None, ''}
                 and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user))):
             return 'own_record' if _own_mark(employee, attendance_date, user) else None

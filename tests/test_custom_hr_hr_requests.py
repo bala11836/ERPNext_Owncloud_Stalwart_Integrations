@@ -229,7 +229,7 @@ class Site:
         frappe.utils = types.SimpleNamespace(nowdate=lambda: TODAY)
         self.single = {}
         self.defaults = {}
-        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists, set_value=self.set_value,
+        frappe.db = types.SimpleNamespace(get_value=self.get_value, exists=self.exists, set_value=self.set_value, sql=self.sql,
                                           get_default=lambda key: self.defaults.get(key),
                                           get_single_value=lambda doctype, field: self.single.get((doctype, field)))
         frappe.conf = {'custom_hr_owners': [{'user': 'owner@x'}]}
@@ -274,6 +274,13 @@ class Site:
         if not row:
             return None
         return {f: row.get(f) for f in fields} if isinstance(fields, list) else row.get(fields)
+
+    def sql(self, query, values=(), as_dict=False):
+        """hr_writes._locked's share-mode read of the salary slips (hr_writes.not_paid)."""
+        assert '`tabSalary Slip`' in query and query.endswith('LOCK IN SHARE MODE'), query
+        employee, docstatus, last, first = values
+        return [{'name': r['name']} for r in self.rows('Salary Slip') if (r['employee'], r['docstatus']) == (employee, docstatus)
+                and r['start_date'] <= last and r['end_date'] >= first]
 
     def set_value(self, doctype, name, field, value, update_modified=True):
         self.docs[(doctype, name)][field] = value

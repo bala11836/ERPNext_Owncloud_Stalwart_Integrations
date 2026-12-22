@@ -243,7 +243,10 @@ the online face checks went, by day and site or one failed check at a time:
   (**The worker was not there**, or **The worker worked half a day**), why it happened and writes a reason, and confirms on
   the key phone. In one step the HR attendance is cancelled (a new **Half Day** recorded for half a day), the entry becomes
   **Cancelled** with its approval, photo and times kept, and a problem of kind **Approved day cancelled** is kept, already
-  closed. The worker cannot be marked again for that shift. The worker, who marked the day and who approved it are told.
+  closed. The worker cannot be marked again from the site for that shift, and an older problem of the same entry no longer
+  lets HR record that day. The worker, who marked the day and who approved it are told. The site's HR Exec and the HR
+  Head can then open the entry with its photo and place, as after a rejection. A person's own check-in of **today** is
+  cancelled only after their shift: without it they have not checked in, and cannot approve anything for the rest of the day.
   Frappe HR's own Cancel, also in a list and with Cancel All, stays refused for such a day. Not for a day of work from home
   (cancel the leave) nor one approved as Absent. After payroll the pay is put right in the next payroll. **Payroll:** a
   cancelled day has no attendance, like a rejected one: Frappe HR leaves it out of the pay only while **Payroll Settings**

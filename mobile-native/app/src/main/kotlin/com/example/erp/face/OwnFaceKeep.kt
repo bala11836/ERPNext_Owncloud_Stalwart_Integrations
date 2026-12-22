@@ -111,6 +111,7 @@ object OwnFaceKeep {
     /** The face engine for the hint (a seam for the tests): the engine alone, never the voice, Kokoro or the stores. */
     internal var engineFor: (Context) -> Engine? = { FaceKit.engineOnly(it) }
     /** The phone's free storage (a seam for the tests). */
+    @SuppressLint("UsableSpace") // nothing is to be written, only the reason is chosen; the other count adds what the cache could give
     internal var freeBytes: (Context) -> Long = { it.noBackupFilesDir.usableSpace }
     /** True while a copy is kept: the "Remove my face from this phone" row shows. */
     val hasCopy = MutableStateFlow(false)

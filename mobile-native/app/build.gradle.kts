@@ -106,10 +106,32 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val onTest = hosts.filterValues { it in tests.values }.keys
     if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
     if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
+    // Owner's K11 review (17 Dec 2026): the QR route is for test builds only until the owner decides.
+    if (value("erpQrRoute") == "on") return "A production release must not have the QR route on (erpQrRoute) until the owner decides"
     return null
 }
 
 if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }
+
+/**
+ * Why this build must not have the QR route on, or null (owner's agent, review of P322, 22 Dec 2026): erpQrRoute=on only
+ * in a build whose server is the test site (erpServer's host is erpTestServer's). checkProductionGuard runs it too.
+ */
+fun qrRouteProblem(value: (String) -> String): String? {
+    if (value("erpQrRoute") != "on") return null
+    val server = hostOf(value("erpServer"))
+    if (server == null || server != hostOf(value("erpTestServer"))) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpServer must be the test site (erpTestServer)"
+    }
+    // The QR sign-in's key is for erpSignInHost. With erpTestSignInHost set it must be that host; with none set the
+    // build cannot tell the sign-in service apart (the test site shares it).
+    if (value("erpTestSignInHost").isNotEmpty() && hostOf(value("erpSignInHost")).let { it == null || it != hostOf(value("erpTestSignInHost")) }) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpSignInHost must be the test sign-in host (erpTestSignInHost)"
+    }
+    return null
+}
+
+qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
 
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
@@ -141,12 +163,31 @@ tasks.register("checkProductionGuard") {
             Triple("sign-in host on the test sign-in host", good + ("erpTestSignInHost" to "SSO.example.com."), test),
             Triple("test sign-in host elsewhere", good + ("erpTestSignInHost" to "test-sso.example.com"), null),
             Triple("test sign-in host without a host", good + ("erpTestSignInHost" to web("/x")), noHost),
+            Triple("QR route on", good + ("erpQrRoute" to "on"), "QR route"),
+            Triple("QR route off", good + ("erpQrRoute" to "off"), null),
         )
         for ((name, values, want) in cases) {
             val got = productionProblem({ values[it].orEmpty().trim() }, "")
             check(if (want == null) got == null else got?.contains(want) == true) { "Production guard, case \"$name\": wanted ${want ?: "no refusal"}, got ${got ?: "no refusal"}" }
         }
         check(productionProblem({ good[it].orEmpty() }, "models")?.contains("regular app") == true) { "Production guard: face models must be refused" }
+        // The QR route: on only in a build whose server is the test site.
+        val onTest = mapOf("erpQrRoute" to "on", "erpServer" to web("test.example.com"), "erpTestServer" to web("TEST.example.com:443/x"))
+        val qrCases = listOf(
+            "on, server is the test site" to (onTest to false),
+            "on, server elsewhere" to (onTest + ("erpServer" to web("erp.example.com")) to true),
+            "on, no test site set" to (onTest - "erpTestServer" to true),
+            "on, no server set" to (onTest - "erpServer" to true),
+            "off, server elsewhere" to (onTest + ("erpQrRoute" to "off") + ("erpServer" to web("erp.example.com")) to false),
+            "not set, nothing else" to (emptyMap<String, String>() to false),
+            "on, sign-in host is the test sign-in host" to (onTest + ("erpSignInHost" to "test-sso.example.com") + ("erpTestSignInHost" to "TEST-SSO.example.com.") to false),
+            "on, sign-in host elsewhere" to (onTest + ("erpSignInHost" to "sso.example.com") + ("erpTestSignInHost" to "test-sso.example.com") to true),
+            "on, test sign-in host set, no sign-in host" to (onTest + ("erpTestSignInHost" to "test-sso.example.com") to true),
+        )
+        for ((name, case) in qrCases) {
+            val got = qrRouteProblem { case.first[it].orEmpty().trim() }
+            check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
+        }
     }
 }
 
@@ -241,6 +282,11 @@ android {
             "erpSignInHost must be empty or the sign-in host name in small letters, and nothing else"
         }
         buildConfigField("String", "SIGN_IN_HOST", "\"$signInHost\"")
+        // The own QR route ("Sign in on a computer", owner's K11 review, 17 Dec 2026): off in every build unless this
+        // build is made with -PerpQrRoute=on (a test build only, until the owner decides for production).
+        val qrRoute = providers.gradleProperty("erpQrRoute").getOrElse("off")
+        require(qrRoute == "on" || qrRoute == "off") { "erpQrRoute must be on or off" }
+        buildConfigField("boolean", "QR_ROUTE", (qrRoute == "on").toString())
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
         manifestPlaceholders["chatLinkPath"] = chatLinkPath

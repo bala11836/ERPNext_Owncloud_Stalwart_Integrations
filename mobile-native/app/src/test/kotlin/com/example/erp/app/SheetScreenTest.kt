@@ -120,8 +120,13 @@ class SheetScreenTest {
 
     /** Back from a worker's own page: the sheet comes on the screen again and reads anew. */
     private fun backToTheSheet() {
+        // As in the app, where Back is on the worker's page: the sheet has left the screen first.
+        compose.waitUntil(30_000) { compose.onAllNodesWithText("Approve a site's attendance").fetchSemanticsNodes().isEmpty() }
         val reads = read.count { it.method == SheetReview.APPROVALS }
         open = true
+        // Set from the test, not by a tap: Compose learns of it only here. The wait below asks nothing of the screen, so without
+        // this line the sheet is never drawn again and never reads.
+        compose.waitForIdle()
         compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS } > reads }
         waitFor("Look at these first")
     }

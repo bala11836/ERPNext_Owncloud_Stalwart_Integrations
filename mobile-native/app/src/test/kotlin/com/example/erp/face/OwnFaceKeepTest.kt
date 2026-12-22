@@ -86,6 +86,8 @@ class OwnFaceKeepTest {
         OwnFaceKeep.startFiles = { c, l -> FaceFiles.start(c, l) }
         OwnFaceKeep.photoFace = { _, _ -> null }
         OwnFaceKeep.engineFor = { FaceKit.engineOnly(it) }
+        FaceKit.build = { c -> if (!FaceKit.available(c)) null else Engine(c) }
+        FaceKit.made = null
         OwnFaceKeep.faceWork(app, true)
         Safe.wipe(app)
         Session.lock()
@@ -213,13 +215,53 @@ class OwnFaceKeepTest {
         assertNull("the card asks again: the way back to a yes", OwnFaceKeep.consent(app))
     }
 
-    @Test fun theFullWipeDropsTheHintsCachedEngine() {
-        // An Engine cannot be made in a unit test (no models); an empty instance stands in for the cached one.
+    /** An Engine cannot be made in a unit test (no models); an empty instance stands in. */
+    private fun standIn(): Engine {
         val unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        val stale = unsafe.javaClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, Engine::class.java) as Engine
-        FaceKit.made = stale
+        return unsafe.javaClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, Engine::class.java) as Engine
+    }
+
+    @Test fun theFullWipeDropsTheHintsCachedEngine() {
+        FaceKit.made = standIn()
         FaceKit.forget(app)
         assertNull("a model update after the wipe gets a new engine, never the stale one", FaceKit.made)
+    }
+
+    /** A build that began before the wipe and ends after it: started, then held until [release]. */
+    private class HeldBuild {
+        val began = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        var got: Engine? = standIn0
+        val thread: Thread
+        init {
+            FaceKit.build = { began.countDown(); release.await(5, java.util.concurrent.TimeUnit.SECONDS); standIn0 }
+            thread = Thread { got = FaceKit.engineOnly(RuntimeEnvironment.getApplication()) }.apply { start() }
+            assertTrue(began.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        companion object { lateinit var standIn0: Engine }
+    }
+
+    @Test fun aBuildThatBeganBeforeTheWipeIsNeverKept() {
+        HeldBuild.standIn0 = standIn()
+        FaceKit.made = null
+        val held = HeldBuild()
+        FaceKit.forget(app)
+        held.release.countDown()
+        held.thread.join(5_000)
+        assertNull("the build's result is thrown away", held.got)
+        assertNull("nothing stored after the wipe", FaceKit.made)
+    }
+
+    @Test fun theWipeDoesNotWaitForAnEngineBeingBuilt() {
+        HeldBuild.standIn0 = standIn()
+        FaceKit.made = null
+        val held = HeldBuild()
+        val wiper = Thread { FaceKit.forget(app) }.apply { start() }
+        wiper.join(3_000)
+        assertFalse("the wipe ended while the build was still held", wiper.isAlive)
+        held.release.countDown()
+        held.thread.join(5_000)
+        assertNull(FaceKit.made)
     }
 
     @Test fun anEngineThatThrowsGivesNoHintAndNeverCrashes() {

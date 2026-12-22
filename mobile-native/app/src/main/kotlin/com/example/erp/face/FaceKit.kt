@@ -98,7 +98,14 @@ object FaceKit {
         }
     }
 
+    /** Guards [made] and [generation] only, held for an instant: [forget] never waits for an engine being built. */
     private val engineLock = Any()
+    /** One engine build at a time (start and the hint), so two are never built together; [forget] never takes it. */
+    private val buildLock = Any()
+    /** Raised by [forget] after the files are deleted: a build that began before it is thrown away, never kept. */
+    private var generation = 0L
+    /** Builds the engine from the files on the phone, or null without them (a seam for the tests). */
+    internal var build: (Context) -> Engine? = { c -> if (!available(c)) null else Engine(c) }
 
     /**
      * The one engine made in this process; [engine] shows it only after the self-checks ran, as before P349. [forget]
@@ -114,8 +121,16 @@ object FaceKit {
      * own-face hint of a person without face work. [start] then uses the same engine and still sets [engine] only after
      * its self-checks. Blocks: off the main thread only. Null when the face files are not here or the engine could not be made.
      */
-    fun engineOnly(context: Context): Engine? = synchronized(engineLock) {
-        made ?: if (!available(context)) null else Engine(context.applicationContext).also { made = it }
+    fun engineOnly(context: Context): Engine? {
+        synchronized(buildLock) {
+            made?.let { return it }
+            val began = synchronized(engineLock) { generation }
+            val e = build(context.applicationContext) ?: return null
+            synchronized(engineLock) {
+                // A wipe while it was built: its files may be gone; it is dropped (Engine has no close; the collector frees it).
+                return if (generation != began) null else e.also { made = it }
+            }
+        }
     }
 
     /** Register and Check work only when the self-checks passed, the engine loaded and the store can be trusted. */
@@ -150,11 +165,15 @@ object FaceKit {
     fun forget(context: Context) {
         // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
         OwnFaceKeep.forgetWork(context)
-        synchronized(engineLock) { made = null }
-        Store.wipe(context.applicationContext)
-        // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
-        // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
-        PhoneFaces.wipe(context, files = true)
+        try {
+            Store.wipe(context.applicationContext)
+            // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded
+            // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
+            PhoneFaces.wipe(context, files = true)
+        } finally {
+            // P349: after the files are gone (a build that began before is thrown away), and even if a wipe above threw.
+            synchronized(engineLock) { generation++; made = null }
+        }
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")

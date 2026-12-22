@@ -581,9 +581,10 @@ class AppKey internal constructor(
      * the same. While a wipe is due ([Account.wipeDue]) and its note is on the storage ([Account.noteSaved]) the keys go
      * first and the records only when every key is gone (the owner's agent's re-review of 7bf1241f1): the rerun then deletes
      * a key that stayed by its name (Android's list is empty also when it cannot list), and [stored] gives no record out
-     * meanwhile. The lock's erase is not run again, and a wipe whose note only this run remembers is not either once the
-     * app is closed (his review of 7b9ecc983): there the records go first, whatever becomes of the keys, so a key that
-     * stayed has no record and is unusable.
+     * meanwhile. Otherwise the records go first, whatever becomes of the keys, so a key that stayed has no record and is
+     * unusable; a rerun then finds it only in the chip's list. So it is at the lock's erase, which is not run again, and at a
+     * wipe whose note was refused before its steps (his review of 7b9ecc983), also when an earlier start's note is still on
+     * the storage or the note is written after the steps: that is not known yet here.
      */
     internal fun forget(): Boolean {
         val inChip = listed().orEmpty()

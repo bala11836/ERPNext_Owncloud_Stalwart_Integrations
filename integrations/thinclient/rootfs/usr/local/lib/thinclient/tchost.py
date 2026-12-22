@@ -17,8 +17,13 @@ One image. At every start thinclient-host decides (decide) whether this PC runs 
      from a read-only copy of the host's running system in the host's memory (desk_system_*), and their own disks are
      on TC_DESKS as on a whole-disk PC;
   4. the PC has virtualization (/dev/kvm) and QEMU is in the image;
-  5. the PC has at least host.min_memory_gb of memory (8 by default, as sold: MemTotal is a little less);
+  5. the PC has at least host.min_memory_gb of memory (8 by default, as sold: MemTotal is a little less); desk 2 and
+     more only from host.second_desk_memory_gb (16; owner, 21 December 2026: "if 8gb, one desk and one buildvm ...
+     if 16gb, second desk is available"): under it the host runs desk 1 alone, as a desk VM, so added memory brings
+     desk 2 at the next start with no setting changed;
   6. its graphics can drive at least two monitors at once (the desks are capped by that number and host.desks_max);
+     how many are connected at the start does not count since 21 December 2026 (host.min_monitors 1): desk 2 starts
+     when a monitor is plugged in later, on whichever free port it is plugged into (follow_monitors);
   7. the desks' own disks have a place: TC_DESKS, a small partition of our own made once in free space on the same
      disk (never another system's space).
 
@@ -148,6 +153,10 @@ DESK_ASKS = ('enrol', 'pcname')
 DESK_JOINED_MARK = 'desk{n}-joined'   # on TC_DESKS: desk N has joined its private network (removed with its disk)
 PC_NAME_FILE = os.environ.get('THINCLIENT_NODE_NAME', '/run/thinclient/node-name')   # thinclient-tailnet, after a join
 TABLE = 'thinclient_host'
+# LocalSend for desks (P326 with P281; owner, 21 December 2026): one port of the PC forwarded to each desk's own
+# LocalSend port, host.localsend_port + desk - 1; the PC's thinclient-localsend announces the desk and opens the port
+# to the office network only while someone is signed in there (tclocalsend.DeskRelay).
+LOCALSEND_GUEST_PORT = 53317      # tclocalsend.PORT
 
 # The owner's agreed texts (17 December 2026; decision log "P281 screens"). Nothing else is shown by the host.
 TEXT_STARTING = 'Desk {n} is starting…'
@@ -164,6 +173,17 @@ PRESS_KEY, PLUG_KEYBOARD = 'press-key', 'plug-keyboard'   # a desk's prompt (thi
 # Under TEXT_PRESS_KEY, only while that desk has not joined its private network yet (owner, 19 December 2026, "go A,
 # texts fine"). Its own bar (desk{N}hint), one line lower.
 TEXT_PRESS_KEY_HINT = 'Then this desk shows its approval code.'
+# A second monitor on a PC that cannot offer one more desk (owner, 22 December 2026, Table 3 of the next thin-client
+# update, option B: "agree all eight screens and option a"): a short text on that monitor, never a mirrored picture.
+# On a host held to desk 1 by its memory (under host.second_desk_memory_gb; {gb} is that setting, 16 by default), across
+# every monitor port no desk has (sway_config's "spare" bar):
+TEXT_NO_SECOND_DESK = 'A second desk needs {gb} GB of memory in this PC. Ask IT.'
+# On a host that already runs its most desks (host.desks_max, or as many monitors as its graphics drive), the same bar:
+TEXT_ALL_DESKS = 'This PC already runs all the desks it can.'
+# On a PC that runs one desk directly (native: virtualization off, too few cores, too little memory, graphics for one
+# monitor, a stick start, host.enabled off), on every monitor but the Desk's (the kiosk's "onedesk" bar, onedesk_plan):
+TEXT_ONE_DESK = 'This PC can run one desk only.'
+SPARE_MEMORY, SPARE_FULL = 'memory', 'full'   # why a host's monitor port has no desk (the spare bar's argument)
 HINT_LINE_GAP = 1.5           # the hint's line sits this many line heights below the prompt's
 HINT_AFTER_SECONDS = 1.0      # the hint's bar is shown this long after the prompt's, so it is drawn over it
 
@@ -180,9 +200,9 @@ GIB = 1024 ** 3
 MIB = 1024 ** 2
 INTERNAL_CONNECTORS = ('eDP', 'LVDS', 'DSI')
 # Kernel command-line keys a desk never takes from the host's line: what the start came from, how to start, modes.
-HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'toram', 'tc_slot', 'tc_esp', 'tc_boot',
-                  'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit', 'tc_ids', 'tc_desk',
-                  'tc_desks', 'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash', 'tc_short')
+HOST_ONLY_KEYS = ('BOOT_IMAGE', 'boot', 'initrd', 'live-media', 'live-media-path', 'live-media-timeout', 'toram',
+                  'tc_slot', 'tc_esp', 'tc_boot', 'tc_loader', 'tc_route', 'tc_data', 'tc_mode', 'tc_os', 'systemd.unit',
+                  'tc_ids', 'tc_desk', 'tc_desks', 'tc_desk_gl', 'tc_host_test_mb', 'quiet', 'splash', 'tc_short')
 
 
 # ---------- the settings ----------
@@ -313,12 +333,36 @@ def memory_floor_mb(cfg, line='', test=False, test_file=None):
     """The least MemTotal (MiB) a host needs: host.min_memory_gb as sold. A virtual PC's test image only (TEST_MARK)
     may lower it, with tc_host_test_mb= on the kernel line or a number in TEST_FLOOR_FILE (a test round's addition to
     the image); never on a real thin client (its image has no TEST_MARK)."""
-    floor = cfg['min_memory_gb'] * 1024 * MEMORY_SOLD_SHARE // 100
+    return _floor_mb(cfg['min_memory_gb'], line, test, test_file)
+
+
+def second_desk_floor_mb(cfg, line='', test=False, test_file=None):
+    """The least MemTotal (MiB) for desk 2 and more: host.second_desk_memory_gb as sold (owner, 21 December 2026). A
+    virtual PC's test image takes the same lowered floor as memory_floor_mb, so a test round still runs two desks."""
+    return _floor_mb(cfg['second_desk_memory_gb'], line, test, test_file)
+
+
+def _floor_mb(gb, line, test, test_file):
+    floor = gb * 1024 * MEMORY_SOLD_SHARE // 100
     if test:
         value = cmdline_value(line, 'tc_host_test_mb') or _read(test_file or TEST_FLOOR_FILE)
         if value and value.isdigit():
             return max(TEST_MIN_MB // 2, int(value))
     return floor
+
+
+def shared_mb(meminfo=MEMINFO):
+    """What the PC holds in shared memory now (Shmem, MiB): its memory-only file systems, chiefly the running system
+    when it was copied into memory at the start (toram, next to Windows). Found on an 8 GB laptop, 21 December 2026:
+    the host used about 2 GB, 1.7 GB of it shared, which the desks' memory split did not count."""
+    try:
+        with open(meminfo, encoding='ascii', errors='replace') as handle:
+            for line in handle:
+                if line.startswith('Shmem:'):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
 
 
 def _bits(text):
@@ -415,34 +459,63 @@ def capacity(found, crtc_count=crtcs):
 
 def desk_outputs(found, desks, pins=()):
     """{desk: output name} for desks 1..desks: pinned ports first (host.seats' {"desk", "output"}), the rest in port
-    order (outputs); a port pinned to a desk above desks is left out."""
+    order (outputs), the ports with a monitor connected before the empty ones (21 December 2026: a host may start with
+    one monitor, which must be desk 1's whichever port it is on); a port pinned to a desk above desks is left out."""
     out, used = {}, set()
     names = [o['name'] for o in found]
     for pin in pins:
         if 'output' in pin and pin['desk'] <= desks and pin['output'] in names and pin['desk'] not in out:
             out[pin['desk']] = pin['output']
             used.add(pin['output'])
-    free = [n for n in names if n not in used]
+    free = [o['name'] for o in found if o.get('connected') and o['name'] not in used] + \
+        [o['name'] for o in found if not o.get('connected') and o['name'] not in used]
     for desk in range(1, desks + 1):
         if desk not in out and free:
             out[desk] = free.pop(0)
     return out
 
 
+def follow_monitors(by_desk, connected, pins=(), running=()):
+    """A monitor plugged in after the start (owner, 21 December 2026: the second desk starts by plugging in a monitor,
+    then a key on its own keyboard): when it is on a port no desk has, the lowest desk above 1 that is not running and
+    whose own port has no monitor takes that port. Pinned desks and ports (host.seats' "output") never move; desk 1
+    never moves (it always runs). connected: the ports with a monitor, in port order (outputs). Returns the new
+    {desk: output}, or None when nothing changes."""
+    pinned_desks = {p['desk'] for p in pins if 'output' in p}
+    pinned_ports = {p['output'] for p in pins if 'output' in p}
+    out = dict(by_desk)
+    changed = False
+    for port in connected:
+        if port in out.values() or port in pinned_ports:
+            continue
+        for desk in sorted(out):
+            if desk == 1 or desk in pinned_desks or desk in running or out[desk] in connected:
+                continue
+            out[desk] = port
+            changed = True
+            break
+    return out if changed else None
+
+
 # ---------- the decision ----------
 
-def desk_count(cfg, monitors):
-    """Desks on this PC: host.desks_max, capped by the monitors its graphics can drive at once and by DESKS_LIMIT."""
-    return max(0, min(cfg['desks_max'], monitors, DESKS_LIMIT))
+def desk_count(cfg, monitors, mem_mb=None, second_floor_mb=None):
+    """Desks on this PC: host.desks_max, capped by the monitors its graphics can drive at once and by DESKS_LIMIT; one
+    only when its memory (mem_mb, MemTotal) is under second_floor_mb (host.second_desk_memory_gb as sold)."""
+    count = max(0, min(cfg['desks_max'], monitors, DESKS_LIMIT))
+    if mem_mb is not None and second_floor_mb is not None and mem_mb < second_floor_mb:
+        count = min(count, 1)
+    return count
 
 
-def desk_memory(cfg, mem_mb, desks):
-    """Each desk VM's memory (MiB): host.desk_memory_mb, or (0) the PC's memory less HOST_RESERVE_MB shared out between
-    the desks, within DESK_MEMORY_AUTO. A desk gives unused memory back (balloon free page reporting), so the shares
-    may add up to more than the PC has; desk 1's is protected first (MemoryLow)."""
+def desk_memory(cfg, mem_mb, desks, used_mb=0):
+    """Each desk VM's memory (MiB): host.desk_memory_mb, or (0) the PC's memory less what the PC already holds (used_mb:
+    its shared memory, shared_mb, and next to Windows the desks' system copy still to be made) and less HOST_RESERVE_MB,
+    shared out between the desks, within DESK_MEMORY_AUTO. A desk gives unused memory back (balloon free page
+    reporting), so the shares may add up to more than the PC has; desk 1's is protected first (MemoryLow)."""
     if cfg['desk_memory_mb']:
         return cfg['desk_memory_mb']
-    share = (mem_mb - HOST_RESERVE_MB) // max(1, desks)
+    share = (mem_mb - max(0, used_mb) - HOST_RESERVE_MB) // max(1, desks)
     low, high = DESK_MEMORY_AUTO
     return max(low, min(high, share))
 
@@ -509,11 +582,12 @@ def kvm_present(cpuinfo=None, exists=None, run=None, sleep=time.sleep, clock=tim
 def decide(cfg, facts):
     """(mode, reason, suggest_install). mode: NATIVE (one desk directly on the PC, as before P281), HOST (desk VMs) or
     DESK (this is a desk VM). facts: 'line' (the kernel command line), 'own_disk', 'internal', 'desktop' (the office
-    desktop option), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'monitors' (capacity), 'desks_part' (TC_DESKS or ''),
+    desktop option), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'second_floor_mb' (second_desk_floor_mb), 'monitors'
+    (capacity), 'desks_part' (TC_DESKS or ''),
     'free_bytes' (largest free space on the disk, None: no GPT), 'cores' (cpu_cores), 'connected' (monitors connected,
     connected_monitors). Owner, 19 December 2026: desks only with host.min_cpu_cores cores and host.min_monitors
-    monitors connected; otherwise the thin client runs directly on the PC (a host that no longer qualifies does so at
-    its next start, keeping its own enrolment and node)."""
+    monitors connected (1 since 21 December 2026); otherwise the thin client runs directly on the PC (a host that no
+    longer qualifies does so at its next start, keeping its own enrolment and node)."""
     line = facts.get('line', '')
     if cmdline_value(line, 'tc_desk') is not None:
         return DESK, 'this is a desk VM (tc_desk on the kernel line)', False
@@ -539,10 +613,14 @@ def decide(cfg, facts):
     if facts.get('mem_mb', 0) < facts.get('floor_mb', 1 << 62):
         return NATIVE, (f"{facts.get('mem_mb', 0)} MiB of memory, under the {cfg['min_memory_gb']} GB a host needs "
                         '(host.min_memory_gb)'), False
-    desks = desk_count(cfg, facts.get('monitors', 0))
-    if desks < 2:
+    if desk_count(cfg, facts.get('monitors', 0)) < 2:
         return NATIVE, (f"one desk only: the graphics drive {facts.get('monitors', 0)} monitor(s) at once, "
                         f"host.desks_max is {cfg['desks_max']}"), False
+    # Under host.second_desk_memory_gb a host runs desk 1 alone (owner, 21 December 2026): still a host, so the build
+    # VM has its place and added memory brings desk 2 at the next start.
+    second = facts.get('second_floor_mb')
+    desks = desk_count(cfg, facts.get('monitors', 0), facts.get('mem_mb', 0),
+                       second_desk_floor_mb(cfg) if second is None else second)
     if not facts.get('desks_part'):
         free = facts.get('free_bytes')
         if free is None:
@@ -550,6 +628,9 @@ def decide(cfg, facts):
         if free < DESKS_PART_MB * MIB:
             return NATIVE, (f'no {DESKS_LABEL} for the desks\' disks, and only {free // MIB} MiB free on the disk '
                             f'({DESKS_PART_MB} MiB needed)'), False
+    if desks < 2:
+        return HOST, (f"desk 1 only: {facts.get('mem_mb', 0)} MiB of memory, under the {cfg['second_desk_memory_gb']} GB "
+                      'desk 2 needs (host.second_desk_memory_gb)'), False
     return HOST, f'{desks} desks: every condition holds', False
 
 
@@ -621,10 +702,20 @@ def desk_system_commands(folder, image_mb, tmpfs_mb, mounted=False):
                    '-L', DESK_SYSTEM_LABEL, image]]
 
 
-def desks_partition_command(disk, start_sector, sector):
-    """sgdisk's line for TC_DESKS: DESKS_PART_MB from start_sector, a Linux data partition named TC_DESKS. Only the
-    table changes; no other partition is moved or touched."""
-    count = DESKS_PART_MB * MIB // sector
+def desks_part_mb(cfg, free_bytes):
+    """TC_DESKS's size when it is made: the desks' disks (DESKS_PART_MB) and, when the free space holds it too, the
+    swap file (host.swap_gb; owner, 21 December 2026: "keep swap at 32gb"), so nothing is repartitioned later; the
+    desks' disks alone when it does not."""
+    want = DESKS_PART_MB + cfg['swap_gb'] * 1024
+    if free_bytes is not None and free_bytes >= want * MIB:
+        return want
+    return DESKS_PART_MB
+
+
+def desks_partition_command(disk, start_sector, sector, size_mb=DESKS_PART_MB):
+    """sgdisk's line for TC_DESKS: size_mb (desks_part_mb) from start_sector, a Linux data partition named TC_DESKS.
+    Only the table changes; no other partition is moved or touched."""
+    count = size_mb * MIB // sector
     return ['sgdisk', f'--new=0:{start_sector}:{start_sector + count - 1}', '--typecode=0:8300',
             f'--change-name=0:{DESKS_LABEL}', disk]
 
@@ -640,6 +731,56 @@ def desk_disk_commands(path):
          '-n', f'2:0:+{DESK_VAULT_MB}M', '-t', '2:8309', '-c', '2:TC_VAULT', path],
         ['mke2fs', '-q', '-F', '-t', 'ext4', '-L', 'TC_DATA', '-E', f'offset={data_start}', path, f'{DESK_DATA_MB * 1024}k'],
     ]
+
+
+# ---------- compressed memory and swap (owner, 21 December 2026) ----------
+
+SWAP_FILE = 'swap.img'        # on TC_DESKS, made once (fallocate: no holes)
+SWAP_NAME = 'tcswap'          # its encrypted view, /dev/mapper/tcswap, with a new random key at every start
+SWAP_MIN_MB = 1024            # a smaller swap file is not made (an old TC_DESKS of 1 GB has no room: zram only)
+ZRAM_PRIORITY, SWAP_PRIORITY = 100, 10   # compressed memory is used first, the disk after
+
+
+def zram_mb(cfg, mem_mb):
+    """Compressed memory's size (MiB, before compression): host.zram_percent of the PC's memory; 0: none."""
+    return max(0, mem_mb) * cfg['zram_percent'] // 100
+
+
+def swap_mb(cfg, fs_free_bytes, have_mb=0):
+    """The swap file's size on TC_DESKS (MiB): host.swap_gb, or less when TC_DESKS's free space (with a file already
+    there, have_mb) cannot hold it and still keep DESKS_PART_MB for the desks' own disks; 0 when under SWAP_MIN_MB or
+    host.swap_gb is 0."""
+    want = cfg['swap_gb'] * 1024
+    room = max(0, fs_free_bytes) // MIB + max(0, have_mb) - DESKS_PART_MB
+    size = min(want, room)
+    return size if size >= SWAP_MIN_MB else 0
+
+
+def swap_file_command(path, size_mb):
+    """The command that makes the swap file its full size at once (no holes), when it is new or host.swap_gb changed."""
+    return ['fallocate', '-l', f'{size_mb}M', path]
+
+
+def swap_commands(loop):
+    """The commands for the encrypted swap, once its file is on a loop device (losetup --find --show): opened with a
+    random key read from /dev/urandom (plain dm-crypt: no header, nothing kept), made swap and switched on. Nothing in
+    it can be read after power-off: the key was only in memory."""
+    return [
+        ['cryptsetup', 'open', '--type', 'plain', '--cipher', 'aes-xts-plain64', '--key-size', '512',
+         '--key-file', '/dev/urandom', '--keyfile-size', '64', loop, SWAP_NAME],
+        ['mkswap', '-q', f'/dev/mapper/{SWAP_NAME}'],
+        ['swapon', '-p', str(SWAP_PRIORITY), f'/dev/mapper/{SWAP_NAME}'],
+    ]
+
+
+def zram_commands(device):
+    """The commands that make compressed memory swap, after zramctl --find --size gave the device."""
+    return [['mkswap', '-q', device], ['swapon', '-p', str(ZRAM_PRIORITY), device]]
+
+
+def swaps_active(text):
+    """The devices /proc/swaps lists (text: its content)."""
+    return [line.split()[0] for line in text.splitlines()[1:] if line.strip()]
 
 
 # ---------- each desk's identity ----------
@@ -667,7 +808,12 @@ def desk_cmdline(host_line, desk, gl, desks=2, short=''):
     as tc_short=, which the desk's Desk page shows in its user menu (tc_version)."""
     keep = [w for w in host_line.split() if w.split('=', 1)[0] not in HOST_ONLY_KEYS]
     word = tcshort.kernel_form(short)
-    return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'live-media-timeout=30', 'quiet',
+    # No live-media-timeout (21 December 2026, "desks start faster"): live-boot does not even look for its medium
+    # before that many seconds have passed (find_livefs in its 9990-misc-helpers.sh, Debian 13: "don't start
+    # autodetection before timeout has expired"), so the 30 here made every desk wait 30 s before its system ran: the
+    # 32 s measured on a desk before its own log began. Without it, live-boot looks at once and again every second,
+    # up to 60 s, so a slow /dev/vda is still found.
+    return ' '.join(keep + ['boot=live', 'live-media=/dev/vda', 'quiet',
                             f'tc_desk={desk}', f'tc_desks={desks}', f'tc_desk_gl={1 if gl else 0}'] +
                     ([f'tc_short={word}'] if word else []))
 
@@ -683,12 +829,20 @@ def gl_available(dev_dri=DEV_DRI, test=False):
         return False
 
 
+def localsend_ports(cfg, desks):
+    """{"N": port} for desks 1..desks: the PC's port forwarded to desk N's LocalSend (mode.json's localsend_ports,
+    which thinclient-localsend reads)."""
+    return {str(d): cfg['localsend_port'] + d - 1 for d in range(1, desks + 1)}
+
+
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 bt='', qemu=QEMU, console_log='', system_cache='none'):
+                 bt='', qemu=QEMU, console_log='', system_cache='none', touchpads=(), localsend_port=0):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
-    runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services); a USB
+    runs, input-linux); QEMU's user network (outbound NAT; a firewall rule keeps it off this PC's own services; with
+    localsend_port, that one port of the PC forwarded to the desk's LocalSend, which thinclient-localsend's firewall
+    opens to the office network only while the desk is announced); a USB
     controller for the seat's Bluetooth and sound; desk 1 also gets this PC's sound (audio); the desk's channel to the
     host (virtio-serial, agent), its Bluetooth channel (bt: the PC's controller while the host lends it to this desk,
     tcbt.py) and a control socket (qmp, root only). QEMU drops to the desk's own user once started
@@ -696,7 +850,8 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
     sharing, SD card, smart card, QXL or sound but desk 1's), VAPIC is off and there is no guest agent. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
     a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there).
     system_cache: 'none' for a partition; 'writeback' for the system image in memory next to Windows (a tmpfs takes
-    no direct I/O, and its pages are the image itself)."""
+    no direct I/O, and its pages are the image itself). touchpads: the PC's own touchpads, for the desk that has its
+    own keyboard (builtin_touchpads, touchpad_desk)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
     cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
            '-global', 'kvm-apic.vapic=false',   # no VAPIC option ROM (PP23's correction; APIC virtualisation does it)
@@ -712,7 +867,9 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
            '-device', 'virtio-vga-gl' if gl else 'virtio-vga',
            '-display', display,
            '-device', 'virtio-keyboard-pci', '-device', 'virtio-mouse-pci',
-           '-netdev', 'user,id=net0,ipv6=off', '-device', f"virtio-net-pci,netdev=net0,mac={ids['mac']}",
+           '-netdev', 'user,id=net0,ipv6=off' + (
+               f',hostfwd=tcp:0.0.0.0:{int(localsend_port)}-:{LOCALSEND_GUEST_PORT}' if localsend_port else ''),
+           '-device', f"virtio-net-pci,netdev=net0,mac={ids['mac']}",
            '-device', 'virtio-balloon-pci,free-page-reporting=on,deflate-on-oom=on',
            '-device', 'qemu-xhci,id=usb',
            '-chardev', f'socket,id=agent,path={agent},server=on,wait=off',
@@ -720,6 +877,7 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
            *(['-chardev', f'socket,id=bt,path={bt},server=on,wait=off',
               '-device', f'virtserialport,chardev=bt,name={BT_PORT}'] if bt else []),
            '-qmp', f'unix:{qmp},server=on,wait=off',
+           *touchpad_args(touchpads),
            '-rtc', 'base=utc', '-serial', f'file:{console_log}' if console_log else 'none', '-monitor', 'none',
            '-sandbox', 'on,obsolete=deny,elevateprivileges=allow,spawn=deny',
            '-run-with', f'user={DESK_USER.format(desk)}', '-msg', 'timestamp=on']
@@ -754,7 +912,7 @@ def firewall_rules(uids):
 
 # ---------- the host screen ----------
 
-def sway_config(desk_output, modes, test=False):
+def sway_config(desk_output, modes, test=False, spare=(), spare_kind=SPARE_MEMORY, second_gb=16):
     """The host screen's sway configuration. No input at all (every keyboard and mouse is passed to a desk, and what
     is left must not reach a desk's window), no cursor, no keys. Desk N's window (title "QEMU (desk-N)") goes full
     screen on its own workspace, which lives on desk N's monitor. Each desk has a bar on its monitor, hidden until the
@@ -789,6 +947,19 @@ def sway_config(desk_output, modes, test=False):
                   f'  status_command /usr/local/sbin/thinclient-host hint {desk} {width}',
                   '  colors {', '    background #00000000', '    statusline #ffffff', '    separator #00000000',
                   '  }', '}']
+    # Ports no desk has (spare): across a monitor plugged in there, TEXT_NO_SECOND_DESK on a host held to desk 1 by its
+    # memory (spare_kind SPARE_MEMORY, with host.second_desk_memory_gb), TEXT_ALL_DESKS on a host that already runs
+    # its most desks (SPARE_FULL). Owner, 22 December 2026 (Table 3, option B).
+    if spare:
+        width, height = modes.get(spare[0]) or (1920, 1080)
+        kind = SPARE_MEMORY if spare_kind == SPARE_MEMORY else SPARE_FULL
+        lines += ['bar {', '  id spare', *[f'  output {name}' for name in spare], '  mode overlay',
+                  '  hidden_state hide', '  modifier none', '  position top', f'  height {height}',
+                  '  workspace_buttons no', '  binding_mode_indicator no', '  tray_output none',
+                  '  separator_symbol ""', '  font pango:DejaVu Sans 28',
+                  f'  status_command /usr/local/sbin/thinclient-host spare {width} {kind} {int(second_gb)}',
+                  '  colors {', '    background #000000', '    statusline #ffffff', '    separator #000000', '  }',
+                  '}']
     lines.append('exec /usr/local/sbin/thinclient-host screen-ready')
     return '\n'.join(lines) + '\n'
 
@@ -830,6 +1001,70 @@ def bar_line(desk, state, width):
     markup = f'<span size="{bar_points(text, width) * 1024}">{_pango_escape(text)}</span>'
     return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
                         'separator': False, 'separator_block_width': 0}]) + ','
+
+
+def spare_text(kind, second_gb=16):
+    """The text on a host's monitor that has no desk: TEXT_NO_SECOND_DESK (SPARE_MEMORY, with
+    host.second_desk_memory_gb) or TEXT_ALL_DESKS."""
+    return TEXT_NO_SECOND_DESK.format(gb=int(second_gb)) if kind == SPARE_MEMORY else TEXT_ALL_DESKS
+
+
+def spare_line(width, kind=SPARE_MEMORY, second_gb=16):
+    """The "spare" bar's status line: spare_text centred, at a size that fits the monitor's width."""
+    return centred_line(spare_text(kind, second_gb), width)
+
+
+def centred_line(text, width):
+    """One i3bar status line: text centred across a monitor `width` pixels wide, at a size that fits (bar_points)."""
+    markup = f'<span size="{bar_points(text, width) * 1024}">{_pango_escape(text)}</span>'
+    return json.dumps([{'full_text': markup, 'markup': 'pango', 'min_width': max(1, int(width)), 'align': 'center',
+                        'separator': False, 'separator_block_width': 0}]) + ','
+
+
+# ---------- a second monitor on a PC that runs one desk directly (owner, 22 December 2026, Table 3) ----------
+
+ONEDESK_BAR = 'onedesk'       # the kiosk's sway bar (sway/config): shown on no output until onedesk_plan adds one
+ONEDESK_FILE = 'onedesk.json'  # in the kiosk's own run folder: the width the bar's text is fitted to
+ONEDESK_SECONDS = 2.0          # how often the kiosk's outputs are looked at
+
+
+def onedesk_wanted(info, line):
+    """True when this start runs the thin client directly on the PC (not a host, not a desk VM, not an install, remove,
+    erase, reset or new-stick start): a monitor other than the Desk's then shows TEXT_ONE_DESK. info: the mode file."""
+    return (info.get('mode', NATIVE) != HOST and cmdline_value(line, 'tc_desk') is None
+            and cmdline_value(line, 'tc_mode') is None)
+
+
+def onedesk_plan(sway_outputs, workspaces, added=()):
+    """What the kiosk's "onedesk" bar needs now, from sway's get_outputs and get_workspaces: (commands, added, shown,
+    width). Every active output but the one holding the Desk's workspace ("desk") is added to the bar, once (sway adds
+    outputs to a bar at run time but never removes one); its height is set first, to that monitor's, so the text sits
+    in its middle. shown: False when there is no other monitor, or when the Desk's own output was added earlier (its
+    monitor was unplugged and plugged back as the only one): the bar is then hidden everywhere, so the text never
+    covers the Desk. width: the first other monitor's, for the text's size."""
+    active = [o for o in sway_outputs or [] if o.get('active') and o.get('name')]
+    desk_out = next((w.get('output') for w in workspaces or [] if w.get('name') == 'desk'), None)
+    if desk_out is None and active:
+        desk_out = active[0]['name']
+    others = [o for o in active if o['name'] != desk_out]
+    added = list(added)
+    commands = []
+    for o in others:
+        if o['name'] in added:
+            continue
+        mode = o.get('current_mode') or {}
+        if mode.get('height'):
+            commands.append(f"bar {ONEDESK_BAR} height {int(mode['height'])}")
+        commands.append(f"bar {ONEDESK_BAR} output {o['name']}")
+        added.append(o['name'])
+    shown = bool(others) and desk_out not in added
+    width = int(((others[0].get('current_mode') or {}).get('width') or 1920) if others else 1920)
+    return commands, added, shown, width
+
+
+def onedesk_line(width):
+    """The "onedesk" bar's status line: TEXT_ONE_DESK centred, at a size that fits."""
+    return centred_line(TEXT_ONE_DESK, width)
 
 
 def hint_bar_height(desk, width, height):
@@ -887,8 +1122,9 @@ def usb_port(path):
 
 
 def input_devices(sys_input=SYS_INPUT):
-    """The keyboards and mice: [{'event': 'event5', 'kind': 'keyboard'|'mouse', 'usb': '1-2.3', 'name'}]. A touchpad,
-    a touch screen, a power button or a lid switch is not one: they stay with the host (and do nothing there)."""
+    """The keyboards and mice: [{'event': 'event5', 'kind': 'keyboard'|'mouse', 'usb': '1-2.3', 'name'}]. A touch
+    screen, a power button or a lid switch is not one: they stay with the host (and do nothing there). Nor is a
+    touchpad: the PC's own touchpad goes whole to the desk with its own keyboard (builtin_touchpads)."""
     out = []
     try:
         names = sorted(os.listdir(sys_input), key=_natural)
@@ -914,6 +1150,59 @@ def input_devices(sys_input=SYS_INPUT):
             continue
         out.append({'event': name, 'kind': kind, 'usb': usb_port(os.path.realpath(base)),
                     'name': _read(os.path.join(base, 'name'))[:80]})
+    return out
+
+
+INPUT_PROP_POINTER, INPUT_PROP_DIRECT = 0, 1   # a touchpad (moves a pointer) / a touch screen (touched where shown)
+BTN_TOOL_FINGER = 0x145
+
+
+def builtin_touchpads(sys_input=SYS_INPUT):
+    """The PC's own touchpads (owner, 21 December 2026: "on lenovo v15 trackpad isn't working"): ['event4', ...], each
+    a multi-touch pointer device (INPUT_PROP_POINTER, not a touch screen) that is not on USB (a laptop's touchpad is on
+    I2C or PS/2). input_devices leaves them out: QEMU's input-linux passes only keys and relative motion, so a touchpad
+    goes whole to the desk that has the PC's own keyboard, as a virtio input device (touchpad_args), and that desk's
+    own touchpad settings (P247: tap, scroll) apply to it."""
+    out = []
+    try:
+        names = sorted(os.listdir(sys_input), key=_natural)
+    except OSError:
+        return out
+    for name in names:
+        if not re.fullmatch(r'event\d+', name):
+            continue
+        base = os.path.join(sys_input, name, 'device')
+        caps = os.path.join(base, 'capabilities')
+        try:
+            absolute, key = _bits(_read(os.path.join(caps, 'abs'), '0')), _bits(_read(os.path.join(caps, 'key'), '0'))
+            props = _bits(_read(os.path.join(base, 'properties'), '0'))
+        except ValueError:
+            continue
+        if not (absolute >> ABS_MT_POSITION_X & 1 and key >> BTN_TOOL_FINGER & 1):
+            continue
+        if not props >> INPUT_PROP_POINTER & 1 or props >> INPUT_PROP_DIRECT & 1:
+            continue
+        if usb_port(os.path.realpath(base)):
+            continue
+        out.append(name)
+    return out
+
+
+def touchpad_desk(seats, devices):
+    """The desk that has the PC's own keyboard (one not on USB), where its touchpad goes; desk 1 when none is bound
+    (assign_seats gives the PC's own keyboard to desk 1)."""
+    for dev in devices:
+        if dev['kind'] == 'keyboard' and not dev['usb'] and device_key(dev) in seats:
+            return seats[device_key(dev)]
+    return 1
+
+
+def touchpad_args(events):
+    """QEMU's devices that pass the PC's own touchpads whole to a desk (virtio-input-host: the desk sees the touchpad
+    as it is, with its fingers and buttons, and the host no longer does)."""
+    out = []
+    for event in events:
+        out += ['-device', f'virtio-input-host-pci,evdev=/dev/input/{event}']
     return out
 
 
@@ -1218,13 +1507,15 @@ def object_id(dev):
 # ---------- the support report ----------
 
 def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, outputs_by_desk=None, mem_mb_desk=0,
-           bluetooth=''):
-    """The "Desks (P281)" section of the support report: plain lines, no screen text."""
+           bluetooth='', swaps='', touchpads=()):
+    """The "Desks (P281)" section of the support report: plain lines, no screen text. swaps: what the PC swaps to
+    (compressed memory, the encrypted swap file); touchpads: the PC's own touchpads and their desk."""
     lines = [f'mode: {mode} ({reason})',
              f"switched on: {'yes' if cfg['enabled'] else 'no (host.enabled is false)'}",
              f"virtualization (/dev/kvm): {'present' if facts.get('kvm') else 'missing'}",
              f"memory: {facts.get('mem_mb', 0)} MiB (host needs {facts.get('floor_mb', 0)} MiB: host.min_memory_gb "
-             f"{cfg['min_memory_gb']})",
+             f"{cfg['min_memory_gb']}; desk 2 needs {facts.get('second_floor_mb', 0)} MiB: "
+             f"host.second_desk_memory_gb {cfg['second_desk_memory_gb']})",
              f"monitors the graphics drive at once: {facts.get('monitors', 0)}; host.desks_max {cfg['desks_max']}",
              f"started from: {facts.get('own_disk') or '(not known)'}"
              f"{' (this PC' + chr(39) + 's own disk)' if facts.get('internal') else ''}"]
@@ -1237,6 +1528,10 @@ def report(mode, reason, facts, cfg, desks=None, states=None, seats=None, output
                          f"devices: {', '.join(held) or 'none'}")
         if bluetooth:
             lines.append(f'Bluetooth (shared, host.bluetooth_hold_seconds {cfg.get("bluetooth_hold_seconds")}): {bluetooth}')
+        lines.append(f"swap (host.zram_percent {cfg['zram_percent']}, host.swap_gb {cfg['swap_gb']}): "
+                     f"{swaps or 'none'}")
+        if touchpads:
+            lines.append('the PC\'s own touchpad: ' + ', '.join(touchpads))
     return '\n'.join(lines)
 
 

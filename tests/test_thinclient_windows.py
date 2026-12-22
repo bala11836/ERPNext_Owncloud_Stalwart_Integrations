@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -234,8 +235,13 @@ class Policy(unittest.TestCase):
         self.assertIn('!e.ctrlKey', keys)
 
     def test_sway_still_has_no_key_binding(self):
+        # Since the session lock (22 December 2026) Win+L is the one binding, and the lock's mode holds Win+L and the
+        # window-closing keys doing nothing (tests/test_thinclient_lock.py); the Web browser's tab keys are never sway's.
         config = (RFS / 'usr/share/thinclient/sway/config').read_text(encoding='utf-8')
-        self.assertNotRegex(config, r'(?m)^\s*bind(sym|code)')
+        self.assertEqual(re.findall(r'(?m)^\s*bind(?:sym|code).*$', config),
+                         ['bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now'] +
+                         ['  bindsym --to-code ' + key + ' nop' for key in
+                          ('Mod4+l', 'Ctrl+w', 'Ctrl+Shift+w', 'Ctrl+F4', 'Ctrl+q', 'Ctrl+Shift+q', 'Mod1+F4')])
 
 
 class LinkLog(unittest.TestCase):

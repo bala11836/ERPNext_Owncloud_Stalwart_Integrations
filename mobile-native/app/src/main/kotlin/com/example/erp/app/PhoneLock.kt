@@ -103,6 +103,7 @@ class PhoneLock(context: Context) {
         ChatStore.forget(app) // the chat store's key was in the safe: the store goes too (chat plan, C19)
         AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
         ReceiverChip.forget(app) // and the number-check receiver's key (S6, b88)
+        PhoneReports.forget(app) // P331: the unsent phone reports, their mark and name key (owner's review of PR #485)
         // And the sign-up's word that a key is enrolled, here and not only at the person's tap: else a stop of the app
         // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
         SignupStore(app).forgetKey()
@@ -135,6 +136,7 @@ class PhoneLock(context: Context) {
         part { Session.lock(); true }
         part { com.example.erp.face.FaceKit.forget(app) } // the face files go with the key (plan of 1 Dec)
         part { ChatStore.forget(app) } // and the chat store (chat plan, C19)
+        val reports = part { PhoneReports.forget(app) } // P331: what is left of the phone reports (the owner and the MD, 22 Dec 2026)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
         // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
         // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
@@ -146,7 +148,7 @@ class PhoneLock(context: Context) {
         error?.let { throw it }
         // P323 (Opus re-review of a508a5c75, 3): false when a file could not be emptied or a key is still in the chip; the
         // wipe then counts as unfinished.
-        return key && safe && send && signInKey && receiverKey && lock && alerts
+        return key && safe && send && reports && signInKey && receiverKey && lock && alerts
     }
 
     private fun generate(strongBox: Boolean) {

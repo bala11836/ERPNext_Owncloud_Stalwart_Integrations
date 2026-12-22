@@ -15,7 +15,7 @@ class OfflineCopiesTest {
 
     @Test
     fun oc1_aGoodAnswerOfAListedCallIsKept() {
-        for (method in listOf(Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE, Tasks.TASK, Approvals.WAITING, Approvals.ENTRY, Cockpit.CARDS, Cockpit.GET_RESULT, SignIn.BOOTSTRAP, HrRead.BALANCES, HrRead.REQUESTS, HrRead.HOLIDAYS, Sessions.LIST)) {
+        for (method in listOf(Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE, Tasks.TASK, Approvals.WAITING, Approvals.ENTRY, Cockpit.CARDS, SignIn.BOOTSTRAP, HrRead.BALANCES, HrRead.REQUESTS, HrRead.HOLIDAYS, Sessions.LIST)) {
             assertTrue(method, OfflineCopies.keeps(method, emptyMap()))
         }
         assertEquals(good.fields, OfflineCopies.keepable(good))
@@ -152,6 +152,17 @@ class OfflineCopiesTest {
         assertEquals("2026-12-05", fields["today"])
         // So a start answer from a copy gives no clock offset.
         assertNull(Attendance.clockOffset(fields, LocalDateTime.of(2026, 12, 6, 12, 0)))
+    }
+
+    /** Owner, 1 December 2026: "Alerts, the locked screen and the phone's stored copy carry no amounts" (P141). */
+    @Test
+    fun oc13_onlyAFigureThatIsCertainlyACountIsKept() {
+        assertTrue(OfflineCopies.keeps(Cockpit.GET_RESULT, emptyMap(), "Count"))
+        for (function in listOf("Sum", "Average", "Minimum", "Maximum", "", "count", "Count ", "Median", null)) {
+            assertFalse("$function", OfflineCopies.keeps(Cockpit.GET_RESULT, emptyMap(), function))
+        }
+        // Asked without saying the function at all: not kept.
+        assertFalse(OfflineCopies.keeps(Cockpit.GET_RESULT, emptyMap()))
     }
 
     @Test

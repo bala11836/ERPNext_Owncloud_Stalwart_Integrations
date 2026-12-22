@@ -366,6 +366,11 @@ class HybridRun internal constructor(private val session: Session, private val s
          * and null comes back). Bluetooth and its permission are the screen's to check first.
          */
         fun start(activity: FragmentActivity, scope: KeyScope, text: String, onState: (RunState) -> Unit): HybridRun? {
+            // The route's own switch is checked here too, not only by the screen (owner's agent, review of P322).
+            if (!HybridRoute.ON) {
+                onState(RunState.Ended(COMPUTER_LATER, done = false))
+                return null
+            }
             val key = AppKey(activity)
             // AppKey's own strong-fingerprint question, with its canceller kept (main thread only); L5: its second line
             // says to answer only for the code just scanned on the computer in front of the person.

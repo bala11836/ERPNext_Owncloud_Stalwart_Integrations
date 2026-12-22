@@ -102,6 +102,21 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
 
 if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }
 
+/**
+ * Why this build must not have the QR route on, or null (owner's agent, review of P322, 22 Dec 2026): erpQrRoute=on only
+ * in a build whose server is the test site (erpServer's host is erpTestServer's). checkProductionGuard runs it too.
+ */
+fun qrRouteProblem(value: (String) -> String): String? {
+    if (value("erpQrRoute") != "on") return null
+    val server = hostOf(value("erpServer"))
+    if (server == null || server != hostOf(value("erpTestServer"))) {
+        return "The QR route (erpQrRoute=on) is for test builds only: erpServer must be the test site (erpTestServer)"
+    }
+    return null
+}
+
+qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
+
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
     group = "verification"
@@ -140,6 +155,20 @@ tasks.register("checkProductionGuard") {
             check(if (want == null) got == null else got?.contains(want) == true) { "Production guard, case \"$name\": wanted ${want ?: "no refusal"}, got ${got ?: "no refusal"}" }
         }
         check(productionProblem({ good[it].orEmpty() }, "models")?.contains("regular app") == true) { "Production guard: face models must be refused" }
+        // The QR route: on only in a build whose server is the test site.
+        val onTest = mapOf("erpQrRoute" to "on", "erpServer" to web("test.example.com"), "erpTestServer" to web("TEST.example.com:443/x"))
+        val qrCases = listOf(
+            "on, server is the test site" to (onTest to false),
+            "on, server elsewhere" to (onTest + ("erpServer" to web("erp.example.com")) to true),
+            "on, no test site set" to (onTest - "erpTestServer" to true),
+            "on, no server set" to (onTest - "erpServer" to true),
+            "off, server elsewhere" to (onTest + ("erpQrRoute" to "off") + ("erpServer" to web("erp.example.com")) to false),
+            "not set, nothing else" to (emptyMap<String, String>() to false),
+        )
+        for ((name, case) in qrCases) {
+            val got = qrRouteProblem { case.first[it].orEmpty().trim() }
+            check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
+        }
     }
 }
 

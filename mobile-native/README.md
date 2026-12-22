@@ -1268,15 +1268,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
   ("invalid option"); getInfo claims only "FIDO_2_0"; the tunnel ID is upper-case hex as Chromium writes it; list
   entries of another type than "public-key" are skipped; the end fills the code's secret, the handshake's keys and
-  the channel's keys with zeros. One switch, a per-build setting since the owner's K11 review (17 Dec 2026, b130):
-  `HybridRoute.ON` is `BuildConfig.QR_ROUTE`, from the Gradle property `erpQrRoute` (`on` or `off`, default `off`;
-  anything else stops the build). Off, More and Cockpit's QR button say it is not ready. A test build is made with
-  `-PerpQrRoute=on`; `checkAll` runs without it (the tests check the default is off), and a production release refuses
-  it (RC5) until the owner decides. When on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c,
-  refused until the owner says otherwise) that can send Bluetooth LE adverts. After the K11 review also: a code of
-  kind "mc" (make a key) is refused when scanned, before the relay or the advert (H24); a fault while starting opens
-  the one-at-a-time gate again; the handshake is tested against a computer without the QR code's private key (its
-  frames are never accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
+  the channel's keys with zeros. One switch, a per-build setting since the owner's agent's K11 review (17 Dec 2026,
+  b130): `HybridRoute.ON` is `BuildConfig.QR_ROUTE`, from the Gradle property `erpQrRoute` (`on` or `off`, default
+  `off`; anything else stops the build). Off, More and Cockpit's QR button say it is not ready. A test build is made
+  with `-PerpQrRoute=on`; `checkAll` runs without it (the tests check the default is off), and a production release
+  refuses it (RC5) until the owner decides. Any build with it on stops unless `erpServer` is the test site (its host
+  is `erpTestServer`'s; owner's agent, 22 Dec 2026), and `HybridRun.start` refuses while it is off. When on, offered
+  where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner says otherwise) that can
+  send Bluetooth LE adverts. After the K11 review also: a code of kind other than "ga" is refused when scanned ("mc",
+  make a key, with its own sentence), before the relay or the advert (H24); a fault while starting opens the
+  one-at-a-time gate again; the handshake is tested against a computer without the QR code's private key (its frames
+  are never accepted) and against a fixed-key vector from an independent Noise library (noiseprotocol 0.3.1;
   made again with `tools/noise_vector.py`, not run by `checkAll`). Whether the test site's sign-in service
   accepts a computer signed in through the app's key is not known here.
   Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
@@ -1463,7 +1465,8 @@ server's when not set) has no host or has a test site's host (`erpTestServer`, a
 private) (compared in any letter case, a port, a path or a final
 dot ignored), when `erpFaceModels` is set (RC16: the regular app only), or when `erpQrRoute` is `on` (the QR route,
 until the owner decides). `checkProductionGuard` (part of `checkAll`)
-runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
+runs the guard over made-up cases, and the QR route's own guard (any build with `erpQrRoute=on` must have `erpServer`
+on the test site's host). The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.
 
 `checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material

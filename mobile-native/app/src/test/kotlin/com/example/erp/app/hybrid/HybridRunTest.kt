@@ -637,6 +637,15 @@ class HybridRunTest {
     }
 
     @Test
+    fun startRefusesWhileTheRouteIsOff() { // owner's agent, review of P322: start() checks the switch, not only the screen
+        assertFalse(HybridRoute.ON)
+        val activity = org.robolectric.Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup().get()
+        val states = mutableListOf<RunState>()
+        assertNull(HybridRun.start(activity, scope, Computer().qrText) { states += it })
+        assertEquals(com.example.erp.app.COMPUTER_LATER, (states.single() as RunState.Ended).sentence)
+    }
+
+    @Test
     fun theRouteIsOffUnlessTheBuildSwitchesItOn() { // owner's K11 review point 1: a per-build setting, off by default
         assertEquals(com.example.erp.app.BuildConfig.QR_ROUTE, HybridRoute.ON)
         assertFalse("tests run on a build without -PerpQrRoute=on", com.example.erp.app.BuildConfig.QR_ROUTE)

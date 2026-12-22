@@ -2331,6 +2331,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (value("erpQrRoute") == "on") return "A production release must not have the QR route on (erpQrRoute) until the owner decides"', guard)
         self.assertIn('Triple("QR route on", good + ("erpQrRoute" to "on"), "QR route")', cases)
         self.assertNotIn('erpQrRoute', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # Owner's agent, review of P322: any build with the QR route on must talk to the test site; checkAll runs the cases.
+        self.assertIn('qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }', build)
+        self.assertIn('if (server == null || server != hostOf(value("erpTestServer"))) {', build)
+        for case in ('on, server is the test site', 'on, server elsewhere', 'on, no test site set', 'on, no server set'):
+            self.assertIn(f'"{case}" to', cases)
         # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
         self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)
         self.assertIn('hosts.filterValues { it in tests.values }', build)

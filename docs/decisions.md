@@ -13567,16 +13567,21 @@ check themselves in keep their existing workflows.
 
 ### The QR computer sign-in is a per-build switch: on in test builds, refused in production (P322, 20 December 2026)
 
-- **Decided (owner, 17 December 2026, K11 review of the QR route):** a per-build switch instead of a hard-coded value,
-  plus three fixes: a negative handshake test with an independent vector, a QR code of kind "mc" (make a key) refused
-  at scan time, and a start that fails opens the one-at-a-time gate again. **Owner, 20 December 2026:** P322 is this
-  switch, and switching it on in production stays the owner's decision; "QR stays off in production until it works
-  end to end on test".
+- **Decided (the owner's agent's K11 review of the QR route, 17 December 2026):** a per-build switch instead of a
+  hard-coded value, a negative handshake test with an independent vector, and a QR code that does not ask for a
+  sign-in refused at scan time. Beyond those three, this change also opens the one-at-a-time gate again after a start
+  that fails. **Owner, 20 December 2026:** P322 is this switch, and switching it on in production stays the owner's
+  decision; "QR stays off in production until it works end to end on test". **The owner's agent's review of this
+  change (22 December 2026):** a build with the switch on must talk to the test site, and the sign-in itself checks
+  the switch too.
 - **What:** the Gradle property `erpQrRoute` (`on` or `off`, default `off`; anything else stops the build) sets
   `BuildConfig.QR_ROUTE`, which `HybridRoute.ON` reads. A test build is made with `-PerpQrRoute=on`; `checkAll` runs
   without it and the tests check the default is off. The production guard (RC5) refuses a release with it on, and
-  `checkProductionGuard` runs that case. H24: an "mc" code is refused when scanned, before the relay or the advert.
-  A fault after the gate is entered abandons the run, wipes the code and opens the gate. New tests: a computer
+  `checkProductionGuard` runs that case. Any build with it on is refused unless `erpServer` is the test site (its
+  host is `erpTestServer`'s); `checkProductionGuard` runs those cases too. `HybridRun.start` itself refuses while the
+  switch is off, not only the screen. H24: every kind other than "ga" is refused when scanned (no kind counts as a
+  sign-in), before the relay or the advert: "mc" (make a key) with its own sentence, any other kind as "not a sign-in
+  code". A fault after the gate is entered abandons the run, wipes the code and opens the gate. New tests: a computer
   without the QR code's private key never gets a frame accepted; one fixed-key handshake vector from an independent
   Noise library (noiseprotocol 0.3.1), made again with `mobile-native/tools/noise_vector.py` (not run by `checkAll`).
 - **Why:** the test site needs a phone build with the route on to prove the QR sign-in end to end, while every

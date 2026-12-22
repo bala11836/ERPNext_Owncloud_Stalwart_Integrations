@@ -501,10 +501,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
     finished the person reads "Sign-out is not finished. Close and open the app to finish it.", nobody can sign in, the
     sign-up sends no request and spends no invitation, and the background send job sends nothing. If the storage
     refuses the note (full), the file of the kept copies and the opened files are deleted first to make room; if it still
-    refuses, every step runs, the same sentence is shown, nobody signs in on that run, and the note is written after the
-    steps, for the next start. Known limit: refused then too (or the app stopped before then), closing the app ends the
-    retries. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the
-    plain account file (name, user ID, lock numbers) as it was.
+    refuses, every step runs, nobody signs in on that run, and the note is written after the steps, for the next
+    start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
+    is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known
+    limit: refused then too (or the app stopped before then), closing the app ends the retries. What could not be
+    deleted stays until another person signs in: the safe sealed with its key deleted, the plain account file (name,
+    user ID, lock numbers) as it was.
   - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
     count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one
     question, then Android's own `ActivityManager.clearApplicationUserData()`, which ends the app. The wipe is still tried at every start. A count the

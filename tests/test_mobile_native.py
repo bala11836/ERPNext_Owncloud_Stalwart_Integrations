@@ -951,6 +951,9 @@ class MobileNativeTests(unittest.TestCase):
         # P323 (Opus review of 73c687413): nothing handed out while a wipe is due; a failed wipe is not called done.
         self.assertIn('private fun tokens(): Tokens? = if (wipeDue(app) || (PhoneLock.hasKey(app) && !Session.isOpen)) null else', account)
         self.assertIn('const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."', account)
+        # P323 (the owner, 22 December 2026): only when the note could not be written because the storage is full.
+        self.assertIn('const val SIGNOUT_STORAGE_FULL = "This phone\'s storage is full. Free some space, then come back to this app to finish signing out."', account)
+        self.assertIn('storageFull = !noted && noteStuck && freeBytes(app) < FULL_BYTES', account)
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)

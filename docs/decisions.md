@@ -13903,6 +13903,22 @@ check themselves in keep their existing workflows.
   `AlertCenterTest`, `FenceWatchTest`, `ReceiverInboxTest`, `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 
+### A sign-out that a full storage stops says so (P323, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225, "go", point 7):** "This phone's storage is full. Free some space, then
+  come back to this app to finish signing out."
+- **Why:** when the storage refused the wipe's note, closing the app ends the tries, so "Close and open the app to finish
+  it." was wrong there. Coming back to the app runs the wipe again (the entry above).
+- **When:** only when the note could not be written, before nor after the wipe's steps, and less than 1 MB is free (the
+  limit below which Android itself calls the storage full). In every other case the sentence stays "Sign-out is not
+  finished. Close and open the app to finish it.": the note is on the storage, or it was refused for another reason.
+- **Also:** the sign-out's sentence now always follows the last try. Before, a tap on the sign-up that found the sign-out
+  unfinished left "not finished" on the page after a later try had finished it.
+- **Known limit:** if Android ended the app before the person comes back, nothing runs again (the limit of 21 December).
+- **Where:** `mobile-native` `Account.kt` (`storageFull`, `SIGNOUT_STORAGE_FULL`), `MainActivity.kt`; guide
+  `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `SignOutPageTest`, `AccountTest` and
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
 ### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
 
 - **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"

@@ -1218,6 +1218,7 @@ class Account(
         // P323 (Opus review of cfa697fe8, 1): a note refused before the steps is written now that they made room, so the next
         // start runs the whole wipe again. Refused once more: only this run is held (the decision entry's known limit).
         if (!noted) noteStuck = !note()
+        storageFull = !noted && noteStuck && freeBytes(app) < FULL_BYTES
         fatal?.let { throw it }
         if (!failed) {
             // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
@@ -1311,6 +1312,17 @@ class Account(
          */
         @Volatile
         internal var noteStuck = false
+
+        /**
+         * P323: the last wipe's note could not be written, and the phone has no space left: closing the app would end the
+         * tries, so the person reads [SIGNOUT_STORAGE_FULL] in place of [SIGNOUT_UNFINISHED].
+         */
+        internal var storageFull by mutableStateOf(false)
+            private set
+
+        /** The space left for the app; a test sets its own. Below [FULL_BYTES] Android itself calls the storage full. */
+        internal var freeBytes: (Context) -> Long = { it.dataDir.usableSpace }
+        internal const val FULL_BYTES = 1L shl 20
 
         /** Runs the note's write ([writing]) or removal; replaced in tests only, to play a storage that refuses it. */
         internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
@@ -1420,6 +1432,9 @@ class Account(
         const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
         /** P323: a sign-out whose wipe had a failed step; it is finished at the next start. */
         const val SIGNOUT_UNFINISHED = "Sign-out is not finished. Close and open the app to finish it."
+
+        /** P323 (the owner, 22 Dec 2026): the same while [storageFull]; coming back to the app finishes it (`MainActivity.onStart`). */
+        const val SIGNOUT_STORAGE_FULL = "This phone's storage is full. Free some space, then come back to this app to finish signing out."
 
         /** The fields of `bootstrap` that are lists; every other field stays text (or yes/no, below). */
         private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes", "granted")

@@ -37,6 +37,7 @@ class SignOutPageTest {
     private val oneDesk = SignupDesk::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val before = oneAccount.get(null) to oneDesk.get(null)
     private lateinit var account: Account
+    private val freeBefore = Account.freeBytes
     private var screen: ActivityController<MainActivity>? = null
 
     @Before
@@ -56,6 +57,7 @@ class SignOutPageTest {
         Account.wipeStepFault = {}
         Account.afterWipeStep = {}
         Account.noteWritten = { _, run -> run() }
+        Account.freeBytes = freeBefore
         Account.noteStuck = false
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
         SignupStore.forget(app)
@@ -123,10 +125,48 @@ class SignOutPageTest {
         drawn(Account.SIGNOUT_UNFINISHED)
     }
 
+    /**
+     * The storage is full and refuses the note: the page says to free space and come back, not to close the app, also after
+     * a tap whose try found the sign-out unfinished. Space freed, coming back finishes the sign-out and the page says so.
+     */
+    @Test
+    fun aFullStorageAsksForSpaceAndComingBackFinishesTheSignOut() {
+        Account.freeBytes = { Account.FULL_BYTES - 1 }
+        Account.noteWritten = { writing, run -> if (writing) false else run() }
+        account.signOut(null)
+        open()
+        SignupDesk.of(app, account).trouble = Account.SIGNOUT_UNFINISHED // what such a tap leaves (SignUpTest)
+        assertTrue("still held", account.wipeHolds())
+        compose.waitForIdle()
+        drawn(Account.SIGNOUT_STORAGE_FULL)
+        absent(Account.SIGNOUT_UNFINISHED)
+        screen!!.pause().stop()
+        Account.freeBytes = { Account.FULL_BYTES }
+        Account.noteWritten = { _, run -> run() }
+        screen!!.restart().start().resume()
+        compose.waitUntil(20_000) { !Account.wipeDue(app) && account.door == com.example.erp.core.Door.Out(Account.SIGNED_OUT) }
+        compose.waitForIdle()
+        drawn(Account.SIGNED_OUT)
+        absent(Account.SIGNOUT_STORAGE_FULL)
+        absent(Account.SIGNOUT_UNFINISHED)
+    }
+
+    /** A full storage alone is not enough: the note is written, so closing and opening the app does finish it. */
+    @Test
+    fun aFullStorageThatTookTheNoteSaysTheOrdinarySentence() {
+        Account.freeBytes = { 0 }
+        Account.wipeStepFault = { if (it == 3) error("still broken") }
+        account.signOut(null)
+        open()
+        drawn(Account.SIGNOUT_UNFINISHED)
+        absent(Account.SIGNOUT_STORAGE_FULL)
+    }
+
     /** The storage refuses the note: only this run knows of the wipe. Freed meanwhile, coming back to the app finishes it. */
     @Test
     fun aRefusedNoteIsTriedAgainWhenTheAppComesBackToTheFront() {
         val runs = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        Account.freeBytes = { Account.FULL_BYTES } // refused for another reason than a full storage
         Account.noteWritten = { writing, run -> if (writing) false else run() }
         account.signOut(null)
         assertTrue(Account.noteStuck)
@@ -135,8 +175,9 @@ class SignOutPageTest {
         compose.waitUntil(20_000) { runs.size == 1 }
         assertTrue("still refused, still held", account.wipeHolds()) // waits for the run above
         drawn(Account.SIGNOUT_UNFINISHED)
+        absent(Account.SIGNOUT_STORAGE_FULL)
         screen!!.pause().stop()
-        Account.noteWritten = { _, run -> run() } // the person freed some space
+        Account.noteWritten = { _, run -> run() }
         runs.clear()
         screen!!.restart().start().resume()
         compose.waitUntil(20_000) { !Account.wipeDue(app) && account.door == com.example.erp.core.Door.Out(Account.SIGNED_OUT) }

@@ -49,6 +49,7 @@ class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
     private val eraserBefore = Account.eraser
+    private val freeBefore = Account.freeBytes
     private val oneAccount = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
     private val oneBefore = oneAccount.get(null)
     private var wall = START_MS
@@ -350,6 +351,7 @@ class AccountTest {
         Account.noteStuck = false
         Account.eraseReady = false
         Account.eraser = eraserBefore
+        Account.freeBytes = freeBefore
         oneAccount.set(null, oneBefore)
     }
 
@@ -3683,7 +3685,9 @@ class AccountTest {
     fun p323_aNoteTheStorageKeepsLetsNobodySignInThisRun() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         Account.noteWritten = { writing, run -> run() && writing } // the phone forgets the note, its storage does not
+        Account.freeBytes = { 0 }
         account.signOut(null)
+        assertFalse("the storage has the note: closing the app does not end the tries", Account.storageFull)
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("held in this run", Account.wipeDue(app))
         assertNull("nobody signs in on this run", account.begin())
@@ -3726,7 +3730,9 @@ class AccountTest {
         var tries = 0
         Account.noteWritten = { writing, run -> if (writing && ++tries <= 3) false else run() }
         Account.wipeStepFault = { if (it == 1) throw Broken() } // so something is left for the next start
+        Account.freeBytes = { 0 }
         account.signOut(null)
+        assertFalse("written after the steps", Account.storageFull)
         assertEquals("three tries before the steps, one after", 4, tries)
         assertEquals("the storage has the note", true, plain(Account.WIPING)[Account.WIPE_STARTED])
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)

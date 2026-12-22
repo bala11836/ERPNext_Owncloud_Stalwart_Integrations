@@ -13784,7 +13784,31 @@ check themselves in keep their existing workflows.
   `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.
 
-### A skipped test fails the checks unless a short list names it (P312, 22 December 2026)
+### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
+
+- **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"
+  (`docs/p-list/mobile.md`, P141). The owner's agent, 22 December 2026, on #225: a defect against that rule, to be fixed
+  now, as its own pull request.
+- **The defect:** the app's copies for reading without a connection (encrypted, b34) held every Cockpit figure, so an
+  amount such as "Paid this month" was stored on the phone and shown again without a connection.
+- **What:** a figure is kept only when it is certainly a count: the `function` in the `doc` the app sends, which is the
+  one ERPNext's `get_result` runs, is exactly "Count". Any other function, and one that is missing or cannot be read, is
+  never written. The card's `money` and `currency` are not used for this: the Desk sets a currency on counts too, and an
+  amount card may have none.
+- **Without a connection:** the amount's row says "Not read" with the app's existing sentence "No connection. This is
+  read live from the company system and is not kept on this phone." No new text.
+- **Already kept figures** go once, at the first reading after the updated app is opened and unlocked, before anything
+  kept is shown. An old copy does not say which card it was, so the counts go with the amounts and are kept again at
+  their next reading; the other kept copies stay (My team without signal needs them), and unsent work is in another
+  file. It is one write, all or none; if it fails it is tried again. The copies' list has a new name, which marks a
+  file as done, so there is no extra flag.
+- **Not chosen:** removing every kept copy once (simpler, but a supervisor who updates and goes straight to a site without
+  signal would have no team list).
+- **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
+- **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
+  `docs/guides/phone-app.md`. AI-assisted by Claude Code.
+
+### A skipped test in the Python suite or the app's checks fails them unless a short list names it (P312, 22 December 2026)
 
 - **Agreed (owner's agent, 22 December 2026, under P312):** "make a skip that isn't on a short, named allow-list fail
   the job."
@@ -13799,5 +13823,7 @@ check themselves in keep their existing workflows.
   and CI's Linux is the one judge. The app's tests do not depend on the system, so its rule holds everywhere.
 - **The face rules' cases** now run in every build on made-up strangers (random numbers from a fixed seed, never a
   face). The run on the real stranger numbers stays, needs the models folder, and is the app list's one line.
+- **Not covered:** the two sign-in invitation tests the `check` job runs on their own (`test_recovery_guard.py`,
+  `test_invitations.mjs`).
 - **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `CONTRIBUTING.md`,
   `mobile-native/README.md` ("Tests"); tests `tests/test_run_unit_tests.py`, `RulesTest.kt`. AI-assisted by Claude Code.

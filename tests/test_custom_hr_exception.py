@@ -9,6 +9,8 @@ since the review of P159 (L12) the notification service and the admin alert inbo
 are faked. The live part runs on the test
 site in custom_hr/integration_tests.py.
 """
+import contextlib
+import io
 import json
 import re
 import sys
@@ -2431,8 +2433,12 @@ class EarlierVerifiers(Base):
         self.patch(self.frappe.db, 'exists', lambda doctype, name=None, *a: name not in ('gone@x', 'FAE-GONE')
                    if doctype in ('User', 'Field Attendance Entry') else base(doctype, name))
         for _ in range(2):  # run again, nothing changes
-            self.patch_module.execute()
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                self.patch_module.execute()
             self.assertEqual(self.earlier, [('FAE-1', 'hr@x'), ('FAE-1', 'eng@x')])
+            self.assertIn('2 given back from the version history, 2 skipped', said.getvalue())
+            self.assertNotIn('@x', said.getvalue())
         self.assertEqual((asked[0][0], asked[0][1]['ref_doctype']), ('Version', 'Field Attendance Entry'))
         self.assertIn('erpnext_drive_integrations.custom_hr.patches.earlier_verifiers',
                       (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8').split('[post_model_sync]')[1])

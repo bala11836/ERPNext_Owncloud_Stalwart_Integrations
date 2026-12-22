@@ -22,6 +22,13 @@
       "restart": []
     },
     {
+      "name": "Earlier verifiers of an attendance entry (P325)",
+      "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_attendance_earlier_verifier/**"],
+      "stacks": ["erp"],
+      "steps": ["after the migrate, check that the table exists (it must print true): bench --site <site> execute frappe.db.table_exists --args '[\"Field Attendance Earlier Verifier\", False]'. Without it an earlier verifier is silently not recognised, and sending such an entry again fails"],
+      "restart": []
+    },
+    {
       "name": "ERP core and pinned apps",
       "paths": ["deployment/upstream-lock.json", "deployment/build-lock.json", "deployment/python-constraints.txt", "tools/prepare_erp_image.py", "tools/build_erp_core.py"],
       "stacks": ["erp"],

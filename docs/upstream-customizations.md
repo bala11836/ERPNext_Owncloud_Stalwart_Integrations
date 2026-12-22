@@ -1094,8 +1094,11 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   (`bell_mark_as_read`, `bell_mark_all_as_read`). Each runs Frappe's own function first, then marks the signed-in
   person's `inform` records about the same thing read, so the 4-hour notice mail does not follow.
 - **How:** hooks only; nothing of Frappe's is patched.
-- **Relies on:** Frappe 16.60.2 and 16.63.1 (both read): the bell calls these two and nothing else; they write `read`
-  with `frappe.db.set_value`, so no document event of Notification Log runs; the DocType gives no role write.
+  An error of ours is rolled back to a savepoint and logged; Frappe's own mark stays.
+- **Relies on:** Frappe 16.60.2 and 16.63.1 (both read): in 16.60.2 the bell calls the server only for "Mark all as
+  read"; opening one notice marks nothing. From 16.63.1 opening one notice calls `mark_as_read`. Both functions exist
+  in both versions and write `read` with `frappe.db.set_value`, so no document event of Notification Log runs; the
+  DocType gives no role write.
 - **Upgrade:** **re-check** the two names and their arguments (`docname`; none). **Silent** if Frappe's bell calls
   another function: a notice read there would be mailed after 4 hours again.
 - **Tests:** `tests/test_notification_service.py` (`NoticeMail`, on a fake of Frappe's two functions).

@@ -13676,9 +13676,16 @@ check themselves in keep their existing workflows.
   guard, `can_record_day`, the notice to HR and the entry's own review (`review`, `review_many`, `can_review`).
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
-  lost a verifier before this change theirs back, where a version still says so and the account still exists.
+  lost a verifier before this change theirs back, where a version still says so and the account still exists. It
+  prints how many it gave back and how many it skipped, without names.
+- **Before the migrate** the new table is missing: reading it says "nobody" (Frappe's `exists` answers a missing table
+  with nothing), so the new rule is silently off; only a save that clears or replaces a verifier fails. The promotion
+  plan therefore checks after the migrate that the table exists.
+- **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
+  is still told that it waits: the admin adds a second project manager to the site.
 - **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
-  service is refused (`guards.ControlledDocument`), the administrator's too. The person is a link to User, which
+  service is refused (`guards.ControlledDocument`), the administrator's too. Only someone who can run server scripts or
+  the bench console can still write to the table directly, as to every other one. The person is a link to User, which
   Frappe renames with the account.
 - **Not a field on the entry:** the entry's fields are part of the phone app's contract (`custom_hr/contract.py`), so
   a field there would change the contract for something the app does not read.
@@ -13686,9 +13693,10 @@ check themselves in keep their existing workflows.
   exception is about (`concerned`), and a site refuses one person as project manager and engineer (`pm_also_marks`).
 - **The bell:** Frappe's bell calls `mark_as_read` or `mark_all_as_read`
   (`frappe/desk/doctype/notification_log/notification_log.py`), which write the field directly, so no document event
-  runs. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
+  runs. In Frappe 16.60.2 the bell uses only the second ("Mark all as read"); from 16.63.1 opening one notice uses the
+  first. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
   person's `inform` records about the same thing get `read_at` (`notifications.service.read_with_bell`), so they
-  leave the Inbox and no 4-hour mail follows. A decision or work still waits; another person's notice is untouched.
+  leave the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register
@@ -13865,3 +13873,27 @@ check themselves in keep their existing workflows.
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.
+
+### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
+
+- **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"
+  (`docs/p-list/mobile.md`, P141). The owner's agent, 22 December 2026, on #225: a defect against that rule, to be fixed
+  now, as its own pull request.
+- **The defect:** the app's copies for reading without a connection (encrypted, b34) held every Cockpit figure, so an
+  amount such as "Paid this month" was stored on the phone and shown again without a connection.
+- **What:** a figure is kept only when it is certainly a count: the `function` in the `doc` the app sends, which is the
+  one ERPNext's `get_result` runs, is exactly "Count". Any other function, and one that is missing or cannot be read, is
+  never written. The card's `money` and `currency` are not used for this: the Desk sets a currency on counts too, and an
+  amount card may have none.
+- **Without a connection:** the amount's row says "Not read" with the app's existing sentence "No connection. This is
+  read live from the company system and is not kept on this phone." No new text.
+- **Already kept figures** go once, at the first reading after the updated app is opened and unlocked, before anything
+  kept is shown. An old copy does not say which card it was, so the counts go with the amounts and are kept again at
+  their next reading; the other kept copies stay (My team without signal needs them), and unsent work is in another
+  file. It is one write, all or none; if it fails it is tried again. The copies' list has a new name, which marks a
+  file as done, so there is no extra flag.
+- **Not chosen:** removing every kept copy once (simpler, but a supervisor who updates and goes straight to a site without
+  signal would have no team list).
+- **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
+- **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
+  `docs/guides/phone-app.md`. AI-assisted by Claude Code.

@@ -97,7 +97,8 @@ class Site:
                                            get_url_to_form=lambda d, n: f'https://erp.example/desk/{d}/{n}')
         fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value, set_value=self.set_value,
                                         delete=self.delete, count=lambda doctype, filters: len(self.rows(doctype, filters)),
-                                        commit=lambda: self.commits.append(len(self.pushes)))
+                                        commit=lambda: self.commits.append(len(self.pushes)),
+                                        savepoint=lambda name: None, rollback=lambda save_point=None: None)
         fake.get_all, fake.get_doc, fake.enqueue = self.get_all, self.get_doc, self.enqueue
         fake.sendmail = lambda **mail: self.mails.append(mail)
         fake.log_error = lambda *a, **k: None
@@ -457,6 +458,28 @@ class NoticeMail(unittest.TestCase):
         one, two, three, other = self.bell(site)
         self.called('mark_all_as_read')
         self.assertEqual(self.unread(site), [three, other], "one that never came in the bell stays, and another person's")
+
+    def test_a_notice_that_comes_after_frappes_mark_stays_unread(self):
+        site = Site(now=at(27, 9))
+        one, two, three, other = self.bell(site)
+        own = sys.modules['frappe.desk.doctype.notification_log.notification_log']
+        mark = own.mark_all_as_read
+        own.mark_all_as_read = lambda: (mark(), site.logs.append(
+            Row(name='log9', for_user='a@x', document_type='Leave Application', document_name='LAP-3', read=0)))
+        self.called('mark_all_as_read')
+        self.assertEqual(self.unread(site), [three, other])
+
+    def test_an_error_of_ours_never_undoes_frappes_mark(self):
+        for call, args in (('mark_as_read', ('log0',)), ('mark_all_as_read', ())):
+            site = Site(now=at(27, 9))
+            before, points, logged = self.bell(site), [], []
+            fake.db.savepoint = lambda name: points.append(('made', name, site.logs[0]['read']))
+            fake.db.rollback = lambda save_point=None: points.append(('back', save_point))
+            with (mock.patch.object(service, 'read_with_bell', side_effect=RuntimeError('ours')),
+                  mock.patch.object(fake, 'log_error', lambda *a, **k: logged.append(k.get('title')))):
+                self.called(call, *args)
+            self.assertEqual(points, [('made', 'bell_read', 1), ('back', 'bell_read')], "after Frappe's own mark")
+            self.assertEqual((logged, self.unread(site)), (['Notices not marked read with the bell'], before))
 
     def test_the_bell_reads_nothing_of_another_person_and_nothing_frappe_did_not_mark(self):
         site = Site(now=at(27, 9))

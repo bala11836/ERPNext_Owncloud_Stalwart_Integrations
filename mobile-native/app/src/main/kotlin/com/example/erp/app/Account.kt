@@ -404,13 +404,13 @@ class Account(
         }
     }
 
-    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null, start: Boolean = false): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine) ?: return Reply.Answer(401)
-        val reply = http.callAs(first.access, method, args, trackingId, read)
+        val reply = http.callAs(first.access, method, args, trackingId, read, start)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -423,7 +423,7 @@ class Account(
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
-        val again = http.callAs(second.access, method, args, trackingId, read)
+        val again = http.callAs(second.access, method, args, trackingId, read, start)
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
@@ -478,7 +478,7 @@ class Account(
     private fun refusalCode(http: HttpTransport, with: Tokens, code: String?, read: Boolean): String? {
         // Opus M-1: a write's 401 with any other code (a header's `invalid_token`) is read once as well.
         if (read || code == ACCOUNT_DISABLED) return code
-        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
+        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true, start = true)
         return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
 
@@ -745,7 +745,8 @@ class Account(
         val mine = generation
         if (tokens() == null) return
         val callId = id()
-        val codes = RefusalCodes(reader)
+        // P333 review: a step of the sign-in, so never behind four transfers (HttpTransport's lane of decisions).
+        val codes = RefusalCodes(Transport { method, args, trackingId -> signedOnce(method, args, trackingId, read = true, start = true) })
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return

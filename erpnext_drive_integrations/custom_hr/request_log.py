@@ -292,7 +292,10 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
         values.update(reference_doctype=reference_doctype or ENTRY, reference_name=reference)
     frappe.db.set_value(LOG, row.name, values, update_modified=False)
     if not frappe.db.get_value(LOG, {'name': row.name}, 'name'):
-        in_progress()  # the database undid everything since the row was written (see above); the refusal undoes the rest
+        # The database undid everything since the row was written (see above). What the action wrote after that (its log
+        # row, an alert) belongs to nothing any more: rolled back here, whatever becomes of the refusal.
+        frappe.db.rollback()
+        in_progress()
     return answer(result, request_id)
 
 

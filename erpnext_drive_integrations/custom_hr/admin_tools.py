@@ -186,8 +186,9 @@ def _suspend_key(user, reason):
 
 
 def _end_sessions(user, reason):
-    """ERP first (at once, so a failing sign-in service leaves nobody signed in here), then the sign-in service."""
-    from erpnext_drive_integrations.custom_hr import signin_service
+    """ERP first (at once, so a failing sign-in service leaves nobody signed in here), then the sign-in service. Ending
+    the send-only token logs its own error and goes on (`send_token.end`), so whether one is left is looked at here."""
+    from erpnext_drive_integrations.custom_hr import send_token, signin_service
     presence.end_all_sessions(user)
     try:
         try:
@@ -196,6 +197,8 @@ def _end_sessions(user, reason):
             signin_service.end_second_device_sessions(user, RECORD)
     except signin_service.Unavailable:
         return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': True}
+    if send_token._live(user):
+        return {'outcome': FAILED, 'code': 'send_token_not_ended', 'ended_here': False}
     return {'outcome': DONE, 'ended_here': True}
 
 

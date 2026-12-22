@@ -69,7 +69,7 @@ class Site:
         frappe.clear_messages = self.clear
         frappe.get_doc = self.get_doc
         frappe.db = types.SimpleNamespace(get_value=self.get_value, set_value=self.set_value, count=self.count,
-                                          sql=self.sql, delete=self.delete)
+                                          sql=self.sql, delete=self.delete, rollback=self.rollback)
         frappe.get_request_header = lambda key, default=None: self.headers.get(key, default)
         self.headers = {}
         self.racing = self.insert_fails = self.locked_read_fails = None
@@ -128,6 +128,10 @@ class Site:
         for table in (self.log, self.later):
             for name in [n for n, r in table.items() if all(r.get(k) == v for k, v in filters.items())]:
                 del table[name]
+
+    def rollback(self):
+        self.log.clear()  # nothing was committed in these tests
+        self.rolled_back = True
 
     def count(self, doctype, filters):
         return self.notices.get(filters['document_name'], 0)
@@ -299,13 +303,14 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
                     site.log.clear()  # what the database does before it raises
                     raise Deadlock()
                 except Exception:  # noqa: BLE001 - as the steps that never stop the call
-                    pass
+                    site.log['LATER'] = Row(name='LATER', request_id=OTHER)  # written in the new transaction
             return {'code': 'done'}
         with self.assertRaises(InProgress) as raised:
             request_log.once('person_block', RID, action)
         self.assertEqual(raised.exception.http_status_code, 409)
         self.assertEqual(frappe.local.response.get('code'), 'in_progress')
-        self.assertEqual(site.log, {}, 'no answer is kept')
+        self.assertTrue(site.rolled_back)
+        self.assertEqual(site.log, {}, 'no answer is kept, and nothing the call wrote after it was undone')
         self.assertEqual(request_log.status(RID)['state'], 'not_received', 'the app sends it again')
         self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID})
         self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID, 'repeated': True})
@@ -313,15 +318,15 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
 
     def test_a_resend_that_got_in_between_does_not_vouch_for_the_undone_call(self):
         # The database undid this call; its resend, which waited for the ID, wrote its own row. Not this call's row.
-        site = Site()
+        site, resend = Site(), Row(name='R9', request_id=RID, user='pm@x', method='person_block', outcome=None)
 
         def action():
             site.log.clear()
-            site.log['R9'] = Row(name='R9', request_id=RID, user='pm@x', method='person_block', outcome=None)
+            site.log['R9'] = resend
             return {'code': 'done'}
         with self.assertRaises(InProgress):
             request_log.once('person_block', RID, action)
-        self.assertIsNone(site.log['R9'].outcome)
+        self.assertIsNone(resend.outcome)
 
 
 class Status(unittest.TestCase):

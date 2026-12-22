@@ -51,10 +51,14 @@ class _Db:
     def count(self, doctype, filters):
         return 0
 
+    def rollback(self):
+        self._log.rolled_back += 1
+
 
 class RealLog:
     def __init__(self, base, headers=None):
         self.base, self.rows, self.points, self.headers = base, {}, {}, dict(headers or {})
+        self.rolled_back = 0  # whole rollbacks the log itself asked for; `rollback` below is the calls' own
         self.response = getattr(getattr(base, 'local', None), 'response', None)
         if not isinstance(self.response, dict):
             self.response = {}

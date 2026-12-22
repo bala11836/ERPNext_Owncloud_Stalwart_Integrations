@@ -399,6 +399,7 @@ class AdminTools(gates.Site):
                 send = self.database(where, target=target)
                 self.assertEqual(send(), 'in_progress', 'neither done nor partly: nothing of it is there')
                 self.assertEqual(self.met, [where], 'it really happened')
+                self.assertEqual(self.log.rolled_back, 1, 'what was written after the error is rolled back too')
                 self.assertEqual((self.phones['FP-1']['state'], self.tokens, self.records, self.inbox, self.log.rows),
                                  ('Active', {'ST-1': 'Live'}, [], [], {}), 'and no answer is kept')
                 self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'],
@@ -423,6 +424,16 @@ class AdminTools(gates.Site):
         self.assertEqual((self.tokens, len(self.records), [a['severity'] for a in self.inbox]),
                          ({'ST-1': 'Ended'}, 2, ['critical']))
         self.assertEqual([json.loads(r.outcome)['code'] for r in self.log.rows.values()], ['partly'])
+
+    def test_a_send_only_token_that_could_not_be_ended_is_a_failed_step(self):
+        # Ending it logs its own error and goes on, so the step looks whether one is left.
+        self.as_admin()
+        send = self.database('the send-only token', undoes=False)
+        answer = send()
+        self.assertEqual((answer['code'], answer['steps']['sessions'], self.tokens), (
+            'partly', {'outcome': 'failed', 'code': 'send_token_not_ended', 'ended_here': False}, {'ST-1': 'Live'}))
+        self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'], 'the sign-in service was asked all the same')
+        self.assertEqual([a['severity'] for a in self.inbox], ['critical'])
 
     # ---------- the lists ----------
     def test_the_lists_are_for_the_admin_on_the_key_phone_only(self):

@@ -216,6 +216,11 @@ def _day_recordable(doc, paid=None):
     return rules.day_recordable(doc.get('state'), doc.get('cause'), doc.get('closed_at_reject'), paid)
 
 
+def _hr_execs(site):
+    return frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
+                                                        'team_role': 'HR Exec', 'enabled': 1}, pluck='user') if site else []
+
+
 def people_to_tell(doc):
     """Who reviews it (P159): for a rejection the site's project managers, and its HR Execs, who record a corrected
     day; for a supervisor review and a no-location review whom the approval screen names. Never the people it is
@@ -226,9 +231,7 @@ def people_to_tell(doc):
         people = set(screen_reviewers(doc))
     else:
         people = set(teams.site_project_managers(site))
-        people |= set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
-                                                                   'team_role': 'HR Exec', 'enabled': 1},
-                                     pluck='user')) if site else set()
+        people |= set(_hr_execs(site))
     about = set(concerned(doc))
     return sorted(p for p in people if p not in about and p not in ('Administrator', 'Guest'))
 
@@ -364,26 +367,28 @@ def tell_opened(doc):
     alert(doc)
 
 
-def hr_to_tell(doc):
-    """P325: who may record a rejected day, to be told of it (`tell_hr`): the HR Heads and this site's HR
-    Execs who may record that worked day, checked against this exception itself and through `allows_hr_attendance`
-    for this exception (as `record_day` checks it), so only people who can record it are told; payroll is asked once
-    in `tell_hr`. Never a project manager, the person who rejected it, the person who marked it or the
-    worker."""
+def _who_may_record(doc, people):
+    """Those of these people who may record a rejected day, one after the other: checked against this exception itself
+    and through `allows_hr_attendance` for this exception (as `record_day` checks it), so only people who can record
+    it are told; payroll is asked once in `tell_hr`. Never a project manager, the person who rejected it, the person
+    who marked it or the worker."""
     from erpnext_drive_integrations.custom_hr import teams
-    from erpnext_drive_integrations.custom_hr.access import HR_EXEC, is_hr_head, project_manager_anywhere
-    site = doc.get('site')
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
     if not _day_recordable(doc, paid=False):
-        return []
-    execs = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
-                                                         'team_role': HR_EXEC, 'enabled': 1},
-                           pluck='user') if site else []
+        return
     about = set(concerned(doc)) | {doc.get('rejected_by'), None, '', 'Administrator', 'Guest'}
-    return sorted(p for p in (set(teams.hr_heads()) | set(execs)) - about
-                  if not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(site, p))
-                  # P325: this exception only, so another site's open one that day never hides it (owner, 22 Dec).
-                  and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False,
-                                           exception=doc.name))
+    for p in sorted(set(people) - about):
+        if (not project_manager_anywhere(p) and (is_hr_head(p) or teams.is_hr_exec(doc.get('site'), p))
+                # P325: this exception only, so another site's open one that day never hides it (owner, 22 Dec).
+                and allows_hr_attendance(doc.get('employee'), doc.get('attendance_date'), p, paid=False,
+                                         exception=doc.name)):
+            yield p
+
+
+def hr_to_tell(doc):
+    """P325: whom a day closed at the rejection is told: the HR Heads and this site's HR Execs who may record it."""
+    from erpnext_drive_integrations.custom_hr import teams
+    return list(_who_may_record(doc, {*teams.hr_heads(), *_hr_execs(doc.get('site'))}))
 
 
 def tell_hr(doc):
@@ -397,11 +402,13 @@ def tell_hr(doc):
     try:
         if _paid(doc.get('employee'), doc.get('attendance_date')):
             return
-        people, text, reason = hr_to_tell(doc), rules.HR_CLOSED_TEXT, rules.HR_CLOSED_REASON
-        if doc.get('state') != rules.CLOSED:
-            if set(people) & set(people_to_tell(doc)):
-                return
-            text, reason = rules.HR_HEADS_TEXT, None
+        if doc.get('state') == rules.CLOSED:
+            people, text, reason = hr_to_tell(doc), rules.HR_CLOSED_TEXT, rules.HR_CLOSED_REASON
+        elif any(_who_may_record(doc, _hr_execs(doc.get('site')))):  # stops at the first; the Heads are not asked
+            return
+        else:
+            from erpnext_drive_integrations.custom_hr import teams
+            people, text, reason = list(_who_may_record(doc, teams.hr_heads())), rules.HR_HEADS_TEXT, None
         for person in people:
             service.notify(person, text, _link(doc))
         if _feature('notifications'):

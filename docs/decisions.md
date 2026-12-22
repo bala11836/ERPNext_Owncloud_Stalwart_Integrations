@@ -13719,7 +13719,15 @@ check themselves in keep their existing workflows.
 - **HR Heads:** when a rejection's exception opens (Open or Under review) and no HR Exec of the site may record the day
   (there is none, or each marked or verified that worker), the HR Heads who may record it get one silent notice: bell,
   Inbox "For my information", the 4-hour mail when unread. `tell_hr` (before, `tell_hr_closed`) does this and the notice
-  of a day closed at the rejection. It is asked once, when the exception opens; nothing after that day's payroll.
+  of a day closed at the rejection. It asks the site's HR Execs first and stops at the first who may; the HR Heads only
+  when none may. It is asked once, when the exception opens; nothing after that day's payroll. Accounts are compared,
+  not people: someone with two accounts is two.
+- **Two paths for one day:** after a rejected face capture the supervisor is told to mark the worker again, and HR may
+  record the same day (always when `face_approve_on_phone` is no, because such a capture can only be rejected). Not
+  changed here: the day gets one HR attendance, whoever is first.
+- **The index on a site migrated before:** Frappe makes a DocType's indexes only when it imports the DocType again, and
+  a migrate skips one whose definition did not change (`modules/import_file.py`, 16.60.2). The patch
+  `custom_hr.patches.face_capture_day_index` makes it there, and the promotion plan checks it with `SHOW INDEX`.
 - **Why information and not a decision:** an HR Head does not review a rejection, so a decision would wait for them,
   with reminders, until the project manager closes it. The daily reminder is unchanged and does not go to them.
 - **Where:** guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`;

@@ -475,6 +475,15 @@ class HrClosedNotice(Base):
         self.reject('FAE-2', None)
         self.assertEqual(self.heads()[0], ['hr@x'])
 
+    def test_the_first_hr_exec_who_may_record_ends_the_asking(self):
+        from erpnext_drive_integrations.custom_hr import teams
+        self.frappe.roles['hrx2@x'] = {'HR User'}
+        asked, allows = [], self.m.exc.allows_hr_attendance
+        self.patch(self.m.exc, 'allows_hr_attendance', lambda e, d, user, *a, **kw: asked.append(user) or allows(e, d, user, *a, **kw))
+        self.patch(teams, 'hr_heads', lambda: self.fail('the HR Heads are not asked'))
+        self.reject('FAE-1', None)
+        self.assertEqual((asked, self.errors), (['hrx2@x'], []))
+
     def test_a_second_hr_exec_of_the_site_who_may_record_is_enough(self):
         self.frappe.roles['hrx2@x'] = {'HR User'}
         self.entry('FAE-0')['captured_by'] = 'hrx@x'
@@ -503,7 +512,10 @@ class HrClosedNotice(Base):
                 raise RuntimeError('notification service down')
             return notify(users, kind, *a, **kw)
         self.patch(self.notices, 'notify', broken)
+        made = []
+        self.patch(self.frappe.db, 'savepoint', made.append)
         self.assertEqual(self.reject('FAE-1', None)['state'], 'Rejected')
+        self.assertIn('hr_closed_notice', made)
         self.assertEqual((self.rolled, len(self.errors)), (['hr_closed_notice'], 1), 'its writes undone, logged')
 
     def test_a_failure_to_tell_leaves_the_rejection_saved(self):

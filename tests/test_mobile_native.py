@@ -2486,8 +2486,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('runCatching', marks)
         # The phone matches with the server's numbers only, never the trial's own.
         self.assertNotIn('MATCH_AURA', offline)
-        self.assertIn('top.second >= limits.matchLine', offline)
-        self.assertIn('>= limits.matchMargin', offline)
+        # P310: the server's limits, never looser than before (core FaceNumbers), as the rest of the face engine.
+        self.assertIn('top.second >= FaceNumbers.matchLine(limits)', offline)
+        self.assertIn('>= FaceNumbers.matchMargin(limits)', offline)
+        self.assertIn('s >= FaceNumbers.resemblesFloor(limits)', offline)
         # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
         # stay sealed in their own folder. The sender and the last sync are registered by the Account (once); a
         # withdrawal of the faces never drops the marks (B2: no onWipe hook).

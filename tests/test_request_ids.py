@@ -688,6 +688,18 @@ class Review(unittest.TestCase):
                                     if not isinstance(n, ast.FunctionDef))
                 self.assertNotIn('db.commit(', outside, str(path))
 
+    def test_every_live_check_refuses_a_site_that_is_not_a_test_copy(self):
+        import ast
+        files = sorted((ROOT / 'erpnext_drive_integrations').rglob('*integration_tests.py'))
+        self.assertGreaterEqual(len(files), 4)
+        for path in files:
+            text = path.read_text(encoding='utf-8')
+            calls = {node.name: [ast.unparse(line) for line in node.body] for node in ast.parse(text).body
+                     if isinstance(node, ast.FunctionDef)}
+            first = [line for line in calls['run'] if not line.startswith(("'", '"'))][0]
+            guard = first.split('(')[0]
+            self.assertIn('app_settings.require_test_tier()', calls.get(guard, [first]), f'{path.name}: {first}')
+
     def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
         # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.
         site = Site()

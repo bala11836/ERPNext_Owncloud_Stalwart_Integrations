@@ -206,6 +206,13 @@
       "steps": ["build and distribute the app (no server stack)"]
     },
     {
+      "name": "The phone's own alert check and the send-only token's gateway route (P321)",
+      "paths": ["deployment/config/proxy/cloud-native-clients.yaml", "mobile-native/app/src/main/kotlin/com/example/erp/app/WaitCheck.kt"],
+      "stacks": ["proxy", "mobile"],
+      "steps": ["release order (owner's review of #473): install cloud-native-clients.yaml with the route cloud-native-send-token on the production proxy BEFORE, or together with, the first app build that carries WaitCheck; never the app first (send_token.CALLS already lists waiting, so the app starts its check at once)", "right after the proxy step: a GET of notifications.api.waiting with a live send-only token and no cookie answers JSON {count, items}; the same request with a cookie, an Authorization header or ?cmd= is sent to the sign-in; a path outside the 11 is sent to the sign-in"],
+      "not_covered": "The production proxy route cloud-native-send-token: check it right after promotion as in the steps, with a test person's key phone."
+    },
+    {
       "name": "App release signing (P228)",
       "paths": ["tools/sign_app_release.sh"],
       "stacks": [],

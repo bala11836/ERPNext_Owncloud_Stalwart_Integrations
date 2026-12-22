@@ -75,11 +75,11 @@ class SendJob : JobService() {
             context.applicationContext.getSystemService(JobScheduler::class.java)?.cancel(ID)
         }
 
-        /** The token's connection: the header alone, never `Authorization`; `request_status` as a read. */
+        /** The token's connection: the header alone, never `Authorization`; `request_status` and `waiting` (A1) as reads. */
         internal var connect: (String) -> Transport = { token ->
             if (BuildConfig.SERVER.isEmpty()) Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
             else HttpTransport(BuildConfig.SERVER).let { http ->
-                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS) }
+                Transport { method, args, trackingId -> http.callWithSendToken(token, method, args, trackingId, read = method == Requests.STATUS || method == com.example.erp.core.Approvals.WAITING) }
             }
         }
 
@@ -145,6 +145,8 @@ class SendJob : JobService() {
                 // B1: a refusal (`phone_only`, `key_suspended`, an unreadable answer) leaves no token and no copies; no
                 // answer at all keeps what is held until the next start.
                 if (got != null) SendBox.keepToken(context, got) else if (reply is Reply.Answer) SendBox.forgetToken(context)
+                // A1: the background check of "what waits for me" only when the server lets the token read it.
+                if (got != null) WaitCheck.follow(context, (reply as Reply.Answer).fields["calls"])
             }
             // Planned again at every start answer while something waits (a job the system dropped comes back).
             if (SendBox.token(context)?.user == user && (SendBox.items(context)?.items?.isNotEmpty() == true || com.example.erp.app.fence.FenceWatch.waiting(context))) plan(context)

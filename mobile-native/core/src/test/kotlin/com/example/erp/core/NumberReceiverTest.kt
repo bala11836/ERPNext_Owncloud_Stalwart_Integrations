@@ -100,6 +100,10 @@ class NumberReceiverTest {
         val fields = mapOf("ok" to "true", "every_s" to "300", "silent_after_s" to "900", "word" to "VERIFY", "state" to "testing")
         assertEquals(ReceiverBeat(300, 900, "VERIFY", "testing"), NumberReceiver.beat(fields))
         assertEquals("confirmed", NumberReceiver.beat(fields + ("state" to "confirmed"))!!.state)
+        // P310: `keep_s` (the server's number_check_late_hours) is the waiting time; missing or out of range: 24 hours.
+        assertEquals(NumberReceiver.KEEP_MS, NumberReceiver.beat(fields)!!.keepMs)
+        assertEquals(7_200_000L, NumberReceiver.beat(fields + ("keep_s" to "7200"))!!.keepMs)
+        for (wrong in listOf("0", "3599", "259201", "soon")) assertEquals(wrong, NumberReceiver.KEEP_MS, NumberReceiver.beat(fields + ("keep_s" to wrong))!!.keepMs)
         for (broken in listOf("ok" to "false", "every_s" to "0", "every_s" to "soon", "silent_after_s" to null, "word" to "", "word" to "VERIFY ", "state" to "Confirmed")) {
             assertNull(broken.toString(), NumberReceiver.beat(fields + broken))
         }
@@ -172,6 +176,7 @@ class NumberReceiverTest {
         assertEquals(listOf(5L, 9L), NumberReceiver.keep(listOf(at(9)), at(5), 100).map { it.heardMs })
         assertTrue(NumberReceiver.keep(listOf(at(0)), null, NumberReceiver.KEEP_MS).isEmpty())
         assertEquals(1, NumberReceiver.keep(listOf(at(1)), null, NumberReceiver.KEEP_MS).size)
+        assertTrue(NumberReceiver.keep(listOf(at(1)), null, 7_200_001, keepMs = 7_200_000).isEmpty()) // P310: the server's keep_s
         // The clock is behind the time the messages were heard (a restart, a clock set back): every one is kept.
         assertEquals(listOf(50L, 60L), NumberReceiver.keep(listOf(at(50), at(60)), null, 10).map { it.heardMs })
     }

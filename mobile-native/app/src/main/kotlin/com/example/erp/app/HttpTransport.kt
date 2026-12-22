@@ -16,6 +16,7 @@ import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -59,6 +60,10 @@ open class HttpTransport(
     private val route: (host: String?) -> java.net.Proxy? = PrivateLink::proxyFor,
     /** b108: a call the private network holds while it is not joined and the fallback is no ([PrivateLink.holds]). */
     private val held: (URI) -> Boolean = PrivateLink::holds,
+    /** P333: the threads ordinary calls run on ([CALLS]); a test its own, so its timings never share the app's pool. */
+    private val calls: ExecutorService = CALLS,
+    /** P333 review: the lane of decisions and sign-in steps ([FIRST]); a test its own. */
+    private val first: ExecutorService = FIRST,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -132,7 +137,7 @@ open class HttpTransport(
             return null
         }
         // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
-        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
+        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }, urgent = true) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
     }
 
     private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean): Page? {
@@ -254,7 +259,9 @@ open class HttpTransport(
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
         // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
-        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate ->
+        // P333 review: a decision and the sign-in's own forms (the token, a renewal, the revoke: not [wrapped]) in [first].
+        val urgent = !wrapped || SignedDecision.signs(method)
+        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent) { gate ->
             sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took, sendToken, decision)
         }
     }
@@ -528,8 +535,9 @@ open class HttpTransport(
      *
      * P333: [ms] counts from when the call's thread starts it, never while it waits its turn in [CALLS]; that wait has
      * its own allowance ([queueMs]). A call that never started in it ends as [late] with nothing sent, and never runs later.
+     * [urgent]: a decision or a sign-in step, in [first] instead, so it never waits behind the 6 (uploads, files).
      */
-    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, work: (Gate) -> T): T {
+    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, urgent: Boolean = false, work: (Gate) -> T): T {
         val gate = Gate()
         if (ms == null) return work(gate)
         val turn = java.util.concurrent.atomic.AtomicInteger(WAITING)
@@ -541,7 +549,7 @@ open class HttpTransport(
             started.countDown()
             work(gate)
         }
-        CALLS.execute(task)
+        (if (urgent) first else calls).execute(task)
         return try {
             if (!started.await(queueMs(ms), TimeUnit.MILLISECONDS) && turn.compareAndSet(WAITING, GAVE_UP)) {
                 task.cancel(false) // never started: it never will
@@ -713,7 +721,7 @@ open class HttpTransport(
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
         val ms = limit(if (path == com.example.erp.core.MailSignIn.TOKEN) com.example.erp.core.SignIn.TOKEN else "", false)
-        return bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate -> formOn(connection, gate, fields, ::took) }
+        return bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent = true) { gate -> formOn(connection, gate, fields, ::took) }
     }
 
     private fun formOn(connection: HttpURLConnection, gate: Gate, fields: String, took: () -> Long): Reply {
@@ -758,10 +766,18 @@ open class HttpTransport(
         val CALLS = Executors.newFixedThreadPool(6) { Thread(it, "erp-call").apply { isDaemon = true } }
 
         /**
+         * P333 review: a lane of 2 threads of its own, beside the 6, for a decision ([SignedDecision.signs]) and every step
+         * of a sign-in ([hop], the token form, a renewal, the revoke, the mail sign-in's forms). Six photo saves or long file
+         * downloads fill [CALLS] for up to a minute (a file: longer); a decision or a renewal behind them would wait that
+         * long and could fail with nothing sent. Here it starts at once, unless 2 such calls are already on their way.
+         */
+        val FIRST = Executors.newFixedThreadPool(2) { Thread(it, "erp-first").apply { isDaemon = true } }
+
+        /**
          * P333: the wait for a turn in [CALLS]: the call's own limit, and at least [CallLimits.SAVE_MS], the longest limit
          * of any ordinary call. Each of the 6 calls ahead ends within its own limit, so a thread frees within that unless
          * all 6 are long file transfers. Worst case for a call: this plus its own limit (a read: 60 + 20 s; a save: 2 x 60 s).
-         * ponytail: file transfers share the 6; a lane of their own if they ever hold sign-ins back.
+         * Decisions and sign-in steps never wait behind them: they have [FIRST].
          */
         fun queueMs(ms: Long) = maxOf(ms, CallLimits.SAVE_MS)
 

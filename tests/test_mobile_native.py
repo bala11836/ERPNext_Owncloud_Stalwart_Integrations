@@ -1704,6 +1704,11 @@ class MobileNativeTests(unittest.TestCase):
         # A call that gave up waiting for its turn never runs later: exactly one of the two compare-and-sets wins.
         self.assertIn('if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)', net)
         self.assertIn('turn.compareAndSet(WAITING, GAVE_UP)', net)
+        # P333 review: decisions and sign-in steps have a lane of their own, never behind the 6 (photo saves, files).
+        self.assertIn('val urgent = !wrapped || SignedDecision.signs(method)', net)
+        self.assertIn('(if (urgent) first else calls).execute(task)', net)
+        self.assertEqual(net.count(', urgent = true) { gate ->'), 2)  # hop and the mail sign-in's form
+        self.assertIn('val FIRST = Executors.newFixedThreadPool(2)', net)
         self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
         # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
         self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 3)

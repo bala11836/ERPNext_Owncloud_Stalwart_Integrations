@@ -228,7 +228,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   from a web page) and the sign-in token only as a header. Every call but a face file has a total time limit (b59,
   `core` `CallLimits`: 20 s for a read or a sign-in step, 60 s for a save or the token endpoint; b83: a file streamed to the phone
   30 s plus 1 s for every 32 KiB of its expected size (8 KiB for a Drive file or a mail attachment, which start again), at most 30 minutes; its part file kept for the next try's resume and never written after the limit), name lookup and request body included;
-  past it the connection is ended and the call answers as "no answer", as a lost connection does. A token renewal holds
+  past it the connection is ended and the call answers as "no answer", as a lost connection does. P333: at most 6 calls
+  run at once; the rest wait their turn (never refused), and a call's limit starts at its turn, the wait having its own
+  allowance (its limit, at least 60 s), so a call can take its limit plus that wait (a save up to 2 minutes); one that
+  gets no turn ends as "no answer", nothing sent, and never runs later. Decisions and sign-in steps have a lane of 2 of
+  their own, so they never wait behind six photo saves or file downloads. A token renewal holds
   no lock during its network call: a call that needs the same renewal waits for it at most 25 s. Every write the app makes carries its request ID under
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,

@@ -993,9 +993,9 @@ class HttpTransportTest {
      * from another thread ended it, and that could wait behind the call's own reads for as long as the server trickled.
      */
     @Test
-    fun aTricklingCallsConnectionIsEndedSoonAfterItsLimit() {
+    fun aTricklingCallsConnectionIsEndedSoonAfterItsLimit() = ownPool { calls ->
         Hang(trickle = true).use { server ->
-            HttpTransport(server.base, limit = short(400)).callAs("t", "frappe.ping", emptyMap(), id, read = true)
+            HttpTransport(server.base, limit = short(400), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true)
             val until = System.nanoTime() + 3_000_000_000L
             while (server.ended.get() < 1 && System.nanoTime() < until) Thread.sleep(20)
             assertEquals(1, server.ended.get())
@@ -1007,10 +1007,10 @@ class HttpTransportTest {
      * their limits pass, because their disconnects run outside that pool; and all 6 stuck connections are ended.
      */
     @Test
-    fun sixStuckCallsAreEndedAndASeventhStillFinishes() {
+    fun sixStuckCallsAreEndedAndASeventhStillFinishes() = ownPool { calls ->
         Hang(trickle = true).use { server ->
-            val stuck = sixOnTheirWay(server, 2_000)
-            val (reply, _) = seventh(10_000)
+            val stuck = sixOnTheirWay(server, 2_000, calls)
+            val (reply, _) = seventh(10_000, calls)
             assertTrue("$reply", reply is Reply.Answer)
             stuck.forEach { it.join(5_000) }
             val until = System.nanoTime() + 10_000_000_000L
@@ -1019,9 +1019,25 @@ class HttpTransportTest {
         }
     }
 
-    /** Six calls to [server] on their way at once, each with the total limit [ms], each on a thread of its own. */
-    private fun sixOnTheirWay(server: Hang, ms: Long): List<Thread> {
-        val six = (1..6).map { thread { HttpTransport(server.base, limit = short(ms)).callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
+    /**
+     * P333 review: a pool of 6 threads of the test's own, as [HttpTransport.CALLS], so these timing tests never share the
+     * app's pool with other tests' calls.
+     */
+    private fun ownPool(block: (java.util.concurrent.ExecutorService) -> Unit) {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6) { Thread(it).apply { isDaemon = true } }
+        try {
+            block(pool)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /**
+     * Six calls to [server] on their way at once in [calls], each with the total limit [ms], each on a thread of its own;
+     * [save]: a POST (a photo save's way), else a read.
+     */
+    private fun sixOnTheirWay(server: Hang, ms: Long, calls: java.util.concurrent.ExecutorService, save: Boolean = false): List<Thread> {
+        val six = (1..6).map { thread { HttpTransport(server.base, limit = short(ms), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = !save) } }
         val until = System.nanoTime() + 1_500_000_000L
         while (server.taken < 6 && System.nanoTime() < until) Thread.sleep(20)
         assertEquals("all 6 calls on their way at once", 6, server.taken)
@@ -1029,8 +1045,8 @@ class HttpTransportTest {
     }
 
     /** A call to a server that answers at once, with the total limit [ms]: the reply and how long it took. */
-    private fun seventh(ms: Long): Pair<Reply, Long> = Pretend(200, "{\"message\": \"pong\"}").use { ok ->
-        timed { HttpTransport(ok.base, limit = short(ms)).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
+    private fun seventh(ms: Long, calls: java.util.concurrent.ExecutorService): Pair<Reply, Long> = Pretend(200, "{\"message\": \"pong\"}").use { ok ->
+        timed { HttpTransport(ok.base, limit = short(ms), calls = calls).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
     }
 
     /**
@@ -1038,10 +1054,10 @@ class HttpTransportTest {
      * only 500 ms still goes out and is answered once a thread frees, within its turn's allowance plus its own limit.
      */
     @Test
-    fun aCallsLimitStartsWhenItsTurnComes() {
+    fun aCallsLimitStartsWhenItsTurnComes() = ownPool { calls ->
         Hang(trickle = true).use { server ->
-            val six = sixOnTheirWay(server, 3_000)
-            val (reply, took) = seventh(500)
+            val six = sixOnTheirWay(server, 3_000, calls)
+            val (reply, took) = seventh(500, calls)
             assertTrue("$reply", reply is Reply.Answer)
             assertTrue("$took ms", took in 1_000..(com.example.erp.core.CallLimits.SAVE_MS + 500))
             six.forEach { it.join(5_000) }
@@ -1054,13 +1070,42 @@ class HttpTransportTest {
      * 2 s limit must finish long before that.
      */
     @Test
-    fun silentCallsAreEndedAtTheirLimitSoTheNextCallIsNotHeldBack() {
+    fun silentCallsAreEndedAtTheirLimitSoTheNextCallIsNotHeldBack() = ownPool { calls ->
         Hang().use { server ->
-            val six = sixOnTheirWay(server, 1_000)
-            val (reply, took) = seventh(2_000)
+            val six = sixOnTheirWay(server, 1_000, calls)
+            val (reply, took) = seventh(2_000, calls)
             assertTrue("$reply", reply is Reply.Answer)
             assertTrue("$took ms, not the 30 s read timeout", took < 10_000)
             six.forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333 review: with six saves (a photo save's way) stuck in all 6 threads, a decision and a sign-in's token renewal
+     * still start at once in their own lane ([HttpTransport.FIRST]), never after the saves' minute; an ordinary read waits.
+     */
+    @Test
+    fun aDecisionAndASignInStepNeverWaitBehindSixSaves() = ownPool { calls ->
+        val first = java.util.concurrent.Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
+        try {
+            Hang(trickle = true).use { server ->
+                val six = sixOnTheirWay(server, 3_000, calls, save = true)
+                // One answering server per call: a pretend server answers one connection.
+                fun <T> answered(block: (HttpTransport) -> T): T = Pretend(200, "{\"message\": \"ok\"}").use { ok ->
+                    block(HttpTransport(ok.base, limit = short(10_000), calls = calls, first = first) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } })
+                }
+                val (decided, decidedMs) = answered { http -> timed { http.call(com.example.erp.core.OtherApprovals.DECIDE, mapOf("request_id" to id, "name" to "PE-1", "action" to "Approve"), id) } }
+                assertTrue("$decided", decided is Reply.Answer)
+                assertTrue("the decision started at once: $decidedMs ms", decidedMs < 1_000)
+                val (renewed, renewedMs) = answered { http -> timed { http.form("frappe.integrations.oauth2.get_token", "grant_type=refresh_token", id) } }
+                assertTrue("$renewed", renewed is Reply.Answer)
+                assertTrue("the renewal started at once: $renewedMs ms", renewedMs < 1_000)
+                val (_, readMs) = answered { http -> timed { http.callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
+                assertTrue("an ordinary read waits for a turn: $readMs ms", readMs >= 1_000)
+                six.forEach { it.join(5_000) }
+            }
+        } finally {
+            first.shutdownNow()
         }
     }
 

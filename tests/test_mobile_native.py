@@ -490,7 +490,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('.post {\n            signingOut = false\n            onChange()\n', main['Account.kt'])
         self.assertLess(out.index('.putBoolean(SIGN_OUT_DUE, true).commit()'), out.index('if (marked) PhoneReports.sendLast(app, this)'))
         self.assertIn('AlertCenter.connect(this)\n', alerts)
-        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishWipe(this)\n    }\n'))
+        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishWipe(this)\n'))
+        # P349: only the own face's time check comes after the wipe, last, and never while a wipe is still due.
+        self.assertRegex(alerts, r'        Account\.finishWipe\(this\)\n        // P349: [^\n]+\n'
+                         r'        if \(!Account\.wipeDue\(this\)\) com\.example\.erp\.face\.OwnFaceKeep\.check\(this\)\n    \}\n')
         self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)

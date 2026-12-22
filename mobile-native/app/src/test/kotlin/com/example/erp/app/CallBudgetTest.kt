@@ -470,7 +470,14 @@ class CallBudgetTest {
     @Test
     fun cb9_theNumberCheckAsksOnlyWhileShownAndSpread() {
         NumberCheckIds.clear()
-        val numberMeter = Meter(numberServer, answerMs = 0)
+        // Each status answer says another number of tries (2, 3, 4, 2, ...), so the last one is told from the one before it.
+        val statusAnswers = AtomicInteger()
+        fun tries(n: Int) = 2 + (n - 1) % 3
+        val numberMeter = Meter({ method, args, id ->
+            val reply = numberServer.call(method, args, id)
+            if (method == com.example.erp.core.NumberCheck.START || method == com.example.erp.core.NumberCheck.PENDING) reply
+            else (reply as Reply.Answer).copy(fields = reply.fields + ("tries_left" to "${tries(statusAnswers.incrementAndGet())}"))
+        }, answerMs = 0)
         var clockReads = 0
         fun asked() = numberMeter.calls.count { it == "number_check_status" }
         /** One more second of the screen's loop: the question of the second before, if any, was made and answered. */
@@ -502,11 +509,16 @@ class CallBudgetTest {
             assertTrue("Call budget for the number check: $asked status questions in 120 s, 5 to 7 expected (every 16 to 24 s)", asked in 5..7)
             // In the background (CREATED): nothing is asked, and the loop that asks stands still (seen here at once, without a worker).
             untilAsked()
+            // And the last answer is what the screen shows.
+            assertEquals("the last status answer is on screen", 1, compose.onAllNodesWithText("${tries(statusAnswers.get())} tries left today").fetchSemanticsNodes().size)
             compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
             compose.waitForIdle()
             val hidden = numberMeter.calls.size to clockReads
             repeat(60) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
             assertEquals("Call budget for the number check: nothing asked while the app is not in front (calls, loop)", hidden, numberMeter.calls.size to clockReads)
+            // In front again the loop goes on, so that it ends below is because the screen was left.
+            compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+            second()
             compose.runOnIdle { onScreen = false }
             compose.waitForIdle()
             val left = numberMeter.calls.size to clockReads
@@ -540,6 +552,11 @@ class CallBudgetTest {
         compose.mainClock.advanceTimeBy(120_000)
         compose.waitForIdle()
         assertEquals("Call budget for the sign-up: nothing asked while the app is not in front", hidden, checks.get())
+        // In front again it asks again, so that it ends below is because the screen was left.
+        compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.mainClock.advanceTimeBy(25_000)
+        compose.waitForIdle()
+        assertTrue("asked again in front", checks.get() > hidden)
         compose.runOnIdle { onScreen = false }
         compose.waitForIdle()
         val left = checks.get()

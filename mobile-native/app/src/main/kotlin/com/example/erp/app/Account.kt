@@ -1163,7 +1163,7 @@ class Account(
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val held = tokens() ?: fresh
         // P331 (the owner's review of 259da64e4): marked on the phone's storage first, so a sign-out whose app is closed
-        // before the wipe is done at the next start ([finishWipe]). The wipe clears the mark with this file.
+        // before the wipe is done at the next start ([finishWipe]). A whole wipe clears the mark with this file.
         val marked = noteWritten(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
         ChatStore.close() // chat sends what waits by itself, on its own connection: closed as at the lock; the wipe deletes its store
         // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
@@ -1175,8 +1175,9 @@ class Account(
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         // Made before the wipe: it takes the send-only token with it, to end it at the server (BG-1).
         val tell = tellServer(last, alertAddress, registered)
-        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done.
-        show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED))
+        // P323 (Opus review of 73c687413, 3): a wipe with a failed step is not called done. One step with the wipe: a rerun
+        // that finishes in between never has its sentence replaced by this one.
+        synchronized(this) { show(Door.Out(if (wipe()) SIGNED_OUT else SIGNOUT_UNFINISHED)) }
         return tell
     }
 
@@ -1258,6 +1259,7 @@ class Account(
     @Synchronized
     @android.annotation.SuppressLint("UseKtx") // the suggested form hides whether the note was written
     private fun wipe(): Boolean {
+        val marked = signOutMarked(app)
         // P323 (owner's condition 1): noted on the phone's storage before the first step, in a file of its own (the plain
         // file is cleared below), and taken away only after the last: a stop of the app half-way is finished at the next
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
@@ -1321,8 +1323,9 @@ class Account(
                 SettingsInUse.now = AppSettings.parse(base).settings
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
             },
-            // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file, so it stays until everything above was tried.
-            { check(prefs.edit().clear().commit()) },
+            // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
+            // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
+            { check(prefs.edit().clear().apply { if (failed && marked) putBoolean(SIGN_OUT_DUE, true) }.commit()) },
         ).forEachIndexed { step, run ->
             // P323 (round-2 audit R2-2, proposal H): a step that throws never stops the others nor the app's start; the note
             // stays, so the whole wipe runs again at the next start. Only the step's number is logged (nothing of the person).

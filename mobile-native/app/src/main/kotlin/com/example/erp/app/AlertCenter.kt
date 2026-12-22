@@ -362,8 +362,8 @@ object AlertCenter {
     fun receive(context: Context, data: Map<String, String>, tell: Boolean = true, once: Boolean = false) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
-        // P323: nor one whose sign-out is not finished: a wipe that hangs still has the key's record.
-        if (Account.wipeDue(context)) return
+        // P323, P331: nor one whose sign-out is asked for or not finished: until the wipe, and in one that hangs, the key is there.
+        if (Account.signOutDue(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = if (once) Alerts.repeatKey(data) else null
         val arrived = key?.let { prefs.getString(ARRIVED, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }
@@ -744,8 +744,8 @@ class AlertService : FirebaseMessagingService() {
                 AlertCenter.sendWake?.invoke()
                 // BG-1: also with the app closed or locked: the job sends the send copies with the send-only token once a
                 // network is there. Without Google's services this never comes; the job still runs at a network's return.
-                // P323 (Opus re-review of a508a5c75, 2): nothing is sent for a person whose wipe is not finished.
-                if (!Account.wipeDue(this)) SendJob.plan(this)
+                // P323 (Opus re-review of a508a5c75, 2): nothing for a person whose sign-out is not finished; `plan` asks that.
+                SendJob.plan(this)
             }
             return
         }

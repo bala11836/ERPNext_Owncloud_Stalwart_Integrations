@@ -3927,6 +3927,7 @@ class AccountTest {
             "the chat store" to { stuck(ChatStore.dir(app)) },
             "the account's plain file" to { refusing(Account.FILE) },
             "the opened files" to { stuck(DriveOpen.root(app)) },
+            "the phone reports" to { stuck(File(app.noBackupFilesDir, "phone-reports")) },
         )
         for ((part, block) in parts) {
             val account = signedInAndOpen(server)
@@ -3958,6 +3959,40 @@ class AccountTest {
         assertFalse("the lock's key is gone", PhoneLock.hasKey(app))
         assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
         assertTrue("the note stays", Account.wipeDue(app))
+    }
+
+    /**
+     * P323 with P331 (Opus review of 9cd367587): a sign-out's wipe that failed keeps the sign-out's mark, and nothing else of
+     * the person. The next start then wipes again although the storage never took the wipe's note, and says it is done.
+     * Another person's wipe has no mark and stays silent.
+     */
+    @Test
+    fun p323_aFailedSignOutKeepsItsMarkSoTheNextStartFinishesAndSaysSo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var marked = false
+        Account.noteWritten = { writing, run -> if (writing && marked) false else run().also { marked = true } } // the mark, then no note
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        account.signOut(null)
+        assertEquals("the mark alone", mapOf<String, Any?>(Account.SIGN_OUT_DUE to true), plain(Account.FILE))
+        assertNull("no note", plain(Account.WIPING)[Account.WIPE_STARTED])
+        Account.wipeStepFault = {}
+        Account.noteWritten = { _, run -> run() }
+        var ran = 0
+        Account.afterWipeStep = { ran++ }
+        startAgain()
+        assertTrue("wiped again", ran > 0)
+        assertEquals(Door.Out(Account.SIGNED_OUT), (oneAccount.get(null) as Account).door)
+        assertFalse(Account.signOutDue(app))
+        assertEquals(nothing, plain(Account.FILE))
+
+        app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().putBoolean(Account.WIPE_STARTED, true).commit()
+        Account.wipeStepFault = { if (it == 5) throw Broken() }
+        startAgain()
+        assertEquals("no mark of its own", nothing, plain(Account.FILE))
+        Account.wipeStepFault = {}
+        startAgain()
+        assertFalse(Account.wipeDue(app))
+        assertEquals("another person's: silent", Door.Out(null), (oneAccount.get(null) as Account).door)
     }
 
     /** P323: the app's process starts again: nothing of the last one is in memory. */
@@ -4565,7 +4600,7 @@ class AccountTest {
             one.set(null, null)
             Account.finishWipe(app)
             assertFalse("the wipe is done", Account.wipeDue(app))
-            assertEquals("nobody signed in", Door.Out(null), (one.get(null) as Account).door)
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
             assertEquals("done: the plain file, the mark in it", nothing, plain(Account.FILE))
         } finally {
             one.set(null, before)
@@ -4600,7 +4635,7 @@ class AccountTest {
             one.set(null, null)
             Account.finishWipe(app)
             assertFalse("the wipe is done", Account.wipeDue(app))
-            assertEquals("nobody signed in", Door.Out(null), (one.get(null) as Account).door)
+            assertEquals("nobody signed in", Door.Out(Account.SIGNED_OUT), (one.get(null) as Account).door)
             assertEquals(nothing, storedRaw())
         } finally {
             one.set(null, before)

@@ -204,6 +204,21 @@ class AlertCenterTest {
         }
     }
 
+    /** P331 with P323 (Opus review of 9cd367587): between the tap on "Sign out" and the wipe nothing shows or rings either. */
+    @Test
+    fun onceASignOutIsAskedForNoAlertComes() {
+        val account = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        account.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        try {
+            AlertCenter.receive(app, payment)
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            account.edit().remove(Account.SIGN_OUT_DUE).commit()
+        }
+        AlertCenter.receive(app, payment)
+        assertEquals("without the mark it comes", 2, shown().size)
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)

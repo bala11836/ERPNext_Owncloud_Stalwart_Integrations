@@ -536,8 +536,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     start. Refused then too with less than 1 MB free (`Account.storageFull`), the person reads "This phone's storage
     is full. Free some space, then come back to this app to finish signing out." in place of the first sentence. Known
     limit: refused then too (or the app stopped before then), closing the app ends the retries, unless the
-    account's file could not be cleared either: the sign-out's mark in it (P331) survives, and the next start runs the
-    wipe and counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the plain account file (name,
+    sign-out's mark (P331) is on the storage: a wipe with a failed step keeps it, and the next start runs the wipe and
+    counts. What could not be deleted stays until another person signs in: the safe sealed with its key deleted, the plain account file (name,
     user ID, lock numbers) as it was.
   - **The erase button (P323):** a wipe that failed at three starts of the app's process (`Account.finishWipe`, the
     count beside the note, written before the wipe runs) puts `EraseActivity` in place of the app: one button, one

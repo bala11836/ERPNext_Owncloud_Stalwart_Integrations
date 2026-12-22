@@ -1478,7 +1478,8 @@ def cue_issued_at(cue_id):
 
 
 def take_cue(cue_id):
-    """The cue as the server gave it, once: a second use finds nothing."""
+    """The cue as the server gave it, once: a second use finds nothing. A call the database undid gives it back for the
+    rest of its own time (`request_log.give_back`), so the app's resend of the same check-in is not refused."""
     if not isinstance(cue_id, str) or not 16 <= len(cue_id) <= 64:
         return None
     key = _cue_key(cue_id)
@@ -1488,7 +1489,18 @@ def take_cue(cue_id):
     used = frappe.cache.set(frappe.cache.make_key(key + ':used'), 1, ex=600, nx=True) if hasattr(
         frappe.cache, 'make_key') else True
     frappe.cache.delete_value(key)
-    return issued if used else None
+    if not used:
+        return None
+    ends = int(issued.get('at') or 0) + int(setting('check_in_cue_seconds')) + 60  # as `issue_cue` keeps it
+
+    def restore():
+        left = ends - int(time.time())
+        if left > 0:
+            frappe.cache.set_value(key, issued, expires_in_sec=left)
+            frappe.cache.delete_value(key + ':used')
+    from erpnext_drive_integrations.custom_hr import request_log
+    request_log.give_back(restore)
+    return issued
 
 
 def check_in_proof(data, photo_bytes, document=None):

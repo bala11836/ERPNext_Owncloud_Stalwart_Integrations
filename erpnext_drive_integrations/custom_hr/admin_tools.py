@@ -190,14 +190,15 @@ def _end_sessions(user, reason):
     the send-only token logs its own error and goes on (`send_token.end`), so whether one is left is looked at here."""
     from erpnext_drive_integrations.custom_hr import send_token, signin_service
     presence.end_all_sessions(user)
+    left = bool(send_token._live(user))
     try:
         try:
             signin_service.end_other_sessions(user, RECORD)
         except signin_service.Refused:   # its policy does not know the kill switch yet (as kill_switch.end)
             signin_service.end_second_device_sessions(user, RECORD)
     except signin_service.Unavailable:
-        return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': True}
-    if send_token._live(user):
+        return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': not left}
+    if left:
         return {'outcome': FAILED, 'code': 'send_token_not_ended', 'ended_here': False}
     return {'outcome': DONE, 'ended_here': True}
 

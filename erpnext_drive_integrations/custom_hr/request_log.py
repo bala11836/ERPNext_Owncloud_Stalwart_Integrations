@@ -132,6 +132,15 @@ def refuse(message, code, exc=None):
     frappe.throw(message)
 
 
+def give_back(restore):
+    """A one-use value of the cache was used up inside this call: `restore` puts it back when the call is rolled back
+    without a refusal (the database undid it, or it failed), so the app's own resend finds it. A refusal (its `code` is
+    in the answer by then) keeps it used up, and a commit empties `after_rollback`."""
+    after_rollback = getattr(getattr(frappe, 'db', None), 'after_rollback', None)
+    if after_rollback is not None and hasattr(after_rollback, 'add'):
+        after_rollback.add(lambda: None if (frappe.local.response or {}).get('code') else restore())
+
+
 def in_progress():
     """The first call with this ID has not finished, or the database undid this one (`once`): the app waits a moment and
     sends the same call again (409, like a conflict; this call changed nothing in the database)."""
@@ -295,6 +304,8 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
         # The database undid everything since the row was written (see above). What the action wrote after that (its log
         # row, an alert) belongs to nothing any more: rolled back here, whatever becomes of the refusal.
         frappe.db.rollback()
+        # The rollback removes the steps' own Error Log rows too. In the log file, at `error`: a live site keeps no less.
+        frappe.logger().error(f'{method}: the database undid request {request_id}; answered in_progress')
         in_progress()
     return answer(result, request_id)
 

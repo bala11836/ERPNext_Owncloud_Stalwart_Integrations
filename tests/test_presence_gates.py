@@ -793,6 +793,38 @@ class TheCheckIn(Site):
         self.assertEqual((proof['key_signed'], proof['cue_offline'], proof['cue']), (1, 0, cue['cue']))
         self.refused('cue_invalid', presence.check_in_proof, data, photo)  # the same cue again
 
+    def test_a_check_in_the_database_undid_may_be_sent_again_with_its_cue(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        self.sign_in('phone')
+        fake.local.response = {}
+        cue = presence.issue_cue()
+        data, photo = self.payload(cue_id=cue['cue_id'], cue=cue['cue'])
+        presence.check_in_proof(data, photo)
+        kept = []
+        with mock.patch.object(fake.cache, 'set_value', side_effect=lambda key, value, expires_in_sec=None:
+                               kept.append(expires_in_sec) or fake.cache.data.__setitem__(key, value)):
+            fake.db.after_rollback.run()  # the database undid the call
+        self.assertTrue(85 <= kept[0] <= 90, 'for the rest of its own time: 30 seconds and a minute')
+        self.assertEqual(presence.check_in_proof(data, photo)['cue_id'], cue['cue_id'], "the app's resend")
+        fake.local.response['code'] = 'face_mismatch'  # refused: the cue stays used up
+        fake.db.after_rollback.run()
+        fake.local.response.clear()
+        self.refused('cue_invalid', presence.check_in_proof, data, photo)
+        cue = presence.issue_cue()
+        data, photo = self.payload(cue_id=cue['cue_id'], cue=cue['cue'])
+        fake.local.response.clear()
+        presence.check_in_proof(data, photo)
+        fake.db.after_rollback.run()
+        fake.cache.data['p172:cue:' + cue['cue_id']]['at'] -= 31
+        self.refused('cue_expired', presence.check_in_proof, data, photo)  # its own time limit stays
+
     def test_a_cue_that_is_late_or_someone_elses(self):
         self.sign_in('phone', user='hr@x', sid='hr')
         cue = presence.issue_cue()

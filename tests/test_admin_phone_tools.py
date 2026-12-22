@@ -435,6 +435,19 @@ class AdminTools(gates.Site):
         self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'], 'the sign-in service was asked all the same')
         self.assertEqual([a['severity'] for a in self.inbox], ['critical'])
 
+    def test_signed_out_is_never_said_while_a_send_only_token_is_live(self):
+        for undoes_token, ended_here in ((True, False), (False, True)):
+            with self.subTest(token_left=undoes_token):
+                self.doCleanups()
+                self.tearDown()
+                self.setUp()
+                self.as_admin()
+                send = self.database('the send-only token' if undoes_token else None, undoes=False)
+                with mock.patch.object(signin_service, 'end_other_sessions', side_effect=signin_service.Unavailable('off')):
+                    answer = send()
+                self.assertEqual(answer['steps']['sessions'], {
+                    'outcome': 'failed', 'code': 'signin_service_error', 'ended_here': ended_here})
+
     # ---------- the lists ----------
     def test_the_lists_are_for_the_admin_on_the_key_phone_only(self):
         for call in (admin_tools.face_phone_list, admin_tools.blocked_tablets, admin_tools.request_trace):

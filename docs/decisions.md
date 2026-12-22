@@ -4,23 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
-### A call the database undid is never answered as done (22 December 2026)
+### A call the database undid is no longer answered as done (22 December 2026)
 
 - **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
   is gone, the database undid the whole transaction (two transactions collided). What the call wrote after that is rolled
   back too, and the call is answered `in_progress`: no result is kept, and the app sends the same request again, which
-  carries it out.
+  carries it out. What a call uses up in the cache for its one use, a check-in's cue and a face phone's challenge, comes
+  back for the rest of its own time (`request_log.give_back`), so that resend is not refused; after a refusal it stays
+  used up. A resend after that time is refused as any late one is: the person checks in again.
 - **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
   not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
   not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and
   doing it again is harmless.
 - **One check instead of one per step:** many helpers log their own error and go on (a log row, an alert, a notice). One
-  check where every call with a request ID ends covers them all. It also lets the other steps of a block run first, so the
-  key is suspended at once, not only at the resend. A lock wait that ran out undoes one statement only, so that step's
-  own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
-  step failed (`send_token_not_ended`).
-- **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones).
-- **Where:** `custom_hr/request_log.py` (`once`), `custom_hr/admin_tools.py` (`_end_sessions`); tests `tests/test_request_ids.py`, `tests/test_admin_phone_tools.py`;
+  check where every write that goes through the request log ends covers them all. It also lets the other steps of a
+  block run first, so the key is suspended at once, not only at the resend. A lock wait that ran out undoes one
+  statement only, so that step's own failure is answered as before. New there: a block whose send-only token could not be ended says that its sessions
+  step failed (`send_token_not_ended`); while one is left, `ended_here` is false in every answer. The log file names the
+  undone call and its request ID, since the rollback removes the steps' own Error Log rows.
+- **Not covered:** work without a request ID (background jobs, saves on the Desk, the decisions on a site's zones), and a
+  call inside which someone else's code commits: that commit keeps the row, and an undoing after it is not seen.
+- **Where:** `custom_hr/request_log.py` (`once`), `custom_hr/admin_tools.py` (`_end_sessions`),
+  `custom_hr/presence.py` (`take_cue`), `custom_hr/face_phone.py` (`_take_challenge`); tests `tests/test_request_ids.py`,
+  `tests/test_admin_phone_tools.py`, `tests/test_presence_gates.py`, `tests/test_custom_hr_face_review.py`;
   SOP [block a person now](sop/block-a-person-now.md).
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)

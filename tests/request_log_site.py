@@ -87,7 +87,7 @@ class RealLog:
                      UniqueValidationError=Duplicate, DuplicateEntryError=InProgress,
                      QueryTimeoutError=type('QueryTimeoutError', (Exception,), {}),
                      QueryDeadlockError=type('QueryDeadlockError', (Exception,), {}),
-                     clear_messages=lambda: None,
+                     clear_messages=lambda: None, logger=lambda: types.SimpleNamespace(error=lambda text: None),
                      get_request_header=lambda key, default=None: self.headers.get(key, default))
 
         class Proxy:

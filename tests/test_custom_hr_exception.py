@@ -462,6 +462,43 @@ class HrClosedNotice(Base):
             self.assertNotIn(name, text)
 
 
+class DrawnZoneAfterARejection(Base):
+    """P298 (owner, 22 December 2026): a rejected check-in no longer confirms a zone drawn on the map; asked once, for
+    the entry rejected, by either way of rejecting, and never in the way of the rejection."""
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import site_zones
+        self.asked, self.logged = [], []
+        self.patch(site_zones, 'unconfirm_rejected', lambda entry, user: self.asked.append((entry, user)))
+        self.patch(self.frappe, 'log_error', lambda **k: self.logged.append(k.get('title')))
+
+    def test_a_rejection_asks_and_an_approval_does_not(self):
+        self.rejected()
+        self.assertEqual(self.asked, [('FAE-1', 'pm@x')])
+        self.m.service.review_entry('FAE-1', 'Reject')
+        self.assertEqual(len(self.asked), 1, 'a repeat')
+        self.entry('FAE-2')
+        self.m.service.review_entry('FAE-2', 'Approve')
+        self.assertEqual(len(self.asked), 1)
+
+    def test_hr_rejecting_a_check_in_away_from_the_site_asks_too(self):
+        self.patch(self.m.service, 'may_confirm_away', lambda site, user: user == 'hr@x')
+        for name, decision in (('FAE-1', 'Reject'), ('FAE-2', 'Approve')):
+            self.entry(name, hr_confirmation_required=1, entry_type='Self').captured_by = 'pm@x'
+            self.frappe.session.user = 'hr@x'
+            self.m.service.hr_confirm(name, decision)
+        self.assertEqual(self.asked, [('FAE-1', 'hr@x')])
+
+    def test_a_failure_is_logged_and_the_rejection_stands(self):
+        from erpnext_drive_integrations.custom_hr import site_zones
+
+        def broken(entry, user):
+            raise RuntimeError('zone')
+        self.patch(site_zones, 'unconfirm_rejected', broken)
+        self.assertEqual(self.rejected()['state'], 'Rejected')
+        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT])
+
+
 class NoReturn(Base):
     def test_return_is_refused_and_changes_nothing(self):
         self.entry()

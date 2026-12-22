@@ -1057,6 +1057,7 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `margin_m` | 25 | 0–200 | metres outside the edge still counted as inside |
 | `min_area_m2` | 100 | 10–1,000,000 | smaller is refused |
 | `max_area_m2` | 50,000,000 | 10,000–500,000,000 | larger is refused |
+| `drawn_max_area_m2` | 200,000 | 10,000–500,000,000 | a zone drawn on the map larger than this (20 hectares) is refused (`area_too_large`), as is one above `max_area_m2`; walked zones and circles keep `max_area_m2` (P298) |
 | `max_points` | 500 | 3–2000 | points per boundary |
 | `token_hours` | 24 | 1–72 | how long an invitation lasts |
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
@@ -1078,7 +1079,7 @@ changes them in the site form or from the phone with `zone_settings`):
 **Site map (P298).** One PMTiles map file per site for drawing a zone on the map (`site_map.py`; API.md "Site map"),
 made by `tools/site_map/make_site_map.py` (README there) and sent with an upload token. Site config
 `custom_hr_site_map`: `upload_token_sha256` (no default: without it nothing can be uploaded; only the token's SHA-256
-is kept, never the token) and `max_mb` (default 32, 1–256, the largest file taken; 25 is advised, Frappe's own limit: API.md "Site map"). Tests: `tests/test_site_map.py`,
+is kept, never the token) and `max_mb` (default 25, 1–256, the largest file taken; 25 is Frappe's own limit too: API.md "Site map"). Tests: `tests/test_site_map.py`,
 `tests/test_site_map_maker.py` (offline, no network).
 
 ### Site entry and exit times for a missed check-in (P288; owner, 17 December 2026)

@@ -114,9 +114,11 @@ def source_of(zone):
 
 def drawn_capability():
     """P298: `bootstrap`'s `drawn_zones`: this server takes a zone drawn on the map (`propose_drawn`), with the limits
-    the phone checks first (the same as a walk's) and the check-in margin around the line."""
+    the phone checks first (a walk's, but for the largest area, a drawing's own) and the check-in margin around the
+    line."""
     limits = values()
-    return {k: limits[k] for k in ('min_area_m2', 'max_area_m2', 'max_points', 'margin_m')}
+    return {**{k: limits[k] for k in ('min_area_m2', 'max_points', 'margin_m')},
+            'max_area_m2': site_boundary.largest_drawn(limits)}
 
 
 def needs_site_confirm(zone, settings):
@@ -509,10 +511,10 @@ def may_confirm_by_check_in(zone, user):
     return user == zone.get('proposed_by') or has_membership(zone.get('site'), user, 'Approver', APPROVER)
 
 
-def confirm_by_check_in(site, user, latitude, longitude, accuracy):
+def confirm_by_check_in(site, user, latitude, longitude, accuracy, entry):
     """P298: an own check-in kept inside a drawn zone that is not yet confirmed on site, by its drawer or the site's
     project manager, with a location as accurate as a walked point (`point_accuracy_m`), confirms the zone (shape
-    unchanged). Answers the zones confirmed. Never stops the check-in: the caller ignores any error."""
+    unchanged); the zone keeps which check-in (`entry`), for `unconfirm_rejected`. Answers the zones confirmed. Never stops the check-in: the caller ignores any error."""
     if latitude in (None, '') or longitude in (None, '') or accuracy in (None, ''):
         return []
     limits = values()
@@ -531,8 +533,27 @@ def confirm_by_check_in(site, user, latitude, longitude, accuracy):
         if doc.site_confirmed or doc.status not in LIVE:
             continue
         doc.site_confirmed, doc.confirmed_by, doc.confirmed_on, doc.confirmed_how = 1, user, now_datetime(), 'check_in'
+        doc.confirmed_entry = entry
         _saved(doc).save(ignore_permissions=True)
         _record(user, f'{doc.name} confirmed on site by a check-in', 'check-in inside the drawn zone')
+        done.append(doc.name)
+    return done
+
+
+def unconfirm_rejected(entry, user):
+    """P298 (owner, 22 December 2026): the check-in that confirmed a drawn zone was rejected, so the zone in use goes
+    back to "not confirmed on site", until another check-in or a corner walk confirms it. A zone confirmed by another
+    check-in or by a walk stays. Answers the zones changed."""
+    done = []
+    for name in frappe.get_all(ZONE, filters={'confirmed_entry': entry, 'site_confirmed': 1,
+                                              'status': ['in', list(LIVE)]}, pluck='name'):
+        doc = frappe.get_doc(ZONE, name, for_update=True)
+        if doc.confirmed_entry != entry or not doc.site_confirmed or doc.status not in LIVE:
+            continue
+        doc.site_confirmed, doc.confirmed_by, doc.confirmed_on, doc.confirmed_how = 0, None, None, None
+        doc.confirmed_entry = None
+        _saved(doc).save(ignore_permissions=True)
+        _record(user, f'{doc.name} not confirmed on site any more', 'the check-in that confirmed it was rejected')
         done.append(doc.name)
     return done
 

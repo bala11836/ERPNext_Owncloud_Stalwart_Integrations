@@ -13,7 +13,7 @@ Calls (API.md "Site map"):
 - `site_map_file` (GET): the file itself, for the same people. Never a public file: a private file's own address
   would follow the Field Site's form permissions, which the site's people may not have.
 
-Settings (site config `custom_hr_site_map`; default, range): `max_mb` 32 (1 to 256), the largest map file taken.
+Settings (site config `custom_hr_site_map`; default, range): `max_mb` 25 (1 to 256), the largest map file taken.
 """
 import hashlib
 import hmac
@@ -30,7 +30,7 @@ from erpnext_drive_integrations.custom_hr.domain import RuleError, at_own_path
 
 HEADER = 'X-Site-Map-Token'
 UPLOAD = 'erpnext_drive_integrations.custom_hr.site_map.upload'
-MAX_MB = (32, 1, 256)
+MAX_MB = (25, 1, 256)  # owner, 22 December 2026: as Frappe's own max_file_size
 MAX_DETAILS = 8 << 20  # the unpacked details (credit, building outlines): about 32,000 buildings
 SENTINEL_CREDIT = 'Contains modified Copernicus Sentinel data'
 FILE_PREFIX = 'site-map-'

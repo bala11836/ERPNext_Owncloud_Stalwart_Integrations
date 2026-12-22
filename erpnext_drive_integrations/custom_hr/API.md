@@ -262,7 +262,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 |---|---|
 | `user`, `full_name` | The signed-in person |
 | `signin_user` | P284: the person's sign-in username at the sign-in service (the user name of their phone key), kept by the business system at every sign-in through the sign-in service; null until their next such sign-in. The app compares it with its key's user name to tell the same person from a different one |
-| `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m}`, the shape limits the phone checks before signing (the walk's own) and the check-in margin around the line. An app shows drawing on the map only when it is there |
+| `drawn_zones` | P298: this server takes a zone drawn on the map (`site_zones.propose_drawn`): `{min_area_m2, max_area_m2, max_points, margin_m}`, the shape limits the phone checks before signing (the walk's own, but `max_area_m2` is a drawing's: the smaller of `drawn_max_area_m2` and `max_area_m2`) and the check-in margin around the line. An app shows drawing on the map only when it is there |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `fence_times` | P288: true when this person's key phone notes site entries and exits: the owner's `fence_times` is yes, the person checks themselves in and accepted agreement version 6 or later; false otherwise |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
@@ -3153,7 +3153,10 @@ approved zone, and a site without either keeps its point and radius. A refusal a
   proposal; an invitation is used up by it. **A drawn zone starts not confirmed on site.** It is confirmed by a
   corner walk (`site_boundary_service.start` with `confirm`), or by an own check-in kept inside it (within `margin_m`)
   by its drawer or one of the site's project managers, with a location at least as accurate as a walked point
-  (`point_accuracy_m`); a check-in confirms the shape as drawn. **Per site, `drawn_needs_site_confirm`** (admin, on
+  (`point_accuracy_m`); a check-in confirms the shape as drawn. When that check-in is
+  rejected later (by the approver, HR or the admin), a zone in use goes back to not confirmed on site, until another
+  check-in or a corner walk confirms it. A drawing is at most `drawn_max_area_m2` large (site config
+  `custom_hr_boundary`, default 200,000 m²; `area_too_large`), a walk `max_area_m2`. **Per site, `drawn_needs_site_confirm`** (admin, on
   the key phone, `zone_settings`; default `1`): while it is on, a drawn zone that is not confirmed lets nobody in,
   even when approved (`counts: false`): the fence is as if it were not there. A check-in is then checked against the
   site's other approved zones (and its walked boundary), or, at a site with none, its point and radius as before;
@@ -3177,9 +3180,9 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`
-  keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 32, 1 to 256) is the largest file `upload` keeps.
+  keeps only its SHA-256 (`upload_token_sha256`); `max_mb` (default 25, 1 to 256) is the largest file `upload` keeps.
   Frappe reads the whole body before `upload` runs, so the real limits are also Frappe's `max_file_size` (default
-  25 MB) and the frontend's body limit (nginx `client_max_body_size`). Set `max_mb` to 25 to match them; do not
+  25 MB) and the frontend's body limit (nginx `client_max_body_size`). The default of 25 matches them; do not
   raise `max_file_size` or the frontend's limit for the maps, because that raises the largest body of every route
   that is open without a sign-in too. A site's map is a few MB. The
   map-maker reaches the ERP directly on the server's private side (MD, 21 December 2026). `upload` refuses a caller

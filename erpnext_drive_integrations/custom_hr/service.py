@@ -855,7 +855,8 @@ def self_capture(data):
     # P298 (Opus review): only an online check-in with the server's own cue and a passed face match confirms a drawn
     # zone; an offline one, or one whose face is still to be matched, never does.
     if not missing and not data.get('offline') and not proof.get('cue_offline') and not proof.get('own_face_problem'):
-        confirm_drawn_zones(site.name,user,lat,lon,accuracy)
+        drawn_zones('Drawn zone not confirmed by the check-in',
+                    lambda zones:zones.confirm_by_check_in(site.name,user,lat,lon,accuracy,doc.name))
     if hr_needed:
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
@@ -868,20 +869,21 @@ def self_capture(data):
     return self_answer(doc)
 
 
-def confirm_drawn_zones(site,user,lat,lon,accuracy):
-    """P298: an own check-in inside a zone drawn on the map, by its drawer or the site's project manager, confirms it on
-    site (site_zones.confirm_by_check_in). Never stops the check-in: under a savepoint, any failure is undone and
-    logged."""
+def drawn_zones(failed,run):
+    """P298: what a check-in does to the site's zones drawn on the map: kept, it may confirm them on site
+    (site_zones.confirm_by_check_in); rejected, it takes that back (site_zones.unconfirm_rejected). Never stops the
+    check-in or its rejection: `run` (given site_zones) goes under a savepoint, any failure is undone and logged as
+    `failed`."""
     try:
         frappe.db.savepoint('drawn_zone_confirm')
-    except Exception:  # noqa: BLE001  no savepoint (a job or a small test Frappe): nothing to confirm with
+    except Exception:  # noqa: BLE001  no savepoint (a job or a small test Frappe): nothing to do it with
         return
     try:
         from erpnext_drive_integrations.custom_hr import site_zones
-        site_zones.confirm_by_check_in(site,user,lat,lon,accuracy)
+        run(site_zones)
     except Exception:  # noqa: BLE001
         frappe.db.rollback(save_point='drawn_zone_confirm')
-        frappe.log_error(title='Drawn zone not confirmed by the check-in')
+        frappe.log_error(title=failed)
 
 
 def own_photo_proof(data,employee):
@@ -998,6 +1000,9 @@ def hr_confirmations():
     return rows
 
 
+ZONE_KEPT='Drawn zone still confirmed by a rejected check-in'
+
+
 def hr_confirm(name,decision,remarks='',revision=None):
     """HR or the admin confirm (Approve) or reject a project manager's own check-in that needs it (owner, 1 December
     2026). Approve makes the HR attendance; Reject is final and, like every rejection, opens an attendance exception
@@ -1035,6 +1040,7 @@ def hr_confirm(name,decision,remarks='',revision=None):
     answer={'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
     if doc.state=='Rejected':
         answer['exception']=attendance_exception.open_for(doc,user)
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))
     return answer
 
 
@@ -1412,4 +1418,5 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     if doc.state=='Rejected':
         answer['exception']=attendance_exception.open_for(doc,user,cause)  # in the rejection's transaction, once per entry
         answer['exception_state']=attendance_exception.state_of(answer['exception'])
+        drawn_zones(ZONE_KEPT,lambda zones:zones.unconfirm_rejected(doc.name,user))
     return answer

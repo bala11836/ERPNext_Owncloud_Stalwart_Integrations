@@ -14,6 +14,7 @@
     "confirmed_by",
     "confirmed_on",
     "confirmed_how",
+    "confirmed_entry",
     "center_latitude",
     "center_longitude",
     "radius_m",
@@ -93,6 +94,14 @@
       "fieldtype": "Select",
       "options": "\nwalk\ncheck_in",
       "read_only": 1
+    },
+    {
+      "fieldname": "confirmed_entry",
+      "label": "Confirmed by check-in",
+      "fieldtype": "Link",
+      "options": "Field Attendance Entry",
+      "read_only": 1,
+      "description": "P298: the check-in that confirmed the zone; when it is rejected, the zone goes back to not confirmed on site."
     },
     {
       "fieldname": "center_latitude",

@@ -78,6 +78,12 @@ discussion that led to a decision is not repeated here.
   map-maker (`tools/site_map/make_site_map.py`) builds it from the newest clear Sentinel-2 picture (Earth Search, no
   account), the Copernicus DEM GLO-30 relief and Microsoft's building outlines, keeps the last clear map when none is
   newer, and uploads with a token that opens nothing else. Walked zones and circles are unchanged.
+- **Added (owner, "go" on #225, 22 December 2026):** (1) a drawn zone is at most `drawn_max_area_m2` (site config
+  `custom_hr_boundary`, 200,000 m² by default, 10,000 to 500,000,000), never above `max_area_m2`, which walked zones and
+  circles keep; `bootstrap` sends the drawing's own limit, so the phone says it before signing; (2) a zone keeps which
+  check-in confirmed it (`confirmed_entry`), and when that check-in is rejected (`review_entry`, `hr_confirm`) a zone in
+  use goes back to "not confirmed on site"; under a savepoint, so it never stops the rejection, and a failure is in the
+  Error Log; (3) `max_mb` for a site map is 25 by default, as Frappe's own `max_file_size`.
 - **Wider than P298 (a safety measure; the owner's agent agreed on #476, 22 December 2026):** the gateway's bearer
   route (`cloud-native-bearer`, `deployment/config/proxy/cloud-native-clients.yaml`) takes no request whose query
   carries `cmd` (``!QueryRegexp(`cmd`, `.+`)``), not only the map upload: Frappe runs any method named by `cmd` on any

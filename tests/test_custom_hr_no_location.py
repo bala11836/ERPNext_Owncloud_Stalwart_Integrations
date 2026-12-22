@@ -235,7 +235,7 @@ class DrawnZoneByCheckIn(More):
 
     def test_an_online_check_in_with_a_passed_face_match_confirms(self):
         self.assertTrue(self.run_check_in())
-        self.assertEqual(self.confirmed, [('SITE-1', 'emp@x', 17, 78, 10)])
+        self.assertEqual(self.confirmed, [('SITE-1', 'emp@x', 17, 78, 10, 'FAE-1')], 'with the check-in\'s own name')
 
     def test_an_offline_check_in_never_confirms(self):
         self.code(lambda: self.run_check_in(offline=1))

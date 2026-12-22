@@ -332,12 +332,13 @@ class SiteMap(unittest.TestCase):
         self.assertTrue(self.upload()['ok'])
 
     def test_a_declared_length_over_the_cap_is_refused_before_reading(self):
-        World.length = 33 * 1024 * 1024
+        World.length = 26 * 1024 * 1024  # over the default of 25 MB, as Frappe's own max_file_size
         self.refused(self.upload(), 'map_too_large', 413)
         self.assertEqual(World.reads, 0)
         World.length = None  # no declared length (chunked): the body read is checked too
-        World.body = b'P' * (33 * 1024 * 1024)
+        World.body = b'P' * (26 * 1024 * 1024)
         self.refused(self.upload(), 'map_too_large', 413)
+        self.assertEqual(self.m.max_bytes(), 25 * 1024 * 1024)
 
     def test_the_kept_file_s_name_has_only_safe_characters(self):
         World.sites['../a/b c\\d'] = Bag(name='../a/b c\\d', latitude=17.44, longitude=78.40)

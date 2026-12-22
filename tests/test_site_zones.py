@@ -13,7 +13,8 @@ P298 (class Drawn): they also fail if anyone but the admin or an invited person 
 the walk's shape checks, is kept unsigned or signed for other corners, another request ID or a walk, if a resend with
 the same request ID makes a second zone or a refusal keeps the ID, if an unconfirmed drawn zone lets anyone in while
 the site requires confirmation, if a check-in by someone other than the drawer or a project manager, outside, or
-inaccurate confirms it, or if a corner walk's new shape counts without the approver.
+inaccurate confirms it, or if a corner walk's new shape counts without the approver; if a drawing larger than
+`drawn_max_area_m2` is taken or a walk of that size is not, or if a zone stays confirmed by a check-in that was rejected.
 """
 import importlib
 import importlib.util
@@ -947,25 +948,75 @@ class Drawn(Faked):
     def test_a_check_in_inside_by_the_drawer_or_the_pm_confirms(self):
         zone = self.draw(reason=WHY)['zone']
         inside = (17.446, 78.401)
-        self.assertEqual(self.z.confirm_by_check_in('S1', ENG, *inside, 5), [], 'not the drawer, not a PM')
-        self.assertEqual(self.z.confirm_by_check_in('S1', PM, 17.43, 78.40, 5), [], 'outside')
-        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 40), [], 'not accurate enough')
-        self.assertEqual(self.z.confirm_by_check_in('S1', PM, None, None, None), [], 'no location')
-        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [zone])
+        self.assertEqual(self.z.confirm_by_check_in('S1', ENG, *inside, 5, 'FAE-1'), [], 'not the drawer, not a PM')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, 17.43, 78.40, 5, 'FAE-1'), [], 'outside')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 40, 'FAE-1'), [], 'not accurate enough')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, None, None, None, 'FAE-1'), [], 'no location')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-1'), [zone])
         doc = World.zones[zone]
-        self.assertEqual((doc.site_confirmed, doc.confirmed_by, doc.confirmed_how), (1, PM, 'check_in'))
+        self.assertEqual((doc.site_confirmed, doc.confirmed_by, doc.confirmed_how, doc.confirmed_entry),
+                         (1, PM, 'check_in', 'FAE-1'))
         self.assertEqual(len(self.z.zones_for('S1')), 1, 'now it counts')
-        self.assertEqual(self.z.confirm_by_check_in('S1', ADMIN, *inside, 5), [], 'confirmed once')
+        self.assertEqual(self.z.confirm_by_check_in('S1', ADMIN, *inside, 5, 'FAE-1'), [], 'confirmed once')
+
+    def test_a_rejected_check_in_takes_its_confirmation_back(self):
+        # Owner, 22 December 2026 (question 2 of #476).
+        zone, inside = self.draw(reason=WHY)['zone'], (17.446, 78.401)
+        self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-1')
+        self.assertEqual(self.z.unconfirm_rejected('FAE-2', ADMIN), [], 'another check-in')
+        self.assertEqual(len(self.z.zones_for('S1')), 1)
+        self.assertEqual(self.z.unconfirm_rejected('FAE-1', ADMIN), [zone])
+        doc = World.zones[zone]
+        self.assertEqual((doc.site_confirmed, doc.confirmed_by, doc.confirmed_on, doc.confirmed_how,
+                          doc.confirmed_entry, doc.status), (0, None, None, None, None, 'Approved'))
+        self.assertEqual(self.z.zones_for('S1'), [], 'it lets nobody in until it is confirmed again')
+        row = self.z.zones('S1')['zones'][0]
+        self.assertEqual((row['site_confirmed'], row['needs_site_confirm'], row['counts']), (False, True, False))
+        self.assertIn('not confirmed on site any more', World.activity[-1].subject)
+        self.assertEqual(self.z.unconfirm_rejected('FAE-1', ADMIN), [], 'a repeat changes nothing')
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-3'), [zone], 'confirmed again')
+        self.assertEqual(len(self.z.zones_for('S1')), 1)
+
+    def test_a_zone_confirmed_by_a_walk_or_out_of_use_stays_when_a_check_in_is_rejected(self):
+        zone, inside = self.draw(reason=WHY)['zone'], (17.446, 78.401)
+        self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-1')
+        self.z.unconfirm_rejected('FAE-1', ADMIN)
+        kept = [(p['latitude'], p['longitude'], 5.0) for p in square(17.4452, 78.4001)]
+        self.z.confirm_by_walk('S1', zone, ENG, kept, 1000.0, 'SESS-1')
+        self.assertEqual(self.z.unconfirm_rejected('FAE-1', ADMIN), [])
+        self.assertEqual((World.zones[zone].site_confirmed, World.zones[zone].confirmed_how), (1, 'walk'))
+        old = self.draw(label='Yard')['zone']
+        self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-4')
+        World.zones[old].status = 'Retired'
+        self.assertEqual(self.z.unconfirm_rejected('FAE-4', ADMIN), [], 'history is left as it was')
+
+    def test_a_drawn_zone_has_its_own_largest_area(self):
+        # Owner, 22 December 2026 (question 1 of #476): drawn_max_area_m2, 200,000 m² by default; walks keep max_area_m2.
+        large = corners(side=0.005)  # about 550 m by 530 m, 29 hectares
+        self.refused(self.draw(points=large), 'area_too_large')
+        self.assertEqual((World.zones, self.z.drawn_capability()['max_area_m2']), ({}, 200_000))
+        walked = [dict(p, accuracy_m=5) for p in large]
+        self.assertGreater(site_boundary.validate(walked, self.z.values())[1], 200_000, 'the same edge walked is taken')
+        self.addCleanup(self.frappe.conf.pop, 'custom_hr_boundary', None)
+        self.frappe.conf['custom_hr_boundary'] = {'drawn_max_area_m2': 400_000}
+        self.assertEqual(self.z.drawn_capability()['max_area_m2'], 400_000, 'the phone checks the same limit')
+        self.assertTrue(self.draw(points=large)['ok'])
+        self.frappe.conf['custom_hr_boundary'] = {'max_area_m2': 100_000}
+        self.assertEqual(self.z.drawn_capability()['max_area_m2'], 100_000, 'never above a walk\'s')
+        for value in (9_999, 500_000_001, 'x'):
+            with self.subTest(value=value), self.assertRaises(RuleError) as caught:
+                site_boundary.settings({'drawn_max_area_m2': value})
+            self.assertEqual(caught.exception.code, 'setting_invalid')
 
     def test_a_rejected_or_retired_drawn_zone_is_never_confirmed_and_a_proposed_one_never_counts(self):
         inside = (17.446, 78.401)
         proposed = self.draw()['zone']  # no reason: it waits for the approver
-        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [proposed])
+        self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-1'), [proposed])
         self.assertEqual(self.z.zones_for('S1'), [], 'confirmed on site but not approved: it does not count')
         for status in ('Rejected', 'Retired'):
             zone = self.draw(label=f'Yard {status}')['zone']
             World.zones[zone].status = status
-            self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5), [], status)
+            self.assertEqual(self.z.confirm_by_check_in('S1', PM, *inside, 5, 'FAE-1'), [], status)
             self.assertFalse(World.zones[zone].site_confirmed, status)
 
     def test_a_drawing_s_signature_never_closes_a_walk(self):

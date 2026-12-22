@@ -200,9 +200,15 @@ class ServerInboxTest {
                 "outside_fence": 1, "checkout_only": false, "can_confirm": false, "revision": 1}]"""))
             // R8: team requests (null: a server without the call, 404: none).
             com.example.erp.core.TeamDecisions.LIST -> teamReply ?: Reply.Answer(200, fields = mapOf("value" to "[]"))
+            // P325: the notices that only inform (null: a server without them, 404).
+            com.example.erp.core.Notices.ITEMS -> noticesReply ?: Reply.Answer(404)
             else -> Reply.Answer(404)
         }
     }
+
+    /** P325: `team_tasks.inbox.items`' answer; null: 404. */
+    @Volatile
+    private var noticesReply: Reply? = null
 
     /** R8: `team_requests`' answer; null: none wait. */
     @Volatile
@@ -256,6 +262,9 @@ class ServerInboxTest {
     private var alertMarks = emptySet<String>()
     private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
 
+    @Volatile
+    private var lastListed: Map<String, Long?>? = null
+
     /** Set: the phone shows the "Several approvals" alert under this mark (P183). */
     @Volatile
     private var severalShown: String? = null
@@ -306,7 +315,7 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { lastListed = it.listed; gone += it.marks }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
@@ -993,6 +1002,22 @@ class ServerInboxTest {
     }
 
     /** AD3: an attendance exception's alert or row opens the Attendance exceptions tool on that exception, for who has the tool. */
+    /** P325: a day closed as the supervisor's mistake is under "For my information", with its worked day; "Open the problem" opens it and marks it read. */
+    @Test
+    fun p325_aClosedDayShowsForMyInformationAndOpensItsProblem() {
+        noticesReply = Reply.Answer(200, fields = mapOf("inform" to """[{"key": "log/N1", "kind": "notice", "subject": "A rejected day was closed as the supervisor's mistake. If the worker worked that day, record it before payroll.",
+            "doctype": "Field Attendance Exception", "name": "FAX-7", "reason": "supervisor_mistake", "at": "2026-12-02T09:00:00", "unread": true},
+            {"key": "alert/A1", "kind": "alert", "subject": "Disk full"}]"""))
+        show(exceptions = true)
+        goTo = Place.INBOX
+        waitFor(com.example.erp.core.Notices.HEADING)
+        waitFor("If the worker worked on 1 Dec, record it before payroll.")
+        absent("Disk full")
+        tap(com.example.erp.core.Notices.OPEN)
+        waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        compose.waitUntil(WAIT_MS) { sent.any { it.method == com.example.erp.core.Notices.READ && it.args["keys"].orEmpty().contains("N1") } }
+    }
+
     @Test
     fun ad3_anAttendanceExceptionOpensItsToolOnThatException() {
         exceptionWaits = true
@@ -1342,6 +1367,8 @@ class ServerInboxTest {
         waitFor("Attendance to verify")
         compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
         assertEquals(listOf(setOf(stale)), gone.filter { it.isNotEmpty() })
+        // P321: each row's own `waiting_since` goes with its mark, so a late alert for it is quiet and its next step rings.
+        assertEquals(Alerts.seqOf(java.time.LocalDateTime.of(2026, 12, 1, 8, 0)), lastListed!!.getValue(approve))
         // A list that could not be read takes nothing away.
         gone.clear()
         listReply = Reply.NoConnection("no signal")

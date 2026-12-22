@@ -30,12 +30,13 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 't
            'custom_hr/site_boundary_service.py',
            # P215 (10 December 2026): the zones of a site, the walk invitations list and the people search.
            'custom_hr/site_zones.py')
+# P331: the reader calls in `phone_app/test_reports.py` are left out on purpose: only the agents' reader account calls them.
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'dc89fc661a31'  # renewed 21 December 2026: the owner's main 6e64c2fc ('b931936690b6') merged into P310 ('bfb2db5c9d8d'), both sides kept.
+FINGERPRINT = '38d2e50222a1'  # renewed 22 December 2026: P352/P353 ('0286ab0788c0': `register_device` answers `waiting`, a count of the person's alerts waiting for a retry) merged with the owner's main a240569d (P331, 'e3f44921a022'); both sides kept, additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

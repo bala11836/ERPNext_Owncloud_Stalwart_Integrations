@@ -706,5 +706,98 @@ class Retrying(unittest.TestCase):
                                                                '*/5 * * * *': [sender.JOB + 'watchdog']})
 
 
+class CurrentPhone(unittest.TestCase):
+    """P352 and P353 (#225, owner 21 December 2026): a retry goes to the person's current phone; Google's "address
+    gone" removes only the phone whose address was tried; registering a phone makes the person's waiting retries due
+    at once and says how many are waiting (a count only)."""
+    setUp, answer, deliver, kept, run_due = (Retrying.setUp, Retrying.answer, Retrying.deliver, Retrying.kept,
+                                             Retrying.run_due)
+
+    def test_a_reinstall_between_the_first_send_and_the_retry_still_delivers_to_the_new_phone(self):
+        self.deliver(Answer(503))
+        api.register_device(OTHER)   # the app was reinstalled: a new address, the old phone's row is gone
+        later(minutes=1)
+        self.run_due(Answer(200, {}))
+        self.assertEqual(self.posts[1]['message']['token'], OTHER)
+        self.assertEqual(self.kept(), [], 'taken by Google on the new phone')
+
+    def test_a_dead_answer_for_the_old_address_never_removes_the_new_phone(self):
+        self.deliver(Answer(503))
+        later(minutes=1)
+        site.jobs.clear()
+        sender.sweep()
+        gone = Answer(404, {'error': {'details': [{'errorCode': 'UNREGISTERED'}]}})
+
+        def post(url, json=None, headers=None, timeout=None):
+            api.register_device(OTHER)   # the person registers a new phone while the old address is being tried
+            return gone
+        with mock.patch.object(sender, '_key', return_value=KEY), mock.patch.object(sender.requests, 'post', post):
+            sender.resend(site.jobs[0][1]['name'])
+        self.assertEqual([r['token'] for r in site.rows.values()], [OTHER], 'the new phone stays')
+
+    def test_a_dead_answer_is_matched_by_the_tried_address_never_by_the_phone_record(self):
+        api.register_device(OTHER)
+        new = next(iter(site.rows))
+        row = dict(user='asha@example.com', kind='approval', attempts=1, first_try=NOW[0], device=new,
+                   token_hash=rules.token_hash(TOKEN), record=None, alert_id='a', message={})
+        sender._settle(row, rules.DEAD, '404', None, NOW[0])
+        self.assertIn(new, site.rows, 'an answer about the old address leaves the newer phone alone')
+
+    def test_a_dead_answer_removes_the_phone_that_was_tried(self):
+        self.deliver(Answer(503))
+        later(minutes=1)
+        self.run_due(Answer(404, {'error': {'details': [{'errorCode': 'UNREGISTERED'}]}}))
+        self.assertEqual(site.rows, {})
+
+    def test_without_an_enabled_phone_the_retry_is_dropped_as_before(self):
+        self.deliver(Answer(503))
+        for row in site.rows.values():
+            row['enabled'] = 0
+        later(minutes=1)
+        self.run_due()
+        self.assertEqual((self.posts[1:], self.kept()), ([], []))
+
+    def test_registering_makes_my_waiting_retries_due_now_and_leaves_others_alone(self):
+        self.deliver(Answer(503))
+        mine = next(iter(site.sends))
+        site.sends['PS-other'] = dict(site.sends[mine], user='ravi@example.com')
+        site.sends['PS-given-up'] = dict(site.sends[mine], state='failed')
+        waits = {name: row['next_try'] for name, row in site.sends.items()}
+        later(seconds=2)
+        site.jobs.clear()
+        answer = api.register_device(OTHER)
+        self.assertEqual(answer, {'ok': True, 'waiting': 1}, 'a count only: no names, amounts or documents')
+        self.assertEqual(site.sends[mine]['next_try'], NOW[0])
+        self.assertEqual(site.sends['PS-other']['next_try'], waits['PS-other'], "another person's retry is untouched")
+        self.assertEqual(site.sends['PS-given-up']['next_try'], waits['PS-given-up'])
+        self.assertEqual([(m, j['enqueue_after_commit']) for m, j in site.jobs], [(sender.JOB + 'sweep', True)])
+        self.run_due(Answer(200, {}))
+        self.assertEqual(self.posts[-1]['message']['token'], OTHER)
+
+    def test_registering_the_same_address_again_keeps_the_wait_but_still_counts_it(self):
+        self.deliver(Answer(503))
+        mine = next(iter(site.sends))
+        wait = site.sends[mine]['next_try']
+        later(seconds=2)
+        site.jobs.clear()
+        self.assertEqual(api.register_device(TOKEN), {'ok': True, 'waiting': 1}, 'a cold start of the same phone')
+        self.assertEqual(site.sends[mine]['next_try'], wait, "the growing wait and Google's Retry-After are kept")
+        self.assertEqual(site.jobs, [])
+
+    def test_registering_wakes_the_sends_before_removing_the_old_phone(self):
+        self.deliver(Answer(503))
+        order = []
+        wake, delete = api._wake, site.delete_doc
+        with mock.patch.object(api, '_wake', lambda *a: order.append('wake') or wake(*a)), \
+                mock.patch.object(fake, 'delete_doc', lambda *a, **k: order.append('delete') or delete(*a, **k)):
+            api.register_device(OTHER)
+        self.assertEqual(order[:2], ['wake', 'delete'], 'the same lock order as resend: sends, then phones')
+
+    def test_registering_with_nothing_waiting_says_none_and_queues_nothing(self):
+        site.jobs.clear()
+        self.assertEqual(api.register_device(OTHER), {'ok': True, 'waiting': 0})
+        self.assertEqual(site.jobs, [])
+
+
 if __name__ == '__main__':
     unittest.main()

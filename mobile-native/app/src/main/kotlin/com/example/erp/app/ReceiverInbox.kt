@@ -108,21 +108,25 @@ object ReceiverInbox : HeardQueue {
         val now = granted.any { it is Grant.NumberReceiver }
         on = now
         listen(a, now)
-        if (!now) return clear(a)
+        if (!now) {
+            clear(a)
+            return
+        }
         // Something waits (also from before the lock, or sealed from an earlier run): it goes now.
         if (canSend(a) && synchronized(this) { load(a); items.isNotEmpty() }) send(a)
     }
 
-    /** Sign-out, a different person, the lock's erase: the listener off and nothing kept. */
-    fun forget(context: Context) {
+    /** Sign-out, a different person, the lock's erase: the listener off and nothing kept. P323: false when the file could not be emptied. */
+    fun forget(context: Context): Boolean {
         on = false
         listen(context.applicationContext, false)
-        clear(context.applicationContext)
+        return clear(context.applicationContext)
     }
 
     /** One SMS from [SmsIn]: kept only when it is ours, then handed over when the app may send. */
     fun heard(context: Context, sender: String?, parts: List<String?>) {
         val a = context.applicationContext
+        if (Account.wipeDue(a)) return // P323: the sign-out is not finished: kept for nobody, and the wipe may hold the account
         app = a
         val at = now(a)
         val one = NumberReceiver.heard(sender, parts, word(a), at, UUID.randomUUID().toString()) ?: return
@@ -171,14 +175,12 @@ object ReceiverInbox : HeardQueue {
         if (items.isEmpty()) Safe(context, FILE).remove(NAME) else Safe(context, FILE).put(NAME, encode(items))
     }
 
-    private fun clear(context: Context) {
-        synchronized(this) {
-            items = emptyList()
-            loaded = false
-            count = 0
-            Safe.clear(context, FILE)
-            answeredKeep = null
-        }
+    private fun clear(context: Context): Boolean = synchronized(this) {
+        items = emptyList()
+        loaded = false
+        count = 0
+        answeredKeep = null
+        Safe.clear(context, FILE)
     }
 
     private fun encode(list: List<Heard>): String = JSONArray(list.map {

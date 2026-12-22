@@ -959,8 +959,11 @@ one refusal does not stop the rest. It answers a list, one per entry:
     older app reads it as before.
 
   - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
-    outside every zone of its site (P215) or with `checkout_outside_fence` (P313). Nothing of it changes; it is
-    approved with `review` on its own.
+    with any warning the app shows (P332; before, only outside every zone, P215, or `checkout_outside_fence`,
+    P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
+    (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
+    when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
+    `outside_zones`). Nothing of it changes; it is approved with `review` on its own.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 
@@ -2446,6 +2449,12 @@ contract fingerprint:
   the bell are kept up to `ttl_s` seconds and dropped when they change (the phone then gets the data message
   `home_changed`, no other field); the counts are kept 10 seconds. Codes:
   `not_available`, `not_signed_in`.
+- Reports from phones (P331): `erpnext_drive_integrations.phone_app.api.upload_test_report` (POST, a JSON object, every
+  value text or null) answers `{ok, name, repeated, screen_kept}`; refused for good (417) `report_invalid`,
+  `report_field_not_allowed`, `report_too_large`, `screen_invalid`, `request_id_mismatch`; refused for now (429)
+  `report_rate_limited`, `report_store_full`; also `not_signed_in`, `not_allowed`, `not_available`. The reader's
+  calls (`phone_app.test_reports`) are not the app's. The data message `test_report` carries nothing but its kind,
+  normal priority. Fields: `phone_app/README.md`, "Reports from phones".
 
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 

@@ -204,9 +204,29 @@ For the first 3 months the release app sends the app team a report of its own st
   next sign-in. **Read first, then send:** until the OK no phone report is taken, drawn or sent, also not when the server
   asks (the older crash report, P150, is separate and still goes); the OK then sends what is kept. So a crash before a person's very first OK may go unreported. Whom to ask is the private build value `erpReportsContact` (`mobile-native/README.md`, "Configuration").
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team. Never other apps."
+  screen to the app team, and once a day how fast it worked. Never other apps."
 - **In the code:** `PhoneReports.kt` (the log part), `ScreenCapture.kt` and `KeyFields.kt` (the screen part, removed
   on its own after the first 3 months), `proguard-rules.pro` (the info lines kept).
+
+### How fast the app works (P336, step 1)
+
+While the owner's setting `speed_record` is yes for the person (Phone App Settings; the phone learns it at a start), the
+app records its own speed and sends it once a day (the owner and the MD, 22 December 2026).
+
+- **What a record holds:** for each server call its name, request ID, start, the times until it was connected, sent,
+  answered and done, bytes up and down, the status or how it ended, the kind of network and whether the app was open; for
+  each item that left the offline send queue how long it waited and how it ended. Times, sizes, counts and fixed words
+  only: never a value, a name, an amount, a place or a network's name. Fields: `phone_app/README.md`, "Speed records".
+- **Whose:** only after the person tapped OK on the reports' notice. Another person signing in deletes it unsent, and a
+  sign-out or a wipe takes it with the reports; a sign-out does not wait for it.
+- **Kept:** sealed with the reports' key, at most 1 MB and 7 days; the oldest go first, and the next batch says how many.
+- **Sent:** at a start, after the reports, the first time on the day after recording began and then once a day, by the
+  reports' own rules (a batch without an answer waits and goes again unchanged).
+- **Never in the way:** a call only hands its record over; a full queue or a fault of the recording loses records, never
+  a call. No timer, no wake-up, no new permission.
+- **In the code:** `Speed.kt`, core `SpeedRecord.kt`; the marks are set in `HttpTransport.kt`, the waits in
+  `OutboxStore.kt` and `SendJob.kt`. A team mark the background job sent has two records: the job's sending and the open
+  app's reading of the answer.
 
 ## 5. In the code
 

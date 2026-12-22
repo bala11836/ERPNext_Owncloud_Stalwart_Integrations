@@ -4,6 +4,36 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: every phone records how fast the app works (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** the app records the time and size of every server call and every
+  wait of its offline send queue, on every phone, and sends them once a day through the phone reports' upload (P331) as
+  kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
+  only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
+- **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
+  screen to the app team, and once a day how fast it worked. Never other apps."
+- **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
+  field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
+  place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
+- **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
+  in code: every call, one batch a day, 14 days on the server, and on the phone at most 1 MB and 7 days.
+- **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
+  recording reaches a call. No new permission, library, timer or key.
+- **Bound to the person, as the reports are:** only after they tapped OK on the reports' notice, deleted unsent when
+  someone else signs in and with the reports at a sign-out. A sign-out does not try to send them.
+- **Own limits on the server:** 4 uploads a day per phone and 512 MB on the site, apart from the reports', so a report is
+  never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
+- **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
+  now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
+- **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
+  sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
+- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+  `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
+  `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
+  [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
+  `tests/test_phone_speed.py`, `SpeedRecordTest`, `SpeedTest`, `HttpTransportTest`, `OutboxStoreTest`, `SendJobTest`.
+  AI-assisted by Claude Code.
+
 ### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
 
 - **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,

@@ -519,14 +519,14 @@ fun AppFrame(
         onDispose { Crashes.at(context, null) }
     }
     fun go(to: Place) { chosen = to }
-    // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for; forgotten when anything else behind More opens.
+    // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for, or the site of a waiting zone (the admin's start page); forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }
     fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about; fromConsole = false }
     // A step made in More or in one of its screens; null: back.
-    fun openFromMore(to: Tool?) {
+    fun openFromMore(to: Tool?, about: String? = null) {
         val job = tool == Tool.ADMIN_HOME && to != null
         if (tool == null) consoleGroup = null
-        open(if (to == null && fromConsole) Tool.ADMIN_HOME else to)
+        open(if (to == null && fromConsole) Tool.ADMIN_HOME else to, about = about)
         fromConsole = job
     }
     // Where a Cockpit card may lead: only to a place that is shown (B43).
@@ -793,7 +793,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::openFromMore, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
+                    state, tools, tool, { openFromMore(it) }, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onTextSize, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave ->
                         val server = state.mail
@@ -803,7 +803,7 @@ fun AppFrame(
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, act = act, keys = keys,
                     toInbox = if (Place.INBOX in places) ({ open(null); go(Place.INBOX) }) else null,
-                    adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it },
+                    adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it }, onAdminJob = { job, about -> openFromMore(job, about) },
                 )
             }
             val onLead = { lead: Lead ->
@@ -1002,6 +1002,8 @@ private fun MoreScreen(
     /** The group open on the admin's start page, kept by the frame while one of its jobs is open. */
     adminGroup: com.example.erp.core.AdminGroup? = null,
     onAdminGroup: (com.example.erp.core.AdminGroup?) -> Unit = {},
+    /** A job opened from the admin's start page, and the one thing it is about (the site of the oldest waiting zone); null: its list. */
+    onAdminJob: (Tool, String?) -> Unit = { job, _ -> onTool(job) },
 ) {
     // AD0: how many requests wait, read from the server's own list each time More is shown; unreadable: no count. R16
     // (b104): the same one read decides whether someone outside the admin, a PM and HR (a line manager) sees the row.
@@ -1059,7 +1061,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.ADMIN_HOME) {
-        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion, adminGroup, onAdminGroup, onTool, onLeave = { onTool(null) }) }
+        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion, adminGroup, onAdminGroup, onAdminJob, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.ACCESS) {
@@ -1087,7 +1089,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.ZONES) {
-        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk) }
+        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk, open = incident) }
         return
     }
     if (tool == Tool.WALK) {

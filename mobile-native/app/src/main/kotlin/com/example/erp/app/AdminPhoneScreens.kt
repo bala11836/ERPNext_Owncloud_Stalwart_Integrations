@@ -90,6 +90,8 @@ internal fun ChangePage(
     againWhenPartly: Boolean = false,
     /** Says the request ID under the answer, so support can find the change. */
     showId: Boolean = false,
+    /** A refusal the caller answers itself (its code and words), leaving this page; false: said here, as usual. */
+    onRefused: (code: String?, words: String) -> Boolean = { _, _ -> false },
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -103,6 +105,8 @@ internal fun ChangePage(
     var partly by remember { mutableStateOf<AdminChange?>(null) }
     var lines by remember { mutableStateOf<List<BlockLine>>(emptyList()) }
     var sentId by remember { mutableStateOf<String?>(null) }
+    // Said beside a "Partly done" that still stands: a second try the fingerprint did not sign.
+    var notSigned by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
@@ -115,9 +119,13 @@ internal fun ChangePage(
             if (!shown.get()) return@sign
             asking = false
             if (!signed) {
-                answer = StatusKind.NONE to (trouble ?: "Not signed. Nothing was sent.")
+                val words = trouble ?: "Not signed. Nothing was sent."
+                if (partly != null) notSigned = words else answer = StatusKind.NONE to words
                 return@sign
             }
+            // From this moment, not from the call's own start: nothing beside this page may leave it either.
+            AdminListIds.sending = true
+            notSigned = null
             sent = true
             onWay = true
             done = false
@@ -159,19 +167,24 @@ internal fun ChangePage(
                         } else {
                             AdminListIds.forget(change.key)
                             kept = null
-                            stale = AdminPhone.stale(code)
-                            answer = StatusKind.BAD to refusal(code, got.sentence)
+                            val words = refusal(code, got.sentence)
+                            if (!onRefused(code, words)) {
+                                stale = AdminPhone.stale(code)
+                                answer = StatusKind.BAD to words
+                            }
                         }
                     }
                 } finally {
                     onWay = false
                 }
-            }
+                // Also when the page went before the call began.
+            }.invokeOnCompletion { AdminListIds.sending = false }
         }
     }
 
     AdminPage(back, title) {
         answer?.let { (kind, words) -> Notice(kind, words) }
+        notSigned?.let { Notice(StatusKind.NONE, it) }
         for (line in lines) Status(if (line.ok) StatusKind.OK else StatusKind.BAD, line.words)
         if (showId && done) sentId?.let { SelectionContainer { Text("Request ID: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) } }
         val again = kept
@@ -348,10 +361,10 @@ fun AdminSettingsScreen(
         return
     }
     AdminPage(onLeave, title) {
-        if (settingsVersion != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        AdminPhone.versionLine(settingsVersion, page)?.let { words -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_rollout_pulse), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Accent)
-            Text("This phone has settings version $settingsVersion.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-        }
+            Text(words, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        } }
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the settings.")
             pages == null -> ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = again)
@@ -426,14 +439,20 @@ private fun SettingTags(item: AdminSetting) {
 @Composable
 private fun SettingPage(server: ServerAdminLists, sign: Sign, item: AdminSetting, onBack: () -> Unit, onFresh: () -> Unit) {
     var value by remember { mutableStateOf(item.value) }
+    var reason by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
+    // The server refused the value: said here, beside what was typed, until it is changed.
+    var refused by remember { mutableStateOf<String?>(null) }
     // Review 7: held by page and key (two pages may share a key).
     val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     if (item.mayChange && (confirming || held)) {
-        SettingConfirm(server, sign, item, value, held, onBack = { if (confirming) confirming = false else onBack() }, onFresh)
+        SettingConfirm(
+            server, sign, item, value, reason, { reason = it }, held, onBack = { if (confirming) confirming = false else onBack() }, onFresh,
+            onRefused = { code, words -> (code == "setting_invalid").also { if (it) { refused = words; confirming = false } } },
+        )
         return
     }
-    AdminPage(onBack, item.label, foot = if (item.mayChange) ({ NextBar(AdminPhone.valueProblem(item, value)) { confirming = true } }) else null) {
+    AdminPage(onBack, item.label, foot = if (item.mayChange) ({ NextBar(AdminPhone.valueProblem(item, value)) { refused = null; confirming = true } }) else null) {
         SettingTags(item)
         if (item.why != null || item.example != null) Panel {
             item.why?.let { Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = Look.Ink) }
@@ -450,14 +469,15 @@ private fun SettingPage(server: ServerAdminLists, sign: Sign, item: AdminSetting
             }
             return@AdminPage
         }
+        refused?.let { Notice(StatusKind.BAD, it) }
         SettingLimits(item)
         if (item.ownerOnly) Notice(StatusKind.WARN, "This is a security setting.")
         if (item.choices.isNotEmpty()) {
-            for (choice in item.choices) Choice(choice, choice == value.trim(), { value = choice })
-            if (item.default.isNotEmpty()) Choice("Default (${item.default})", value.isBlank(), { value = "" })
+            for (choice in item.choices) Choice(choice, choice == value.trim(), { value = choice; refused = null })
+            if (item.default.isNotEmpty()) Choice("Default (${item.default})", value.isBlank(), { value = ""; refused = null })
         } else {
             if (item.default.isNotEmpty()) Text("Leave it empty to use the default.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            Field(if (item.list) "New value (one per line)" else "New value", value, { value = it.take(2000) }, lines = item.list)
+            Field(if (item.list) "New value (one per line)" else "New value", value, { value = it.take(2000); refused = null }, lines = item.list)
         }
         NowAndAfter(item, value)
     }
@@ -509,15 +529,17 @@ private fun NextBar(problem: String?, onNext: () -> Unit) {
 }
 
 @Composable
-private fun SettingConfirm(server: ServerAdminLists, sign: Sign, item: AdminSetting, value: String, held: Boolean, onBack: () -> Unit, onFresh: () -> Unit) {
-    var reason by remember { mutableStateOf("") }
+private fun SettingConfirm(
+    server: ServerAdminLists, sign: Sign, item: AdminSetting, value: String, reason: String, onReason: (String) -> Unit, held: Boolean,
+    onBack: () -> Unit, onFresh: () -> Unit, onRefused: (String?, String) -> Boolean,
+) {
     ChangePage(
-        server, sign, item.label, held, onBack, onFresh, result = { AdminPhone.settingResult(item, value, it) },
-        refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence }, doneLabel = "Back to settings", showId = true,
+        server, sign, item.label, held, onBack, onFresh, result = { AdminPhone.settingResult(item, value, it, ServerAttendance.nested(it["value"])) },
+        refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence }, doneLabel = "Back to settings", showId = true, onRefused = onRefused,
     ) { submit ->
         NowAndAfter(item, value)
         if (item.ownerOnly) Notice(StatusKind.WARN, "This is a security setting.")
-        Reason(reason) { reason = it }
+        Reason(reason, onReason)
         MainButton("Change it with your fingerprint", {
             val args = AdminPhone.settingArgs(item, value, reason)
             submit(

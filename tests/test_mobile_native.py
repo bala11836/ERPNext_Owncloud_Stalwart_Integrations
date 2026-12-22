@@ -344,7 +344,7 @@ class MobileNativeTests(unittest.TestCase):
         # The admin's start page: only with the server's part for the admin, never a stand-in.
         self.assertIn('if (tool == Tool.ADMIN_HOME) {\n        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion,', frame)
         # Site zones (P215, b86): only with the server's part for the admin or a project manager, never a stand-in.
-        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk) }', frame)
+        self.assertIn('if (tool == Tool.ZONES) {\n        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, act, onLeave = { onTool(null) }, walk = state.walk, open = incident) }', frame)
         self.assertIn('if (tool == Tool.WALK) {\n        state.walk?.let { WalkInvitesScreen(it, rememberPhoneSenses().place, onLeave = { onTool(null) }) }', frame)
         self.assertIn('zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         zones_screen = (KOTLIN / 'ZonesScreen.kt').read_text(encoding='utf-8')
@@ -2049,7 +2049,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
         # The admin's start page: no screenshot either, nothing kept, and never a way to the web.
         console = (app / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
-        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool) -> Unit, onLeave: () -> Unit,\n) {\n    KeepOffScreenshots()', console)
+        self.assertIn('group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,\n) {\n    KeepOffScreenshots()', console)
         for never in ('OutboxStore', 'KeptCopies', 'OfflineReads.read(', 'http', 'openUri', 'Intent('):
             self.assertNotIn(never, console)
         self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)

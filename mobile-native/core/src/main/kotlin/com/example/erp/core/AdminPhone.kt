@@ -71,14 +71,20 @@ data class AdminSetting(
     /** AD15: its meaning, an example, its plain topic and what it affects (`site`), once the server sends them; until then null. */
     val why: String? = null, val example: String? = null, val topic: String? = null, val scopeType: String? = null,
 ) {
-    /** AP14: a value of its own that differs from the default (10 and 10.0 are the same). */
+    /** AP14: a value of its own that differs from the default (10 and 10.0 are the same, and so are 07:00 and 7:00:00). */
     val changed: Boolean
         get() {
             val (mine, usual) = value.trim() to default.trim()
             if (mine.isEmpty() || mine == usual) return false
+            val (from, to) = seconds(mine) to seconds(usual)
+            if (from != null && to != null) return from != to
             val (a, b) = mine.toBigDecimalOrNull() to usual.toBigDecimalOrNull()
             return a == null || b == null || a.compareTo(b) != 0
         }
+
+    /** A time of day in seconds, however the server writes it ("07:00", "7:00:00"); null: no time. */
+    private fun seconds(text: String): Int? =
+        Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?").matchEntire(text)?.destructured?.let { (h, m, s) -> h.toInt() * 3600 + m.toInt() * 60 + (s.toIntOrNull() ?: 0) }
 
     /** The only values it takes, where the server lists them: the approvers of "Who approves what". Empty: typed. */
     val choices: List<String> get() = if (page == AdminPhone.APPROVALS) range?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty() else emptyList()
@@ -129,6 +135,13 @@ object AdminPhone {
     /** The settings pages the start page opens on their own. */
     const val APPROVALS = "approvals"
     const val FACE = "face"
+
+    /** The pages the settings version counts (`app_settings.record_version`: the phone app's and the face check's; no other). */
+    private val VERSIONED = setOf("app", FACE)
+
+    /** Which settings this phone works with, above the pages the number is about ([page] null: all of them); null: nothing to say (0: never changed). */
+    fun versionLine(version: Int?, page: String?): String? =
+        if (version == null || version <= 0 || (page != null && page !in VERSIONED)) null else "Phone app and face check settings on this phone: version $version."
 
     /** One site with its tables, read as the admin (ERPNext's permissions decide). */
     const val SITE_GET = "frappe.client.get"
@@ -349,9 +362,12 @@ object AdminPhone {
 
     fun settingKey(item: AdminSetting, value: String, reason: String): String = listOf("setting", item.page, item.key, value.trim(), reason.trim()).joinToString("\n")
 
-    /** What was saved, old and new ([value] as sent); never a version number, which the answer does not give. */
-    fun settingResult(item: AdminSetting, value: String, fields: Map<String, String?>): Pair<Boolean, String> =
-        if (fields["code"] == "done") true to "Saved. ${change(item, value)}." else false to "The answer could not be read. Read the settings again."
+    /**
+     * What was saved, old and new: the new one as the server stored it ([stored], its answer's `value`), else as sent
+     * ([value]); never a version number, which the answer does not give.
+     */
+    fun settingResult(item: AdminSetting, value: String, fields: Map<String, String?>, stored: Any? = fields["value"]): Pair<Boolean, String> =
+        if (fields["code"] == "done") true to "Saved. ${change(item, if ("value" in fields) shown(stored) as? String ?: value else value)}." else false to "The answer could not be read. Read the settings again."
 
     /** "Grace minutes: 15 -> 20". */
     fun change(item: AdminSetting, value: String): String = "${item.label}: ${valueWords(item)} -> ${valueWords(item, value)}"

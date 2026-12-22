@@ -1,21 +1,40 @@
 package com.example.erp.app
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AdminConsole
 import com.example.erp.core.AdminGroup
@@ -23,14 +42,21 @@ import com.example.erp.core.AdminJob
 import com.example.erp.core.AdminLists
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminQueue
+import com.example.erp.core.Approvals
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
+import com.example.erp.core.SignupChecks
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,15 +83,31 @@ class AdminConsoleScreenTest {
     @Volatile
     private var problems: Reply = Reply.Answer(200, fields = mapOf("value" to """[
         {"name": "FAX-1", "kind": "No-location review", "opened_at": "2026-12-07 06:00:00", "site": "Site A", "employee": "EMP-2", "employee_name": "Staff Two",
-         "window_from": "2026-12-01", "window_to": "2026-12-07", "no_location_check_ins": 3, "state": "Open", "revision": 1, "can_review": true, "days_open": 1}]"""))
+         "window_from": "2026-12-01", "window_to": "2026-12-07", "no_location_check_ins": 3, "state": "Open", "revision": 1, "can_review": true, "days_open": 1},
+        {"name": "FAX-2", "kind": "No-location review", "opened_at": "2026-12-01 06:00:00", "site": "Site A", "employee": "EMP-3", "employee_name": "Staff Three",
+         "window_from": "2026-11-24", "window_to": "2026-11-30", "no_location_check_ins": 4, "state": "Open", "revision": 1, "can_review": false, "days_open": 7}]"""))
+    private val problemsAsked = CopyOnWriteArrayList<Map<String, String?>>()
 
     @Volatile
     private var phones: Reply = Reply.Answer(200, fields = mapOf("count" to "1", "items" to
         """[{"name": "FFP-1", "user": "sup@example.com", "full_name": "Supervisor One", "state": "Active", "face_granted": true, "attested_at": "2026-12-01 09:00:00",
         "last_contact": "2026-12-01 10:42:00", "revoked_at": null, "revoked_by": null, "revoked_reason": null, "revoked_kind": null, "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null}]"""))
-    private val reader = Transport { method, _, _ ->
+    private val waiting = """[
+        {"mark": "0123456789abcdef0123456789abcde0", "reason": "approval", "about": "zone", "doctype": "Field Site Zone", "docname": "Z-2", "site": "SITE-B", "waiting_since": "2026-12-10 08:00:00"},
+        {"mark": "0123456789abcdef0123456789abcde1", "reason": "approval", "about": "zone", "doctype": "Field Site Zone", "docname": "Z-1", "site": "SITE-A", "waiting_since": "2026-12-12 08:00:00"},
+        {"mark": "0123456789abcdef0123456789abcde2", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "site": "SITE-A", "waiting_since": "2026-12-01 08:00:00"}]"""
+    private val signup = """{"name": "PSR-A", "state": "Identity confirmed", "kind": "First phone", "employee": "EMP-1", "employee_name": "Worker A", "person_name": "Worker A",
+        "email": "worker.a@example.com", "mobile": "+91 90000 00001", "requested_at": "2026-12-06 10:00:00", "expires_at": "2030-01-01 18:00:00",
+        "checker_role": "project_manager", "identity_by": "pm@example.com", "identity_at": "2026-12-06 11:20:00", "id_document": "Driving licence",
+        "approved_by": null, "approved_at": null, "link_handed": false, "number_verified": true, "version": "v1", "actions": ["approve", "refuse"]}"""
+
+    private val reader = Transport { method, args, _ ->
         when (method) {
-            Exceptions.LIST -> problems
+            Exceptions.LIST -> problems.also { problemsAsked += args }
+            SignupChecks.PENDING -> Reply.Answer(200, fields = mapOf("items" to "[$signup]"))
+            Approvals.WAITING -> Reply.Answer(200, fields = mapOf("items" to waiting, "count" to "3"))
+            ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "me@example.com", "sites" to
+                """[{"name": "SITE-A", "label": "North tower", "shifts": [], "assets": []}, {"name": "SITE-B", "label": "South tower", "shifts": [], "assets": []}]"""))
             AdminLists.PHONES -> phones
             AdminPhone.SETTINGS -> Reply.Answer(200, fields = mapOf("owner" to "false", "pages" to """[
                 {"page": "app", "items": [{"key": "grace_minutes", "label": "Grace minutes", "value": 15, "default": 10, "range": "0 to 120", "owner_only": false, "may_change": true}]},
@@ -76,13 +118,48 @@ class AdminConsoleScreenTest {
     }
     private val none = Transport { _, _, _ -> Reply.Answer(404) }
 
-    private fun open(palette: Palette = Palettes.LIGHT) {
+    /** A change waits at the server until it is counted down. */
+    @Volatile
+    private var hold: CountDownLatch? = null
+    private val sent = CopyOnWriteArrayList<Map<String, String?>>()
+    private val writer = Transport { _, args, _ ->
+        sent += args
+        hold?.await(WAIT_MS, TimeUnit.MILLISECONDS)
+        Reply.Answer(200, fields = mapOf("code" to "done", "value" to args["value"]))
+    }
+
+    /** The window's width the screen sees, in dp; null: the real window's. */
+    private var windowDp by mutableStateOf<Int?>(null)
+    private var backs: OnBackPressedDispatcher? = null
+
+    @Before
+    fun forget() = AdminListIds.clear()
+
+    private fun open(palette: Palette = Palettes.LIGHT, everyQueue: Boolean = false) {
         val state = FrameState(
             palette, testBuild = false, emptyList(), PhoneCheck(emptyList(), usable = true), "Test Phone", "0.1.0", true, true, false, lux = 24f,
-            adminLists = ServerAdminLists(reader, none, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" }), adminPhone = true,
+            adminLists = ServerAdminLists(reader, writer, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" }), adminPhone = true,
             exceptions = ServerExceptions(reader, none, Tracer()), settingsVersion = 7,
+            accessRequests = if (everyQueue) ServerSignups(reader, none, Tracer()) { "me@example.com" } else null,
+            zones = if (everyQueue) ServerZones(reader, none, Tracer()) { true } else null,
+            inbox = if (everyQueue) ServerInbox(reader, none, Tracer()) { "me@example.com" } else null,
         )
-        compose.setContent { ErpTheme(palette) { AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}) } }
+        compose.setContent {
+            ErpTheme(palette) {
+                backs = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                val base = LocalWindowInfo.current
+                val density = LocalDensity.current
+                val window = remember(base, density) {
+                    object : WindowInfo by base {
+                        override val containerSize: IntSize
+                            get() = windowDp?.let { IntSize(with(density) { it.dp.roundToPx() }, base.containerSize.height) } ?: base.containerSize
+                    }
+                }
+                CompositionLocalProvider(LocalWindowInfo provides window) {
+                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                }
+            }
+        }
         compose.onNode(hasText("More") and isSelectable()).performClick()
         compose.waitForIdle()
         tap(Tool.ADMIN_HOME.title)
@@ -121,7 +198,9 @@ class AdminConsoleScreenTest {
 
     private fun walk(palette: Palette) {
         open(palette)
+        // Two are open; the one this admin may not answer (`can_review`) is not theirs to do.
         row(AdminQueue.EXCEPTIONS, "1 waiting for ")
+        assertEquals(mapOf("state" to "Open"), problemsAsked.last())
         row(AdminQueue.REMOVED, "None removed")
         // Its own list is not on this server, so nothing speaks of it.
         absent(AdminQueue.ACCESS.title)
@@ -206,17 +285,52 @@ class AdminConsoleScreenTest {
         tap(AdminJob.APPROVAL_RULES.title)
         shown("A worker's first team")
         absent("Grace minutes")
-        shown("settings version 7")
+        shown(AdminJob.DELEGATION.title)
         for ((what, who) in AdminConsole.FIXED_RULES) {
             shown(what)
             shown(who)
             assertEquals(0, tappable(what))
         }
         checkLayout("the approval rules")
+        // The number counts the phone app's and the face check's settings only.
+        absent("version 7")
         tap(AdminJob.DELEGATION.title)
         shown(AdminConsole.DELEGATION)
         back()
-        shown(AdminJob.EXCEPTIONS.title)
+        // Back where it was opened from, then to the group; opened from the group, back to the group.
+        shown("A worker's first team")
+        back()
+        tap(AdminJob.DELEGATION.title)
+        shown(AdminConsole.DELEGATION)
+        back()
+        shown(AdminJob.APPROVAL_RULES.title)
+        absent("A worker's first team")
+    }
+
+    @Test
+    fun theFaceSettings_sayTheirVersion() {
+        open()
+        tap(AdminGroup.FACES.text)
+        tap(AdminJob.FACE_SETTINGS.title)
+        shown("settings on this phone: version 7.")
+        shown("No settings to show.")
+    }
+
+    @Test
+    fun everyQueue_countedFromItsOwnList() {
+        open(everyQueue = true)
+        row(AdminQueue.ACCESS, "1 waiting for ")
+        // The attendance entry waiting in Inbox is no zone.
+        row(AdminQueue.ZONES, "2 waiting, the oldest for ")
+        shown(AdminConsole.NOT_COUNTED)
+        // The site of the oldest waiting zone opens first; the way back is the list of sites, then here.
+        tap(AdminQueue.ZONES.title)
+        shown("Zones: South tower")
+        back()
+        shown("North tower")
+        absent("Zones: South tower")
+        back()
+        shown(AdminConsole.NEEDS_YOU)
     }
 
     /** Two panes: the start page at the left, the group beside it; the same steps back. */
@@ -235,5 +349,112 @@ class AdminConsoleScreenTest {
         back()
         shown(AdminJob.RECEIVERS.title)
         shown(AdminConsole.NEEDS_YOU)
+    }
+
+    /** In two panes: the approval rules open at the right, one rule changed up to its fingerprint. */
+    private fun changeARule() {
+        tap(AdminGroup.APPROVALS.text)
+        tap(AdminJob.APPROVAL_RULES.title)
+        tap("A worker's first team")
+        reach(compose.onNode(hasText("HR Head") and isSelectable())).performClick()
+        compose.waitForIdle()
+        tap("Next")
+        reach(compose.onNode(hasSetTextAction() and hasText("Reason", substring = true))).performTextInput("The HR Head knows them")
+        compose.waitForIdle()
+    }
+
+    private fun pressBack() {
+        compose.runOnUiThread { backs!!.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** The left Back, the left list, Esc and the phone's Back leave a signed change alone until its answer came. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun onATablet_nothingLeavesAChangeOnItsWay() {
+        val held = CountDownLatch(1)
+        hold = held
+        open()
+        changeARule()
+        tap("Change it with your fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown("Sending. Wait for the answer.")
+        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+        compose.waitForIdle()
+        shown("Sending. Wait for the answer.")
+        tap(AdminGroup.PHONES.text)
+        shown("Sending. Wait for the answer.")
+        tap(AdminQueue.REMOVED.title)
+        shown("Sending. Wait for the answer.")
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        shown("Sending. Wait for the answer.")
+        pressBack()
+        shown("Sending. Wait for the answer.")
+        held.countDown()
+        shown("Saved. A worker's first team: Project manager -> HR Head.")
+        assertEquals(1, sent.size)
+        compose.waitUntil(WAIT_MS) { !AdminListIds.sending }
+        // The answer came: the list leads on again.
+        tap(AdminGroup.PHONES.text)
+        shown(AdminJob.RECEIVERS.title)
+        absent("Saved. A worker's first team")
+    }
+
+    /** Turned from wide to narrow and back while typing and while sending: what was typed, the send and its answer stay. */
+    @Test
+    fun turningThePhone_keepsWhatWasTypedAndTheAnswer() {
+        val held = CountDownLatch(1)
+        hold = held
+        windowDp = 1100
+        open()
+        changeARule()
+        windowDp = 400
+        compose.waitForIdle()
+        shown("The HR Head knows them")
+        absent(AdminConsole.NEEDS_YOU)
+        windowDp = 1100
+        compose.waitForIdle()
+        shown("The HR Head knows them")
+        tap("Change it with your fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        windowDp = 400
+        compose.waitForIdle()
+        shown("Sending. Wait for the answer.")
+        held.countDown()
+        shown("Saved. A worker's first team: Project manager -> HR Head.")
+        assertEquals(1, sent.size)
+    }
+
+    /** "/" goes to the search; Esc empties it, then goes back one step at a time, the open page first. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun onATablet_theKeys() {
+        open()
+        compose.onRoot().performKeyInput { pressKey(Key.Slash) }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextReplacement("receiver")
+        compose.waitForIdle()
+        absent(AdminConsole.NEEDS_YOU)
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        shown(AdminConsole.NEEDS_YOU)
+        tap(AdminGroup.APPROVALS.text)
+        tap(AdminJob.APPROVAL_RULES.title)
+        // A page open at the right, the list still at the left.
+        tap("A worker's first team")
+        shown(AdminConsole.NEEDS_YOU)
+        shown("Default: Project manager")
+        checkLayout("a page in two panes")
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        absent("Default: Project manager")
+        shown("Always the same")
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        absent("Always the same")
+        shown(AdminJob.APPROVAL_RULES.title)
+        assertFalse(AdminListIds.sending)
     }
 }

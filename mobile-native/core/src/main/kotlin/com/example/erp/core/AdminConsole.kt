@@ -14,10 +14,10 @@ import java.time.LocalDateTime
  * |-----|-----------------------|-------------------------------------------------------------|--------------------------------------------------------|
  * | AC1 | the groups            | eight, each job in exactly one                              | -                                                      |
  * | AC2 | a queue that waits    | its count and how long the oldest has waited, oldest first  | no time read: the count alone, after those with one;   |
- * |     |                       |                                                             | a full list: "500 or more"                             |
- * | AC3 | a queue not readable  | "Could not be read", after those that wait                  | never a 0, and never "Nothing waits for you."          |
- * | AC4 | nothing waiting       | "None waiting" in each row, last                            | "Nothing waits for you." only once every queue was read|
- * | AC5 | a group's own count   | the sum of its queues ("3 waiting")                         | one of them not read (yet): no count                   |
+ * |     |                       |                                                             | a list the server cut: "150 or more" of what it gave   |
+ * | AC3 | a queue not readable  | "Could not be read", after those that wait                  | never a 0, and never "Nothing waits in these lists."   |
+ * | AC4 | nothing waiting       | "None waiting" in each row, last                            | "Nothing waits in these lists." only once each was read|
+ * | AC5 | a group's own count   | the sum of its queues ("3 waiting")                         | one not read (yet): no count; one cut: "or more"       |
  * | AC6 | the search            | every word in the job's title, line or group                | an empty search: no jobs (the groups are shown)        |
  */
 
@@ -62,19 +62,33 @@ enum class AdminGroup(val title: String, val text: String, val jobs: List<AdminJ
     HISTORY("History", "Who changed what, when and why", listOf(AdminJob.HISTORY)),
 }
 
-/** What may wait for the admin, each counted from the list the server already gives ([job] shows that same list). [most]: the server's own limit of that list. */
-enum class AdminQueue(val title: String, val job: AdminJob, val most: Int, private val waits: Boolean = true) {
+/** What was read for one queue: since when each of its items waits; [cut]: the server gave only the first part of its list; [site]: where the oldest is. */
+data class Queued(val since: List<LocalDateTime?>, val cut: Boolean = false, val site: String? = null)
+
+/**
+ * What may wait for the admin, each counted from the list the server already gives ([job] shows that same list). [most]:
+ * the server cuts that list at this many (`signup.pending`, `attendance_exception.listing`, `admin_tools.LIST_CAP`);
+ * null: it does not cut it (`notifications` `waiting`).
+ */
+enum class AdminQueue(val title: String, val job: AdminJob, val most: Int?, private val waits: Boolean = true) {
     ACCESS("New phones waiting", AdminJob.ACCESS, 500),
-    ZONES("New site zones to approve", AdminJob.ZONES, 500),
-    EXCEPTIONS("Attendance problems to look into", AdminJob.EXCEPTIONS, 1000),
+    ZONES("New site zones to approve", AdminJob.ZONES, null),
+    EXCEPTIONS("Attendance problems to look into", AdminJob.EXCEPTIONS, 200),
 
     /** Nothing to hurry for: a removed phone stays removed until someone lifts it. */
     REMOVED("Phones with the face part removed", AdminJob.FACE_PHONES, 500, waits = false),
     ;
 
+    /** The queue out of the server's whole answer [all]: [mine] are the ones that count. Cut or not is said by [all], never by what is left of it. */
+    fun <T> of(all: List<T>, at: (T) -> LocalDateTime?, site: (T) -> String? = { null }, mine: (T) -> Boolean = { true }): Queued {
+        val own = all.filter(mine)
+        return Queued(own.map(at), most != null && all.size >= most, own.minWithOrNull(compareBy(nullsLast<LocalDateTime>()) { at(it) })?.let(site))
+    }
+
     /** AC2: "3 waiting, the oldest for 19 h"; [oldest] null, or only just now: the count alone. */
-    fun words(count: Int, oldest: LocalDateTime?, now: LocalDateTime): String {
-        val many = if (count >= most) "$most or more" else "$count"
+    fun words(count: Int, oldest: LocalDateTime?, now: LocalDateTime, cut: Boolean = false): String {
+        if (cut && count == 0) return AdminConsole.TOO_MANY
+        val many = if (cut) "$count or more" else "$count"
         val age = oldest?.let { Format.waiting(it, now) }?.takeIf { it != "just now" }
         return "$many ${if (waits) "waiting" else "removed"}" + (age?.let { if (count == 1) " for $it" else ", the oldest for $it" } ?: "")
     }
@@ -85,20 +99,23 @@ enum class AdminQueue(val title: String, val job: AdminJob, val most: Int, priva
 enum class QueueState { WAITING, UNREADABLE, READING, NONE }
 
 /** One line of "Needs you". */
-data class QueueRow(val queue: AdminQueue, val state: QueueState, val words: String, val oldest: LocalDateTime? = null)
+data class QueueRow(val queue: AdminQueue, val state: QueueState, val words: String, val oldest: LocalDateTime? = null, val site: String? = null)
 
 object AdminConsole {
     const val TITLE = "Admin"
     const val NEEDS_YOU = "Needs you"
     const val ALL_JOBS = "All admin jobs"
-    const val NOTHING = "Nothing waits for you."
+    const val NOTHING = "Nothing waits in these lists."
+
+    /** A list so long that the server sent only a part of it, and that part has none of the kind counted. */
+    const val TOO_MANY = "Too many to count here"
     const val NOT_READ = "Could not be read"
     const val NOT_YET = "Not in the app yet"
     const val PICK = "Pick an item on the left to check its details and decide."
     const val NO_JOB = "No admin job has this word. To find a setting, open Settings and search there."
 
-    /** What "Needs you" does not count, said under it, so that "Nothing waits for you." is never read as more than it is. */
-    const val NOT_COUNTED = "Not counted here yet: problems for the admin, company network sticks, and settings that need a look."
+    /** What "Needs you" does not count, said under it, so that [NOTHING] is never read as more than it is. */
+    const val NOT_COUNTED = "Not counted here: faces to check, away-day incidents, other approvals in Inbox, problems for the admin, company network sticks, and settings that need a look."
 
     const val COMING = "Coming soon"
     const val DELEGATION = "Coming soon. Handing your approvals to someone while you are on leave is not ready yet."
@@ -115,18 +132,19 @@ object AdminConsole {
     )
 
     /**
-     * AC2 to AC4: the lines of "Needs you" for the queues this admin has: [reads] holds since when each item of a queue
-     * waits (null: no time read); no entry: still being read. Waiting first, the oldest first; then what could not be
+     * AC2 to AC4: the lines of "Needs you" for the queues this admin has: [reads] holds what was read of each
+     * queue; no entry: still being read. Waiting first, the oldest first; then what could not be
      * read; then what is being read; then the empty ones.
      */
-    fun needsYou(queues: Collection<AdminQueue>, reads: Map<AdminQueue, Part<List<LocalDateTime?>>>, now: LocalDateTime): List<QueueRow> = queues.map { queue ->
+    fun needsYou(queues: Collection<AdminQueue>, reads: Map<AdminQueue, Part<Queued>>, now: LocalDateTime): List<QueueRow> = queues.map { queue ->
         when (val read = reads[queue]) {
             null -> QueueRow(queue, QueueState.READING, "Reading")
             is Part.Missing -> QueueRow(queue, QueueState.UNREADABLE, NOT_READ)
             is Part.Shown -> {
-                val oldest = read.value.filterNotNull().minOrNull()
-                if (read.value.isEmpty()) QueueRow(queue, QueueState.NONE, queue.none)
-                else QueueRow(queue, QueueState.WAITING, queue.words(read.value.size, oldest, now), oldest)
+                val (since, cut, site) = read.value
+                val oldest = since.filterNotNull().minOrNull()
+                if (since.isEmpty() && !cut) QueueRow(queue, QueueState.NONE, queue.none)
+                else QueueRow(queue, QueueState.WAITING, queue.words(since.size, oldest, now, cut), oldest, site)
             }
         }
     }.sortedWith(compareBy<QueueRow> { it.state }.thenBy(nullsLast<LocalDateTime>()) { it.oldest })
@@ -135,10 +153,11 @@ object AdminConsole {
     fun nothing(rows: List<QueueRow>): Boolean = rows.isNotEmpty() && rows.all { it.state == QueueState.NONE }
 
     /** AC5: how many wait in [group], in words; null when none do, or when one of its queues is not read. */
-    fun waitingIn(group: AdminGroup, queues: Collection<AdminQueue>, reads: Map<AdminQueue, Part<List<LocalDateTime?>>>): String? {
+    fun waitingIn(group: AdminGroup, queues: Collection<AdminQueue>, reads: Map<AdminQueue, Part<Queued>>): String? {
         val own = queues.filter { it.job in group.jobs && it != AdminQueue.REMOVED }
-        val counts = own.map { (reads[it] as? Part.Shown)?.value?.size ?: return null }
-        return counts.sum().takeIf { it > 0 }?.let(SignupChecks::waitingWords)
+        val read = own.map { (reads[it] as? Part.Shown)?.value ?: return null }
+        val count = read.sumOf { it.since.size }
+        return if (count == 0) null else if (read.any { it.cut }) "$count or more waiting" else SignupChecks.waitingWords(count)
     }
 
     /** AC6: the jobs whose title, line or group holds every word typed. */

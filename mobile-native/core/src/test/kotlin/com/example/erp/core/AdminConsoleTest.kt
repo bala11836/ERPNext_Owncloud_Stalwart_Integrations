@@ -12,7 +12,7 @@ class AdminConsoleTest {
     private val now = LocalDateTime.of(2026, 12, 22, 12, 0)
     private val all = AdminQueue.entries
 
-    private fun read(vararg since: LocalDateTime?): Part<List<LocalDateTime?>> = Part.Shown(since.toList())
+    private fun read(vararg since: LocalDateTime?): Part<Queued> = Part.Shown(Queued(since.toList()))
 
     @Test
     fun ac1EightGroupsWithEachJobOnce() {
@@ -37,7 +37,35 @@ class AdminConsoleTest {
         assertEquals(listOf(AdminQueue.REMOVED, AdminQueue.EXCEPTIONS, AdminQueue.ACCESS, AdminQueue.ZONES), rows.map { it.queue })
         assertEquals(listOf("2 removed, the oldest for 6 days", "1 waiting for 3 days", "3 waiting, the oldest for 19 h", "1 waiting"), rows.map { it.words })
         assertEquals("only just now", "2 waiting", AdminQueue.ACCESS.words(2, now, now))
-        assertEquals("the server's own limit reached", "500 or more waiting", AdminQueue.ACCESS.words(500, null, now))
+    }
+
+    /** The server's own limits: sign-ups 500, zones none (`waiting` is never cut), attendance problems 200, face phones 500. */
+    @Test
+    fun ac2AListTheServerCutIsNeverCountedAsWhole() {
+        assertEquals(listOf(500, null, 200, 500), all.map { it.most })
+        for (queue in all) {
+            fun of(size: Int, mine: (Int) -> Boolean = { true }) = queue.of(List(size) { it }, at = { null }, mine = mine)
+            fun words(read: Queued) = AdminConsole.needsYou(listOf(queue), mapOf(queue to Part.Shown(read)), now).single().words
+            val word = if (queue == AdminQueue.REMOVED) "removed" else "waiting"
+            val most = queue.most
+            if (most == null) {
+                assertEquals("5000 $word", words(of(5000)))
+                continue
+            }
+            assertEquals("${most - 1} $word", words(of(most - 1)))
+            assertEquals("$most or more $word", words(of(most)))
+            // Cut before the ones that count were picked: still "or more", and never none.
+            assertEquals("3 or more $word", words(of(most) { it < 3 }))
+            assertEquals(AdminConsole.TOO_MANY, words(of(most) { false }))
+            assertFalse(AdminConsole.nothing(AdminConsole.needsYou(listOf(queue), mapOf(queue to Part.Shown(of(most) { false })), now)))
+        }
+    }
+
+    @Test
+    fun ac2WhereTheOldestIs() {
+        val items = listOf("B" to now.minusDays(1), "A" to now.minusDays(4), "C" to null)
+        val read = AdminQueue.ZONES.of(items, at = { it.second }, site = { it.first })
+        assertEquals("A", AdminConsole.needsYou(listOf(AdminQueue.ZONES), mapOf(AdminQueue.ZONES to Part.Shown(read)), now).single().site)
     }
 
     @Test
@@ -65,6 +93,7 @@ class AdminConsoleTest {
         val reads = mapOf(AdminQueue.ACCESS to read(now, now), AdminQueue.EXCEPTIONS to read(), AdminQueue.REMOVED to read(now))
         assertEquals("2 waiting", AdminConsole.waitingIn(AdminGroup.PEOPLE, all, reads))
         assertNull("none", AdminConsole.waitingIn(AdminGroup.APPROVALS, all, reads))
+        assertEquals("a cut list", "2 or more waiting", AdminConsole.waitingIn(AdminGroup.APPROVALS, all, mapOf(AdminQueue.EXCEPTIONS to Part.Shown(Queued(listOf(now, now), cut = true)))))
         assertNull("not read yet", AdminConsole.waitingIn(AdminGroup.SITES, all, reads))
         assertNull("not readable", AdminConsole.waitingIn(AdminGroup.SITES, all, mapOf(AdminQueue.ZONES to Part.Missing(Why.UNREADABLE))))
         assertNull("a removed phone waits for nobody", AdminConsole.waitingIn(AdminGroup.PHONES, all, reads))

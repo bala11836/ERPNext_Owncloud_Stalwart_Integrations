@@ -218,7 +218,7 @@ class AdminPhoneScreensTest {
     fun settings_aChangeSigned_oldToNewAndTheRequestId() {
         compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}, settingsVersion = 42) } }
         shown("Phone app")
-        shown("This phone has settings version 42.")
+        shown("Phone app and face check settings on this phone: version 42.")
         shown("Changed (1)")
         shown("Owner only (1)")
         // The server sends no scope yet, so nothing says it.
@@ -246,6 +246,68 @@ class AdminPhoneScreensTest {
         assertEquals("Change Grace minutes: 15 -> 20. Reason: Traffic in the rains", signed.single())
         tap("Back to settings")
         shown("Owner only (1)")
+    }
+
+    /** The server refuses the value: back at the value, with what was typed and the reason kept, and the server's own words. */
+    @Test
+    fun settings_aRefusedValue_backAtTheValue() {
+        answers += Reply.Answer(400, message = "Grace minutes: a whole number from 0 to 120.", fields = mapOf("code" to "setting_invalid"))
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "page" to "app", "key" to "grace_minutes", "value" to "20"))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        tap("Grace minutes")
+        val value = { compose.onNode(hasSetTextAction() and hasText("New value", substring = true)) }
+        reach(value()).performTextReplacement("500")
+        tap("Next")
+        type("Reason", "Traffic in the rains")
+        tap("Change it with your fingerprint")
+        shown("Not saved: Grace minutes: a whole number from 0 to 120.")
+        absent("Change it with your fingerprint")
+        reach(compose.onNode(hasSetTextAction() and hasText("500"))).assertIsDisplayed()
+        reach(value()).performTextReplacement("20")
+        compose.waitForIdle()
+        absent("Not saved")
+        tap("Next")
+        shown("Traffic in the rains")
+        tap("Change it with your fingerprint")
+        shown("Saved. Grace minutes: 15 -> 20.")
+        assertEquals(listOf("500", "20"), writes().map { it.args["value"] })
+        assertEquals(2, writes().map { it.id }.toSet().size)
+    }
+
+    /** What the server stored is what is said. */
+    @Test
+    fun settings_theStoredValueIsSaid() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "page" to "app", "key" to "grace_minutes", "value" to "21"))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        tap("Grace minutes")
+        reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("20.6")
+        tap("Next")
+        type("Reason", "Traffic in the rains")
+        tap("Change it with your fingerprint")
+        shown("Saved. Grace minutes: 15 -> 21.")
+    }
+
+    /** The owner: a security setting opens to a change, and says that it is one. */
+    @Test
+    fun settings_theOwnersOwnView() {
+        val owners = Transport { method, _, _ ->
+            if (method != AdminPhone.SETTINGS) Reply.Answer(404) else Reply.Answer(200, fields = mapOf("owner" to "true", "pages" to """[
+                {"page": "app", "items": [{"key": "decision_signature", "label": "Signed decisions", "value": "yes", "default": "yes", "range": "yes or no", "owner_only": true, "may_change": true}]}]"""))
+        }
+        val own = ServerAdminLists(owners, writer, Tracer(), openSms = { _, _ -> true }, user = { "owner@example.com" })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(own, sign, onLeave = {}, settingsVersion = 0) } }
+        shown("Owner only (1)")
+        absent("version 0")
+        tap("Signed decisions")
+        absent(AdminPhone.OWNER_ONLY)
+        shown("This is a security setting.")
+        reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("no")
+        tap("Next")
+        shown("This is a security setting.")
+        type("Reason", "A test of one day")
+        tap("Change it with your fingerprint")
+        shown("Saved. Signed decisions: yes -> no.")
+        assertEquals("no", writes().single().args["value"])
     }
 
     @Test
@@ -318,6 +380,26 @@ class AdminPhoneScreensTest {
         assertEquals(2, signed.size)
         assertEquals(2, writes().map { it.id }.toSet().size)
         assertEquals(listOf("Left with the keys", "Left with the keys"), writes().map { it.args["reason"] })
+    }
+
+    /** A second try the fingerprint did not sign: nothing sent, and "Partly done" with its steps still stands. */
+    @Test
+    fun people_aBlockDoneInPart_theSecondTryNotSigned() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "partial", "steps" to """{"face_phones": {"outcome": "done"}, "phone_key": {"outcome": "done"}, "sessions": {"outcome": "failed"}}"""))
+        var signs = true
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, { _, done -> if (signs) done(true, null) else done(false, "Cancelled. Nothing was sent.") }, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Block this person now")
+        type("Reason", "Left with the keys")
+        tap("Block this person now with your fingerprint")
+        shown("Partly done. See what failed below.")
+        signs = false
+        tap("Try again")
+        shown("Cancelled. Nothing was sent.")
+        shown("Partly done. See what failed below.")
+        shown("Their phone key is stopped.")
+        shown("Try again")
+        assertEquals(1, writes().size)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,10 +29,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +63,7 @@ import com.example.erp.core.Exceptions
 import com.example.erp.core.Part
 import com.example.erp.core.QueueRow
 import com.example.erp.core.QueueState
+import com.example.erp.core.Queued
 import com.example.erp.core.Why
 import java.time.LocalDateTime
 import kotlinx.coroutines.coroutineScope
@@ -72,32 +76,38 @@ import kotlinx.coroutines.launch
  * Nothing is kept on the phone; no screenshot in any build, as every admin page.
  */
 
-/** Since when each item of a queue waits, read from the server's own list. */
-internal typealias QueueRead = () -> Part<List<LocalDateTime?>>
+/** What waits in a queue, read from the server's own list. */
+internal typealias QueueRead = () -> Part<Queued>
 
-private fun <T> Part<List<T>>.since(at: (T) -> LocalDateTime?): Part<List<LocalDateTime?>> = when (this) {
-    is Part.Shown -> Part.Shown(value.map(at))
+private fun <T> Part<List<T>>.queued(by: (List<T>) -> Queued): Part<Queued> = when (this) {
+    is Part.Shown -> Part.Shown(by(value))
     is Part.Missing -> this
 }
 
 /**
  * The queues of "Needs you" this person has, each with the call its own screen already makes: the access requests, the
- * attendance problems still open, the site zones waiting in Inbox, the phones with the face part removed.
+ * attendance problems still open that this person may answer (the server's `can_review`), the site zones waiting in Inbox, the phones with the face part removed.
  */
 internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildMap {
-    state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().since { it.requestedAt } } }
+    state.accessRequests?.let { server -> put(AdminQueue.ACCESS) { server.pending().queued { all -> AdminQueue.ACCESS.of(all, { it.requestedAt }) } } }
     if (state.zones != null) state.inbox?.let { server ->
         put(AdminQueue.ZONES) {
-            val list = server.waiting()?.filter { it.doctype == Approvals.ZONE && Approvals.counted(it) }
-            if (list == null) Part.Missing(Why.UNREADABLE) else Part.Shown(list).since { it.since }
+            val list = server.waiting()
+            if (list == null) Part.Missing(Why.UNREADABLE)
+            else Part.Shown(list).queued { all -> AdminQueue.ZONES.of(all, { it.since }, { it.site }) { it.doctype == Approvals.ZONE && Approvals.counted(it) } }
         }
     }
-    state.exceptions?.let { server -> put(AdminQueue.EXCEPTIONS) { server.list(Exceptions.filters(ExceptionState.OPEN, null, null)).since { it.openedAt } } }
+    state.exceptions?.let { server ->
+        put(AdminQueue.EXCEPTIONS) {
+            server.list(Exceptions.filters(ExceptionState.OPEN, null, null)).queued { all -> AdminQueue.EXCEPTIONS.of(all, { it.openedAt }, mine = Exceptions::mayReview) }
+        }
+    }
     state.adminLists?.let { server ->
         put(AdminQueue.REMOVED) {
             val read = server.phones()
-            val list = read.value?.filter { it.state == FacePhoneState.REVOKED }
-            if (list == null) Part.Missing(if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE) else Part.Shown(list).since { it.revokedAt }
+            val list = read.value
+            if (list == null) Part.Missing(if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE)
+            else Part.Shown(list).queued { all -> AdminQueue.REMOVED.of(all, { it.revokedAt }) { it.state == FacePhoneState.REVOKED } }
         }
     }
 }
@@ -163,15 +173,17 @@ private val AdminGroup.icon: Int
 @Composable
 internal fun AdminConsoleScreen(
     tools: List<Tool>, queues: Map<AdminQueue, QueueRead>, server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit,
-    settingsVersion: Int?, group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool) -> Unit, onLeave: () -> Unit,
+    settingsVersion: Int?, group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,
 ) {
     KeepOffScreenshots()
     var page by rememberSaveable { mutableStateOf<AdminJob?>(null) }
+    // "Handing over approvals" opened from the approval rules leads back to them.
+    var fromRules by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     val mine = queues.filterKeys { it.job.tool in tools }
     var version by remember { mutableIntStateOf(0) }
-    val reads = remember { mutableStateMapOf<AdminQueue, Part<List<LocalDateTime?>>>() }
+    val reads = remember { mutableStateMapOf<AdminQueue, Part<Queued>>() }
     LaunchedEffect(version, mine.keys) {
         reads.clear()
         coroutineScope {
@@ -183,11 +195,15 @@ internal fun AdminConsoleScreen(
     AutoRecover(reads.size == mine.size && reads.values.any { (it as? Part.Missing)?.why == Why.NO_CONNECTION }, again)
 
     fun jobs(of: AdminGroup) = of.jobs.filter { !it.ready || it.ownPage || it.tool in tools }
-    fun openJob(job: AdminJob) {
+    // On a large screen a signed change may be on its way beside the list: nothing here leaves it until its answer.
+    fun openJob(job: AdminJob, about: String? = null) {
+        if (AdminListIds.sending) return
         val tool = job.tool
-        if (tool != null) onTool(tool) else page = job
+        fromRules = false
+        if (tool != null) onTool(tool, about) else page = job
     }
     fun openGroup(of: AdminGroup) {
+        if (AdminListIds.sending) return
         // A group of one job leads straight to it.
         val only = jobs(of).singleOrNull()?.takeIf { it.ready }
         page = null
@@ -197,18 +213,20 @@ internal fun AdminConsoleScreen(
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
     // One step back: the page, then (on a phone) the group, then the screen itself.
     val back: () -> Unit = {
-        when {
-            page != null -> page = null
+        // Read when Back is pressed, not when the screen was drawn.
+        if (!AdminListIds.sending) when {
+            page != null -> { page = AdminJob.APPROVAL_RULES.takeIf { fromRules }; fromRules = false }
             group != null && !wide -> onGroup(null)
             else -> onLeave()
         }
     }
     BackHandler(onBack = back)
+    val backs = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val field = remember { FocusRequester() }
     var inField by remember { mutableStateOf(false) }
     val home = @Composable {
         ConsoleColumn(wide) {
-            TopBar(onBack = onLeave)
+            TopBar(onBack = { if (!AdminListIds.sending) onLeave() })
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(AdminConsole.TITLE, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 if (!wide) IconButton({ searching = !searching; typed = "" }, Modifier.size(48.dp)) {
@@ -220,7 +238,7 @@ internal fun AdminConsoleScreen(
                 val found = AdminConsole.search(typed).filter { !it.ready || it.ownPage || it.tool in tools }
                 if (found.isEmpty()) Notice(StatusKind.INFO, AdminConsole.NO_JOB) else GroupCard(rows = found.map { job -> { JobRow(job) { openJob(job) } } })
             } else {
-                NeedsYou(AdminConsole.needsYou(mine.keys, reads, LocalDateTime.now()), again) { openJob(it.job) }
+                NeedsYou(AdminConsole.needsYou(mine.keys, reads, LocalDateTime.now()), again) { openJob(it.queue.job, it.site) }
                 SectionHeader(AdminConsole.ALL_JOBS)
                 GroupCard(rows = AdminGroup.entries.filter { jobs(it).isNotEmpty() }.map { each ->
                     {
@@ -231,21 +249,37 @@ internal fun AdminConsoleScreen(
             }
         }
     }
-    // What is open now: a page of its own, or a group's jobs; null: nothing yet.
-    val opened: (@Composable () -> Unit)? = when (page) {
-        AdminJob.APPROVAL_RULES -> ({ ApprovalRules(server, sign, settingsVersion, tools, back, onTool) { page = AdminJob.DELEGATION } })
-        AdminJob.FACE_SETTINGS -> ({ AdminSettingsScreen(server, sign, back, settingsVersion, page = AdminPhone.FACE, title = AdminJob.FACE_SETTINGS.title) })
-        AdminJob.DELEGATION -> ({ DelegationPage(back) })
-        else -> if (group == null) null else ({
-            ConsoleColumn(wide) {
-                if (!wide) TopBar(onBack = back)
-                Text(group.title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                GroupCard(rows = jobs(group).map { job -> { JobRow(job) { openJob(job) } } })
+    // One page for both widths: turning the phone keeps what was typed, a change on its way and its answer.
+    val signNow by rememberUpdatedState(sign)
+    val backNow by rememberUpdatedState(back)
+    val toolsNow by rememberUpdatedState(tools)
+    val versionNow by rememberUpdatedState(settingsVersion)
+    val openJobNow by rememberUpdatedState({ job: AdminJob -> openJob(job) })
+    val own: (@Composable () -> Unit)? = remember(page, server) {
+        val signed: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signNow(what, done) }
+        when (page) {
+            AdminJob.APPROVAL_RULES -> movableContentOf {
+                ApprovalRules(server, signed, versionNow, toolsNow, { backNow() }) { job ->
+                    openJobNow(job)
+                    fromRules = page == AdminJob.DELEGATION
+                }
             }
-        })
+            AdminJob.FACE_SETTINGS -> movableContentOf { AdminSettingsScreen(server, signed, { backNow() }, versionNow, page = AdminPhone.FACE, title = AdminJob.FACE_SETTINGS.title) }
+            AdminJob.DELEGATION -> movableContentOf { DelegationPage { backNow() } }
+            else -> null
+        }
     }
+    // What is open now: a page of its own, or a group's jobs; null: nothing yet.
+    val opened: (@Composable () -> Unit)? = own ?: if (group == null) null else ({
+        ConsoleColumn(wide) {
+            if (!wide) TopBar(onBack = back)
+            Text(group.title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            GroupCard(rows = jobs(group).map { job -> { JobRow(job) { openJob(job) } } })
+        }
+    })
     if (wide) {
-        // The keyboard of a tablet or a folded-out phone: "/" to the search, Up, Down and Enter as the phone moves the focus, Esc one step back.
+        // The keyboard of a tablet or a folded-out phone: "/" to the search, Up, Down and Enter as the phone moves the
+        // focus, Esc as the phone's own Back (so the page open at the right answers first).
         val root = remember { FocusRequester() }
         LaunchedEffect(Unit) { root.requestFocus() }
         Row(
@@ -253,7 +287,7 @@ internal fun AdminConsoleScreen(
                 when {
                     event.type != KeyEventType.KeyDown -> false
                     event.key == Key.Slash && !inField && page == null -> { field.requestFocus(); true }
-                    event.key == Key.Escape -> { if (typed.isNotEmpty()) typed = "" else back(); true }
+                    event.key == Key.Escape -> { if (typed.isNotEmpty()) typed = "" else backs?.onBackPressed(); true }
                     else -> false
                 }
             }.focusRequester(root).focusable(),
@@ -290,7 +324,7 @@ internal fun SearchField(value: String, label: String, modifier: Modifier = Modi
 
 /** What waits, the oldest first; then what could not be read; then the empty ones, each said (a count of nothing is information too). */
 @Composable
-private fun NeedsYou(rows: List<QueueRow>, again: () -> Unit, onOpen: (AdminQueue) -> Unit) {
+private fun NeedsYou(rows: List<QueueRow>, again: () -> Unit, onOpen: (QueueRow) -> Unit) {
     if (rows.isEmpty()) return
     SectionHeader(AdminConsole.NEEDS_YOU)
     if (AdminConsole.nothing(rows)) Notice(StatusKind.OK, AdminConsole.NOTHING)
@@ -302,7 +336,7 @@ private fun NeedsYou(rows: List<QueueRow>, again: () -> Unit, onOpen: (AdminQueu
                 QueueState.READING -> StatusKind.WAIT to row.words
                 QueueState.NONE -> null
             }
-            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill) { onOpen(row.queue) }
+            GroupRow(row.queue.job.icon, row.queue.title, if (pill == null) row.words else "", pill = pill) { onOpen(row) }
         }
     })
     ReadAgain(AdminConsole.NOT_COUNTED, again)
@@ -323,12 +357,12 @@ private fun JobRow(job: AdminJob, onOpen: () -> Unit) {
 @Composable
 private fun ApprovalRules(
     server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, settingsVersion: Int?, tools: List<Tool>,
-    onBack: () -> Unit, onTool: (Tool) -> Unit, onDelegation: () -> Unit,
+    onBack: () -> Unit, onJob: (AdminJob) -> Unit,
 ) = AdminSettingsScreen(server, sign, onBack, settingsVersion, page = AdminPhone.APPROVALS, title = AdminJob.APPROVAL_RULES.title) {
     SectionHeader("Always the same")
     GroupCard(rows = AdminConsole.FIXED_RULES.map { (what, who) -> { GroupRow(R.drawable.ic_lock_owner, what, who, onClick = null) } })
     SectionHeader("Also about approvals")
-    GroupCard(rows = AdminGroup.APPROVALS.jobs.filter { it.tool in tools || it == AdminJob.DELEGATION }.map { job -> { JobRow(job) { job.tool?.let(onTool) ?: onDelegation() } } })
+    GroupCard(rows = AdminGroup.APPROVALS.jobs.filter { it.tool in tools || it == AdminJob.DELEGATION }.map { job -> { JobRow(job) { onJob(job) } } })
 }
 
 /** AD25: not ready yet, and said so; nothing to tap. */

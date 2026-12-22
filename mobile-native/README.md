@@ -905,14 +905,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
 - **All admin jobs** (`core` `AdminConsole`, `app` `AdminConsoleScreen.kt`): the admin's start page, the first row of
   More, group Admin, for the admin on a server with the calls of the next item. "Needs you" counts the access requests,
-  the site zones waiting in Inbox, the open attendance problems and the phones with the face part removed, each from
-  the list its own screen reads; the longest waiting first. A list that cannot be read says "Could not be read", never
-  0, and "Nothing waits for you." only once every list was read; what is not counted yet is said under it. Then eight
+  the site zones waiting in Inbox, the open attendance problems this admin may answer (`can_review`) and the phones with
+  the face part removed, each from the list its own screen reads; the longest waiting first. A list the server cut
+  (`AdminQueue.most`) says "or more". A list that cannot be read says "Could not be read", never 0, and "Nothing waits in
+  these lists." only once every list was read; what is not counted is named under it. The zones row opens the site of
+  the oldest waiting zone. Then eight
   groups with every admin job. It only leads: each job is its own screen as before, and leaving it comes back here. A
   job the app does not have yet says "Not in the app yet" and leads nowhere. "Approval rules" and "Face check
   settings" are the settings pages `approvals` and `face` on their own; the approval rules also list the two rules fixed
   in the company system. From 840 dp the list and what is open stand side by side (40 / 60), "/" goes to the search and
-  Esc one step back. Nothing is kept on the phone.
+  Esc one step back; while a signed change is on its way nothing leaves its page, and turning the phone keeps it. Nothing is kept on the phone.
 - **People, Settings and Site setup** (b113; `core` `AdminPhone`, `app` `AdminPhoneScreens.kt`; plan rows R30, A1, A2,
   A4; MD, 8 and 13 Dec: every admin job on the phone): under More, group Admin, for the admin only (`manager`) and only
   where the start answer's `contract` has the calls (`AdminPhone.ADMIN_CONTRACTS`, `fa6ff30a58d0`; an older known server

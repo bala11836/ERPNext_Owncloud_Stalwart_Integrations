@@ -152,8 +152,22 @@ class AdminPhoneTest {
         assertEquals(true to "Saved. Grace minutes: 15 -> 20.", AdminPhone.settingResult(one, " 20 ", mapOf("code" to "done")))
         assertEquals("back to the default", "Saved. Grace minutes: 15 -> Default (10).", AdminPhone.settingResult(one, "", mapOf("code" to "done")).second)
         assertEquals(false, AdminPhone.settingResult(one, "20", emptyMap()).first)
+        // What the server stored is said, not what was typed; a list, line by line; nothing stored: the default.
+        assertEquals("Saved. Grace minutes: 15 -> 21.", AdminPhone.settingResult(one, "20.6", mapOf("code" to "done", "value" to "21")).second)
+        assertEquals("Saved. Grace minutes: 15 -> a, b.", AdminPhone.settingResult(one, "a", mapOf("code" to "done", "value" to "[...]"), listOf("a", "b")).second)
+        assertEquals("Saved. Grace minutes: 15 -> Default (10).", AdminPhone.settingResult(one, "", mapOf("code" to "done", "value" to null)).second)
         assertNull("another value: only the reason is missing", AdminPhone.valueProblem(one, "20"))
         assertEquals(AdminPhone.OWNER_ONLY, AdminPhone.valueProblem(owners, "20"))
+    }
+
+    /** The number counts the phone app's and the face check's pages only; 0: nothing was ever changed. */
+    @Test
+    fun theSettingsVersionOnlyWhereItCounts() {
+        val line = "Phone app and face check settings on this phone: version 42."
+        for (page in listOf(null, "app", "face")) assertEquals(line, AdminPhone.versionLine(42, page))
+        for (page in listOf("approvals", "signup", "exceptions", "crash", "notifications")) assertNull(page, AdminPhone.versionLine(42, page))
+        assertNull(AdminPhone.versionLine(0, "app"))
+        assertNull(AdminPhone.versionLine(null, null))
     }
 
     @Test
@@ -162,6 +176,8 @@ class AdminPhoneTest {
         assertFalse("the default applies", setting("value" to null).changed)
         assertFalse("the same number", setting("value" to "10.0").changed)
         assertTrue("no default known", setting("default" to null).changed)
+        assertFalse("the same time", setting("value" to "7:00:00", "default" to "07:00").changed)
+        assertTrue("another time", setting("value" to "07:00:30", "default" to "07:00").changed)
         val pages = AdminPhone.settings(listOf(
             mapOf("page" to "app", "items" to listOf(item(), item("key" to "lock", "label" to "Away lock", "value" to null, "owner_only" to true, "may_change" to false))),
             mapOf("page" to "face", "items" to listOf(item("key" to "line", "label" to "Match line", "why" to "How alike two photos must be"))),

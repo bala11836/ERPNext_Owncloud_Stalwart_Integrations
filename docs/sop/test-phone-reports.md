@@ -7,7 +7,8 @@
 
 Tell them once, in the joining notice, that the app sends its own log and, until the screen part ends, a picture of
 the screen in front after a crash or when asked, and once a day how fast the app worked (times and sizes only), and that
-the line "Reporting on" in the app shows it.
+the line "Reporting on" in the app shows it. Nobody's speed is recorded, and the line does not name it, until the new
+notice is agreed and the person tapped OK on it: leave that part out until then.
 
 ## Reading reports (the agents)
 
@@ -25,7 +26,8 @@ the line "Reporting on" in the app shows it.
 ## Switching the speed records off (the owner)
 
 On Phone App Settings set `speed_record` to no (all phones), or put one account a line in `speed_record_people_off`.
-Check: the phone's next batch is refused with `speed_off`, and after its next start no new one comes.
+Check: after the phone's next start no new batch of that account appears in `bench_speed_batches`. Batches already on the
+server go after their 14 days.
 
 ## Checking who read what (the owner's admin)
 

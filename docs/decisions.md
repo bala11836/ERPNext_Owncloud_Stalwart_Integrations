@@ -54,14 +54,17 @@ discussion that led to a decision is not repeated here.
   kind `speed`. The server matches them with its own request trace by the request ID. Raw rows are kept 14 days and read
   only by the reports' reader account. Later steps (other rows, alert times, a day summary, an admin page) are not built.
 - **Agreed text of the visible line:** "Reporting on: after a problem, or when asked, this app sends its own log and
-  screen to the app team, and once a day how fast it worked. Never other apps."
+  screen to the app team, and once a day how fast it worked. Never other apps." Shown only to a person whose speed is
+  recorded; everyone else reads P331's line, without "and once a day how fast it worked".
 - **What a row may hold:** times, sizes, counts and fixed code words. A whitelist on the phone and again on the server,
   field by field; a row with anything else is dropped whole. Never a value, a record's or a person's name, an amount, a
   place, an address or a network's name. The app's own sign-in steps are not recorded: nobody is signed in then.
 - **Settings:** `speed_record` (default yes) and `speed_record_people_off` (default nobody), both the owner's only. Fixed
-  in code: every call, one batch a day, 14 days on the server, and on the phone at most 1 MB and 7 days.
-- **The phone's own queue (P333):** a call may wait for its turn on the phone; that wait is its own number (`turn`), so it is
-  never taken for a slow network.
+  in code: every call, one batch a day, 14 days on the server (also for someone who left), and on the phone at most 1 MB;
+  older than 7 days nothing is sent, and it is deleted when the app next starts or writes. The records are sealed; a small
+  file beside them (a keyed hash of the person, a day, a count) is not.
+- **Added to the agreed list, for the owner and the MD to know:** `turn`, how long a call waited for its turn on the phone
+  itself (P333, merged meanwhile), so that wait is never taken for a slow network. One more time, nothing else.
 - **Never in the way:** a call only hands its row to a small queue; a full queue drops the row, and no fault of the
   recording reaches a call. No new permission, library, timer or key.
 - **Bound to the person, as the reports are:** deleted unsent when someone else signs in and with the reports at a
@@ -69,8 +72,8 @@ discussion that led to a decision is not repeated here.
   recorded, written or sent; the sign-out's one last try is for the reports alone.
 - **Open, so nobody is recorded yet:** today's notice does not name this record, and an OK on it allows none
   (`Account.speedAllowed`, which nothing sets). The owner and the MD decide the sentence and how people who tapped OK
-  before are asked again. The app is not given to anyone before that.
-- **Own limits on the server:** 4 uploads a day per phone and 512 MB on the site, apart from the reports', so a report is
+  before are asked again, as a small change of its own. Until then the code may ship: it records nobody and says nothing.
+- **Own limits on the server:** 4 uploads a day per account and 512 MB on the site, apart from the reports', so a report is
   never pushed out; at most 1 MB zipped and 20 MB unpacked, never unpacked further.
 - **Why:** nobody could say whether a slow or lost call was the phone's network, the gateway or the server. The batch
   now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.

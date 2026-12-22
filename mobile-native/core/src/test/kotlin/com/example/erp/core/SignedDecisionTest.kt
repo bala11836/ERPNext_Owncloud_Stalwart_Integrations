@@ -236,12 +236,13 @@ class SignedDecisionTest {
             assertTrue(method, said(method).kept)
             assertEquals(method, if (method in SignedDecision.NO_LATE) SignedDecision.noAnswer() else SignedDecision.KEPT, said(method).sentence)
         }
-        assertEquals("No answer yet. This must reach the company system within 2 minutes. The app checks it and tells you here. Do not do it again before that.", said(AdminLists.BLOCK).sentence)
+        assertEquals("No answer yet. This must reach the company system within 2 minutes. When there is a connection, open this again and look before you do it again.", said(AdminLists.BLOCK).sentence)
         try {
             for ((seconds, words) in listOf(60 to "1 minute", 90 to "90 seconds", 600 to "10 minutes")) {
                 SignedDecision.use(windows("signal_seconds" to seconds))
-                assertTrue(words, "within $words. " in SignedDecision.noAnswer() && "within $words. " in SignedDecision.lateNotMade(block()).sentence)
+                assertTrue(words, "within $words. " in SignedDecision.noAnswer())
             }
+            assertTrue("the limit it was kept with, not today's setting", "within 90 seconds. " in SignedDecision.lateNotMade(block().copy(limitMs = 90_000)).sentence)
         } finally {
             SignedDecision.use(DecisionWindows.NONE)
         }
@@ -294,6 +295,12 @@ class SignedDecisionTest {
             assertEquals(code, SignedDecision.lateUnknown(block()), told(Outcome.REFUSED, code))
             assertEquals(code, SignedDecision.lateNotMade(block()), told(Outcome.REFUSED, code, block().copy(unsent = true)))
         }
+        // S2: the phone's clock is ahead: not late, and surely not made, also when an earlier send may have left.
+        val said = "The phone's clock is ahead. Check the date and time, then do it again."
+        val ahead = Saver(Tracer()) { _, _, _ -> Reply.Answer(417, said, mapOf("code" to SignedDecision.EXPIRED_CODE, "reason" to SignedDecision.CLOCK_AHEAD), frappe = true) }.save(id, "a", AdminLists.BLOCK, emptyMap())
+        assertEquals("the page says it too", said, ahead.sentence)
+        for (item in listOf(block(), block().copy(unsent = true)))
+            assertEquals("Your change was not made: Block this person now: Worker One. $said", (Outbox.settle(item, ahead, SignedDecision.EXPIRED_CODE) as Settled.Done).told.sentence)
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)

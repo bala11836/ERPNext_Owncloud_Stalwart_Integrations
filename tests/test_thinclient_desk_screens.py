@@ -558,11 +558,12 @@ class DeskMinimums(unittest.TestCase):
 
     def test_settings_with_defaults_and_limits(self):
         host = tcsettings.DEFAULTS['host']
-        self.assertEqual((host['min_cpu_cores'], host['min_monitors']), (4, 2))
+        # min_monitors 2 -> 1 (owner, 21 December 2026): desk 2 starts when its monitor is plugged in later
+        self.assertEqual((host['min_cpu_cores'], host['min_monitors']), (4, 1))
         self.assertEqual(tcsettings.LIMITS['host.min_cpu_cores'], (2, 64))
-        self.assertEqual(tcsettings.LIMITS['host.min_monitors'], (2, 4))
+        self.assertEqual(tcsettings.LIMITS['host.min_monitors'], (1, 4))
         self.assertEqual(tcsettings.host_errors(dict(host)), [])
-        for name, bad in (('min_cpu_cores', 1), ('min_cpu_cores', 65), ('min_monitors', 1), ('min_monitors', 5),
+        for name, bad in (('min_cpu_cores', 1), ('min_cpu_cores', 65), ('min_monitors', 0), ('min_monitors', 5),
                           ('min_monitors', True), ('min_cpu_cores', '4')):
             self.assertTrue(tcsettings.host_errors(dict(host, **{name: bad})), (name, bad))
 
@@ -573,7 +574,9 @@ class DeskMinimums(unittest.TestCase):
         self.assertEqual(mode, tchost.NATIVE)
         self.assertIn('host.min_cpu_cores', reason)
         self.assertFalse(suggest)
-        mode, reason, _ = tchost.decide(cfg, dict(self.good, connected=1))
+        # One monitor at the start is a host since 21 December 2026 (host.min_monitors 1); with min_monitors 2 not
+        self.assertEqual(tchost.decide(cfg, dict(self.good, connected=1))[0], tchost.HOST)
+        mode, reason, _ = tchost.decide(dict(cfg, min_monitors=2), dict(self.good, connected=1))
         self.assertEqual(mode, tchost.NATIVE)
         self.assertIn('host.min_monitors', reason)
         self.assertEqual(tchost.decide(dict(cfg, min_cpu_cores=2), dict(self.good, cores=2))[0], tchost.HOST)

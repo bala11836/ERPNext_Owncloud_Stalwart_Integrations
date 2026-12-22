@@ -1,10 +1,18 @@
 package com.example.erp.app
 
 import android.content.Context
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.example.erp.core.AdminLists
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.ClockMark
@@ -252,7 +260,7 @@ class LateChangesTest {
     fun afterTheMinutes_withoutAnAnswerToTheQuestion_itWaitsAndSaysSo_andPromisesNothing() {
         signed(left = true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(box()) } }
-        compose.onNodeWithText("$NAMED. ${SignedDecision.noAnswer()}").assertIsDisplayed()
+        compose.onNodeWithText("$NAMED. No answer yet.").assertIsDisplayed()
         compose.runOnIdle { later(2 * MINUTE) }
         for (reply in listOf(Reply.NoConnection("no signal"), Reply.Answer(503), status("in_progress"))) {
             val server = Server(reply)
@@ -261,8 +269,54 @@ class LateChangesTest {
             assertTrue("$reply", box().told.isEmpty())
             assertEquals(id, box().waiting.single().id)
         }
-        compose.onNodeWithText("No answer came in time: $NAMED. The app checks whether it was done as soon as there is a connection.").assertIsDisplayed()
+        compose.onNodeWithText("$NAMED. No answer yet.").assertIsDisplayed()
         compose.onNodeWithText("Saved on this phone", substring = true).assertDoesNotExist()
+    }
+
+    /** S4: passes run only while it can still go through; one whose answer never settles keeps no screen's passes slow. */
+    @Test
+    fun afterTheMinutes_itStartsNoMorePasses() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            var runs = 0
+            signed(left = true)
+            compose.setContent { ResendLost(box()) { runs++ } }
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("within the minutes", 1, runs)
+            compose.runOnIdle { later(2 * MINUTE) }
+            flush(Server(Reply.NoConnection("no signal")))
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals(id, box().waiting.single().id)
+            assertEquals("its time is over", 1, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
+    /** M1: one told line and two that wait, at the largest text on a small phone: half the page stays free, and all can be reached. */
+    @Test
+    @Config(fontScale = 2.0f, qualifiers = "w360dp-h640dp")
+    fun atDoubleFontSize_theLinesLeaveHalfThePage_andEachCanBeReached() {
+        signed(left = false)
+        later(2 * MINUTE)
+        flush(Server(Reply.NoConnection("no signal")))
+        signed(left = true)
+        signed(left = true, method = AdminLists.LIFT, fields = mapOf("name" to "FFP-1", "reason" to "found again"))
+        assertEquals(1 to 2, box().told.size to box().waiting.size)
+        var opened = 0
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(box(), Modifier.testTag("lines"), opens = { { opened++ } }) } }
+        assertTrue(compose.onNodeWithTag("lines").getUnclippedBoundsInRoot().height <= 320.dp)
+        compose.onNodeWithText(NOT_MADE).performScrollTo().assertIsDisplayed()
+        for (at in 0..1) compose.onAllNodesWithText("$NAMED. No answer yet.")[at].performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Open").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1 to 0, opened to box().told.size)
     }
 
     @Test

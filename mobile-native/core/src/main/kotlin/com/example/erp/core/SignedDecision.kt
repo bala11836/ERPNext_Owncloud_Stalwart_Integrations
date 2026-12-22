@@ -50,8 +50,8 @@ package com.example.erp.core
  * | SD22 | its time is over                             | never sent again; only `request_status` is asked ([lateOver]):     |
  * |      |                                              | done: [lateMade], and "only a part" when the first answer says so  |
  * |      |                                              | ([partly]); surely never arrived ([surelyNotMade]): [lateNotMade]; |
- * |      |                                              | anything else: [lateUnknown]; no connection to ask: [lateLine].    |
- * |      |                                              | Each names the change, on the screen only                          |
+ * |      |                                              | the phone's clock ahead: [lateClock]; anything else: [lateUnknown]. |
+ * |      |                                              | Each names the change, on the screen only, as [lateLine] does      |
  * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
  */
 object SignedDecision {
@@ -263,10 +263,10 @@ object SignedDecision {
     }
 
     /** SD21: whole minutes as minutes, anything else as seconds. */
-    private fun within(): String = signalSeconds.let { s -> if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes" }
+    private fun within(s: Int = signalSeconds): String = if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes"
 
-    /** SD21: true whether the send left the phone or not, so it says nothing about what was changed; the limit is said plainly (owner, 22 December 2026). */
-    fun noAnswer(): String = "No answer yet. This must reach the company system within ${within()}. The app checks it and tells you here. Do not do it again before that."
+    /** SD21: true whether the send left the phone or not, so it says nothing about what was changed (the owner's words, 22 December 2026). */
+    fun noAnswer(): String = "No answer yet. This must reach the company system within ${within()}. When there is a connection, open this again and look before you do it again."
 
     /** SD6, SD21: what is said of a change by [method] kept without an answer. */
     fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
@@ -310,7 +310,13 @@ object SignedDecision {
         else -> told(item, "The company system has your change: ${named(item)}. If you are not sure that it worked, do it again: $BLOCK_AGAIN", ok = true)
     }
 
-    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. It must reach the company system within ${within()}. Do it again when there is a connection.", ok = false)
+    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. It must reach the company system within ${within((item.limitMs ?: (signalSeconds * 1000L)).div(1000).toInt())}. Do it again when there is a connection.", ok = false)
+
+    /**
+     * SD22: refused because the phone's clock is ahead ([CLOCK_AHEAD]), so not "too late"; [why] is the server's sentence.
+     * Surely not made, whatever left before: an earlier send was further ahead, and a request done is answered before this check.
+     */
+    fun lateClock(item: Pending, why: String) = told(item, "Your change was not made: ${named(item)}. $why", ok = false)
     fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again to be sure: $BLOCK_AGAIN" else "Open it and look. If it is not done, do it again."}", ok = false)
 
     /** SD23: true also when the first send was the change that made it "changed". */
@@ -319,10 +325,8 @@ object SignedDecision {
         return told(item, "The $thing has changed meanwhile, so this was stopped: ${named(item)}. Open it and look at it again.", ok = false)
     }
 
-    /** SD21, SD22: the line over the bottom while [item] still waits. */
-    fun lateLine(item: Pending, now: ClockMark): String =
-        if (lateOver(item, now)) "No answer came in time: ${named(item)}. The app checks whether it was done as soon as there is a connection."
-        else "${named(item).replaceFirstChar { it.uppercase() }}. ${noAnswer()}"
+    /** SD21, SD22: the line over the bottom while [item] still waits, short for the largest text; [noAnswer] is on its page. */
+    fun lateLine(item: Pending): String = "${named(item).replaceFirstChar { it.uppercase() }}. No answer yet."
 
     /** SD22: which person, setting or phone the button opens (its own name on the server, never shown); null: the list only. */
     private fun opens(item: Pending): String? = when (item.method) {

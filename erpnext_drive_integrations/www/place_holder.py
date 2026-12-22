@@ -109,6 +109,10 @@ def get_context(context):
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs
     context.file_tabs = file_tabs.settings()
+    # The site's locale (Desk Web Settings, default India; owner, 22 December 2026): the office editor's region, told to
+    # Drive with the look message and handed by Drive to the editor's start page.
+    from erpnext_drive_integrations.portal import site_locale
+    context.locale = site_locale.for_desk()
     # P236: on a thin client the page asks for a session ticket (Work or Personal) for the person signed in; the call
     # changes something, so it carries this session's CSRF token.
     from frappe.sessions import get_csrf_token

@@ -450,6 +450,7 @@ object Outbox {
     private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
         !SignedDecision.late(item) -> null
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
+        result.outcome == Outcome.REFUSED && code == SignedDecision.EXPIRED_CODE && result.fields["reason"] == SignedDecision.CLOCK_AHEAD -> SignedDecision.lateClock(item, result.sentence)
         result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
             if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
         result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)

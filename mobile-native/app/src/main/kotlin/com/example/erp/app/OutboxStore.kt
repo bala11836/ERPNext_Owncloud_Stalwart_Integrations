@@ -6,13 +6,18 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.BackgroundSend
 import com.example.erp.core.ClockMark
@@ -641,7 +646,7 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * SD22, before each pass: a change the server refuses late whose time is over and that surely never left the phone is
      * told at once, also without a connection; for one still in its time a run is asked for right after it. One that may
-     * have left waits for its question in [once]; its line over the bottom is drawn again. N6: with no readable answer
+     * have left waits for its question in [once]; [ResendLost] is asked again, so its passes end. N6: with no readable answer
      * until the server has forgotten its ID, it is closed as "could not be checked".
      */
     private fun lateOnes(me: String) {
@@ -749,8 +754,8 @@ class OutboxStore private constructor(private val app: Context) {
 @Composable
 internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) =
     // Only while within its minutes: one whose answer never settles cannot keep every screen's passes slow.
-    // SD22: a change the server refuses late has only its 2 minutes to go through, then it is asked about.
-    AutoRecover(outbox.waiting.any { (it.online && !Outbox.onlinePast(it, outbox.phoneClock())) || SignedDecision.late(it) }, send)
+    // SD22: so is a change the server refuses late; after its minutes the next run (as above) asks about it.
+    AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)
 
 /**
  * I6: over the bottom of the open app: "Saved on this phone, N waiting to send." while anything waits, and each answer
@@ -766,7 +771,9 @@ fun OutboxLines(
     val waiting = outbox.waiting
     val told = outbox.told
     if (waiting.isEmpty() && told.isEmpty()) return
-    Column(modifier) {
+    // The lines lie over the page: with the largest text they take at most half the window, and the rest scrolls.
+    val half = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } / 2
+    Column(modifier.heightIn(max = half).verticalScroll(rememberScrollState())) {
         told.firstOrNull()?.let { each ->
             if (!each.ok) RefusalBuzz(each.sentence)
             val open = opens(each)
@@ -774,7 +781,7 @@ fun OutboxLines(
         }
         // SD21, SD22: "waiting to send" would promise what the server may refuse.
         val (late, others) = waiting.partition(SignedDecision::late)
-        for (item in late) Notice(StatusKind.WAIT, SignedDecision.lateLine(item, outbox.phoneClock()), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        for (item in late) Notice(StatusKind.WAIT, SignedDecision.lateLine(item), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         if (others.isNotEmpty()) Notice(StatusKind.WAIT, Outbox.line(others.size), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         // Team marks (b38): offline they wait for signal; online an answer held them and they go again later.
         if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) {

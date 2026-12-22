@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A call the database undid is never answered as done (22 December 2026)
+
+- **Decision:** the request log looks for its own row after the call's work and before the answer goes out. When the row
+  is gone, the database undid the whole transaction (two transactions collided), and the call is answered `in_progress`:
+  no result is kept, and the app sends the same request again, which carries it out.
+- **Why:** "block a person now" reports each step by itself, so an error of one step never stops the others. A deadlock is
+  not an error of one step: it undoes every step before it too. The block could then say "done" for face phones that were
+  not removed. Work outside the database (the suspended key, the ended sign-ins) is still done at the first try, and
+  doing it again is harmless.
+- **One check instead of one per step:** many helpers log their own error and go on (a log row, an alert, a notice). One
+  check where every call with a request ID ends covers them all. It also lets the other steps of a block run first, so the
+  key is suspended at once, not only at the resend. A lock wait that ran out undoes one statement only, so that step's
+  own failure is answered as before.
+- **Not covered:** work without a request ID (background jobs, saves on the Desk).
+- **Where:** `custom_hr/request_log.py` (`once`); tests `tests/test_request_ids.py`, `tests/test_admin_phone_tools.py`;
+  SOP [block a person now](sop/block-a-person-now.md).
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three

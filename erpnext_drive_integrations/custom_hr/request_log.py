@@ -133,8 +133,8 @@ def refuse(message, code, exc=None):
 
 
 def in_progress():
-    """The first call with this ID has not finished: the app waits a moment and sends the same call again (409, like
-    a conflict; nothing was done by this call)."""
+    """The first call with this ID has not finished, or the database undid this one (`once`): the app waits a moment and
+    sends the same call again (409, like a conflict; this call changed nothing in the database)."""
     refuse(IN_PROGRESS, 'in_progress', frappe.DuplicateEntryError)
 
 
@@ -245,7 +245,14 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
     `reference` may be a function of the answer, for a call whose record is named only once it is made.
 
     `made_on_phone_at` (owner, 6 December 2026, OUT-1 item 3): a late save's own time, on the server's clock
-    (`late_save.when`), kept beside the row's `creation` (when it arrived)."""
+    (`late_save.when`), kept beside the row's `creation` (when it arrived).
+
+    A database deadlock, or "Record has changed since last read", inside `action` undoes the whole transaction, this
+    row with it. Many steps log their own error and go on (a log row, a notice, one step of a block), so `action` can
+    still end with "done" for work that is no longer there. The row is therefore looked for before the answer goes out:
+    gone, the call is answered `in_progress` and the app sends it again. Checked here, after the action, and not at each
+    of those steps: what a call does outside the database (suspending a key, ending sessions) is then still done. A lock
+    wait that ran out undoes its own statement only: the row is there, and that step's own error stands."""
     request_id = clean(given(request_id, header))
     if request_id and part:
         request_id = f'{request_id}:{part}'
@@ -284,6 +291,8 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
         # The record the call was about: an attendance entry, or what the caller names (P159: a team request).
         values.update(reference_doctype=reference_doctype or ENTRY, reference_name=reference)
     frappe.db.set_value(LOG, row.name, values, update_modified=False)
+    if not frappe.db.get_value(LOG, {'name': row.name}, 'name'):
+        in_progress()  # the database undid everything since the row was written (see above); the refusal undoes the rest
     return answer(result, request_id)
 
 

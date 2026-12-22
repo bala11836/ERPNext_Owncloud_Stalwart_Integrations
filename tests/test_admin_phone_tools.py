@@ -4,9 +4,12 @@
 These checks fail if "block this person now" or a list works from anything but the admin's key phone; if a block
 is made for oneself or for the last admin with an enrolled key; if one failing step hides the others or is not
 named in the answer; if a step is skipped (face phones, the phone key, the sessions); if it is not recorded and
-alerted without a name; if a list leaves out a field the app needs, or a sign-in service that cannot be read
+alerted without a name; if a block the database undid half way (a deadlock) is answered as done or partly, or its
+resend does not finish it; if a list leaves out a field the app needs, or a sign-in service that cannot be read
 answers an empty list.
 """
+import copy
+import json
 import sys
 import types
 import unittest
@@ -15,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
+import request_log_site  # noqa: E402
 
 # The real face_phone needs the whole Frappe (passwords, crypto): `revoke` is stood in for; its own tests are elsewhere.
 face_phone = types.ModuleType('erpnext_drive_integrations.custom_hr.face_phone')
@@ -38,7 +42,8 @@ def _with_names(rows, field='captured_by', site=None, cache=None, site_of=None):
 service.with_names = _with_names
 service.sole_site = lambda user, cache=None: None
 service.role_word = lambda user, site=None, cache=None: WORDS.get(user)  # the request trace's person (S9)
-from erpnext_drive_integrations.custom_hr import access, admin_tools, app_settings, signin_service  # noqa: E402
+from erpnext_drive_integrations.custom_hr import (access, admin_tools, app_settings, request_log, send_token,  # noqa: E402
+                                                       signin_service)
 
 fake = gates.fake
 ADMIN, ADMIN2, PERSON = 'hr@x', 'boss@x', 'pm@x'
@@ -48,6 +53,7 @@ PHONES = {'FP-1': dict(name='FP-1', user=PERSON, state='Active', face_granted=1,
           'FP-2': dict(name='FP-2', user=PERSON, state='Revoked', face_granted=0, attested_at=None, last_contact=None,
                        revoked_at='2026-12-02 09:00:00', revoked_by=ADMIN, revoked_reason='lost', revoked_kind='manual',
                        revocation_lifted=0, lifted_by=None, lifted_at=None, lift_reason=None)}
+REAL_ALERT = app_settings.alert
 
 
 class AdminTools(gates.Site):
@@ -291,6 +297,132 @@ class AdminTools(gates.Site):
         with mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down')):
             self.assertEqual(self.code(admin_tools.block_person, ADMIN2, 'account taken over'), 'signin_service_error')
         self.assertEqual(self.calls, [])
+
+    # ---------- a lock error half way through the block ----------
+    def database(self, where, undoes=True, target=PERSON):
+        """The block as the app sends it: through the real request log, the real send-only token, alert and owners'
+        notice, on rows a transaction holds. The database raises a lock error once, at `where`; with `undoes` (a deadlock,
+        or a record changed since it was read) it first undoes every row of the transaction, as MariaDB does; without it
+        (a lock wait that ran out) only that statement is lost. Answers `send(request_id)`: one request, ended by a
+        commit, or by a rollback when it is refused."""
+        self.phones['FP-3'] = dict(self.phones['FP-1'], name='FP-3')
+        for phone in self.phones.values():
+            phone['user'] = target
+        self.tokens, self.inbox, self.met = {'ST-1': 'Live'}, [], []
+        log = self.log = request_log_site.RealLog(fake).start()
+        self.addCleanup(log.stop)
+        tables = (self.phones, self.tokens, self.records, self.inbox, log.rows)
+        kept = [copy.deepcopy(tables)]
+
+        def rollback():
+            for table, before in zip(tables, copy.deepcopy(kept[0])):
+                table.clear()
+                (table.extend if isinstance(table, list) else table.update)(before)
+
+        def meet(here):
+            if here == where and not self.met:
+                self.met.append(here)
+                if undoes:
+                    rollback()
+                raise type('QueryDeadlockError' if undoes else 'QueryTimeoutError', (Exception,), {})('lock')
+
+        def revoke(name, reason):
+            meet('the second phone' if name == 'FP-3' else 'the first phone')
+            self.revoke(name, reason)
+
+        def suspend(user, reason):
+            self.suspend(user, reason)
+            meet('the phone key')
+
+        def end_token(doctype, name, values, **_):
+            self.assertEqual(doctype, send_token.DOCTYPE)
+            meet('the send-only token')
+            self.tokens[name] = values['status']
+
+        def insert(doc):
+            meet(str(doc.get('subject')).split(':')[0] if doc['doctype'] == 'Activity Log' else doc['doctype'])
+            self.records.append(doc)
+
+        def upsert(app, values):
+            meet('the alert')
+            self.inbox.append(values)
+
+        def get_all(doctype, filters=None, fields=None, **kw):
+            if doctype == send_token.DOCTYPE:
+                return [name for name, status in self.tokens.items() if status == 'Live']
+            return self.get_all(doctype, filters, fields, **kw)
+        alerts = types.ModuleType('erpnext_drive_integrations.admin_alerts.api')
+        alerts.enabled, alerts.validate, alerts.upsert = (lambda: True), (lambda values: values), upsert
+        package = types.ModuleType('erpnext_drive_integrations.admin_alerts')
+        package.api = alerts
+        for patch in (mock.patch.object(face_phone, 'revoke', side_effect=revoke),
+                      mock.patch.object(signin_service, 'suspend_key', side_effect=suspend),
+                      mock.patch.object(fake.db, 'set_value', side_effect=end_token),
+                      mock.patch.object(fake, 'get_all', side_effect=get_all),
+                      mock.patch.object(fake, 'get_doc', side_effect=lambda doc: types.SimpleNamespace(
+                          insert=lambda **_: insert(doc))),
+                      mock.patch.object(fake, 'sendmail', create=True),
+                      mock.patch.object(app_settings, 'alert', REAL_ALERT),
+                      mock.patch.dict(sys.modules, {package.__name__: package, alerts.__name__: alerts})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def send(request_id='b' * 20):
+            log.response.clear()
+            try:
+                answer = request_log.once('person_block', request_id, lambda: admin_tools.block_person(target, 'phone lost, left'),
+                                          target, content=dict(user=target))
+            except request_log_site.InProgress:
+                rollback()
+                return log.response.get('code')
+            kept[0] = copy.deepcopy(tables)
+            return answer
+        return send
+
+    def the_block_holds(self, target=PERSON):
+        self.assertEqual({p['state'] for p in self.phones.values()}, {'Revoked'})
+        self.assertEqual(self.tokens, {'ST-1': 'Ended'})
+        self.assertEqual([r['subject'] for r in self.records if r.get('subject', '').startswith('block-person')],
+                         [f'block-person: {target} blocked'])
+        self.assertEqual([a['severity'] for a in self.inbox], ['warning'])
+
+    def test_a_block_the_database_undid_is_not_answered_as_done_and_its_resend_finishes_it(self):
+        for where, target in (('the first phone', PERSON), ('the second phone', PERSON), ('the phone key', PERSON),
+                              ('the send-only token', PERSON), ('send-token', PERSON), ('block-person', PERSON),
+                              ('the alert', PERSON), ('Notification Log', ADMIN2)):
+            with self.subTest(where):
+                self.doCleanups()
+                self.tearDown()
+                self.setUp()
+                self.as_admin()
+                fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
+                send = self.database(where, target=target)
+                self.assertEqual(send(), 'in_progress', 'neither done nor partly: nothing of it is there')
+                self.assertEqual(self.met, [where], 'it really happened')
+                self.assertEqual((self.phones['FP-1']['state'], self.tokens, self.records, self.inbox, self.log.rows),
+                                 ('Active', {'ST-1': 'Live'}, [], [], {}), 'and no answer is kept')
+                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'],
+                                 'what lies outside the database is done at the first try, whichever step met the error')
+                self.assertIn(target, gates.CLEARED)
+                again = send()
+                self.assertEqual((again['code'], again['steps']['face_phones']['phones']), ('done', ['FP-1', 'FP-3']))
+                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'] * 2, 'asked again, without harm')
+                self.the_block_holds(target)
+                self.assertEqual([json.loads(r.outcome)['code'] for r in self.log.rows.values()], ['done'])
+                self.assertTrue(send()['repeated'], 'a third time gets the kept answer')
+                self.assertEqual(len(self.calls), 4)
+
+    def test_a_lock_wait_that_ran_out_loses_its_own_step_only(self):
+        # The database undoes that one statement: the rest holds, and the answer says which part failed, as before.
+        self.as_admin()
+        send = self.database('the second phone', undoes=False)
+        answer = send()
+        self.assertEqual((answer['code'], answer['steps']['face_phones']), (
+            'partly', {'outcome': 'failed', 'code': 'face_phone_not_revoked', 'phones': ['FP-1'], 'failed': ['FP-3']}))
+        self.assertEqual({n: p['state'] for n, p in self.phones.items()}, {'FP-1': 'Revoked', 'FP-2': 'Revoked', 'FP-3': 'Active'})
+        self.assertEqual((self.tokens, len(self.records), [a['severity'] for a in self.inbox]),
+                         ({'ST-1': 'Ended'}, 2, ['critical']))
+        self.assertEqual([json.loads(r.outcome)['code'] for r in self.log.rows.values()], ['partly'])
 
     # ---------- the lists ----------
     def test_the_lists_are_for_the_admin_on_the_key_phone_only(self):

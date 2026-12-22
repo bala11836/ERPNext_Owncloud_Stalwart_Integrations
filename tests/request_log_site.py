@@ -41,7 +41,8 @@ class _Db:
         return [r for r in self._log.rows.values() if r.request_id == values[0]]
 
     def set_value(self, doctype, name, values, update_modified=True):
-        self._log.rows[name].update(values)
+        if name in self._log.rows:  # an update of a row that is gone changes nothing, as in the database
+            self._log.rows[name].update(values)
 
     def delete(self, doctype, filters):
         for name in [n for n, r in self._log.rows.items() if all(r.get(k) == v for k, v in filters.items())]:

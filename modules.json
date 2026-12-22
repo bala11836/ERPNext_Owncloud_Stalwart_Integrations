@@ -290,6 +290,7 @@
         "tests/test_custom_hr_face_addon.py",
         "tests/test_custom_hr_face_rules.py",
         "tests/test_custom_hr_exception.py",
+        "tests/test_checkout_lock_order.py",
         "tests/test_custom_hr_hr_requests.py",
         "tests/test_custom_hr_approver_role.py",
         "tests/test_custom_hr_hr_writes.py",
@@ -323,6 +324,7 @@
       ],
       "tests": [
         "erpnext_drive_integrations/custom_hr/test_checkout.py",
+        "tests/test_checkout_lock_order.py",
         "tests/test_custom_hr.py",
         "tests/test_custom_hr_face.py",
         "tests/test_custom_hr_face_queue.py",

@@ -66,7 +66,6 @@
     "verification_method",
     "verification_flagged",
     "verification_remarks",
-    "earlier_verifiers",
     "app_version",
     "key_signed",
     "check_in_device",
@@ -156,15 +155,6 @@
       "label": "Engineer's remark",
       "fieldtype": "Small Text",
       "read_only": 1
-    },
-    {
-      "fieldname": "earlier_verifiers",
-      "label": "Verified an earlier version",
-      "fieldtype": "Table",
-      "options": "Field Attendance Earlier Verifier",
-      "read_only": 1,
-      "no_copy": 1,
-      "description": "Who verified this entry before it was captured or sent again. They never approve it or record that day (P325)."
     },
     {
       "fieldname": "app_version",

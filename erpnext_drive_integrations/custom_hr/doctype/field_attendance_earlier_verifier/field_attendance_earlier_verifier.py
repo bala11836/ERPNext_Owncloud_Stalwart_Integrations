@@ -1,5 +1,5 @@
-from frappe.model.document import Document
+from erpnext_drive_integrations.custom_hr.guards import ControlledDocument
 
 
-class FieldAttendanceEarlierVerifier(Document):
+class FieldAttendanceEarlierVerifier(ControlledDocument):
     pass

@@ -13671,15 +13671,17 @@ check themselves in keep their existing workflows.
   happens to an entry that was `Returned` (nothing has set that state since 1 December 2026, but such entries may
   still be sent again), and until the entry above it happened to a rejected one sent again. The person who verified
   the earlier version could then record that day (`own_record` did not see them) and also approve the entry. Now the
-  entry's own save (`FieldAttendanceEntry.validate`) adds whoever stops being `verified_by` to a table on the entry,
-  `earlier_verifiers`, whichever path cleared them. `service.verified_before` reads it for `record_day`, the Desk
+  entry's own save (`FieldAttendanceEntry.on_update`) writes whoever stops being `verified_by` to a record of its own,
+  `Field Attendance Earlier Verifier`, whichever path cleared them. `service.verified_before` reads it for `record_day`, the Desk
   guard, `can_record_day`, the notice to HR and the entry's own review (`review`, `review_many`, `can_review`).
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists.
-- **Who may change it:** nobody by hand; every save of an entry outside our service is refused
-  (`guards.ControlledDocument`), the administrator's too. So the table needs no permission level: it is read-only and seen by those who
-  see `verified_by`. Each row is a link to User, which Frappe renames with the account.
+- **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
+  service is refused (`guards.ControlledDocument`), the administrator's too. The person is a link to User, which
+  Frappe renames with the account.
+- **Not a field on the entry:** the entry's fields are part of the phone app's contract (`custom_hr/contract.py`), so
+  a field there would change the contract for something the app does not read.
 - **Unchanged:** who reviews an attendance exception. A verifier, earlier or current, was never one of the people an
   exception is about (`concerned`), and a site refuses one person as project manager and engineer (`pm_also_marks`).
 - **The bell:** Frappe's bell calls `mark_as_read` or `mark_all_as_read`

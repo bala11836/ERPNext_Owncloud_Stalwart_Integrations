@@ -1340,11 +1340,20 @@ def locked_warnings(name):
     return batch_warnings(rows[0])
 
 
+EARLIER_VERIFIER='Field Attendance Earlier Verifier'
+
+
 def verified_before(entries,user):
-    """P325: whether this person verified an earlier version of any of these entries (names): kept in their
-    `earlier_verifiers` when an entry is captured or sent again and its `verified_by` is cleared."""
-    return bool(entries) and bool(frappe.db.exists('Field Attendance Earlier Verifier',{
-        'parenttype':'Field Attendance Entry','parent':['in',list(entries)],'user':user}))
+    """P325: whether this person verified an earlier version of any of these entries (names), one that was captured or
+    sent again since (`keep_verifier`)."""
+    return bool(entries) and bool(frappe.db.exists(EARLIER_VERIFIER,{'entry':['in',list(entries)],'user':user}))
+
+
+def keep_verifier(entry,user):
+    """P325: this person verified an earlier version of the entry: a record of its own, once, that nobody edits or
+    deletes (guards.ControlledDocument). Called by the entry's save and once by the patch `earlier_verifiers`."""
+    if not verified_before([entry],user):
+        save(frappe.get_doc(dict(doctype=EARLIER_VERIFIER,entry=entry,user=user)))
 
 
 def may_review(doc,user):

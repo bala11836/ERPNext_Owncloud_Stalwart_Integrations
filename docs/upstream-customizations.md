@@ -1174,8 +1174,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
   `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for a Half Day with a leave
   type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
-  Also on Frappe loading the stored entry before `validate` (`get_doc_before_save`) and storing a table row added
-  there, by which `FieldAttendanceEntry` keeps earlier verifiers (P325).
+  Also on Frappe loading the stored entry before a save (`get_doc_before_save`, read in `on_update`), by which
+  `FieldAttendanceEntry` keeps earlier verifiers (P325).
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.

@@ -193,8 +193,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   exception of that worker and day; `record_day` asks about its own exception only. Both refuse a person who captured
   or verified any of that worker's entries of that day, at any site (`own_record`, `hr_attendance_refusal`), also an
   earlier version: when an entry is captured or sent again its verifier is cleared, and the entry's own save keeps them
-  in `earlier_verifiers` (`service.verified_before`; they do not approve the entry either). The guard
-  asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
+  as a `Field Attendance Earlier Verifier` (`service.keep_verifier`, `verified_before`; they do not approve the entry
+  either). The guard asks this of who creates the Attendance, submits a draft, or changes a draft's employee, date or status; a Half Day
   with a leave type is exempt only under an approved leave application for that day (`guards.leave_day`); On Leave with
   a leave type is exempt without one. The guide's release checks list the drafts the guard lets nobody submit.
 

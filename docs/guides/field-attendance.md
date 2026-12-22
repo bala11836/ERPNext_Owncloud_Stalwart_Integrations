@@ -216,7 +216,7 @@ the online face checks went, by day and site or one failed check at a time:
   `record_day` checks that one exception, and the Desk's Attendance form accepts any matching problem of that worker
   and day. **Nobody records a day they marked** (review of #484, 22 December 2026): a person who captured or verified
   any of that worker's entries of that day, at any site, also an earlier version that was captured or sent again
-  since (`earlier_verifiers`, 22 December 2026), is refused (`own_record`) on the phone and in the Desk,
+  since (`Field Attendance Earlier Verifier`, 22 December 2026), is refused (`own_record`) on the phone and in the Desk,
   whichever problem they use, and gets no notice when a day is closed at Reject (an open problem of their site is still
   shown to them); an HR Head, or another HR Exec of the site, who did neither records it. In the
   Desk this holds for whoever creates the Attendance, submits a draft, or changes a draft's employee, date or status

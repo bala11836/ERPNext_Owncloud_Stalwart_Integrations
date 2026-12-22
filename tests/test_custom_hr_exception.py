@@ -2252,9 +2252,6 @@ class EarlierVerifiers(Base):
             def get_doc_before_save(self):
                 return self['_before']
 
-            def append(self, field, row):
-                self.setdefault(field, []).append(Row(row))
-
         def entry(name='FAE-1', **more):
             doc = Entry(self.entry(name, **more), flags=types.SimpleNamespace(field_service=False))
             doc['_before'] = Row(doc)
@@ -2263,10 +2260,14 @@ class EarlierVerifiers(Base):
 
         def save(doc):
             doc.flags.field_service = True
+            if doc.doctype == self.EARLIER:
+                self.earlier.append((doc.entry, doc.user))
+                return
             doc.validate()
+            doc.on_update()
             doc['_before'] = Row(doc)
 
-        self.kept = entry
+        self.kept, self.earlier = entry, []
         from erpnext_drive_integrations.custom_hr import presence
         s = self.m.service
         for name, value in (('save', save), ('site_access', lambda *a: True), ('engineer_leads', lambda *a: False),
@@ -2280,8 +2281,7 @@ class EarlierVerifiers(Base):
         def exists(doctype, filters=None, *a, **k):
             if doctype != self.EARLIER:
                 return base(doctype, filters, *a, **k)
-            return any(row['user'] == filters['user'] for name in filters['parent'][1]
-                       for row in self.entries[name].get('earlier_verifiers') or [])
+            return any(entry in filters['entry'][1] and user == filters['user'] for entry, user in self.earlier)
         self.patch(self.frappe.db, 'exists', exists)
 
     def sent_again(self, *verifiers):
@@ -2298,12 +2298,12 @@ class EarlierVerifiers(Base):
 
     def test_every_earlier_verifier_is_kept_once(self):
         doc = self.sent_again('hr@x', 'eng@x', 'hr@x')
-        self.assertEqual([row.user for row in doc['earlier_verifiers']], ['hr@x', 'eng@x'])
+        self.assertEqual(self.earlier, [('FAE-1', 'hr@x'), ('FAE-1', 'eng@x')])
         doc.update(verified_by='eng2@x')
         self.m.service.save(doc)
         doc.update(verified_by='eng3@x')  # replaced without being cleared: kept too
         self.m.service.save(doc)
-        self.assertEqual([row.user for row in doc['earlier_verifiers']], ['hr@x', 'eng@x', 'eng2@x'])
+        self.assertEqual(self.earlier[2:], [('FAE-1', 'eng2@x')])
 
     def test_an_earlier_verifier_records_that_day_nowhere(self):
         self.frappe.roles['hr2@x'] = {'HR Manager'}
@@ -2329,50 +2329,37 @@ class EarlierVerifiers(Base):
         self.assertEqual(s.review_entry('FAE-1', 'Approve')['state'], 'Approved', 'another project manager')
 
     def test_the_patch_gives_the_lost_ones_back_from_the_history_once(self):
-        lost, there = self.kept('FAE-1'), self.kept('FAE-2', state='Verified')
-        there['verified_by'] = 'eng@x'
         data = lambda *changes: json.dumps({'changed': [list(c) for c in changes]})
         versions = [Row(docname='FAE-1', data=data(('state', 'Submitted', 'Verified'), ('verified_by', '', 'hr@x'))),
-                    Row(docname='FAE-1', data=data(('verified_by', 'hr@x', ''))),
+                    Row(docname='FAE-1', data=data(('verified_by', 'hr@x', ''), ('state', 'Returned', 'Draft'))),
                     Row(docname='FAE-1', data=data(('verified_by', 'eng@x', 'gone@x'), ('verified_by', 'gone@x', ''))),
-                    Row(docname='FAE-2', data=data(('verified_by', 'eng@x', ''), ('verified_by', '', 'eng@x'))),
                     Row(docname='FAE-GONE', data=data(('verified_by', 'eng@x', '')))]
-        asked, base_exists, base_doc = [], self.frappe.db.exists, self.frappe.get_doc
-
-        def get_all(doctype, filters=None, fields=None, pluck=None, **kw):
-            if doctype == 'Version':
-                asked.append(filters)
-                return versions
-            self.assertEqual(doctype, self.EARLIER)
-            return [row['user'] for row in self.entries[filters['parent']].get('earlier_verifiers') or []]
-
-        def get_doc(values, *a):
-            self.assertEqual((values['parenttype'], values['parentfield']), ('Field Attendance Entry', 'earlier_verifiers'))
-            return types.SimpleNamespace(insert=lambda ignore_permissions: self.entries[values['parent']].append(
-                'earlier_verifiers', {'user': values['user'], 'idx': values['idx']}))
-        self.patch(self.frappe, 'get_all', get_all)
-        self.patch(self.frappe, 'get_doc', get_doc)
-        self.patch(self.frappe.db, 'exists', lambda doctype, name=None, *a: name != 'gone@x' if doctype == 'User'
-                   else base_exists(doctype, name))
+        asked, base = [], self.frappe.db.exists
+        self.patch(self.frappe, 'get_all', lambda doctype, filters=None, **kw: asked.append((doctype, filters)) or versions)
+        self.patch(self.frappe.db, 'exists', lambda doctype, name=None, *a: name not in ('gone@x', 'FAE-GONE')
+                   if doctype in ('User', 'Field Attendance Entry') else base(doctype, name))
         for _ in range(2):  # run again, nothing changes
             self.patch_module.execute()
-            self.assertEqual(lost['earlier_verifiers'], [{'user': 'hr@x', 'idx': 1}, {'user': 'eng@x', 'idx': 2}])
-            self.assertIsNone(there.get('earlier_verifiers'), 'still its verifier')
-        self.assertEqual(asked[0]['ref_doctype'], 'Field Attendance Entry')
+            self.assertEqual(self.earlier, [('FAE-1', 'hr@x'), ('FAE-1', 'eng@x')])
+        self.assertEqual((asked[0][0], asked[0][1]['ref_doctype']), ('Version', 'Field Attendance Entry'))
         self.assertIn('erpnext_drive_integrations.custom_hr.patches.earlier_verifiers',
                       (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8').split('[post_model_sync]')[1])
 
-    def test_nobody_edits_them_through_the_form(self):
-        doc = self.sent_again('hr@x')
-        doc.flags.field_service = False
-        with self.assertRaises(PermissionError):
-            doc.validate()
-        field = next(f for f in json.loads((HR / 'doctype/field_attendance_entry/field_attendance_entry.json')
-                                           .read_text(encoding='utf-8'))['fields'] if f['fieldname'] == 'earlier_verifiers')
-        child = json.loads((HR / 'doctype/field_attendance_earlier_verifier/field_attendance_earlier_verifier.json')
+    def test_nobody_edits_or_deletes_them(self):
+        import importlib
+        path = 'erpnext_drive_integrations.custom_hr.doctype.field_attendance_earlier_verifier.field_attendance_earlier_verifier'
+        sys.modules.pop(path, None)
+        self.addCleanup(sys.modules.pop, path, None)
+        row = importlib.import_module(path).FieldAttendanceEarlierVerifier()
+        row.flags = types.SimpleNamespace(field_service=False)
+        for change in (row.validate, row.on_trash):
+            with self.assertRaises(PermissionError):
+                change()
+        shape = json.loads((HR / 'doctype/field_attendance_earlier_verifier/field_attendance_earlier_verifier.json')
                            .read_text(encoding='utf-8'))
-        self.assertEqual((field['options'], field['read_only'], child['istable'], child['permissions'],
-                          child['fields'][0]['options']), (self.EARLIER, 1, 1, [], 'User'), 'a Link: a renamed account stays')
+        self.assertEqual((shape['permissions'], {f['fieldname']: (f['fieldtype'], f['options']) for f in shape['fields']}),
+                         ([], {'entry': ('Link', 'Field Attendance Entry'), 'user': ('Link', 'User')}),
+                         'nobody has a right on it; a Link: a renamed account stays')
 
 
 if __name__ == '__main__':

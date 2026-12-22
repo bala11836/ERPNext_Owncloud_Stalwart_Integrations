@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
  * ([SendJob]'s pattern: the platform's job scheduler, no extras in the job file). Something new without an alert gets
  * one alert that rings once, with the count only ([AlertCenter.checked]).
  *
- * Nothing runs signed out (no token), for another person, past the offline hours ([Account.copiesHidden]), without the
+ * Nothing runs signed out (no token) or once a sign-out was asked for ([Account.signOutDue]), for another person, past the offline hours ([Account.copiesHidden]), without the
  * lock's key, while the app is open (it reads Inbox itself), or while the server asks to wait. Planned only while the
  * server lists `waiting` among the token's calls (its answer to `send_token_issue`; listed since P297): taken off that
  * list, every phone's check stops at its next start.
@@ -102,14 +102,17 @@ class WaitCheck : JobService() {
 
         /** One check. True: try again later (no answer, the server busy or asking to wait, the key store silent). */
         internal fun runOnce(context: Context): Boolean {
-            if (Session.isOpen || !PhoneLock.hasKey(context)) return false
+            if (Session.isOpen || !PhoneLock.hasKey(context) || Account.signOutDue(context)) return false
             // A key the chip destroyed: nothing here; the send job empties the safe (K7).
             if (!(SendJob.lockKey(context) ?: return true)) return false
             val token = SendBox.token(context) ?: return false.also { cancel(context) }
             if (token.user != person(context) || hidden(context)) return false
             PrivateLink.load(context)
             if (APP_HOLDS.busyMs() > 0) return true
-            val reply = SendJob.connect(token.token).call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
+            val goes = { !Account.signOutDue(context) && SendBox.token(context)?.token == token.token }
+            val reply = SendJob.connect(token.token, goes).call(Approvals.WAITING, emptyMap(), UUID.randomUUID().toString())
+            // Signed out during the call: its answer rings nothing, keeps nothing and ends no later sign-in's token.
+            if (!goes()) return false
             if (reply !is Reply.Answer) return true
             // Only the ERP's own refusal of the token (its codes, J9) forgets it with its copies, which also ends this check
             // (review of c8c89ccc: it would otherwise ask 96 times a day without end). A redirect or a bare 401 is the

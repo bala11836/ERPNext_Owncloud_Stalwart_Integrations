@@ -283,6 +283,7 @@ object FaceFiles {
         if (!FaceAddon.enoughSpace(free, fetch.left)) return stopped(FaceAddon.noSpace(fetch.left, free))
         var done = fetch.total - fetch.left
         for (f in fetch.fetch) {
+            if (!line.sameSignIn()) return FilesNow(FilesNow.Kind.NONE, "") // P331: a sign-out is asked for (or done): no further file
             // S4: before every file, so a phone that moved from Wi-Fi to mobile data stops and asks.
             if (!env.online(app)) return stopped("No connection. The face files download at the next start with signal, or tap Try again.").copy(done = done, total = fetch.total)
             if (env.metered(app) && !mobileData) return FilesNow(FilesNow.Kind.ASK_DATA, FaceAddon.mobileData(fetch.total - done), done, fetch.total)
@@ -367,7 +368,7 @@ class FaceLine(
         fun of(account: Account): FaceLine {
             val made = account.signInNumber
             return FaceLine(account.readerFor(made), account.transportFor(made), { m, a, p, s, progress -> account.fetch(m, a, p, s, progress, expect = made) }) {
-                account.signInNumber == made && account.signedIn
+                account.signInNumber == made && account.signedIn && !account.signOutDue // P331: no upload or download once a sign-out is asked for
             }
         }
     }

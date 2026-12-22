@@ -33,6 +33,7 @@ class WaitCheckTest {
     private val me = "a@example.com"
     private val calls = mutableListOf<String>()
     private var reply: () -> Reply = { listing(1, 2) }
+    private var asks: () -> Boolean = { true }
 
     private fun mark(n: Int) = "%032x".format(n)
 
@@ -66,7 +67,7 @@ class WaitCheckTest {
         AlertCenter.prepare(app)
         SendSafe.chip = PlayedChip()
         SendJob.lockKey = { true }
-        SendJob.connect = { _ -> Transport { method, _, _ -> calls += method; reply() } }
+        SendJob.connect = { _, go -> asks = go; Transport { method, _, _ -> calls += method; reply() } }
         WaitCheck.person = { me }
         WaitCheck.hidden = { false }
         WaitCheck.zone = { java.time.ZoneId.of("Asia/Kolkata") }
@@ -82,7 +83,49 @@ class WaitCheckTest {
     fun tearDown() {
         SendSafe.wipe(app)
         AlertCenter.clear(app)
+        signOutAsked(false)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+    }
+
+    /** The mark of a tap on "Sign out" ([Account.signOutDue]). */
+    private fun signOutAsked(due: Boolean) = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(Account.SIGN_OUT_DUE, due) }
+
+    @Test
+    fun p331_onceASignOutIsAskedForTheCheckNeitherAsksNorRings() {
+        signOutAsked(true)
+        assertFalse(WaitCheck.runOnce(app))
+        assertEquals(emptyList<String>(), calls)
+        assertEquals(emptyMap<Int, String?>(), shown())
+        // The same check without the mark does both.
+        signOutAsked(false)
+        WaitCheck.runOnce(app)
+        assertEquals(rung("2 waiting for you"), shown())
+    }
+
+    @Test
+    fun p331_aSignOutAskedForDuringTheChecksCallRingsNothing() {
+        reply = {
+            assertTrue("it may go before the tap", asks())
+            signOutAsked(true)
+            assertFalse("the connection asks again when its turn comes", asks())
+            listing(1, 2)
+        }
+        assertFalse(WaitCheck.runOnce(app))
+        assertEquals(listOf(Approvals.WAITING), calls)
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** The sign-out ended and the next person signed in while the old check's refusal was on its way. */
+    @Test
+    fun p331_anOldChecksAnswerLeavesTheNextSignInsTokenAlone() {
+        val next = SendToken("N".repeat(43), me, System.currentTimeMillis())
+        reply = {
+            SendBox.forgetToken(app)
+            assertTrue(SendBox.keepToken(app, next))
+            Reply.Answer(401, fields = mapOf("code" to "send_token_invalid"))
+        }
+        assertFalse(WaitCheck.runOnce(app))
+        assertEquals(next.token, SendBox.token(app)?.token)
     }
 
     @Test

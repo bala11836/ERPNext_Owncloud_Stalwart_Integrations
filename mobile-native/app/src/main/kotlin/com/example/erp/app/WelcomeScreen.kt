@@ -258,6 +258,46 @@ private fun Working(checking: Boolean, gateLine: String?) {
     )
 }
 
+/**
+ * P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap,
+ * and Back does nothing (on Android 9 to 11 it would end the screen).
+ */
+@Composable
+internal fun SigningOut() {
+    BackHandler {}
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Title("Signing you out…", centre = true)
+        },
+        buttons = {},
+    )
+}
+
+/**
+ * P331: said once to each person signed in on this phone, before the app's screens, wherever reports are switched on (the
+ * owner, 22 Dec 2026). The words are the owner's, exactly; [test]: a test build. [contact]: the build's private
+ * `erpReportsContact`.
+ */
+@Composable
+internal fun ReportsNotice(test: Boolean, contact: String, onOk: () -> Unit) = Page(
+    content = {
+        TopBar()
+        Title(if (test) "This is a test app" else "This app sends reports to the app team")
+        for (line in REPORTS_NOTICE + "Questions? Ask $contact.") Text(line, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    },
+    buttons = { MainButton("OK", onOk) },
+)
+
+internal val REPORTS_NOTICE = listOf(
+    "During the test, this app sends its own log and pictures of its own screens to the app team. It does this after a problem, when the app team asks, and when you sign out.",
+    "Passwords, invitation links and codes are blacked out.",
+    "Mail and chat screens can be in the pictures. Face photos and bank details can be in them too.",
+    "The app never sends pictures of other apps.",
+    "The app team deletes the reports after 14 days.",
+)
+
 @Composable
 private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {
     var confirm by rememberSaveable { mutableStateOf(false) }
@@ -462,7 +502,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
             if (record.state == SignupState.PENDING_IDENTITY && code != null) {
                 Small("Show this code to your project manager", centre = true)
                 Text(
-                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
+                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().keyField().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
                     style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
                 )
             }

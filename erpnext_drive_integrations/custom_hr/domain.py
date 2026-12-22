@@ -139,11 +139,14 @@ def departments_removed(before, after):
     return named(before) - named(after)
 
 
+OWN_RECORD = 'You cannot approve your own attendance or your own submission.'
+
+
 def validate_reviewer(actor, captured_by, employee_user, eligible):
     if not eligible:
         raise RuleError('You are not an approver for this site.', 'not_approver')
     if actor == captured_by or actor == employee_user:
-        raise RuleError('You cannot approve your own attendance or your own submission.', 'own_record')
+        raise RuleError(OWN_RECORD, 'own_record')
 
 
 def shift_date(now, start, end):

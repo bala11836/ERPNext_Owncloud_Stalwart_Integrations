@@ -392,7 +392,8 @@ class Surface(unittest.TestCase):
         self.assertIn('cint(revision) != doc.revision', check)
         self.assertIn('frappe.TimestampMismatchError', check)
         self.assertIn("if revision is None or revision == '':\n        return", check, 'older apps send none')
-        for name, allowed in (('review_entry', 'A different approver must review'), ('verify_entry', 'Only the assigned engineer')):
+        self.assertIn('A different approver must review', self.body(self.SERVICE, 'may_review'))  # P332: review_entry's check
+        for name, allowed in (('review_entry', 'may_review(doc,user)'), ('verify_entry', 'Only the assigned engineer')):
             body = self.body(self.SERVICE, name)
             self.assertIn('check_revision(doc, revision)', body, name)
             self.assertLess(body.index(allowed), body.index('check_revision(doc, revision)'),
@@ -587,6 +588,9 @@ class Review(unittest.TestCase):
         jobs |= {('presence.py', name) for name in ('end_sessions_job', 'record_incident_job')}
         # P217 (S10): the live check of commit and rollback callbacks, `bench execute` on a test site, never a request.
         jobs |= {('signed_decision_integration_tests.py', 'run')}
+        # P332 follow-up (agreed by the owner's agent, 22 December 2026): the minute scheduler's automatic check-out
+        # commits per entry so it holds one employee's locks at a time; never whitelisted, never a request.
+        jobs |= {('checkout.py', 'close_due_entries')}
         import ast
         for path in files:
             if path.exists():

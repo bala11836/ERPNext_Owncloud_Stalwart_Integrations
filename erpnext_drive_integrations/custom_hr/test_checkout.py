@@ -12,7 +12,7 @@ class CheckoutTests(TestCase):
 
     def run_job(self, state='Submitted', status='Present', hours=12, already_closed=False):
         check_in=datetime(2026,11,6,7,0)
-        doc=SimpleNamespace(state=state, attendance_status=status, check_in_time=check_in,
+        doc=SimpleNamespace(employee='EMP-1', state=state, attendance_status=status, check_in_time=check_in,
                             check_out_time=check_in+timedelta(hours=12) if already_closed else None)
         with patch.object(checkout,'now_datetime',return_value=check_in+timedelta(hours=hours)), \
              patch.object(checkout.frappe,'get_all',return_value=[SimpleNamespace(name='test-entry',employee='EMP-1')]), \

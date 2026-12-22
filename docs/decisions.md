@@ -13632,6 +13632,9 @@ check themselves in keep their existing workflows.
   that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
   on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
   order stay.
+- **From the review (22 December 2026):** an entry whose employee is no longer the one locked is skipped, as
+  `review_many` refuses it; the next run takes it with the right lock. A job timeout (rq's `JobTimeoutException`) is
+  not a row's error: the current row is rolled back and the job stops; the next run goes on with the rest.
 - **Where:** `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `tests/test_checkout_lock_order.py`
   (run by the CI; `custom_hr/test_checkout.py` takes the new row shape); the job joins the commit allow-list of
   `tests/test_request_ids.py` (scheduler only, never a request).

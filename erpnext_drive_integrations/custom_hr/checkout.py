@@ -25,7 +25,8 @@ def method_text(check_in, due):
 def close_due_entries():
     """Closes each due entry in its own transaction: the Employee row first, then the entry, as every batch review
     locks them (P332), so the job never holds more than one employee's locks and cannot deadlock with a batch. A row
-    that fails is rolled back alone; the rest go on."""
+    that fails is rolled back alone; the rest go on. A job that ran too long stops: its timeout is not a row's error."""
+    from rq.timeouts import JobTimeoutException  # here, not at the top: only the worker needs rq
     now = now_datetime()
     rows = frappe.get_all('Field Attendance Entry', filters={
         'state': ['in', ['Pending Verification', 'Submitted', 'Verified', 'Approved']], 'attendance_status': 'Present',
@@ -37,6 +38,9 @@ def close_due_entries():
         try:
             closed += _close(row.name, row.employee, now)
             frappe.db.commit()
+        except JobTimeoutException:
+            frappe.db.rollback()
+            raise
         except Exception:
             frappe.db.rollback()
             frappe.log_error(title='Automatic check-out: one entry was not closed',
@@ -49,6 +53,8 @@ def _close(name, employee, now):
     frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (employee,))
     frappe.db.sql('SELECT name FROM `tabField Attendance Entry` WHERE name=%s FOR UPDATE', name)
     doc = frappe.get_doc('Field Attendance Entry', name)
+    if doc.employee != employee:  # changed since the list: the row locked above is another employee's (as `review_many`)
+        return 0
     if (doc.state not in ('Pending Verification', 'Submitted', 'Verified', 'Approved') or doc.attendance_status != 'Present'
             or not doc.check_in_time or doc.check_out_time):
         return 0

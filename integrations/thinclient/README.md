@@ -597,8 +597,9 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   passing error does not cost an approval.
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
-  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. **The menu finds TC_DATA
-  by the partition's own ID** (`search --fs-uuid`, `live-media=/dev/disk/by-uuid/...`, `tc_data=` for the system's
+  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition (a start that finds it
+  missing makes it again on the desktop's own TC_DATA, P203 follow-up, 22 December 2026; guide, thin-clients).
+  **The menu finds TC_DATA by the partition's own ID** (`search --fs-uuid`, `live-media=/dev/disk/by-uuid/...`, `tc_data=` for the system's
   helpers), never by its label: a thin-client stick plugged into the PC has a partition labelled TC_DATA too, and the
   menu once took the stick's and stopped with "file /live/vmlinuz not found" (owner, 10 December 2026). On a desktop
   (`tc_route=desktop`) the system never uses a plugged-in stick's TC_VAULT or TC_DATA. **Two slots, as on the stick**

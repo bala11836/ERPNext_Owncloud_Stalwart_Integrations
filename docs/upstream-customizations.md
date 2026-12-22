@@ -2775,9 +2775,10 @@ on the pinned image 26 November 2026).
   -> `Workbook._doSort`, no view check), so no view keeps a sort private. Three of the wrapped calls are sorts
   (`SORT_CALLS`: `asc_sortColFilter`, `asc_sortCells`, `asc_setSortProps`); the first one after the file is opened
   shows our own dialog (`makeSortQuestion`) in the editor frame before anything else; Sort runs the call with its
-  arguments, Cancel drops it. **Re-check** at every upgrade whether sorting still changes every view (if upstream
-  makes it per view, the question is retired), that these are still the sort calls, and that keys typed in the dialog
-  do not reach the sheet; **silent** if a sort call goes or is added: that kind of sort then runs without asking.
+  arguments, Cancel drops it. While it is open the page takes every key at the frame's window (capture), because the
+  editor takes the focus back after its filter menu closes. **Re-check** at every upgrade whether sorting still changes
+  every view (if upstream makes it per view, the question is retired), that these are still the sort calls, and that
+  keys typed while asking do not reach the sheet (Esc cancels with the focus on the sheet); **silent** if a sort call goes or is added: that kind of sort then runs without asking.
 - **The "Sheet View mode" tip is off** (owner, 22 December 2026): before the first view is entered the page sets the
   editor's `Common.Utils.InternalSettings` key `sse-hide-sheet-view-tip` to true, as the tip's own ✕ does for one
   visit (key read in web-apps v10.0.0.169, `controller/Statusbar.js`). Not a documented setting: **re-check** the key

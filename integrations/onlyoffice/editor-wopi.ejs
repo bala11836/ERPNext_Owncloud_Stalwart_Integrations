@@ -709,7 +709,9 @@ div {
                 var SORT_CALLS = ['asc_sortColFilter', 'asc_sortCells', 'asc_setSortProps'];   /* these change the order for everyone */
                 /* The question before the first sort since the file was opened (owner, 22 December 2026, "go" to the
                    agreed table). Our own dialog over the editor: Sort or Cancel, Esc = Cancel, Tab stays on its two
-                   buttons, Cancel has the focus first. Keys typed in it do not reach the sheet. */
+                   buttons, Cancel has the focus first. While it is open no key reaches the sheet: the editor takes the
+                   focus back after its filter menu closes (test site, 22 December 2026: Esc then went to the sheet),
+                   so the keys are taken at the frame's window, before the editor's own handlers, wherever the focus is. */
                 var SORT_QUESTION = 'This file may be used by other people, and sorting can\'t be kept private: it changes the row ' +
                                     'order for everyone. Sort only if this is your own file. Do you still want to sort?';
                 var makeSortQuestion = function (doc) {
@@ -746,18 +748,24 @@ div {
                         var done = function (yes) {
                             if (!open) return;
                             open = false;
+                            KEYS.forEach(function (type) { win.removeEventListener(type, onKey, true); });
                             if (back.parentNode) back.parentNode.removeChild(back);
                             try { if (before && before.focus) before.focus(); } catch (e) {}
                             if (yes) onSort();
                         };
+                        var win = doc.defaultView || window, KEYS = ['keydown', 'keypress', 'keyup'];
+                        var onKey = function (e) {
+                            e.stopImmediatePropagation();        /* nothing reaches the sheet while asking */
+                            e.preventDefault();
+                            if (e.type !== 'keydown') return;
+                            var on = doc.activeElement === cancel || doc.activeElement === sort ? doc.activeElement : null;
+                            if (e.key === 'Escape' || e.key === 'Esc') done(false);
+                            else if (e.key === 'Tab') (on === cancel ? sort : cancel).focus();
+                            else if (e.key === 'Enter' || e.key === ' ') { if (on) on.click(); else cancel.focus(); }
+                        };
                         cancel.onclick = function () { done(false); };
                         sort.onclick = function () { done(true); };
-                        back.addEventListener('keydown', function (e) {
-                            e.stopPropagation();
-                            if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); done(false); }
-                            else if (e.key === 'Tab') { e.preventDefault(); (doc.activeElement === cancel ? sort : cancel).focus(); }
-                        }, true);
-                        ['keypress', 'keyup'].forEach(function (type) { back.addEventListener(type, function (e) { e.stopPropagation(); }, true); });
+                        KEYS.forEach(function (type) { win.addEventListener(type, onKey, true); });
                         row.appendChild(cancel);
                         row.appendChild(sort);
                         box.appendChild(text);
@@ -765,6 +773,9 @@ div {
                         back.appendChild(box);
                         doc.body.appendChild(back);
                         cancel.focus();
+                        [0, 300].forEach(function (ms) {           /* again after the editor took the focus back */
+                            win.setTimeout(function () { if (open && doc.activeElement !== sort) cancel.focus(); }, ms);
+                        });
                     };
                 };
                 var makePrivateViewKeeper = function (api, name, w, ask) {

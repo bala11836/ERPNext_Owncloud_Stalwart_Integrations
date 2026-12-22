@@ -30,7 +30,9 @@ discussion that led to a decision is not repeated here.
 - **What:**
   - The first sort after a spreadsheet is opened asks the question above, in our own dialog over the editor, before
     anything else (before a view is made or the sort waits for it). Cancel has the focus, Tab moves between the two
-    buttons, Esc is Cancel, and keys typed in it do not reach the sheet. Sort runs the sort with what the person chose;
+    buttons, Esc is Cancel, and no key reaches the sheet while it is open: the keys are taken at the editor frame's
+    window, because the editor takes the focus back after its filter menu closes (found on the test site the same
+    day: Esc went to the sheet and the question stayed). Sort runs the sort with what the person chose;
     it then waits for the person's own view, as a filter does. Cancel drops it. A sort answered after the person
     moved to another sheet is dropped. Filters never ask.
   - Outside one's own view: "You are in "<view name>", another person’s view: filters you change here change it for

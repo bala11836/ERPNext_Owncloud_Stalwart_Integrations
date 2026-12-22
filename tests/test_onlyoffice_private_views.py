@@ -264,6 +264,12 @@ var e = page();                                                                 
 setTimeout(function () { e.api.asc_sortColFilter('asc'); }, 300);
 setTimeout(function () { e.key('Escape'); }, 800);
 setTimeout(function () { out.esc_question = e.question(); out.esc_sorts = e.api.sorts.slice(); out.esc_views = e.views.length; }, 3000);
+var g = page();          /* the editor takes the focus back (test site, 22 December 2026): keys still go to the dialog */
+setTimeout(function () { g.api.asc_sortColFilter('asc'); }, 300);
+setTimeout(function () { document.querySelectorAll('iframe')[2].contentDocument.getElementById('sheet').focus();
+  out.stolen_focus = g.focused(); g.key('x'); g.key('Tab'); out.tab_from_sheet = g.focused();
+  document.querySelectorAll('iframe')[2].contentDocument.getElementById('sheet').focus(); g.key('Escape'); }, 1500);
+setTimeout(function () { out.stolen_question = g.question(); out.stolen_sorts = g.api.sorts.slice(); out.stolen_keys = g.api.keys; }, 3000);
 setTimeout(function () { var r = page(); r.api.asc_sortColFilter('asc');               /* the file opened again */
   setTimeout(function () { out.reopened = r.question(); document.title = JSON.stringify(out); }, 500); }, 14000);
 </script>"""
@@ -318,6 +324,13 @@ class SortQuestionTests(unittest.TestCase):
         self.assertEqual(self.result["sorts_after_sort"], ["desc@Private - Asha"])
         self.assertEqual(self.result["second_sort_question"], "")
         self.assertEqual(self.result["sorts_second"], ["desc@Private - Asha", "asc@Private - Asha"])
+
+    def test_keys_go_to_the_dialog_when_the_editor_took_the_focus_back(self):
+        self.assertEqual(self.result["stolen_focus"], "sheet")
+        self.assertEqual(self.result["tab_from_sheet"], "Cancel")
+        self.assertEqual(self.result["stolen_question"], "", "Esc cancels wherever the focus is")
+        self.assertEqual(self.result["stolen_sorts"], [])
+        self.assertEqual(self.result["stolen_keys"], 0, "no key reaches the sheet while asking")
 
     def test_opened_again_it_asks_again(self):
         self.assertEqual(self.result["reopened"], SORT_TEXT)

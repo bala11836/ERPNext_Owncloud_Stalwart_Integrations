@@ -342,7 +342,7 @@ data class TaskLists(val mine: List<TeamTask>, val toConfirm: List<TeamTask>, va
 data class TaskSection(val heading: String, val tasks: List<TeamTask>)
 
 object Tasks {
-    /** "Due soon" and "this week" are the next 7 days, as on the server. */
+    /** "Due soon" and "this week": the next 7 days unless the server's `tasks_soon_days` says otherwise (P310). */
     const val SOON_DAYS = 7L
     const val MAX_TEXT = 500
     private const val NEW_DATE = "Please give the new due date."
@@ -469,9 +469,9 @@ object Tasks {
         return if (task.state.pending && due.isBefore(today)) ChronoUnit.DAYS.between(due, today) else 0
     }
 
-    fun dueSoon(task: TeamTask, today: LocalDate): Boolean {
+    fun dueSoon(task: TeamTask, today: LocalDate, soonDays: Long = SOON_DAYS): Boolean {
         val due = task.dueDate ?: return false
-        return task.state.pending && !due.isBefore(today) && due.isBefore(today.plusDays(SOON_DAYS))
+        return task.state.pending && !due.isBefore(today) && due.isBefore(today.plusDays(soonDays))
     }
 
     fun waitsForCheck(task: TeamTask): Boolean = task.state == TaskState.DONE && task.needsCheck && task.checkedBy == null
@@ -494,8 +494,8 @@ object Tasks {
     }
 
     /** "Mine" in its groups, as both screens show them: overdue, today, this week, later; then to confirm and given by me. Empty groups are left out. */
-    fun sections(lists: TaskLists, today: LocalDate): List<TaskSection> {
-        val weekEnd = today.plusDays(SOON_DAYS)
+    fun sections(lists: TaskLists, today: LocalDate, soonDays: Long = SOON_DAYS): List<TaskSection> {
+        val weekEnd = today.plusDays(soonDays)
         val mine = sorted(lists.mine.filter { it.state.pending }, today)
         val overdue = mine.filter { daysLate(it, today) > 0 }
         val todays = mine.filter { it.dueDate == today }

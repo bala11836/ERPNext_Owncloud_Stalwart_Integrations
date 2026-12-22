@@ -313,6 +313,7 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
 | `number_check_receiver_beat_minutes`: minutes between a receiver phone's check-ins; the admin is told after three missed ones | 5 | 1 to 30 | fifteen minutes of silence is more than a short loss of signal |
+| `number_check_late_hours` (**owner only**): hours a message the receiver phone hands over late still counts after its code ended; the receiver phone keeps a waiting message as long (`keep_s` in the check-in's answer); P310 | 24 | 1 to 72 | a receiver without data for a day still hands its messages over |
 | `number_check_receivers_max`: receiving numbers that may be on at once | 5 | 1 to 10 | a few share the load and stand in for one another |
 | `vendor_check_tries_day`: vendor number checks that may be started for one typed number in a day (P184) | 5 | 3 to 10 | a vendor needs one or two; a person cannot be told from someone typing another's number, so the number is limited |
 | `vendor_check_per_address_hour`: vendor number checks that may be started from one internet address in an hour | 20 | 5 to 200 | an office or a shared phone network may hold several vendors |
@@ -395,8 +396,8 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   (the last four digits only of a sender that is not the person's) and, for the fallback, who verified in person
   and why. It never holds the code: a random seed and a keyed hash only. Changed only by its service; the admin
   reads it.
-- **The hourly sweep** (`number_check.sweep`): a check still waiting a day after its code ended becomes
-  `Expired`. Until then it stays, so a message a receiver's phone hands over late is still matched.
+- **The hourly sweep** (`number_check.sweep`): a check still waiting `number_check_late_hours` (a day by default)
+  after its code ended becomes `Expired`. Until then it stays, so a message a receiver's phone hands over late is still matched.
 - **Settings:** the five `number_check_*` rows in the table above (Phone Sign-up Settings).
 - **Fixed in code:** the code is 8 characters without 0, 1, I and O; a used code stays used; one waiting code per
   person; at most five codes are looked up from one message.

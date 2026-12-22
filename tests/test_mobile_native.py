@@ -39,6 +39,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(activity.count('noticeDue = account.reportsNoticeDue()\n'), 2)
         order = [activity.index(branch) for branch in ('if (signingOut) {\n', '} else if (!Session.isOpen) {', '} else if (view != null && front != null) {', '} else if (view != null && noticeDue) {', '} else if (view != null) AppFrame(')]
         self.assertEqual(order, sorted(order))
+        # Every way the app sends waiting work (unlock, return, network) stops while a sign-out's wipe is due.
+        self.assertIn('private fun sendWaiting(wait: Boolean = false) {\n        if (!Session.isOpen || account.signOutDue) return\n', activity)
         self.assertIn('account.reportsNoticeRead()\n                            noticeDue = false\n', activity)
         # No name written in a resource: the launcher label comes only from the build value.
         for xml in (NATIVE / 'app/src').rglob('*.xml'):

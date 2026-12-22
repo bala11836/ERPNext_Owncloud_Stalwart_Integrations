@@ -241,6 +241,9 @@ class Account(
         PhoneReports.afterStart(app)
     }
 
+    /** P331: a sign-out is asked for and its wipe is not done (it runs now, or failed at this start). */
+    val signOutDue: Boolean get() = signOutDue(app)
+
     private fun show(next: Door) {
         door = next
         onChange()

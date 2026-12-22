@@ -205,9 +205,12 @@ class MainActivity : FragmentActivity() {
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
 
-    /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
+    /**
+     * I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable), nor
+     * while a sign-out's wipe is due (P331: after one that failed, an unlock would send under the sign-in it ends).
+     */
     private fun sendWaiting(wait: Boolean = false) {
-        if (!Session.isOpen) return
+        if (!Session.isOpen || account.signOutDue) return
         val made = account.signInNumber
         // b110: a leave request sealed before an app stop joins the outbox first (MD 9 Dec: sent by itself).
         work { serverHr.adoptUnsent(); outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }

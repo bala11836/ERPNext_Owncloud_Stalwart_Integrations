@@ -929,9 +929,11 @@ now, also on a repeat, which keeps the first answer: #460 review).
   (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
   exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
   with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
-- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`. The
-  rejection's exception is opened already answered by the one who rejected (`cause`, `reviewed_by`, `reviewed_at`):
-  `Closed` at once for a cause that needs no follow-up (`Supervisor`; nobody is told), else `Under review` until
+- **`cause`** (P316; owner, 20 December 2026), optional and only with `Reject`: one of the exception's `causes`.
+  With `Supervisor` the HR Heads and the site's HR Execs get one silent notice (P325, no change to this call's
+  answer; see custom_hr/README.md). The rejection's exception is opened already answered by the one who rejected
+  (`cause`, `reviewed_by`, `reviewed_at`): `Closed` at once for a cause that needs no follow-up (`Supervisor`; no
+  reviewer is told), else `Under review` until
   someone writes the action taken (`Process`, `Technical`, `Other`). An exception the entry already has is left as it
   is. With `Approve` it is refused (`cause_not_for_approve`); an unknown one too (`cause_unknown`); nothing is
   decided. `review_many` takes the same `cause` for every rejection, refused for the whole batch before any entry.
@@ -1312,7 +1314,8 @@ records the day in its own Attendance screen as before). A rejected **face captu
 characters), `revision` (the exception's revision the person opened; required, `version_needed`), `request_id`, and either `status` (`Present` or
 `Half Day`) to make a new HR Attendance for the exception's employee and date, inserted and submitted **as the
 signed-in person** (Frappe HR's own permissions and Attendance rules decide, and the field attendance guard allows it
-only to the site's HR Exec or the HR Head while the rejection's exception is open, or was closed at the Reject itself
+only to the site's HR Exec or the HR Head, never to a person who captured or verified any of that worker's entries of
+that day at any site (`own_record`, on the Desk too), while the rejection's exception is open, or was closed at the Reject itself
 with cause `Supervisor` (`closed_at_reject`) and no submitted salary slip covers the day: P316, proposal, owner to
 confirm), or `attendance_record` to link
 one HR already recorded (only a submitted one). The exception and the employee are locked first, so two HR people at
@@ -1329,6 +1332,7 @@ Answers `name`, `attendance_record`, `correction_reason`, `state`, `revision` (t
 |---|---|
 | `record_day_off` (403) | the owner-only setting `exception_record_day_on_phone` is `no` |
 | `not_allowed` (403) | not the site's HR Exec or the HR Head; a project manager or a person the exception is about; not a rejection, a rejected face capture, no worker named, or closed |
+| `own_record` (403) | the person captured or verified an entry of that worker on that day, at this or another site, whichever exception they use; another HR person records it. `can_record_day` is then false |
 | `not_found` (404) | no such exception |
 | `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now |
 | `version_needed` | no `revision` sent |

@@ -13632,5 +13632,6 @@ check themselves in keep their existing workflows.
   that fails is rolled back alone and logged (title without personal data, the entry as the reference); the rest go
   on. The list is committed before the first row, so each re-check reads after its own locks. The 500 limit and the
   order stay.
-- **Where:** `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `custom_hr/test_checkout.py`.
+- **Where:** `custom_hr/checkout.py` (`close_due_entries`, `_close`); test in `custom_hr/test_checkout.py`; the job
+  joins the commit allow-list of `tests/test_request_ids.py` (scheduler only, never a request).
   AI-assisted by Claude Code.

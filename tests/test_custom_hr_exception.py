@@ -1671,8 +1671,10 @@ class RecordDay(Base):
                 self.frappe.session.user = 'hr@x'
                 self.assertEqual(self.code(record), 'own_record')
                 self.assertEqual(self.code(desk), 'own_record', 'the Desk')
-                with self.assertRaisesRegex(PermissionError, re.escape(self.m.domain.OWN_RECORD)):
-                    record()
+                for act in (record, desk):  # the owner's words, 22 December 2026 (#225)
+                    with self.assertRaisesRegex(PermissionError, '^You marked or checked this worker on that day, so you '
+                                                'cannot record the day yourself. Ask another HR person to record it.$'):
+                        act()
                 self.assertFalse(x.read(other)['can_record_day'], 'not offered')
                 self.exceptions[other].update(state='Closed', cause='Supervisor', closed_at_reject=1)
                 self.assertEqual(x.hr_to_tell(self.exceptions[other]), ['hr2@x'], 'nor told')

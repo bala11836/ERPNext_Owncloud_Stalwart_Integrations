@@ -194,8 +194,8 @@ def _own_mark(employee, attendance_date, user):
 
 
 def refuse_own_mark():
-    """The refusal of `own_record`, in the words and with the code of the entry's own review."""
-    service.stop(domain.OWN_RECORD, 'own_record', frappe.PermissionError)
+    """The refusal of `own_record` for recording a day, on the phone and in the Desk."""
+    service.stop(domain.OWN_MARK, 'own_record', frappe.PermissionError)
 
 
 def _paid(employee, day):

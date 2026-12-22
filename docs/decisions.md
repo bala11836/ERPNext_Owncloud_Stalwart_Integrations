@@ -13676,6 +13676,10 @@ check themselves in keep their existing workflows.
   entry's own save (`FieldAttendanceEntry.on_update`) writes whoever stops being `verified_by` to a record of its own,
   `Field Attendance Earlier Verifier`, whichever path cleared them. `service.verified_before` reads it for `record_day`, the Desk
   guard, `can_record_day`, the notice to HR and the entry's own review (`review`, `review_many`, `can_review`).
+- **Agreed (owner, 22 December 2026, "go", on #225):** an earlier verifier is refused at the entry's review too; and
+  whoever is refused with `own_record` when recording a day (phone and Desk) reads "You marked or checked this worker
+  on that day, so you cannot record the day yourself. Ask another HR person to record it." (`domain.OWN_MARK`). The
+  entry's own review keeps its words.
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
   lost a verifier before this change theirs back, where a version still says so and the account still exists. It

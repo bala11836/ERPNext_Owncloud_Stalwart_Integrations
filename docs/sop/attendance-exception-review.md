@@ -128,7 +128,7 @@ change is in its version history. The admin alert is resolved and the Inbox item
   the day in the Attendance screen and link it as in step 6, before closing the exception.
 - **The Attendance screen refuses the day:** the exception is closed, or it is for another employee or date, or the
   person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
-  that worker on that day at any site ("You cannot approve your own attendance or your own submission."). The HR
+  that worker on that day at any site ("You marked or checked this worker on that day, so you cannot record the day yourself. Ask another HR person to record it."). The HR
   Exec or the HR Head records it while the exception is open. The same holds for submitting a draft someone else saved,
   or changing its employee, date or status (except to **On Leave** with a leave type); and for a **Half Day** with a leave type when no approved leave application
   covers that day (for a real half day of leave, the leave is applied for and approved in

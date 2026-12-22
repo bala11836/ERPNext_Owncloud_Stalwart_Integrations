@@ -3,6 +3,8 @@
 # without input (tcwinjob.safe).
 [Unit]
 Description=Look for jobs that only Windows can do on this PC
+# a slot's own start only (a tool's start, the install mode, has no tc_slot)
+ConditionKernelCommandLine=tc_slot
 ConditionKernelCommandLine=tc_route=desktop
 ConditionKernelCommandLine=!tc_desk
 ConditionKernelCommandLine=!tc_mode

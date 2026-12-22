@@ -409,6 +409,7 @@ class Image(unittest.TestCase):
         timer = (RFS / 'etc/systemd/system/thinclient-winjob.timer').read_text(encoding='utf-8')
         for text in (unit, timer):
             self.assertIn('ConditionKernelCommandLine=tc_route=desktop', text)
+            self.assertIn('ConditionKernelCommandLine=tc_slot', text)
             self.assertIn('ConditionKernelCommandLine=!tc_desk', text)
             self.assertIn('ConditionKernelCommandLine=!tc_mode', text)
         self.assertIn('ExecCondition=/usr/local/sbin/thinclient-host is-native', unit)

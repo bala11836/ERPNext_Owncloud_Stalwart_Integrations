@@ -6,6 +6,8 @@
 [Unit]
 Description=Thin client: jobs that only Windows can do on this PC
 After=thinclient-settings.service thinclient-profile-ctl.service thinclient-vault.service
+# a slot's own start only (a tool's start, the install mode, has no tc_slot)
+ConditionKernelCommandLine=tc_slot
 ConditionKernelCommandLine=tc_route=desktop
 ConditionKernelCommandLine=!tc_desk
 ConditionKernelCommandLine=!tc_mode

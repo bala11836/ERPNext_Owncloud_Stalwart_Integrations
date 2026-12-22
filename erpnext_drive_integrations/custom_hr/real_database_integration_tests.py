@@ -76,7 +76,7 @@ def only_run():
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            frappe.throw('Another run of this check holds the journal. Nothing was done.')
+            raise SystemExit('Another run of this check holds the journal. Nothing was done.')  # Bench hides an Exception
         yield file
 
 

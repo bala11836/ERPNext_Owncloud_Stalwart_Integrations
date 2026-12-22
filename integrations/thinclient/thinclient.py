@@ -179,6 +179,9 @@ DEFAULTS = {
     # The session lock: Win+L, the lock after lock.idle_minutes without input (1 to 120, default 15), the time an
     # unlock may take, and the phone-app unlock switch (off). Defaults and ranges in tcsettings.
     'lock': copy.deepcopy(tcsettings.DEFAULTS['lock']),
+    # The camera and the microphone without a question: the Desk's host and these hosts (each exactly, each one of
+    # ours, at most 10), for example the chat's. [] = the Desk's host only. Checks in tcsettings.
+    'media': copy.deepcopy(tcsettings.DEFAULTS['media']),
     # P279: the build VM, off by default (switch, thin clients, shares, disk size); defaults and ranges in tcsettings.
     'builds': copy.deepcopy(tcsettings.DEFAULTS['builds']),
     # P287: the admins' SSH public keys: SSH on the private-network address only, root by key only. None: nothing
@@ -319,7 +322,8 @@ def merged(profile):
         if key == '_comment':
             continue
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen', 'boot_menu', 'web', 'personal',
-                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock'):
+                   'touchpad', 'power', 'update', 'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock',
+                   'media'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -618,6 +622,7 @@ def operational(s):
         'update': dict(s['update']),
         'clock': dict(s['clock']),
         'lock': dict(s['lock']),
+        'media': copy.deepcopy(s['media']),
         'builds': copy.deepcopy(s['builds']),
         'admin': copy.deepcopy(s['admin']),
         'host': copy.deepcopy(s['host']),
@@ -821,6 +826,10 @@ def leave_out_defaults(out):
             out['lock'] = lock
         else:
             del out['lock']
+    # The camera and microphone hosts (22 December 2026): the same, so images built before it still take the file while
+    # it is empty.
+    if 'media' in out and out['media'] == tcsettings.DEFAULTS['media']:
+        del out['media']
     # The build VM (P279, 16 December 2026): the same, so images built before P279 still take the file while it is off
     # with its defaults.
     if 'builds' in out:

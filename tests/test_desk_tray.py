@@ -43,7 +43,7 @@ class ClockAndCalendar(unittest.TestCase):
 
     def test_the_month_starts_on_monday_and_marks_today(self):
         out = node("const T=trayModel();console.log(JSON.stringify(T.month(new Date(2026,11,22,10,0))));")
-        self.assertEqual(out['title'], 'December 2026')
+        self.assertEqual(out['title'], 'December 2026', 'the full month and year (owner, 22 December 2026)')
         self.assertEqual(out['head'], ['M', 'T', 'W', 'T', 'F', 'S', 'S'], 'owner, 22 December 2026')
         self.assertEqual(out['weeks'][0], [0, 1, 2, 3, 4, 5, 6], '1 December 2026 is a Tuesday')
         self.assertEqual(out['weeks'][-1], [28, 29, 30, 31, 0, 0, 0])
@@ -79,9 +79,28 @@ class Calculator(unittest.TestCase):
         out = self.keys(list('2+3=='), list('5+='), list('9*-3='))
         self.assertEqual([o['value'] for o in out], ['8', '10', '6'], 'a second operator replaces the first (9 − 3)')
 
-    def test_division_by_zero_shows_E_and_a_digit_starts_again(self):
-        out = self.keys(list('5/0='), list('5/0=3+4='), list('5/0=') + ['C'])
-        self.assertEqual([o['value'] for o in out], ['E', '7', '0'])
+    def test_division_by_zero_says_so_and_a_digit_starts_again(self):
+        # owner, 22 December 2026: "Cannot divide by 0" (it replaced the proposed "E")
+        out = self.keys(list('5/0='), list('5/0=3+4='), list('5/0=') + ['C'], list('0/0='), list('8/0+'))
+        self.assertEqual([o['value'] for o in out],
+                         ['Cannot divide by 0', '7', '0', 'Cannot divide by 0', 'Cannot divide by 0'])
+        self.assertEqual({o['expr'] for o in out[:1] + out[3:]}, {''})
+
+    def test_a_result_too_large_to_show(self):
+        # owner, 22 December 2026: "Too large" (it replaced the proposed "E"), for a result beyond what a number holds
+        big = ['9'] * 16
+        grow = big + ['*'] + big + ['='] * 25
+        out = self.keys(grow, grow + list('2='), grow + ['C'], ['-'] + big[:1] + ['-'] + big + ['*'] + big + ['='] * 25,
+                        big + ['*'] + big + ['='])
+        self.assertEqual([o['value'] for o in out[:4]], ['Too large', '2', '0', 'Too large'])
+        self.assertEqual(out[4]['value'], '1e+32', 'still shown while a number holds it (unchanged)')
+
+    def test_the_messages_copy_nothing_and_paint_smaller(self):
+        out = node("const T=trayModel(),c=T.calc();for(const k of '5/0=')c.press(k);console.log(JSON.stringify(c.result()));")
+        self.assertEqual(out, '')
+        self.assertIn("value.toggleAttribute('data-msg',C.result()==='');", GLUE)
+        self.assertIn('#ph-calc-value[data-msg]{font-size:20px;', PAGE, 'the message fits the 264-pixel window')
+        self.assertNotIn("'E'", MODEL)
 
     def test_clear_entry_and_backspace(self):
         out = self.keys(list('12+34') + ['CE'] + list('5='), list('123') + ['Back', 'Back'], list('9') + ['Back'],
@@ -134,6 +153,10 @@ class TheBar(unittest.TestCase):
         # owner, 22 December 2026: the calculator's copy button says "Copy" (it replaced TEXT_PENDING_OWNER)
         self.assertIn('<button id="ph-calc-copy" type="button" aria-label="Copy" title="Copy">', PAGE)
         self.assertNotIn('TEXT_PENDING_OWNER', PAGE)
+        # review, 22 December 2026: nothing on the page changes its name afterwards
+        self.assertNotRegex(PAGE, r"ph-calc-copy'\)\.(setAttribute|ariaLabel|title|removeAttribute)")
+        self.assertIn("$('ph-calc-copy').append(draw('copy'));", PAGE)
+        self.assertIn("$('ph-calc-copy').addEventListener('click',copy);", PAGE)
 
     def test_the_calculator_is_in_alt_tab(self):
         self.assertIn("Object.assign(calcForSwitch,{open:()=>inRotation,front:()=>inFront,show:showCalc,", GLUE)

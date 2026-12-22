@@ -101,8 +101,9 @@ class TextsTest(unittest.TestCase):
 
 
 class SamePersonTest(unittest.TestCase):
-    def me(self, email, active=True):
-        return {'user': {'pk': 7, 'username': 'x', 'name': 'X', 'email': email, 'is_active': active}}
+    def me(self, email, active=True, pk=7, original=None):
+        return {'user': {'pk': pk, 'username': 'x', 'name': 'X', 'email': email, 'is_active': active},
+                'original': original}
 
     def test_only_the_same_email_unlocks(self):
         self.assertTrue(tclock.same_person('asha@example.org', self.me('asha@example.org')))
@@ -115,6 +116,19 @@ class SamePersonTest(unittest.TestCase):
             self.assertFalse(tclock.same_person('asha@example.org', me))
         for user in ('', 'Administrator', None, 'Guest'):
             self.assertFalse(tclock.same_person(user, self.me('asha@example.org')))
+        for pk in (None, '7', True):        # no account number: not the same person
+            self.assertFalse(tclock.same_person('asha@example.org', self.me('asha@example.org', pk=pk)))
+
+    def test_the_same_account_once_it_is_known(self):
+        # review, 22 December 2026: the account's number is noted at the session's first unlock and must match later
+        self.assertTrue(tclock.same_person('asha@example.org', self.me('asha@example.org', pk=7), 7))
+        self.assertFalse(tclock.same_person('asha@example.org', self.me('asha@example.org', pk=8), 7))
+        self.assertEqual(tclock.account(self.me('asha@example.org', pk=7)), 7)
+        self.assertIsNone(tclock.account({'user': {'pk': False}}))
+
+    def test_never_while_an_administrator_acts_as_someone_else(self):
+        me = self.me('asha@example.org', original={'pk': 1, 'username': 'admin', 'email': 'admin@example.org'})
+        self.assertFalse(tclock.same_person('asha@example.org', me))
 
 
 class FakeOpener:
@@ -329,6 +343,8 @@ class FakeSystem:
         return {'signed_in': self.signed_in, 'idle_seconds': self.idle}
 
     def current(self):
+        if self.cur == 'no answer':
+            raise lockd.CtlError('failed', 'thinclient-profile-ctl did not answer', 502)
         return self.cur
 
     def end_session(self, reason):
@@ -397,7 +413,7 @@ class LockerTest(unittest.TestCase):
     def test_the_same_persons_passkey_unlocks_back_where_they_were(self):
         self.locked_with_window()
         self.system.cdp.cookies = [{'name': 'authentik_session', 'value': 'abc', 'domain': 'sso.example.org'}]
-        self.system.me = {'user': {'email': 'asha@example.org'}}
+        self.system.me = {'user': {'pk': 7, 'email': 'asha@example.org'}}
         self.system.cdp.page('T1', SIGNIN)
         self.locker.tick()
         self.assertTrue(self.locker.locked)
@@ -413,7 +429,7 @@ class LockerTest(unittest.TestCase):
     def test_personal_goes_back_to_its_workspace(self):
         self.system.cur = {'user': 'asha@example.org', 'profile': 'personal'}
         self.locked_with_window()
-        self.system.me = {'user': {'email': 'asha@example.org'}}
+        self.system.me = {'user': {'pk': 7, 'email': 'asha@example.org'}}
         self.system.cdp.page('T1', 'https://sso.example.org/api/v3/core/users/me/')
         self.locker.tick()
         self.assertEqual(self.system.sway_cmds[-1], 'mode default; workspace personal')
@@ -468,6 +484,7 @@ class LockerTest(unittest.TestCase):
         self.assertFalse(self.locker.locked)
         self.assertIsNone(tclock.locked_pid(self.state))
         self.assertNotIn('mode default; workspace desk', self.system.sway_cmds)
+        self.assertEqual(self.system.sway_cmds[-1], 'mode default')     # the lock's mode is left, the workspace not
 
     def test_the_lock_window_gone_or_never_there_ends_the_session(self):
         self.locked_with_window()
@@ -517,12 +534,134 @@ class LockerTest(unittest.TestCase):
         self.assertFalse(self.locker.locked)
         self.assertEqual(self.system.ended, [])
 
-    def test_the_session_ended_elsewhere_clears_the_lock(self):
+    def test_the_session_ended_elsewhere_ends_it_here_then_lets_go(self):
         self.locked_with_window()
         self.system.cur = None
         self.locker.tick()
+        self.assertEqual(self.system.ended, ['unknown'])        # through the session's end, never an unlock
+        self.assertEqual(self.system.stopped, 1)
+        self.assertTrue(self.locker.locked)
+        self.now[0] += lockd.ENDING_SECONDS + 1
+        self.locker.tick()
         self.assertFalse(self.locker.locked)
         self.assertIsNone(tclock.locked_pid(self.state))
+        self.assertEqual(self.system.sway_cmds[-1], 'mode default')
+        self.assertNotIn('mode default; workspace desk', self.system.sway_cmds)
+
+    def test_another_session_open_ends_the_locked_one(self):
+        self.system.cur = {'session_id': 's1', 'user': 'asha@example.org', 'profile': 'work'}
+        self.locked_with_window()
+        self.system.cur = {'session_id': 's2', 'user': 'ravi@example.org', 'profile': 'work'}
+        self.locker.tick()
+        self.assertEqual(self.system.ended, ['unknown'])
+        self.system.cur = {'session_id': 's3', 'user': 'ravi@example.org', 'profile': 'work'}   # someone signed in
+        self.now[0] += lockd.ENDING_SECONDS + 1
+        self.locker.tick()
+        self.assertFalse(self.locker.locked)
+        self.assertIsNone(tclock.locked_pid(self.state))
+
+    def test_no_answer_about_the_session_keeps_it_locked(self):
+        # review, 22 December 2026: thinclient-profile-ctl not answering is not "no session"
+        self.locked_with_window()
+        self.system.cur = 'no answer'
+        for _ in range(3):
+            self.now[0] += 5
+            self.locker.tick()
+        self.assertTrue(self.locker.locked)
+        self.assertEqual(tclock.locked_pid(self.state), 4242)
+        self.assertEqual(self.system.ended, [])
+        self.assertEqual(self.system.stopped, 0)
+        self.assertNotIn('mode default', ' '.join(self.system.sway_cmds))
+        self.system.proc.code = 0                   # the lock window still ending ends the session
+        self.locker.tick()
+        self.assertEqual(self.system.ended, ['unknown'])
+        self.system.cur = 'no answer'
+        self.now[0] += lockd.ENDING_SECONDS + 1
+        self.locker.tick()
+        self.assertTrue(self.locker.locked, 'after the end, still no answer: the lock stays')
+        self.system.cur = None
+        self.locker.tick()
+        self.assertFalse(self.locker.locked)
+
+    def test_no_answer_while_unlocked_locks_nothing_and_ends_nothing(self):
+        self.system.cur, self.system.idle = 'no answer', 15 * 60
+        self.locker.tick()
+        self.assertFalse(self.locker.locked)
+        self.assertEqual(self.locker.now(), {'locked': False})
+        self.assertEqual(self.system.ended, [])
+
+    def test_cookies_go_whenever_the_lock_page_shows_again(self):
+        # review, 22 December 2026: the timeout and "left the sign-in service" paths kept them before
+        self.locked_with_window()
+        self.system.cdp.page('T1', SIGNIN)
+        self.locker.tick()
+        self.system.cdp.sent.clear()
+        self.now[0] += 121
+        self.locker.tick()                          # not finished in time
+        methods = [m for m, _ in self.system.cdp.sent]
+        self.assertIn('Storage.clearCookies', methods)
+        self.assertLess(methods.index('Storage.clearCookies'), methods.index('Target.createTarget'))
+        self.system.cdp.sent.clear()
+        self.system.cdp.page('T101', 'https://elsewhere.example.net/')
+        self.locker.tick()                          # left the sign-in service
+        methods = [m for m, _ in self.system.cdp.sent]
+        self.assertLess(methods.index('Storage.clearCookies'), methods.index('Target.createTarget'))
+
+    def test_the_account_is_noted_at_the_first_unlock_and_must_match_later(self):
+        self.system.cur = {'session_id': 's1', 'user': 'asha@example.org', 'profile': 'work'}
+        self.locked_with_window()
+        self.system.me = {'user': {'pk': 7, 'email': 'asha@example.org'}, 'original': None}
+        self.system.cdp.page('T1', 'https://sso.example.org/api/v3/core/users/me/')
+        self.locker.tick()
+        self.assertFalse(self.locker.locked)
+        self.assertEqual(self.locker.accounts, {'s1': 7})
+        self.system.cdp = FakeCdp()
+        self.system.started_urls.clear()
+        self.locked_with_window()
+        self.system.me = {'user': {'pk': 8, 'email': 'asha@example.org'}, 'original': None}   # another account
+        self.system.cdp.page('T1', 'https://sso.example.org/api/v3/core/users/me/')
+        self.locker.tick()
+        self.assertTrue(self.locker.locked)
+        create = [p for m, p in self.system.cdp.sent if m == 'Target.createTarget'][-1]
+        self.assertIn('Only%20Asha%20can%20unlock%20this%20screen.', create['url'])
+
+    def test_an_administrator_acting_as_the_person_never_unlocks(self):
+        self.locked_with_window()
+        self.system.me = {'user': {'pk': 7, 'email': 'asha@example.org'}, 'original': {'pk': 1, 'username': 'admin'}}
+        self.system.cdp.page('T1', 'https://sso.example.org/api/v3/core/users/me/')
+        self.locker.tick()
+        self.assertTrue(self.locker.locked)
+
+    def test_the_lock_browser_starts_without_extensions(self):
+        words = ['--kiosk', '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
+                 '--load-extension=/usr/share/thinclient/consent-extension', '--disable-extensions-except=/x',
+                 '--class=thinclient-desk', '--app=https://x', '--user-data-dir=/home/kiosk/p', '--ozone-platform=wayland']
+        self.assertEqual(lockd.lock_flags(words),
+                         ['--kiosk', '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch',
+                          '--ozone-platform=wayland'])
+        source = (RFS / 'usr/local/sbin/thinclient-lock').read_text(encoding='utf-8')
+        self.assertIn("'--no-first-run', '--disable-extensions', url]", source)
+
+    def test_the_real_current_tells_no_answer_from_no_session(self):
+        class Profile:
+            def __init__(self, answer):
+                self.answer = answer
+
+            def call(self, verb, args=None):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer, None
+        system = lockd.System.__new__(lockd.System)
+        system.profile = Profile(lockd.CtlError('failed', 'down', 502))
+        with self.assertRaises(lockd.CtlError):
+            system.current()
+        system.profile = Profile({'available': True})
+        with self.assertRaises(lockd.CtlError):
+            system.current()
+        system.profile = Profile({'current': None})
+        self.assertIsNone(system.current())
+        system.profile = Profile({'current': {'session_id': 's1', 'profile': 'work', 'user': 'a@b.c'}})
+        self.assertEqual(system.current()['session_id'], 's1')
 
     def test_names_only_for_an_email_user(self):
         with self.assertRaises(lockd.CtlError):
@@ -586,10 +725,13 @@ class SwayConfigTest(unittest.TestCase):
         lines = [raw.strip() for raw in CONFIG.read_text(encoding='utf-8').splitlines()
                  if raw.strip() and not raw.strip().startswith('#')]
         binds = [line for line in lines if line.startswith(('bindsym', 'bindcode', 'bindswitch', 'bindgesture'))]
-        self.assertEqual(binds, ['bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now',
-                                 'bindsym --to-code Mod4+l nop'])
+        # review, 22 December 2026: in the lock's mode the keys that close or quit Chromium do nothing either
+        closing = ['bindsym --to-code ' + key + ' nop' for key in
+                   ('Mod4+l', 'Ctrl+w', 'Ctrl+Shift+w', 'Ctrl+F4', 'Ctrl+q', 'Ctrl+Shift+q', 'Mod1+F4')]
+        self.assertEqual(binds, ['bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now'] + closing)
         start = lines.index('mode "thinclient-lock" {')
-        self.assertEqual(lines[start + 1:start + 3], ['bindsym --to-code Mod4+l nop', '}'])
+        self.assertEqual(lines[start + 1:start + 2 + len(closing)], closing + ['}'])
+        self.assertTrue(all(line.endswith(' nop') for line in lines[start + 1:start + 1 + len(closing)]))
         self.assertEqual(tclock.MODE, 'thinclient-lock')
 
     def test_the_service_is_enabled_and_installed(self):

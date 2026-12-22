@@ -4198,15 +4198,27 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   same version. Facts of 21 December 2026 (Lenovo V15 G4): TC_DATA 4083 MB, 1527 MB in use (two versions 710 + 704 MB,
   journal 48 MB, an older copy 65 MB). The steps (`tcdeskroom`):
   1. **Looked at, nothing changed if any fails:** both copies of the partition table whole and the same; the TC_DATA
-     partition is the one the menu found, not mounted, FAT32 by its own boot sector (and `vfat` by lsblk), its two FATs
-     the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a free-cluster count, are accepted); no
-     `TC_DESKS` and no 1 GB free; the clusters in use plus `host.desk_room_margin_mb` fit in what TC_DATA keeps; no
-     cluster beyond the new end is in use by no file. Every file's SHA-256 is taken.
+     partition is the one the menu found (its name and where it starts; a start the kernel does not tell is refused),
+     not mounted and held open by the stick alone (`O_EXCL`, until the partition table is written, so nothing can mount
+     it meanwhile), of the type the installer gives it (systemd-boot's XBOOTLDR since P305, or a basic data partition
+     with P296's hidden and no-letter attributes: Windows mounts neither, so a Windows resumed from Fast Startup cannot
+     write an old copy of it back), FAT32 by its own boot sector (and `vfat` by lsblk), its backup boot sector in the
+     reserved sectors, its two FATs the same, passes `fsck.fat -n` (a dirty bit from a PC switched off, and a
+     free-cluster count, are accepted); no `TC_DESKS` and no 1 GB free; the clusters in use plus
+     `host.desk_room_margin_mb` fit in what TC_DATA keeps; no cluster beyond the new end is in use by no file. Every
+     file's SHA-256 is taken.
   2. **TC_DATA made smaller in place:** each cluster in use beyond the new end is copied to a free one before it and
-     read back; then the files, folders and the first folder are pointed at the copies; the old clusters are freed
-     last. At every moment every file reads the same; a stop part-way leaves at most clusters in use by no file. Then
-     every file's SHA-256 is compared and `fsck.fat -n` runs again, and only then is the file system's size lowered.
-     Its ID (`tc_data=` on the start lines), label and files do not change.
+     read back from the disk itself (the kernel's cached copy dropped first, `BLKFLSBUF`, so a failing or fake-capacity
+     disk is caught); then the files, folders and the first folder are pointed at the copies; the old clusters are
+     freed last. At every moment every file reads the same. A stop part-way leaves clusters in use by no file (the
+     copies, or the old clusters), whose chain may end in a cluster of a live file; `fsck.fat` frees them one by one,
+     and so does the next run of this step: when `fsck.fat -n`'s only finding is such clusters ("Reclaimed ... unused
+     clusters") and the stick's own walk finds them too, they are freed and logged, then the step runs again. (A stop
+     between the two FATs' copies of one sector, or between the boot sector and its backup, is refused at the next
+     run, nothing changed; a disk check repairs it.) Then every file's SHA-256 is compared, read again from the disk,
+     and `fsck.fat -n` runs again, and only then is the file system's size lowered. Its ID (`tc_data=` on the start
+     lines), label and files do not change. A refusal after anything was changed counts as a failure, never as
+     "nothing was changed".
   3. **The partition table:** TC_DATA's entry ends 1 GB earlier (type, ID, name, attributes unchanged), `TC_DESKS` (a
      Linux data partition, whole MiB) takes the room; both copies, the backup first. The kernel is told (`partx`) and
      `TC_DESKS` gets ext4; if that last part does not work, the PC makes the file system at its next start
@@ -4218,10 +4230,12 @@ eight screens and option a": Tables 5 and 7 and Decision 4).
   in what TC_DATA keeps (room for the next versions' growth). The stick reads it from its own applied settings, else
   the default.
 - **Code:** `rootfs/usr/local/lib/thinclient/tcdeskroom.py` (new: `Fat32` with `walk`, `hashes`, `relocate`,
-  `shrink`; `read_table`, `write_table`, `plan`, `needed`, `make_room`, `fsck_fine`), `rootfs/usr/local/sbin/thinclient-menu`
+  `shrink`, `drop_cache`, `lost`, `free`; `read_table`, `write_table`, `plan`, `needed`, `windows_leaves_alone`,
+  `make_room`, `fsck_fine`, `fsck_state`), `rootfs/usr/local/sbin/thinclient-menu`
   (`SETUP_DESKS`, `MAKING_ROOM`, `ROOM_FAILED`, `DESKS_DONE`, `DESKS_FAILED`, `can_run_desks`, `room_wanted`, `make_desk_room`, `do_update`,
   `do_desks`, `lines`, `facts`), `tchost.DESKS_PART_MB` (1024), `tcsettings.py` (`host.desk_room_margin_mb`). Tests:
-  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk),
+  `tests/test_thinclient_deskroom.py` (real FAT32 images from mkfs.vfat checked by fsck.fat, real tables from sgdisk;
+  one and eight sectors per cluster, 512-byte and 4K sectors, long names, a stop part-way and the run after it),
   `tests/test_thinclient_menu.py`.
 - **Not proven on a real PC yet:** the whole step on a PC next to Windows (the Lenovo V15 G4 is the first), and how
   long the move takes there. A later Windows `install.cmd` Upgrade still makes a TC_DATA under 4 GB that sits right
@@ -4329,7 +4343,8 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
    `/run/thinclient/sound.sock`. The level applies at once and is kept on `TC_DATA` (`sound.json`), so the PC starts
    with it next time. 0 switches the card's playback off (mute).
 4. A call in the Desk's chat (Matrix, in a later version) uses the camera and the microphone without Chromium's question,
-   because the Desk's host and the allowed hosts are in `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls`.
+   because the Desk's host and the chat's host (`media.hosts`) are in `VideoCaptureAllowedUrls` and
+   `AudioCaptureAllowedUrls`.
 
 ### Logic
 
@@ -4356,8 +4371,11 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   whole and only when every interface is sound, HID, smart card or Bluetooth (`tcusb.DESK_CLASSES`), and a webcam has
   a video interface.
 - **Chromium.** The Desk's browser: `VideoCaptureAllowedUrls` and `AudioCaptureAllowedUrls` list the Desk's host and
-  the allowed hosts (`https://[*.]host`, the same list as Local Network Access). Any other page that can open at all
-  still asks the person. This changes P235's "ask first" ("no page gets the camera without the person's yes"; until
+  the hosts in `media.hosts` (the chat's host), each exactly (`https://<host>`, no `[*.]`). Each host in `media.hosts`
+  must be one of ours: the Desk's host or under one of `allowed_hosts` (else the signed file is refused). Review of
+  22 December 2026 (within the owner's "our own sites"): before, every allowed host with its subdomains had them, which
+  reached any site under our domains. Any other page that can open at all still asks the person (the kiosk may not
+  show Chromium's question, so a chat on a host not listed has no camera). This changes P235's "ask first" ("no page gets the camera without the person's yes"; until
   15 December 2026 for the enrolment page's QR code), kept by the owner on 22 December 2026 ("yes"). The Web window (government sites) and Personal are unchanged: no camera, no
   microphone (`AudioCaptureAllowed`/`VideoCaptureAllowed` false in the Web window).
 - **No package is added.** ALSA's library (`libasound.so.2`, already there for Chromium and QEMU) is called through
@@ -4372,7 +4390,11 @@ Alt+tab rotation along with other apps". The Desk page's half (the bar, the cale
   origin only) and `content.js` (`thinclient-volume-ask` / `thinclient-volume` with the page).
 - `tcsettings.chromium_policy` (`VideoCaptureAllowedUrls`, `AudioCaptureAllowedUrls`); `thinclient.py`
   `DEFAULTS['drop_module_dirs']`, `MODULE_DIR` (a `kernel/sound/...` folder may be named).
-- Settings: none new. `DEFAULT_LEVEL` (70) and the microphone's level (80) are constants in `tcsound.py` for now.
+- Settings: `media.hosts` (default `[]`: the Desk's host only; at most 10 host names, each exactly, each one of ours;
+  in the signed file, set by the company's administrator; left out of the file while empty; a change rewrites the
+  kiosk's policy, group `kiosk`, so the kiosk starts again) in `tcsettings` (`DEFAULTS['media']`, `media_errors`,
+  `media_urls`) and `thinclient.py` (`DEFAULTS`, `operational`, `leave_out_defaults`). `DEFAULT_LEVEL` (70) and the
+  microphone's level (80) are constants in `tcsound.py` for now.
 - Tests: `tests/test_thinclient_sound.py` (levels, mute, the store, a card that comes later, the helper, the
   extension's check, the drivers, the policy); `tests/test_thinclient.py` (the module check with the new default).
 
@@ -4508,8 +4530,14 @@ screens and option a"), with the first name shown and no sign-out button. Decisi
   Checked by `thinclient-lock` itself, never by a page: after the passkey the lock window is on the sign-in service's
   "who am I" (`/api/v3/core/users/me/`); the service takes that browser's cookies and asks the sign-in service; the
   answer's e-mail must equal the session's user (the business system's user, which the business system makes from the
-  sign-in service's e-mail at sign-in), compared without regard to case. No answer, an inactive user or any other
-  e-mail keeps the screen locked. The lock browser's cookies are deleted after every answer.
+  sign-in service's e-mail at sign-in), compared without regard to case, and the answer must be from the same sign-in
+  account: `thinclient-profile-ctl`'s session holds only the e-mail, so the account's number (authentik's `pk`) is noted
+  at the session's first unlock and every later unlock must give the same one. An answer given while an administrator
+  acts as someone else (authentik's `original`) never unlocks. No answer, an inactive user, no account number or any
+  other e-mail or account keeps the screen locked. The lock browser's cookies (and with them any sign-in it got) are
+  deleted after every answer and every time the lock page is shown again, whatever brought it back (review of
+  22 December 2026). The lock browser starts without extensions (the kiosk's flags less `--load-extension`, plus
+  `--disable-extensions`), so the consent extension cannot send its page to the Desk.
 - **The lock never signs in to the business system.** A second sign-in of the same person from another browser on a
   second device ends the first (one second device at a time, P172, `portal/sso.py`), so the lock window talks only to
   the sign-in service. Its address is found by following the Desk's own redirects without cookies (the gateway sends a
@@ -4519,11 +4547,20 @@ screens and option a"), with the first name shown and no sign-out button. Decisi
 - **Never unlocked by a failure** (owner's rule for this build): the lock browser ending, its window missing for 3
   seconds (or not there 30 seconds after the lock), or the lock service starting while the screen was locked all end
   the session: the kiosk starts again on the sign-in page. Until then the empty lock workspace stays, with no binding.
+  The same when `thinclient-profile-ctl` says the session is no longer open (or another one is). When it does not
+  answer, nothing is known and the screen stays locked (review of 22 December 2026: before, no answer was read as "no
+  session" and dropped the lock without ending the session). The lock is let go only by the unlock (sway's default
+  mode and the person's workspace) or, after the session's end, once no session or a new one is open (sway's default
+  mode; the workspace is left to the new kiosk, so the ended Desk never comes back).
 - **Nothing else comes forward.** While locked, sway is in a binding mode without any acting binding (Win+L does
   nothing there), the lock window is full screen over every monitor with the keyboard and is put back in front at
   once if anything else gets it, and every other service's sway commands leave out focus, full screen and workspace
-  switches. Alt+Tab is not a sway binding: in the lock window it reaches only the lock page. Ctrl+W or Alt+F4 in the
-  lock window closes the lock browser, which ends the session (as a restart would), never an unlock.
+  switches. Alt+Tab is not a sway binding: in the lock window it reaches only the lock page. The keys that close a
+  Chromium window or tab or quit it (Ctrl+W, Ctrl+Shift+W, Ctrl+F4, Ctrl+Q, Ctrl+Shift+Q, Alt+F4) are bound to "nop"
+  in the lock's mode, so sway takes them and a passer-by cannot end someone's session from the lock screen (review of
+  22 December 2026; before, Ctrl+W closed the lock browser and ended the session). A page cannot cancel these keys and
+  Chromium has no policy for them. If the lock browser still ends, the session ends (as a restart would), never an
+  unlock. Not checked on a real PC: that sway matches the Shift forms with `--to-code`.
 - **The first name** is the first word of the full name the Desk shows on its user button (handed over by the kiosk's
   extension, for the Desk's own address only), else the part of the e-mail address before "@".
 - **The session's end after an hour** replaces "the session never ends by idle on the thin client" (before this
@@ -4538,9 +4575,9 @@ screens and option a"), with the first name shown and no sign-out button. Decisi
 | Where | What |
 |---|---|
 | `rootfs/usr/local/sbin/thinclient-lock`, `thinclient-lock.service` | The root service: `now` (Win+L), `name`, `status` on `/run/thinclient/lock.sock` (kiosk user and root); the idle lock and the session's end; the lock window, its control pipe and the unlock check; the watchdog |
-| `rootfs/usr/local/lib/thinclient/tclock.py` | The texts (`TEXTS`, `TEXT_PENDING_OWNER`), `same_person`, `signin_url`, `whoami`, `due`, the lock state for `tcwindow` (`locked_pid`, `while_locked`), `Cdp` |
+| `rootfs/usr/local/lib/thinclient/tclock.py` | The texts (`TEXTS`, `TEXT_PENDING_OWNER`), `same_person`, `account`, `signin_url`, `whoami`, `due`, the lock state for `tcwindow` (`locked_pid`, `while_locked`), `Cdp` |
 | `rootfs/usr/share/thinclient/pages/lock.html` | The lock page: logo, text, Unlock |
-| `rootfs/usr/share/thinclient/sway/config` | `bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now`; the mode `thinclient-lock` |
+| `rootfs/usr/share/thinclient/sway/config` | `bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now`; the mode `thinclient-lock` (Win+L and the closing keys bound to `nop`) |
 | `rootfs/usr/local/lib/thinclient/tcwindow.py` | `Sway.locked`, `is_lock_window`; `command` filtered while locked |
 | `consent-extension/content.js`, `background.js`, `sbin/thinclient-consent-host` | `tc-name`: the Desk's full name and user to the lock |
 | `tcsettings.py` (`DEFAULTS['lock']`, `LIMITS`, `lock_settings`, `files`), `thinclient.py` (`leave_out_defaults`) | The settings and `/etc/thinclient/lock.json` (group `lock`: nothing restarts) |

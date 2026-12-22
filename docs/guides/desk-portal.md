@@ -446,18 +446,20 @@ Before the person's icon, from the left: the calculator, the speaker, the date a
 | A thin client (its extension set `window.thinclientInfo`) | Calculator icon, speaker icon, and two lines: "Thu, 14:05" over "12-Dec-26" (the PC's own time, painted again at every new minute) | Click any of them |
 | A PC, or a thin client whose image does not hand over `thinclientInfo` | Nothing new | — |
 | A thin client without a sound card, or an older image without the volume service | No speaker icon | — |
-| Click on the date and time | A small calendar of this month, weeks from Monday (day letters M T W T F S S), today marked | Read it; a click anywhere else closes it |
+| Click on the date and time | A small calendar of this month, titled with the full month and year ("December 2026"), weeks from Monday (day letters M T W T F S S), today marked | Read it; a click anywhere else closes it |
 | Click on the speaker | A slider 0 to 100 and the number | Move it: the level applies at once; at 0 the icon shows muted |
 | Click on the calculator | Its window over the application in front | Type or click; a click on the result (or Ctrl+C) copies it; × closes it; a click on the icon while it is in front puts it behind |
 | Alt+Tab while the Calculator is open | "Calculator" in the strip with the applications | Choose it or another application; choosing another puts the Calculator behind |
-| Division by 0 | "E" in the calculator | Any digit or C starts again |
+| Division by 0 | "Cannot divide by 0" in the calculator | Any digit or C starts again |
+| A result too large to show (beyond what a number holds, about 1.8 × 10^308) | "Too large" in the calculator | Any digit or C starts again |
 
 - **Tooltips:** "Calculator", "Volume" and "Copy" only. The date and time has none (it says itself). The copy button's
   label is "Copy" (its tooltip and its name for screen readers; owner, 22 December 2026, replacing `TEXT_PENDING_OWNER`). The
   calendar's weeks start on Monday, with the day letters M T W T F S S (owner, 22 December 2026, replacing the
   proposed Sunday start and Su Mo Tu We Th Fr Sa). The speaker starts at 70 on a PC that has no stored level yet
-  (owner, 22 December 2026). Still proposals, not agreed texts: "E" for an error in the calculator (after a division by
-  0, or a result too large to show) and the calendar's month title ("December 2026").
+  (owner, 22 December 2026). After a division by 0 the calculator says "Cannot divide by 0", and for a result too large
+  to show "Too large"; the calendar's title is the full month and year, "December 2026" (owner, 22 December 2026,
+  replacing the proposed "E" for both errors). Neither message is copied; it shows in a smaller size so it fits.
 - **The calculator** works as a pocket one: each key at once (2 + 3 × 4 = 20), % of the first number with + and −
   (200 + 10 % = 220) and of one with × and ÷ (50 × 10 % = 5), = again repeats the last step, C clears, CE clears the
   entry, ⌫ takes the last digit. Keys: digits, `.` or `,`, `+ - * x /`, `%`, Enter or `=`, Backspace, Escape (C),

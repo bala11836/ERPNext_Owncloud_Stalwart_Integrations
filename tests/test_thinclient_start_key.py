@@ -21,6 +21,9 @@ SBIN = MODULE / 'rootfs/usr/local/sbin'
 UNIT = MODULE / 'rootfs/etc/systemd/system/thinclient-start-key.service'
 EARLY_TOP = MODULE / 'rootfs/etc/initramfs-tools/scripts/init-top/thinclient-start-key'
 EARLY_BOTTOM = MODULE / 'rootfs/etc/initramfs-tools/scripts/init-bottom/thinclient-start-key'
+EARLY_PANIC = MODULE / 'rootfs/etc/initramfs-tools/scripts/panic/thinclient-start-key'
+LIVE_PANIC = MODULE / 'rootfs/usr/lib/live/boot/9991-thinclient-start-key'
+LIVE_VERIFY = MODULE / 'rootfs/usr/lib/live/boot/0031-thinclient-verify'
 SH = shutil.which('sh')
 BUSYBOX = shutil.which('busybox')
 sys.path.insert(0, str(MODULE / 'rootfs/usr/local/lib/thinclient'))
@@ -220,9 +223,65 @@ class FromTheFirstSecond(unittest.TestCase):
         self.assertIsNotNone(helper.wait(timeout=5))
         self.assertFalse((root / 'thinclient-start-key.pid').exists())
 
+    def alive(self, pid):
+        try:
+            with open(f'/proc/{pid}/stat', encoding='ascii') as handle:
+                return handle.read().split(')')[-1].split()[0] != 'Z'
+        except OSError:
+            return False
+
+    def wait_gone(self, pid):
+        end = time.monotonic() + 5
+        while self.alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        return not self.alive(pid)
+
+    @unittest.skipUnless(BUSYBOX, 'needs busybox (the start-up image\'s shell)')
+    def test_a_panic_ends_the_helper_at_once_and_gives_the_console_back(self):
+        """initramfs-tools' panic runs scripts/panic before its shell: the helper stops drawing and reading."""
+        root = self.start('boot=live tc_slot=A tc_keywait=3', shell=BUSYBOX)
+        pid = int((root / 'run/thinclient-start-key.pid').read_text().strip())
+        self.assertTrue(self.alive(pid))
+        env = dict(os.environ, TC_KEY_RUN=str(root / 'run'), TC_KEY_TTY=str(root / 'tty'))
+        subprocess.run([SH, str(EARLY_PANIC)], env=env, check=True, timeout=20)
+        self.assertTrue(self.wait_gone(pid), 'the helper ended')
+        self.assertFalse((root / 'run/thinclient-start-key.pid').exists())
+        size = (root / 'tty').stat().st_size
+        time.sleep(1.5)
+        self.assertEqual((root / 'tty').stat().st_size, size, 'nothing drawn after the panic')
+        self.assertTrue((root / 'tty').read_text(encoding='utf-8').endswith('\x1b[?25h'), 'the cursor back')
+        text = EARLY_PANIC.read_text(encoding='utf-8')
+        self.assertIn('stty sane 2>/dev/null < "${TC_KEY_TTY}"', text)
+        self.assertEqual(subprocess.run([SH, str(EARLY_PANIC), 'prereqs'], capture_output=True, text=True).stdout,
+                         '\n')
+
+    def test_live_boots_failure_ends_the_helper_before_its_text(self):
+        """live-boot's "BOOT FAILED!" (no medium, panic=10): our panic() runs Tc_screen_free, then live-boot's own."""
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        out = root / 'out'
+        (root / 'live-panic').write_text('panic ()\n{\n\techo "live-boot: $*" >> "%s"\n}\n' % out, encoding='utf-8')
+        script = ('Tc_screen_free () { echo freed >> "%s"; }\n. "%s"\n'
+                  'panic "Unable to find a medium containing a live file system"\n'
+                  'panic "again"\n') % (out, LIVE_PANIC)
+        env = dict(os.environ, TC_LIVE_PANIC=str(root / 'live-panic'))
+        done = subprocess.run([SH, '-c', script], env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(out.read_text(encoding='utf-8'),
+                         'freed\nlive-boot: Unable to find a medium containing a live file system\n'
+                         'live-boot: again\n')
+        self.assertTrue(LIVE_PANIC.name > '9990-initramfs-tools.sh', 'read after live-boot\'s own panic()')
+        quiet = subprocess.run([SH, str(LIVE_PANIC)], capture_output=True, text=True, timeout=20)
+        self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, '', ''), 'nothing runs when read')
+        verify = LIVE_VERIFY.read_text(encoding='utf-8')
+        free = verify[verify.index('Tc_screen_free ()'):]
+        free = free[:free.index('\n}\n')]
+        self.assertIn('stty sane 2>/dev/null < /dev/tty1', free)
+        self.assertLess(free.index('kill'), free.index('stty sane'))
+
     def test_in_the_image_and_executable(self):
         customize = (MODULE / 'customize.sh').read_text(encoding='utf-8')
-        for path in (EARLY_TOP, EARLY_BOTTOM):
+        for path in (EARLY_TOP, EARLY_BOTTOM, EARLY_PANIC):
             self.assertIn('"$root/etc/initramfs-tools/scripts/' + path.parent.name + '/thinclient-start-key"',
                           customize)
             self.assertTrue(os.access(path, os.X_OK), path)

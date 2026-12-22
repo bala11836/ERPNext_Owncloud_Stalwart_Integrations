@@ -200,14 +200,42 @@ class TheImage(unittest.TestCase):
         self.assertIn('ExecStart=/usr/local/sbin/thinclient-sound serve', unit)
 
     def test_camera_and_microphone_for_our_own_sites_only(self):
-        s = tcsettings.check({'desk_url': 'https://desk.example.com/', 'allowed_hosts': ['example.com', 'chat.example.org']})
+        # review, 22 December 2026: the Desk's host and the chat's host, each exactly; no "[*.]", no other allowed host
+        s = tcsettings.check({'desk_url': 'https://desk.example.com/', 'allowed_hosts': ['example.com', '*.example.org'],
+                              'media': {'hosts': ['chat.example.org']}})
         policy = tcsettings.chromium_policy(s)
-        want = ['https://[*.]desk.example.com', 'https://[*.]example.com', 'https://[*.]chat.example.org']
+        want = ['https://desk.example.com', 'https://chat.example.org']
         self.assertEqual(policy['VideoCaptureAllowedUrls'], want)
         self.assertEqual(policy['AudioCaptureAllowedUrls'], want)
+        self.assertFalse(any('[*.]' in u for u in policy['VideoCaptureAllowedUrls'] + policy['AudioCaptureAllowedUrls']))
+        only_desk = tcsettings.chromium_policy(tcsettings.check({'desk_url': 'https://desk.example.com/'}))
+        self.assertEqual(only_desk['VideoCaptureAllowedUrls'], ['https://desk.example.com'])
+        self.assertEqual(tcsettings.chromium_policy(tcsettings.check({}))['AudioCaptureAllowedUrls'], [])
         web = tcsettings.web_policy(s)
         self.assertFalse(web['AudioCaptureAllowed'], 'the Web window (government sites) still has neither')
         self.assertFalse(web['VideoCaptureAllowed'])
+
+
+    def test_camera_and_microphone_hosts_must_be_ours_and_exact(self):
+        base = {'desk_url': 'https://desk.example.com/', 'allowed_hosts': ['example.com']}
+        for bad in (['*.example.com'], ['[*.]example.com'], ['chat.example.net'], ['Chat.example.com'], [5],
+                    ['https://chat.example.com'], ['x.example.com'] * 11, 'chat.example.com'):
+            with self.assertRaises(tcsettings.SettingsError, msg=repr(bad)):
+                tcsettings.check(dict(base, media={'hosts': bad}))
+        self.assertEqual(tcsettings.check(dict(base, media={'hosts': ['chat.example.com']}))['media'],
+                         {'hosts': ['chat.example.com']})
+        # without allowed_hosts, the Desk's domain is ours (as check fills it in)
+        tcsettings.check({'desk_url': 'https://desk.example.com/', 'media': {'hosts': ['chat.example.com']}})
+        with self.assertRaises(tcsettings.SettingsError):
+            tcsettings.check({'media': {'hosts': ['chat.example.com']}})        # no Desk: nothing is ours
+
+    def test_left_out_of_the_signed_file_while_empty(self):
+        profile = tc.merged({'desk_url': 'https://desk.example.com/'})
+        out = tc.leave_out_defaults(tcsettings.check(tc.operational(profile)))
+        self.assertNotIn('media', out)
+        profile['media']['hosts'] = ['chat.example.com']
+        out = tc.leave_out_defaults(tcsettings.check(tc.operational(profile)))
+        self.assertEqual(out['media'], {'hosts': ['chat.example.com']})
 
 
 if __name__ == '__main__':

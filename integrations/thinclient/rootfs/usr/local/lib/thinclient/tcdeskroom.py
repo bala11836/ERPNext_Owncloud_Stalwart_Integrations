@@ -9,28 +9,43 @@ Windows' recovery partition. The stick's "Update the installed thin client from 
 on this PC" at the same version, make the room from TC_DATA, never from Windows:
 
   1. Looked at first, nothing changed (Refused): the partition table is whole and the same in both copies; TC_DATA is
-     the partition it names, not in use, FAT32 (read from its own boot sector, not only its name) and passes a disk
-     check (fsck.fat -n); there is no TC_DESKS yet and no 1 GB free; the files in use plus a margin
-     (host.desk_room_margin_mb) fit in TC_DATA less 1 GB. Every file's SHA-256 is taken.
+     the partition it names (by its name and where it starts; a start that cannot be read is refused), held open by
+     this program alone (O_EXCL, from the first look to the partition table's last write: nothing can mount it
+     meanwhile), of the type our installer gives it (systemd-boot's XBOOTLDR, P305, or a basic data partition with
+     P296's hidden and no-letter attributes: Windows never mounts either, so Fast Startup cannot write it back after
+     the change), FAT32 (read from its own boot sector, not only its name) and passes a disk check (fsck.fat -n); there
+     is no TC_DESKS yet and no 1 GB free; the files in use plus a margin (host.desk_room_margin_mb) fit in TC_DATA less
+     1 GB. Every file's SHA-256 is taken.
   2. The file system is made smaller in place (relocate, shrink): the clusters in use beyond its new end are copied to
-     free clusters before it, the copies are read back, and only then are the files pointed at them; the old clusters
-     are freed last. At every moment each file reads the same, from the old clusters or the new; a stop part-way leaves
-     at most clusters in use by no file (a disk check frees them). Then every file's SHA-256 is compared and the disk
-     check is run again, and only then is the file system's size lowered. Its ID, label and every file stay.
+     free clusters before it, the copies are read back from the disk (the kernel's copy dropped first, so a disk that
+     does not keep what it is given is caught), and only then are the files pointed at them; the old clusters are freed
+     last. At every moment each file reads the same, from the old clusters or the new. A stop part-way leaves clusters
+     in use by no file: after the copies' chain is written (2 below) the copies, after the files are pointed at them (3)
+     the old clusters; such a lost chain may end in a cluster of a live file (a copy's next cluster is one that stays),
+     so it is not a chain a file could own as it is. A disk check frees each of them one by one (fsck.fat frees every
+     cluster no file owns and leaves the files' chains alone), and so does the next run here: when the disk check's
+     only finding is such clusters and this program's own walk finds them too, they are freed (logged) before the step
+     is taken again. Then every file's SHA-256 is compared, read again from the disk, and the disk check is run again,
+     and only then is the file system's size lowered. Its ID, label and every file stay. (A stop between the two FATs'
+     writes of one sector, or between the boot sector and its backup, leaves them different: the next run refuses,
+     nothing changed, and a disk check repairs it.)
   3. The partition table (both copies, backup first): TC_DATA ends 1 GB earlier (its type, ID, name and attributes
      unchanged) and TC_DESKS (a Linux data partition, as thinclient-host makes it) takes the room. The kernel is told
      (partx) and TC_DESKS gets its ext4; when that last step does not work, thinclient-host makes the file system at the
      PC's next start (it does so for a TC_DESKS without one).
 
-A failure in step 2 or 3 is Failed (the files are kept, checked; the room may not be made). Windows' partitions are
+A failure in step 2 or 3, or any refusal after something was changed, is Failed (the files are kept, checked; the
+room may not be made). Windows' partitions are
 never read or written. TC_DATA's ID (tc_data= on the PC's start lines) and its partition ID do not change.
 
 Written with AI assistance (Claude Code).
 """
 import array
+import errno
 import hashlib
 import os
 import re
+import stat
 import struct
 import subprocess
 import sys
@@ -47,6 +62,11 @@ BAD = 0x0FFFFFF7
 END = 0x0FFFFFF8                # from here up: the end of a chain
 DATA_LABEL = 'TC_DATA'
 LINUX_DATA = uuid.UUID('0fc63daf-8483-4772-8e79-3d69d8477de4')   # sgdisk's 8300, as tchost.desks_partition_command
+XBOOTLDR = uuid.UUID('bc13c2ff-59e6-4262-a352-b275fd6f7172')     # sgdisk's ea00: TC_DATA since P305 (installer)
+BASIC_DATA = uuid.UUID('ebd0a0a2-b9e5-4433-87c0-68b6b72699c7')   # sgdisk's 0700: TC_DATA before P305
+HIDDEN = 1 << 62                # GPT basic data attributes: the mount manager never mounts it (P296)
+NO_LETTER = 1 << 63             # no drive letter (P296)
+BLKFLSBUF = 0x1261              # linux/fs.h: write out and drop a block device's cached pages
 DOT = (b'.          ', b'..         ')
 
 
@@ -97,6 +117,10 @@ class Fat32:
         if root_entries or total16 or fat16 or not self.fat_sectors or self.bps not in (512, 1024, 2048, 4096) or \
                 self.spc not in (1, 2, 4, 8, 16, 32, 64, 128) or self.nfats not in (1, 2) or not self.reserved:
             raise Refused('TC_DATA\'s boot sector is not a FAT32 one this program changes')
+        if self.backup >= self.reserved and self.backup not in (0, 0xFFFF):
+            raise Refused('TC_DATA\'s backup boot sector is not in its reserved sectors')
+        if self.backup == 0xFFFF:
+            self.backup = 0     # "no backup" (the specification's other spelling of 0)
         self.data_start = self.reserved + self.nfats * self.fat_sectors
         self.clusters = (self.total - self.data_start) // self.spc
         self.cluster_bytes = self.bps * self.spc
@@ -226,6 +250,10 @@ class Fat32:
         self.fat[cluster] = (self.fat[cluster] & ~MASK & 0xFFFFFFFF) | value
 
     def _boot_field(self, at, value):
+        """A field of the boot sector and of its backup (which is checked to lie in the reserved sectors, never in a
+        FAT or the data)."""
+        if self.backup >= self.reserved:
+            raise Refused('TC_DATA\'s backup boot sector is not in its reserved sectors')
         for sector in (0, self.backup) if self.backup else (0,):
             _pwrite(self.fd, struct.pack('<I', value), self.offset + sector * self.bps + at)
 
@@ -241,6 +269,31 @@ class Fat32:
 
     def sync(self):
         os.fsync(self.fd)
+
+    def drop_cache(self):
+        """Everything written goes to the disk, and the kernel's copy of the device is dropped, so the next read comes
+        from the disk itself (a failing or fake-capacity disk then shows). A block device: BLKFLSBUF; a file (the
+        tests' images): posix_fadvise DONTNEED once it is written out."""
+        os.fsync(self.fd)
+        if stat.S_ISBLK(os.fstat(self.fd).st_mode):
+            import fcntl        # Linux only; the module is read on Windows by the tests too
+            fcntl.ioctl(self.fd, BLKFLSBUF, 0)
+        elif hasattr(os, 'posix_fadvise'):
+            os.posix_fadvise(self.fd, 0, 0, os.POSIX_FADV_DONTNEED)
+
+    def lost(self):
+        """The clusters in use by no file or folder (not free, not marked damaged, not reached from the first folder):
+        what a stop part-way leaves (see the module's text)."""
+        _, _, reached = self.walk()
+        return [c for c in range(2, self.clusters + 2) if self.entry(c) not in (0, BAD) and c not in reached]
+
+    def free(self, clusters):
+        """These clusters free, in every FAT copy (lost(): nothing reads them)."""
+        for cluster in clusters:
+            self._set(cluster, 0)
+        self._write_fat(clusters)
+        self._fsinfo_unknown()
+        self.drop_cache()
 
     def relocate(self, keep_clusters):
         """Every cluster in use from keep_clusters + 2 on, moved before it. Returns how many were moved."""
@@ -272,10 +325,17 @@ class Fat32:
                     struct.pack_into('<H', blob, off + 26, new[first] & 0xFFFF)
             return bytes(blob)
 
-        # 1. the copies, with the folder entries in them pointing at the copies; read back
+        try:
+            self._move(new, high, limit, refs, patched, remap)
+        except Refused as exc:      # after the first write nothing is "unchanged" any more
+            raise Failed(f'moving clusters stopped: {exc}') from exc
+        return len(high)
+
+    def _move(self, new, high, limit, refs, patched, remap):
+        # 1. the copies, with the folder entries in them pointing at the copies; read back from the disk
         for old, copy in new.items():
             _pwrite(self.fd, patched(old), self.at(copy))
-        self.sync()
+        self.drop_cache()
         for old, copy in new.items():
             if self.read_cluster(copy) != patched(old):
                 raise Failed('a copied cluster of TC_DATA did not read back as written')
@@ -303,7 +363,6 @@ class Fat32:
         self._write_fat(high)
         self._fsinfo_unknown()
         self.sync()
-        return len(high)
 
     def shrink(self, total_sectors):
         """The file system's size lowered to total_sectors (nothing in use beyond it: relocate first)."""
@@ -413,18 +472,32 @@ FSCK_FINE = re.compile(r'^(fsck\.fat \d.*|.*Dirty bit is set\..*|\s*Automaticall
                        r'\s*Not automatically fixing this\.?|'
                        r'Free cluster summary (wrong|uninitialized).*|\s*Auto-correcting\.?|'
                        r'Leaving filesystem unchanged\.?|.*\d+ files?, \d+/\d+ clusters|\s*)$')
+# What it says about clusters in use by no file (a stop part-way here leaves them; see the module's text).
+FSCK_LOST = re.compile(r'^Reclaimed \d+ unused clusters? \(\d+ bytes\)( in \d+ chains?)?\.?$')
 
 
 def fsck_fine(code, text):
     """True when fsck.fat -n found TC_DATA whole: no finding, or only those in FSCK_FINE."""
+    return fsck_state(code, text) == 'fine'
+
+
+def fsck_state(code, text):
+    """'fine' (fsck_fine), 'lost' (its only other finding is clusters in use by no file) or 'bad'."""
     if code == 0:
-        return True
-    return code == 1 and all(FSCK_FINE.match(line) for line in text.splitlines())
+        return 'fine'
+    if code != 1:
+        return 'bad'
+    lines = [line for line in text.splitlines() if not FSCK_FINE.match(line)]
+    if not lines:
+        return 'fine'
+    return 'lost' if all(FSCK_LOST.match(line.strip()) for line in lines) else 'bad'
 
 
 def _fsck(device, run=_run):
     done = run(['fsck.fat', '-n', device])
-    return done is not None and fsck_fine(done.returncode, (done.stdout or '') + '\n' + (done.stderr or ''))
+    if done is None:
+        return 'bad'
+    return fsck_state(done.returncode, (done.stdout or '') + '\n' + (done.stderr or ''))
 
 
 def needed(disk, sector=None):
@@ -438,70 +511,48 @@ def needed(disk, sector=None):
     return free is not None and free < tchost.DESKS_PART_MB * MIB
 
 
+def type_and_attributes(table, size, index):
+    """(type, attributes) of the partition table's entry index."""
+    entry = table[index * size:(index + 1) * size]
+    return uuid.UUID(bytes_le=bytes(entry[:16])), struct.unpack_from('<Q', entry, 48)[0]
+
+
+def windows_leaves_alone(kind, attributes):
+    """True for a TC_DATA of the type our installer gives it: systemd-boot's XBOOTLDR (P305), or a basic data partition
+    with P296's hidden and no-letter attributes (made before P305). Windows mounts neither, so neither is in a Fast
+    Startup (hibernated) Windows' memory to be written back over the smaller file system at its next start."""
+    if kind == XBOOTLDR:
+        return True
+    return kind == BASIC_DATA and bool(attributes & HIDDEN) and bool(attributes & NO_LETTER)
+
+
 def make_room(disk, part, margin_mb, log, part_offset=0, sector=None, run=_run, fsck=None, mounts=None):
     """Make TC_DESKS from TC_DATA's last 1 GB (see the module's text). disk: the PC's disk; part: TC_DATA's partition
-    device (part_offset: where TC_DATA starts in it, for a disk image). Returns 'made', or 'not needed' (a TC_DESKS or
-    1 GB free already); raises Refused (nothing changed) or Failed."""
+    device (part_offset: where TC_DATA starts in it, for a disk image). fsck: returns fsck_state's answer for TC_DATA.
+    Returns 'made', or 'not needed' (a TC_DESKS or 1 GB free already); raises Refused (nothing changed) or Failed."""
     sector = sector or tcown.sector_size(disk)
     fsck = fsck or (lambda: _fsck(part, run))
     if os.path.realpath(part) in _mounted_devices(mounts):
         raise Refused('TC_DATA is in use (mounted)')
-    primary, _, _, _, table = read_table(disk, sector)
-    found = entries(table, primary['entry_size'])
-    if any(name == tchost.DESKS_LABEL for _, name, _, _ in found):
-        return 'not needed'
-    free, _ = tchost.desks_free(disk, sector)
-    if free is not None and free >= tchost.DESKS_PART_MB * MIB:
-        return 'not needed'
-    start = part_offset or _start_bytes(part)
-    data = [e for e in found if e[1] == DATA_LABEL and (start is None or e[2] * sector == start)]
-    if len(data) != 1:
-        raise Refused(f'{len(data)} partitions named TC_DATA on the disk')
-    index, _, first, last = data[0]
-    data_last, desks_first, desks_last = plan(first, last, sector)
-    if data_last <= first:
-        raise Refused('TC_DATA is too small to give 1 GB')
-    new_bytes = (data_last + 1 - first) * sector
-    if not fsck():
-        raise Refused('TC_DATA did not pass the disk check before anything was changed')
-    fd = os.open(part, os.O_RDWR | getattr(os, 'O_BINARY', 0))
     try:
-        fat = Fat32(fd, part_offset)
-        total = min(fat.total, new_bytes // fat.bps)
-        keep = (total - fat.data_start) // fat.spc
-        if keep < FAT32_MIN_CLUSTERS:
-            raise Refused('TC_DATA would be too small to stay FAT32')
-        used = fat.in_use() * fat.cluster_bytes
-        room = keep * fat.cluster_bytes
-        if used + margin_mb * MIB > room:
-            raise Refused(f'TC_DATA holds {used // MIB} MiB: with the margin of {margin_mb} MiB it does not fit in '
-                          f'{room // MIB} MiB')
-        files, _, _ = fat.walk()
-        before = fat.hashes(files)
-        log(f'TC_DATA: {fat.total * fat.bps // MIB} MiB, {used // MIB} MiB in use, {len(files)} files; '
-            f'making it {total * fat.bps // MIB} MiB')
-        if fat.total > total:
-            try:
-                moved = fat.relocate(keep)
-            except OSError as exc:
-                raise Failed(f'moving clusters stopped: {exc}') from exc
-            log(f'TC_DATA: {moved} clusters moved before its new end')
-            files, _, _ = fat.walk()
-            if fat.hashes(files) != before:
-                raise Failed('a file of TC_DATA did not read the same after the move')
-            if not fsck():
-                raise Failed('TC_DATA did not pass the disk check after the move')
-            fat.shrink(total)
-            if not fsck():
-                raise Failed('TC_DATA did not pass the disk check after its size was lowered')
+        # O_EXCL on a block device: refused while it is mounted or held by another program, and nothing can mount it
+        # while this program holds it (a file, as in the tests, ignores it).
+        fd = os.open(part, os.O_RDWR | os.O_EXCL | getattr(os, 'O_BINARY', 0))
+    except OSError as exc:
+        if exc.errno == errno.EBUSY:
+            raise Refused('TC_DATA is in use (held by another program)') from exc
+        raise
+    changed = []
+    try:
+        result, desks_first = _make_room(fd, disk, part, margin_mb, log, part_offset, sector, fsck, changed)
+    except Refused as exc:
+        if changed:
+            raise Failed(f'stopped after TC_DATA was changed ({changed[0]}): {exc}') from exc
+        raise
     finally:
         os.close(fd)
-    try:
-        slot = write_table(disk, sector, index, data_last, desks_first, desks_last)
-    except (OSError, Refused) as exc:
-        raise Failed(f'the partition table was not written: {exc}') from exc
-    log(f'partition table: TC_DATA ends at sector {data_last}; {tchost.DESKS_LABEL} is entry {slot + 1}, sectors '
-        f'{desks_first} to {desks_last}')
+    if result != 'made':
+        return result
     for command in (['partx', '--update', disk], ['partx', '--add', disk], ['udevadm', 'settle', '--timeout=10']):
         run(command)
     desks = _find_desks(disk, desks_first * sector // 512)
@@ -512,6 +563,94 @@ def make_room(disk, part, margin_mb, log, part_offset=0, sector=None, run=_run, 
     else:
         log(f'{tchost.DESKS_LABEL}: not shown by the kernel yet (the PC makes its file system at its next start)')
     return 'made'
+
+
+def _make_room(fd, disk, part, margin_mb, log, part_offset, sector, fsck, changed):
+    """make_room's steps with TC_DATA held open (fd): (result, TC_DESKS's first sector). changed: what was changed so
+    far (empty: nothing)."""
+    primary, _, _, _, table = read_table(disk, sector)
+    found = entries(table, primary['entry_size'])
+    if any(name == tchost.DESKS_LABEL for _, name, _, _ in found):
+        return 'not needed', None
+    free, _ = tchost.desks_free(disk, sector)
+    if free is not None and free >= tchost.DESKS_PART_MB * MIB:
+        return 'not needed', None
+    start = part_offset or _start_bytes(part)
+    if start is None:
+        raise Refused('where TC_DATA starts on the disk could not be read')
+    data = [e for e in found if e[1] == DATA_LABEL and e[2] * sector == start]
+    if len(data) != 1:
+        raise Refused(f'{len(data)} partitions named TC_DATA start where TC_DATA starts')
+    index, _, first, last = data[0]
+    kind, attributes = type_and_attributes(table, primary['entry_size'], index)
+    if not windows_leaves_alone(kind, attributes):
+        raise Refused(f'TC_DATA is of type {kind} with attributes {attributes:#018x}, not one Windows leaves alone '
+                      f'(XBOOTLDR, or basic data hidden with no letter)')
+    data_last, desks_first, desks_last = plan(first, last, sector)
+    if data_last <= first:
+        raise Refused('TC_DATA is too small to give 1 GB')
+    new_bytes = (data_last + 1 - first) * sector
+    state = fsck()
+    if state == 'lost':
+        fat = Fat32(fd, part_offset)
+        lost = fat.lost()
+        if not lost:
+            raise Refused('TC_DATA did not pass the disk check before anything was changed')
+        changed.append('clusters in use by no file freed')
+        fat.free(lost)
+        log(f'TC_DATA: {len(lost)} clusters in use by no file freed (left by a stop part-way, or never checked)')
+        state = fsck()
+        if state != 'fine':
+            raise Failed('TC_DATA did not pass the disk check after the clusters in use by no file were freed')
+    elif state != 'fine':
+        raise Refused('TC_DATA did not pass the disk check before anything was changed')
+    fat = Fat32(fd, part_offset)
+    total = min(fat.total, new_bytes // fat.bps)
+    keep = (total - fat.data_start) // fat.spc
+    if keep < FAT32_MIN_CLUSTERS:
+        raise Refused('TC_DATA would be too small to stay FAT32')
+    used = fat.in_use() * fat.cluster_bytes
+    room = keep * fat.cluster_bytes
+    if used + margin_mb * MIB > room:
+        raise Refused(f'TC_DATA holds {used // MIB} MiB: with the margin of {margin_mb} MiB it does not fit in '
+                      f'{room // MIB} MiB')
+    files, _, _ = fat.walk()
+    before = fat.hashes(files)
+    log(f'TC_DATA: {fat.total * fat.bps // MIB} MiB, {used // MIB} MiB in use, {len(files)} files; '
+        f'making it {total * fat.bps // MIB} MiB')
+    if fat.total > total:
+        try:
+            moved = fat.relocate(keep)
+        except OSError as exc:
+            raise Failed(f'moving clusters stopped: {exc}') from exc
+        if moved:
+            changed.append('clusters moved')
+        log(f'TC_DATA: {moved} clusters moved before its new end')
+        try:
+            fat.drop_cache()
+            fat = Fat32(fd, part_offset)          # read again from the disk: its FAT, folders and files
+            files, _, _ = fat.walk()
+            if fat.hashes(files) != before:
+                raise Failed('a file of TC_DATA did not read the same after the move')
+        except OSError as exc:
+            raise Failed(f'TC_DATA could not be read back after the move: {exc}') from exc
+        if fsck() != 'fine':
+            raise Failed('TC_DATA did not pass the disk check after the move')
+        try:
+            fat.shrink(total)
+            changed.append('its size lowered')
+            fat.drop_cache()
+        except OSError as exc:
+            raise Failed(f'TC_DATA\'s size was not lowered: {exc}') from exc
+        if fsck() != 'fine':
+            raise Failed('TC_DATA did not pass the disk check after its size was lowered')
+    try:
+        slot = write_table(disk, sector, index, data_last, desks_first, desks_last)
+    except (OSError, Refused) as exc:
+        raise Failed(f'the partition table was not written: {exc}') from exc
+    log(f'partition table: TC_DATA ends at sector {data_last}; {tchost.DESKS_LABEL} is entry {slot + 1}, sectors '
+        f'{desks_first} to {desks_last}')
+    return 'made', desks_first
 
 
 def _start_bytes(part, sys_block=None):

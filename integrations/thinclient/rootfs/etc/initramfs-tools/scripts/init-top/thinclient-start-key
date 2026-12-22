@@ -9,6 +9,11 @@
 # where thinclient-start-key opens the start menu at once. The helper redraws the line every second (a message or a
 # change of screen mode may cover it) and is stopped by init-bottom/thinclient-start-key, before the running system
 # starts; then thinclient-start-key shows the same line for boot_menu.stick_seconds more and reads the keyboard itself.
+# When the start fails instead, it is stopped before the failure's text (independent review, 22 December 2026), so it
+# neither clears that text every second nor reads the keys meant for a shell: by live/boot/9991-thinclient-start-key
+# before live-boot's "BOOT FAILED!" (no medium, no system image; then its shell, or its restart with panic=10), by
+# scripts/panic/thinclient-start-key before initramfs-tools' own panic shell, and by 0031-thinclient-verify before an
+# image check's refusal; each gives the console its usual settings back (stty sane).
 #
 # Shown only where thinclient-start-key shows it: a line with tc_slot= and tc_keywait= (1 or more), never with tc_mode=,
 # tc_menu=, tc_desk or tc_route=desktop. No keyboard, or a shell without the read options: the line shows, nothing is

@@ -185,6 +185,14 @@ DEFAULTS = {
     'clock': {
         'server_wait_seconds': 30,
     },
+    # The camera and the microphone without a question (owner, 22 December 2026: "make sure cam, mic, speaker work. we
+    # might use matrix voice calls and video conference in future"; for our own sites only). The Desk's own host always
+    # has them; these are the other hosts that do, each exactly (no subdomains), for example the chat's host, whose
+    # frame in the Desk holds the calls. Each must be one of our own: the Desk's host or under one of allowed_hosts.
+    # [] = the Desk's host only. Left out of the signed file while empty, so images built before it still take the file.
+    'media': {
+        'hosts': [],
+    },
     # P279 (owner, 16 December 2026: "i want the vm to run even in thinclient session ... this way the admin can make
     # use of total fleet of thinclients for build purposes when needed"; "anytime with low priority"; then "set switchon
     # as default. admin is the only person using this anyway. setup strict mechanism only admin can access it. also
@@ -325,6 +333,7 @@ LIMITS = {
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24),
     'clock.server_wait_seconds': (5, 600),
+    'media.hosts': (0, 10),
     'lock.idle_minutes': (1, 120), 'lock.unlock_seconds': (30, 600),
     'builds.machines': (0, 500), 'builds.skip_machines': (0, 500), 'builds.memory_percent': (25, 75),
     'builds.cpu_percent': (10, 90), 'builds.disk_gb': (30, 200), 'builds.idle_stop_minutes': (5, 120),
@@ -339,7 +348,7 @@ LIMITS = {
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
-          'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock')
+          'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock', 'media')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
 TOUCHPAD_FILE = '/etc/thinclient/touchpad.json'   # P247: read by tctouchpad at every sway start
 POWER_FILE = '/etc/thinclient/power.json'      # P251: what thinclient-power reads at every round
@@ -659,6 +668,7 @@ def check(raw, ignored=None):
     errors.extend(host_errors(s['host']))     # P281
     errors.extend(localsend_errors(s))     # P308
     errors.extend(usb_errors(s))     # P309
+    errors.extend(media_errors(s))     # the camera and the microphone
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -669,6 +679,38 @@ def check(raw, ignored=None):
     s['web']['sites'] = [dict(site, hosts=[h.lower() for h in site.get('hosts') or [urlsplit(site['url']).hostname]],
                               icon=site.get('icon', '')) for site in s['web']['sites']]
     return s
+
+
+def our_domains(s):
+    """The Desk's host and the allowed hosts (without "*."), or the Desk's domain when no host is allowed (as check
+    fills it in): the sites that are ours."""
+    desk = (urlsplit(s['desk_url']).hostname or '').lower() if s['desk_url'] else ''
+    hosts = [h.lower()[2:] if h.startswith('*.') else h.lower() for h in s['allowed_hosts'] if isinstance(h, str)]
+    if desk and not hosts:
+        parts = desk.split('.')
+        hosts = [desk if len(parts) <= 2 or is_ip(desk) else '.'.join(parts[1:])]
+    return [h for h in [desk] + hosts if h]
+
+
+def media_errors(s):
+    """The hosts that use the camera and the microphone without a question: host names or addresses, each exactly, and
+    each one of ours (the Desk's host or under one of allowed_hosts)."""
+    errors, hosts = [], s['media']['hosts']
+    if _list(errors, 'media.hosts', hosts):
+        ours = our_domains(s)
+        for h in hosts:
+            if not isinstance(h, str) or not (HOST.match(h) or is_ip(h)):
+                errors.append(f'media.hosts: {h!r} is not a host name in lower case (no "*.": each host exactly)')
+            elif not any(h == d or (not is_ip(h) and h.endswith('.' + d)) for d in ours):
+                errors.append(f"media.hosts: {h} is not one of ours (the Desk's host or under allowed_hosts)")
+    return errors
+
+
+def media_urls(s):
+    """The camera and microphone policy's entries: the Desk's host and media.hosts, each exactly ("https://" and the
+    host, no "[*.]"), so no other site under our domains, and nothing outside them, gets them without a question."""
+    desk = (urlsplit(s['desk_url']).hostname or '').lower() if s['desk_url'] else ''
+    return ['https://' + h for h in dict.fromkeys(h for h in [desk] + list(s['media']['hosts']) if h)]
 
 
 def localsend_errors(s):
@@ -986,13 +1028,15 @@ def chromium_policy(s, wifi=False, consent=True):
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
         # The camera and the microphone for our own sites only (owner, 22 December 2026: "make sure cam, mic, speaker
-        # work. we might use matrix voice calls and video conference in future"): the Desk's host and the allowed hosts
-        # (with their subdomains, as the Local Network Access list above) use them without a question, so a call in
-        # the Desk's chat (its frame has allow="camera; microphone") works on a kiosk that may not show Chromium's
-        # question. Any other page that can open at all still asks the person. Before this, no page had the camera
-        # without the person's yes (P235's enrolment page had it for its QR code until 15 December 2026).
-        'VideoCaptureAllowedUrls': list(local_network),
-        'AudioCaptureAllowedUrls': list(local_network),
+        # work. we might use matrix voice calls and video conference in future"): the Desk's host and media.hosts (the
+        # chat's host), each exactly, use them without a question, so a call in the Desk's chat (its frame has
+        # allow="camera; microphone") works on a kiosk that may not show Chromium's question. Any other page that can
+        # open at all still asks the person. Review of 22 December 2026: no longer every allowed host with its
+        # subdomains ("[*.]"), which reached sites under our domains that are not ours to vouch for. Before the bar, no
+        # page had the camera without the person's yes (P235's enrolment page had it for its QR code until 15 December
+        # 2026).
+        'VideoCaptureAllowedUrls': media_urls(s),
+        'AudioCaptureAllowedUrls': media_urls(s),
         # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
         # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
         # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.

@@ -88,7 +88,7 @@ dialog#ph-calc{position:fixed;inset:calc(var(--ph-bar) + 8px) 8px auto auto;marg
 #ph-calc-head{display:flex;justify-content:flex-end;align-items:center;height:30px;padding:0 4px;cursor:move;touch-action:none;border-bottom:1px solid var(--ph-line)}
 #ph-calc-head button{width:26px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:inherit;font-size:16px;line-height:1}#ph-calc-head button:hover{background:var(--ph-hover)}
 #ph-calc-show{position:relative;padding:8px 12px 6px;text-align:right}#ph-calc-expr{min-height:1.3em;color:var(--ph-muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#ph-calc-value{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:right;font-size:28px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:copy}
+#ph-calc-value{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;text-align:right;font-size:28px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:copy}#ph-calc-value[data-msg]{font-size:20px;line-height:34px;cursor:default}
 #ph-calc-copy{position:absolute;left:8px;top:8px;width:26px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ph-muted)}#ph-calc-copy:hover{background:var(--ph-hover)}#ph-calc-copy svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #ph-calc-show[data-copied] #ph-calc-value{color:var(--ph-accent)}
 #ph-calc-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px}#ph-calc-keys button{height:42px;border:1px solid var(--ph-line);border-radius:8px;background:transparent;color:inherit;font-size:17px}
@@ -860,20 +860,21 @@ const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MONTHS=['Jan','Feb','Mar'
 const two=n=>String(n).padStart(2,'0');
 /* "Thu, 14:05" and "12-Dec-26" (the owner's formats, 22 December 2026), from the PC's own time. */
 const clock=d=>({time:DAYS[d.getDay()]+', '+two(d.getHours())+':'+two(d.getMinutes()),date:two(d.getDate())+'-'+MONTHS[d.getMonth()]+'-'+two(d.getFullYear()%100)});
-/* This month: its title and its weeks from Monday (owner, 22 December 2026: "yes", day letters M T W T F S S), each day a
-   number (0: outside the month); today marked. */
+/* This month: its title, the full month and year ("December 2026"), and its weeks from Monday (owner, 22 December 2026:
+   "yes", day letters M T W T F S S), each day a number (0: outside the month); today marked. */
 function month(d){const y=d.getFullYear(),m=d.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,days=new Date(y,m+1,0).getDate(),weeks=[];let week=new Array(first).fill(0);
  for(let n=1;n<=days;n++){week.push(n);if(week.length===7){weeks.push(week);week=[];}}if(week.length){while(week.length<7)week.push(0);weeks.push(week);}
  return{title:FULL[m]+' '+y,head:['M','T','W','T','F','S','S'],weeks,today:d.getDate()};}
 /* The speaker's look for a level: muted at 0. */
 const speaker=level=>!Number.isInteger(level)||level<=0?'mute':level<50?'low':'high';
 /* The calculator, as a standard pocket one: each key at once (2 + 3 × 4 = 20), % of the first number with + and −
-   (200 + 10 % = 220) and of one with × and ÷ (50 × 10 % = 5), = again repeats the last step, "E" after a division by 0. */
+   (200 + 10 % = 220) and of one with × and ÷ (50 × 10 % = 5), = again repeats the last step. After a division by 0 it says "Cannot divide by 0", and for a result beyond what a
+   number holds (about 1.8 × 10^308) "Too large" (owner, 22 December 2026); any digit or C starts again. */
 function calc(){let acc=null,op=null,entry='0',typing=false,given=false,err=false,last=null;const MAX=16;
  const fmt=n=>{if(typeof n!=='number'||!isFinite(n))return null;let t=String(Number(n.toPrecision(12)));if(t==='-0')t='0';return t;};
  const run=(a,o,b)=>o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:o==='/'?(b===0?NaN:a/b):b;
- const fail=()=>{err=true;acc=null;op=null;entry='0';typing=false;given=false;last=null;};
- const done=v=>{const t=fmt(v);if(t===null){fail();return false;}entry=t;return true;};
+ const fail=why=>{err=why;acc=null;op=null;entry='0';typing=false;given=false;last=null;};
+ const done=v=>{const t=fmt(v);if(t===null){fail(Number.isNaN(v)?'Cannot divide by 0':'Too large');return false;}entry=t;return true;};
  const clear=()=>{acc=null;op=null;entry='0';typing=false;given=false;err=false;last=null;};
  function press(k){
   if(err){if(k==='C'||k==='CE'||k==='Back'){clear();return;}if(/^[0-9.]$/.test(k))clear();else return;}
@@ -886,7 +887,7 @@ function calc(){let acc=null,op=null,entry='0',typing=false,given=false,err=fals
   if(k==='CE'){entry='0';typing=false;given=op!==null;return;}
   if(k==='C')clear();}
  const SIGN={'+':'+','-':'−','*':'×','/':'÷'};
- return{press,clear,view:()=>({value:err?'E':entry,expr:err||op===null?'':fmt(acc)+' '+SIGN[op]}),result:()=>err?'':entry};}
+ return{press,clear,view:()=>({value:err||entry,expr:err||op===null?'':fmt(acc)+' '+SIGN[op]}),result:()=>err?'':entry};}
 /* The keyboard, for the calculator: the key it stands for, or ''. */
 const key=e=>{if(e.altKey||e.metaKey||(e.ctrlKey&&e.key!=='c'&&e.key!=='C'))return'';if(e.ctrlKey)return'copy';const k=e.key;
  if(/^[0-9]$/.test(k))return k;if(k==='.'||k===',')return'.';if(k==='+'||k==='-'||k==='*'||k==='/'||k==='%')return k;if(k==='x'||k==='X')return'*';
@@ -928,7 +929,7 @@ range.addEventListener('input',()=>void volume(Math.max(0,Math.min(100,Math.roun
 const win=$('ph-calc'),openB=$('ph-calc-open'),keys=$('ph-calc-keys'),showBox=$('ph-calc-show'),value=$('ph-calc-value'),expr=$('ph-calc-expr');let C=T.calc(),inRotation=false,inFront=false;
 openB.append(draw('calc'));$('ph-calc-copy').append(draw('copy'));
 for(const row of[['C','C'],['CE','CE'],['⌫','Back'],['÷','/'],['7','7'],['8','8'],['9','9'],['×','*'],['4','4'],['5','5'],['6','6'],['−','-'],['1','1'],['2','2'],['3','3'],['+','+'],['%','%'],['0','0'],['.','.'],['=','=']]){const b=document.createElement('button');b.type='button';b.tabIndex=-1;b.textContent=row[0];b.dataset.k=row[1];b.addEventListener('click',()=>{press(row[1]);win.focus({preventScroll:true});});keys.append(b);}
-function paintCalc(){const v=C.view();value.textContent=v.value;expr.textContent=v.expr;}
+function paintCalc(){const v=C.view();value.textContent=v.value;expr.textContent=v.expr;value.toggleAttribute('data-msg',C.result()==='');}
 function press(k){if(k==='copy'){copy();return;}C.press(k);paintCalc();}
 function copy(){const r=C.result();if(!r||!navigator.clipboard)return;void navigator.clipboard.writeText(r).then(()=>{showBox.dataset.copied='';setTimeout(()=>delete showBox.dataset.copied,600);}).catch(()=>{});}
 value.addEventListener('click',copy);$('ph-calc-copy').addEventListener('click',copy);

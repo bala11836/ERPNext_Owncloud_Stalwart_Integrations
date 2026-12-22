@@ -44,6 +44,9 @@ object Format {
     /** 26 Nov 2026 (or the server's `date_format`) */
     fun date(day: LocalDate): String = ways.day.format(day)
 
+    /** "12 Dec": the short date (or the server's `date_format` without the year), inside a sentence (P325). */
+    fun dayShort(day: LocalDate): String = ways.dayShort.format(day)
+
     /** "3 Dec 18:04": the short date and the time, for lists (the face pages). */
     fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 

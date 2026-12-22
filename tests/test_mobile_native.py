@@ -212,7 +212,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('DriveOpen.MAX_PIXELS / width', opener)
         # DF22: an app to install never goes to another app.
         self.assertIn('installable(file) -> DriveView.NOT_SHOWN', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
-        self.assertIn('if (result !is DriveGot.Yes) folder.deleteRecursively()', files)
+        # A fetch keeps its folder only when the file came whole with the app still open (DF14); else it deletes it itself.
+        for fetch in (files, (KOTLIN / 'ApprovalDocumentPage.kt').read_text(encoding='utf-8')):
+            self.assertIn('return DriveOpen.keptOnlyOpen(folder) {', fetch)
+        self.assertIn('fun gone(folder: File): Boolean = !Session.isOpen || !folder.isDirectory', opener)
+        self.assertIn('stays = got is DriveGot.Yes && !gone(folder)', opener)
+        self.assertRegex(opener, r'finally \{\s+if \(!stays\) folder\.deleteRecursively\(\)')
         self.assertIn('DriveView.NOT_SHOWN', files)
         # DF21: a refused certificate or a wrong phone date is said as everywhere else, never "no signal".
         self.assertIn('is Fetched.Unsafe -> DriveGot.No(got.sentence)', files)

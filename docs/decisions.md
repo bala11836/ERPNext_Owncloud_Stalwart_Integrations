@@ -13703,7 +13703,8 @@ check themselves in keep their existing workflows.
   Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too.
 - **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
 - **Release step:** the guide's second read-only query now lists such On Leave drafts too.
-- **Where:** `custom_hr/guards.py` (`leave_day`), guide, SOP, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide `docs/guides/field-attendance.md`, SOP
+  `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
   (`DeskDrafts`). No new text, no contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)

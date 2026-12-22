@@ -474,6 +474,8 @@ object SignIn {
         "95a2582b83b6",
         // 22 Dec 2026 (additive): 29eb5338091d, then `propose_drawn` refuses over the corner cap first (the owner's review).
         "29eb5338091d",
+        // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
+        "b71032abb88e",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

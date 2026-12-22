@@ -192,6 +192,43 @@ class Checksum(unittest.TestCase):
                 self.fetch(asset, body)
         self.assertIsNone(m.published_sha256({'file:checksum': '1220' + 'z' * 64}))
 
+    def test_the_download_stops_once_past_the_published_size_or_the_ceiling(self):
+        class Endless(io.RawIOBase):
+            reads = 0
+
+            def readable(self):
+                return True
+
+            def read(self, n=-1):
+                Endless.reads += 1
+                return b'x' * (1 << 20)
+
+        for asset, ceiling in ((self.asset(), None), (dict(self.asset(), **{'file:size': None}), 3 << 20)):
+            Endless.reads = 0
+            with self.subTest(size=asset['file:size']), self.assertRaises(m.Refused), \
+                    mock.patch.object(m, 'MAX_PICTURE_BYTES', ceiling or m.MAX_PICTURE_BYTES), \
+                    tempfile.TemporaryDirectory() as folder:
+                try:
+                    m.checked_download(asset, Path(folder) / 'visual.tif', lambda url, timeout=None: Endless())
+                finally:
+                    self.assertEqual(os.listdir(folder), [])
+            self.assertLessEqual(Endless.reads, 4, 'stopped at the first chunk past the limit')
+
+    def test_make_uses_the_checked_download_and_a_wrong_picture_is_never_uploaded(self):
+        scene = dict(stac()[0])
+        scene['assets'] = {'visual': dict(self.asset(), href='https://example.org/a/TCI.tif')}
+        args = m.parser().parse_args(['--site', 'SITE-1', '--center', '17.4,78.4', '--server', 'https://erp.example.org'])
+        with mock.patch.object(m, 'stac_search', return_value=[scene]), \
+                mock.patch.object(m, 'pick_scene', return_value=scene), \
+                mock.patch.object(m, '_gdal_env', contextlib.nullcontext), \
+                mock.patch.object(m.urllib.request, 'urlopen',
+                                  lambda url, timeout=None: contextlib.closing(io.BytesIO(self.BODY + b'changed'))), \
+                mock.patch.object(m, 'render', side_effect=AssertionError('no tiles from a refused picture')), \
+                mock.patch.object(m, 'upload', side_effect=AssertionError('no upload')) as upload:
+            with self.assertRaises(m.Refused):
+                m.make(args)
+        upload.assert_not_called()
+
 
 class Buildings(unittest.TestCase):
     def test_only_buildings_in_the_box_with_measured_heights(self):

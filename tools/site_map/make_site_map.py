@@ -202,20 +202,27 @@ def published_sha256(asset):
     return None
 
 
+MAX_PICTURE_BYTES = 2 << 30  # the most a picture without a published size may be (a full tile is a few hundred MB)
+
+
 def checked_download(asset, path, opener=None):
     """Downloads the asset whole to `path` and checks its SHA-256 (and `file:size`) against what the scene publishes;
     a picture without a published checksum, or one that does not match, is refused and the server keeps its map."""
     want = published_sha256(asset)
     if want is None:
         raise Refused('the scene publishes no SHA-256 for its picture; the server keeps its current map')
+    expected_size = asset.get('file:size')
+    expected_size = expected_size if isinstance(expected_size, int) and expected_size > 0 else None
+    limit = expected_size or MAX_PICTURE_BYTES
     digest, size = hashlib.sha256(), 0
     with (opener or urllib.request.urlopen)(asset['href'], timeout=600) as answer, open(path, 'wb') as out:
         while chunk := answer.read(1 << 20):
-            digest.update(chunk)
             size += len(chunk)
+            if size > limit:  # stop at once: never more than the published size (or the ceiling) is read
+                break
+            digest.update(chunk)
             out.write(chunk)
-    expected_size = asset.get('file:size')
-    if digest.hexdigest() != want or (isinstance(expected_size, int) and size != expected_size):
+    if size > limit or digest.hexdigest() != want or (expected_size is not None and size != expected_size):
         Path(path).unlink(missing_ok=True)
         raise Refused('the picture does not match the checksum the scene publishes; the server keeps its current map')
     return path
@@ -229,8 +236,10 @@ def _state_file(state_dir, site):
 
 
 def load_state(state_dir, site):
+    if not state_dir:  # no --state-dir: nothing is known of what the server has
+        return {}
     path = _state_file(state_dir, site)
-    return json.loads(path.read_text(encoding='utf-8')) if state_dir and path.is_file() else {}
+    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
 
 
 def save_state(state_dir, site, scene, answer):

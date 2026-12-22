@@ -37,7 +37,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '29eb5338091d'  # renewed 22 December 2026: P298 after the owner's review of a815beaf: `propose_drawn` refuses a list over the corner cap before reading it or keeping it for the request log; on 95a2582b83b6 (the merge with the owner's main 9fdbc5a1); additive, no minimum raised.
+FINGERPRINT = 'b71032abb88e'  # renewed 22 December 2026: P298 after the Opus review of 2ac542d9a: `propose_drawn` refuses a non-list `points` before the request log; on 29eb5338091d; additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

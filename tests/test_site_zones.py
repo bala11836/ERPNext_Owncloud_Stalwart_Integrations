@@ -886,6 +886,11 @@ class Drawn(Faked):
                 self.refused(self.draw(points=points), code)
         self.refused(self.z.propose_drawn('S1', 'P', 'not json', signed='s', signature='g',
                                           request_id='draw-request-bad-json'), 'points_invalid')
+        from erpnext_drive_integrations.custom_hr import request_log
+        with mock.patch.object(request_log, 'once') as once:  # not a list: refused before the request log
+            self.refused(self.z.propose_drawn('S1', 'P', json.dumps({'latitude': 17.4}), signed='s', signature='g',
+                                              request_id='draw-request-not-list'), 'points_invalid')
+        once.assert_not_called()
         self.assertEqual((World.zones, self.log.rows), ({}, {}), 'no zone, and no request ID kept')
 
     def test_a_list_over_the_corner_cap_is_refused_before_any_corner_is_read(self):

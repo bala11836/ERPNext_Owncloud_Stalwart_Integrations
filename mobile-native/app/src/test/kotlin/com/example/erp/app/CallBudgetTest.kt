@@ -253,7 +253,7 @@ class CallBudgetTest {
         compose.onNode(hasText(title) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
     }
 
-    /** The calls the steps so far have counted: one that comes only after its step ended counts in the next, never in none. */
+    /** The calls the steps so far have counted: one that comes only after its step ended counts in the next, never in none (except after the last step). */
     private var counted = 0
 
     /** One step and what it cost: the calls by name, and the most on their way at once during it; [expected] is waited for. */
@@ -427,9 +427,15 @@ class CallBudgetTest {
         openFrame()
         var reads = meter.calls.count { it == "bootstrap" }
         val each = mutableMapOf<String, Int>()
-        for (screen in listOf("My attendance", "My team", "HR")) {
+        // Every call of each screen is waited for, so none of them comes only in the next step's exact budget.
+        val screens = mapOf(
+            "My attendance" to listOf("bootstrap", "my_attendance"),
+            "My team" to listOf("bootstrap", "team", "my_records"),
+            "HR" to listOf("bootstrap", "my_attendance", "get_leave_balance_map", "get_leave_applications", "get_holidays_for_employee"),
+        )
+        for ((screen, calls) in screens) {
             budget("open More", mapOf("pending" to 1)) { bar(Place.MORE) }
-            step(mapOf("bootstrap" to 1)) { row(screen) }
+            step(calls.associateWith { 1 }) { row(screen) }
             val now = meter.calls.count { it == "bootstrap" }
             each[screen] = now - reads
             reads = now

@@ -238,6 +238,7 @@ class AccountTest {
                     val request = Request(first.split(" ").getOrElse(1) { "" }, head.toString(), String(chars, 0, read))
                     requests += request
                     val (status, body) = answer(request)
+                    if (status < 0) return@use // the whole request was read, and its answer is lost
                     val bytes = body.toByteArray()
                     val extra = refusalHeader?.takeIf { status == 401 }?.let { "$it\r\n" }.orEmpty()
                     client.getOutputStream().apply { write("HTTP/1.1 $status Answer\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n$extra\r\n".toByteArray() + bytes); flush() }
@@ -529,7 +530,7 @@ class AccountTest {
     @Test
     fun sd22_anAdminChangeKnowsWhetherItLeftThePhone() {
         val method = com.example.erp.core.AdminLists.BLOCK
-        val words = "No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again."
+        val words = "No answer yet. The app checks it and tells you here. Do not do it again before that."
         fun block(account: Account, id: String) = Saver(Tracer(), account.transport).save(id, "Block this person now", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id))
         OutboxStoreTest.newStore()
         val server = Pretend()
@@ -552,6 +553,43 @@ class AccountTest {
         } finally {
             server.close()
             box.forget()
+        }
+    }
+
+    /**
+     * SD22 (security review B1): a change kept as "never left the phone", then sent from its own page under the same ID:
+     * its answer lost, answered, or the app stopped in the middle. Its time over without a connection, it is asked about
+     * later and never called "not made".
+     */
+    @Test
+    fun sd22_aSendFromThePageCountsAsLeft() {
+        val method = com.example.erp.core.AdminLists.BLOCK
+        for (how in listOf("lost", "answered", "stopped")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            var clock = com.example.erp.core.ClockMark(START_MS, 50_000, 3)
+            fun box() = OutboxStore.of(app).also { it.user = { "a@example.com" }; it.phoneClock = { clock } }
+            val id = "req_" + how.padEnd(16, '0')
+            val args = mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id)
+            assertTrue(how, box().keepDecision(method, args, id, "kept.signature", mark = clock, unsent = true))
+            val gate = java.util.concurrent.CountDownLatch(1)
+            if (how == "lost") server.scripted[method] = ArrayDeque(listOf(-1 to ""))
+            if (how == "stopped") server.gate = method to gate
+            val send = thread { account.transport.call(method, args, id) }
+            if (how == "stopped") {
+                while (server.gateWaits.get() == 0 && send.isAlive) Thread.sleep(10)
+                OutboxStoreTest.newStore() // the process ends here: only what the safe holds is left
+            } else send.join()
+            assertEquals("$how: the server had it", "kept.signature", signedHeader(server.requests.first { it.path.endsWith(method) }))
+            clock = clock.copy(wallMs = clock.wallMs + 120_000, sinceBootMs = clock.sinceBootMs + 120_000)
+            val offline = com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("no signal") }
+            box().flush(offline, offline, Tracer(), now = { clock.wallMs }, pause = {})
+            assertEquals(how, emptyList<String>(), box().told.map { it.sentence })
+            assertEquals(how, listOf(id), box().waiting.map { it.id })
+            gate.countDown()
+            send.join()
+            box().forget()
+            OutboxStoreTest.newStore()
         }
     }
 

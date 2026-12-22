@@ -14,6 +14,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -140,24 +141,12 @@ class RefusedLate(unittest.TestCase):
 
     def test_the_phone_has_the_same_list(self):
         """The phone promises "it will send by itself" only for a call the server takes late (core SignedDecision SD20)."""
-        core = ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core'
-        calls = {}
-        for path in core.glob('*.kt'):
-            text = path.read_text(encoding='utf-8')
-            own = dict(re.findall(r'const val (\w+) = "([^"]*)"$', text, re.M))
-            own.update({name: own[head] + rest for name, head, rest in
-                        re.findall(r'const val (\w+) = (\w+) \+ "([^"]*)"$', text, re.M) if head in own})
-            calls.update({f'{path.stem}.{name}': value for name, value in own.items()})
-        rules = (core / 'SignedDecision.kt').read_text(encoding='utf-8')
-
-        def names(head):
-            body = re.search(re.escape(head) + r' = setOf\((.*?)\)', rules, re.S).group(1)
-            return {calls[name] for name in re.findall(r'\b[A-Z]\w+\.[A-Z_]+\b', body)}
-
         server = {r.PACKAGE + method for method in listed_late()}
-        called = server & set(calls.values())
-        self.assertEqual(sorted(names('NO_LATE: Set<String>') | (names('NOT_RESENT') & server)), sorted(called))
-        self.assertGreater(len(names('NO_LATE: Set<String>')), 10)
+        no_late = phone_calls('val NO_LATE: Set<String> = ')
+        self.assertGreater(len(no_late), 10)
+        # Every name must resolve to a call (`phone_calls`), so none can drop out of this comparison unseen.
+        self.assertEqual(sorted(no_late | (phone_calls('private val NOT_RESENT = ') & server)),
+                         sorted(server & phone_calls('val METHODS: Set<String> = ')))
 
 
 class EveryCallHasAKind(unittest.TestCase):
@@ -408,26 +397,45 @@ def kotlin_strings():
     return raw, resolve
 
 
+def phone_calls(head):
+    """The full names of the calls in core SignedDecision's set that starts with `head`. A name that does not resolve to
+    one of the server's calls is an error here, never left out."""
+    source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt').read_text(encoding='utf-8')
+    body = source[source.index(head + 'setOf(') + len(head + 'setOf('):]
+    body = body[:body.index('\n\n')]
+    listed, extra = body.split(') + ', 1) if ') + ' in body else (body[:body.rindex(')')], '')
+    _raw, resolve = kotlin_strings()
+    items = [x.strip() for x in re.sub(r'//[^\n]*', '', listed).replace('\n', ' ').split(',') if x.strip()]
+    items += [x.strip() for x in extra.split('+') if x.strip()]
+    calls = set()
+    for item in items:
+        if item.startswith('HR + '):
+            got = 'erpnext_drive_integrations.custom_hr.api.' + item.split('"')[1]
+        else:
+            got = resolve(item if '.' in item else 'SignedDecision.' + item)
+        got = got if isinstance(got, set) else {got}
+        unknown = sorted(each for each in got if each.removeprefix(r.PACKAGE) not in r.METHOD_KINDS)
+        if unknown:
+            raise AssertionError(f'{item} is not a signed call of the server: {unknown}')
+        calls |= got
+    return calls
+
+
 class ThePhoneKnowsTheSameCalls(unittest.TestCase):
     def test_every_call_the_phone_signs_has_a_kind_on_the_server(self):
         # P311: a renamed call would fall to the fewest hours on the phone without anyone noticing; fail here instead.
-        source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt').read_text(encoding='utf-8')
-        body = source[source.index('val METHODS: Set<String> = setOf('):]
-        body = body[len('val METHODS: Set<String> = setOf('):body.index('\n\n')]
-        listed, extra = body.split(') + ', 1) if ') + ' in body else (body, '')
-        raw, resolve = kotlin_strings()
-        items = [x.strip() for x in re.sub(r'//[^\n]*', '', listed).replace('\n', ' ').split(',') if x.strip()]
-        items += [x.strip() for x in extra.split('+') if x.strip()]
-        phone = set()
-        for item in items:
-            if item.startswith('HR + '):
-                phone.add('erpnext_drive_integrations.custom_hr.api.' + item.split('"')[1])
-                continue
-            got = resolve(item if '.' in item else 'SignedDecision.' + item)
-            phone |= got if isinstance(got, set) else {got}
-        self.assertGreater(len(phone), 40)
-        server = {r.PACKAGE + m for m in r.METHOD_KINDS}
-        self.assertEqual(sorted(phone - server), [], 'a call the phone signs that the server has no kind for')
+        self.assertGreater(len(phone_calls('val METHODS: Set<String> = ')), 40)
+
+    def test_a_name_that_does_not_resolve_is_an_error(self):
+        source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt')
+        text = source.read_text(encoding='utf-8')
+        for wrong in ('AdminLists.NO_SUCH_CALL', 'AdminLists.BLOCK_WARNING'):  # unknown; a text that is no call
+            changed = text.replace('AdminLists.LIFT, AdminLists.BLOCK,', f'AdminLists.LIFT, {wrong},', 1)
+            self.assertNotEqual(changed, text)
+            read = Path.read_text
+            with self.subTest(wrong), self.assertRaises((KeyError, AssertionError)), mock.patch.object(
+                    Path, 'read_text', lambda path, *a, **k: changed if path == source else read(path, *a, **k)):
+                phone_calls('val METHODS: Set<String> = ')
 
 
 class TheStartAnswer(unittest.TestCase):

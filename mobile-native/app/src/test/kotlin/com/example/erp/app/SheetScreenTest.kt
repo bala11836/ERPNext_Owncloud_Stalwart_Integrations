@@ -418,4 +418,15 @@ class SheetScreenTest {
         show()
         assertEquals(0, compose.onAllNodesWithText("Choose another site").fetchSemanticsNodes().size)
     }
+
+    /** SD13, SD22 (B1): while the outbox keeps a sheet, nothing is approved or read here; then the sheet is read again. */
+    @Test
+    fun aHeldSheet_leavesNoButton() = whileHeld(SheetReview.METHOD, mapOf("names" to "[]", "decision" to "Approve")) { end ->
+        show(until = com.example.erp.core.SignedDecision.noAnswer())
+        assertEquals(0, compose.onAllNodesWithText("I have looked at every entry above").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Read the sheet again").fetchSemanticsNodes().size)
+        end()
+        waitFor("I have looked at every entry above")
+        assertTrue(sent.isEmpty())
+    }
 }

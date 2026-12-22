@@ -359,6 +359,11 @@ class Account(
     val signedIn: Boolean get() = door is Door.In
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+        // SD22: whoever sends it (a screen's own retry too), the kept change is noted as "may have left" first; otherwise
+        // it is not sent, so "not made" is never said of a change that was made.
+        if (!read && method in SignedDecision.NO_LATE) (args["request_id"] ?: trackingId).let { id ->
+            if (!outbox.leaving(id)) return Reply.NoConnection("the send could not be noted on the phone", kept = outbox.keptDecision(id) != null)
+        }
         val reply = signedOnce(method, args, trackingId, read, expect)
         if (read || !SignedDecision.resends(method)) return reply
         return decided(method, args, trackingId, reply, expect)

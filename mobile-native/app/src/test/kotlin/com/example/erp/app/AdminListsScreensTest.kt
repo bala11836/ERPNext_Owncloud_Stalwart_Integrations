@@ -651,4 +651,26 @@ class AdminListsScreensTest {
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
+
+    /** SD13, SD22 (B1): while the outbox keeps a step on this person or phone, its page has no button; then the list is read again. */
+    @Test
+    fun aHeldStep_leavesNoButtonOnThatPhonesPage() {
+        var phone by mutableStateOf("FFP-1")
+        compose.setContent { ErpTheme(Palettes.LIGHT) { androidx.compose.runtime.key(phone) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}, open = phone) } } }
+        shown("Block this person now")
+        whileHeld(AdminLists.BLOCK, mapOf("user" to "sup@example.com", "reason" to "lost")) { end ->
+            waitFor(com.example.erp.core.SignedDecision.noAnswer())
+            absent("Block this person now")
+            absent("with your fingerprint")
+            phone = "FFP-2"
+            shown("Block this person now")
+            phone = "FFP-1"
+            waitFor(com.example.erp.core.SignedDecision.noAnswer())
+            end()
+            shown("Phones that hold workers' faces")
+            tap("Supervisor One")
+            shown("Block this person now")
+        }
+        assertTrue(signed.isEmpty())
+    }
 }

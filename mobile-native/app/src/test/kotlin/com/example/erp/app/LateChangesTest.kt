@@ -46,10 +46,15 @@ class LateChangesTest {
         const val QUESTION = "Block this person now: Worker One. Reason: lost the phone"
         const val NAMED = "Block this person now: Worker One"
         const val NOT_MADE = "Your change was not made: $NAMED. Do it again when there is a connection."
-        const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Open it and look. If it is not done, do it again."
-        const val MADE = "The company system has your change: $NAMED. Open it to see how it is now."
+        const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm."
+        const val MADE = "This was done: $NAMED."
         const val MINUTE = 60_000L
-        fun status(state: String) = Reply.Answer(200, fields = mapOf("received" to "${state != "not_received"}", "state" to state, "keep_days" to "90"))
+
+        /** `request_status`'s answer; [first]: the call's own first answer in it, as JSON. */
+        fun status(state: String, first: String? = null) = Reply.Answer(200, fields = mapOf(
+            "received" to "${state != "not_received"}", "state" to state, "keep_days" to "90",
+            "found" to if (first == null) "[]" else """[{"what": "call", "method": "person_block", "answer": $first}]""",
+        ))
     }
 
     @get:Rule
@@ -73,10 +78,11 @@ class LateChangesTest {
 
     private fun later(ms: Long, boot: Int = clock.boot) { clock = ClockMark(clock.wallMs + ms, if (boot == clock.boot) clock.sinceBootMs + ms else ms, boot) }
 
-    private class Server(val status: Reply, val change: Reply = Reply.Answer(200, fields = mapOf("code" to "done"))) : Transport {
+    private class Server(val status: Reply, val change: Reply = Reply.Answer(200, fields = mapOf("code" to "done")), val asked: () -> Unit = {}) : Transport {
         val calls = mutableListOf<String>()
         override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
             calls += method
+            if (method == Requests.STATUS) asked()
             return if (method == Requests.STATUS) status else change
         }
         val sent get() = calls.count { it != Requests.STATUS }
@@ -85,8 +91,8 @@ class LateChangesTest {
     private fun flush(server: Server) = box().flush(server, server, Tracer(), now = { clock.wallMs }, pause = {})
 
     /** The person's fingerprint for [QUESTION], the header made, and the first send's answer ([left]: it may have gone out whole). */
-    private fun signed(left: Boolean, method: String = AdminLists.BLOCK, fields: Map<String, String?> = mapOf("user" to USER, "reason" to "lost the phone")) {
-        id = java.util.UUID.randomUUID().toString()
+    private fun signed(left: Boolean, method: String = AdminLists.BLOCK, fields: Map<String, String?> = mapOf("user" to USER, "reason" to "lost the phone"), request: String = java.util.UUID.randomUUID().toString()) {
+        id = request
         val args = fields + ("request_id" to id)
         val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }), QUESTION)
@@ -139,10 +145,90 @@ class LateChangesTest {
     fun afterTheMinutes_madeButItsAnswerWasLost_saysTheCompanySystemHasIt() {
         signed(left = true)
         later(2 * MINUTE)
-        val server = Server(status("done"))
+        val server = Server(status("done", """{"code": "done", "user": "$USER"}"""))
         flush(server)
         assertEquals("only asked", listOf(Requests.STATUS), server.calls)
         assertEquals(MADE, box().told.single().sentence)
+    }
+
+    /** N2: the first answer says that a part failed or was left out; an answer without it never says "done". */
+    @Test
+    fun afterTheMinutes_partlyDone_isSaidSo() {
+        val sheet = com.example.erp.core.SheetReview.METHOD
+        for ((method, first, words) in listOf(
+            Triple(AdminLists.BLOCK, """{"code": "partly"}""", "Only a part of this was done: $NAMED. Do it again: blocking twice does no harm."),
+            Triple(sheet, """[{"name": "A", "ok": true, "code": "done"}, {"name": "B", "ok": false, "code": "review_one_by_one"}]""", "Only a part of this was done: $NAMED. Open it and do the rest."),
+            Triple(AdminLists.BLOCK, null, "The company system has your change: $NAMED. If you are not sure that it worked, do it again: blocking twice does no harm."),
+        )) {
+            signed(left = true, method = method)
+            later(2 * MINUTE)
+            flush(Server(status("done", first)))
+            assertEquals(words, box().told.single().sentence)
+            box().dismiss(id)
+        }
+        // The second send's own answer, within the minutes.
+        signed(left = false, method = sheet)
+        flush(Server(status("not_received"), change = Reply.Answer(200, fields = mapOf("results" to """[{"name": "B", "ok": false}]"""))))
+        assertEquals("Only a part of this was done: $NAMED. Open it and do the rest.", box().told.single().sentence)
+    }
+
+    /** B1 (security review): a send from the change's own page is noted by [OutboxStore.leaving]; also while a run is already asking. */
+    @Test
+    fun aSendFromAScreen_isNeverCalledNotMade() {
+        signed(left = false)
+        assertTrue(box().leaving(id))
+        assertFalse("noted in the safe before it goes", newProcess().waiting.single().unsent)
+        later(2 * MINUTE)
+        flush(Server(Reply.NoConnection("no signal")))
+        assertTrue("nothing is known without a connection", box().told.isEmpty())
+        flush(Server(status("not_received")))
+        assertEquals(UNKNOWN, box().told.single().sentence)
+        box().dismiss(id)
+
+        signed(left = false)
+        flush(Server(status("not_received"), asked = { assertTrue(box().leaving(id)); later(2 * MINUTE) }))
+        assertEquals("sent while the outbox was asking", UNKNOWN, box().told.single().sentence)
+    }
+
+    @Test
+    fun aSendThatCannotBeNoted_isRefused() {
+        signed(left = false)
+        Session.lock()
+        assertFalse(box().leaving(id))
+        Session.open(ByteArray(32) { 7 })
+        assertTrue(box().waiting.single().unsent)
+        assertTrue("nothing kept under this ID: nothing to note", box().leaving("another-request-id"))
+        assertTrue(box().waiting.single().unsent)
+    }
+
+    /** N5: 20, then 15, then 20 again is three requests, not the first one's answer twice. */
+    @Test
+    fun onceTold_theSameChangeAgainIsANewRequest() {
+        for ((of, clear) in listOf(AdminListIds::of to AdminListIds::clear, NumberCheckIds::of to NumberCheckIds::clear, InboxIds::of to InboxIds::clear)) {
+            clear()
+            val first = of("a value of 20")
+            val other = of("a value of 15")
+            signed(left = true, request = first)
+            assertEquals("while it waits: the same request", first, of("a value of 20"))
+            flush(Server(status("done")))
+            org.junit.Assert.assertNotEquals("told: a new one", first, of("a value of 20"))
+            assertEquals(other, of("a value of 15"))
+            box().dismiss(id)
+            clear()
+        }
+    }
+
+    /** N6: a question that is never answered readably ends once the server has forgotten the ID anyway. */
+    @Test
+    fun neverAReadableAnswer_endsAfterTheKeepDays() {
+        signed(left = true)
+        later(89 * com.example.erp.core.Outbox.ONE_DAY_MS)
+        flush(Server(Reply.Answer(503)))
+        assertEquals(1, box().waiting.size)
+        later(com.example.erp.core.Outbox.ONE_DAY_MS)
+        flush(Server(Reply.Answer(503)))
+        assertEquals(UNKNOWN, box().told.single().sentence)
+        assertTrue(box().waiting.isEmpty())
     }
 
     @Test
@@ -324,5 +410,21 @@ class LateChangesTest {
         flush(server)
         assertEquals(emptyList<String>(), server.calls)
         assertTrue(box().told.isEmpty())
+    }
+}
+
+/** The outbox holds a change by [method] with [args] while [test] runs; its argument ends it, as an answer would. */
+internal fun whileHeld(method: String, args: Map<String, String?>, test: (end: () -> Unit) -> Unit) {
+    OutboxStoreTest.newStore()
+    Session.open(ByteArray(32) { 7 })
+    val box = OutboxStore.of(RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+    val id = "req-held-0000000001"
+    try {
+        assertTrue(box.keepDecision(method, args, id, "a.b", unsent = true))
+        test { box.remove(id) }
+    } finally {
+        box.forget()
+        OutboxStoreTest.newStore()
+        Session.lock()
     }
 }

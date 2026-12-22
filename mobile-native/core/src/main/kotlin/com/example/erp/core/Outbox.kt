@@ -443,19 +443,21 @@ object Outbox {
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /**
-     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken, or refused as too late, where only one that
-     * had never left the phone before this send ([Pending.unsent]) is surely not made; null: as any other item.
+     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken (N2: [partly]), or refused as too late,
+     * where only one that had never left the phone before this send ([Pending.unsent]) is surely not made; SD23: refused
+     * as changed meanwhile; null: as any other item.
      */
-    private fun settleLate(item: Pending, result: SaveResult, code: String?): Told? = when {
+    private fun settleLate(item: Pending, result: SaveResult, code: String?, partly: Boolean?): Told? = when {
         !SignedDecision.late(item) -> null
-        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item)
-        result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code in SignedDecision.STALE_CODES) ->
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item, partly)
+        result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code == SignedDecision.TOO_OLD_CODE) ->
             if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
+        result.outcome == Outcome.REFUSED && code in SignedDecision.STALE_CODES -> SignedDecision.lateStale(item)
         else -> null
     }
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?): Settled = settleLate(item, result, code)?.let { Settled.Done(it) } ?: when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?, partly: Boolean? = null): Settled = settleLate(item, result, code, partly)?.let { Settled.Done(it) } ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {

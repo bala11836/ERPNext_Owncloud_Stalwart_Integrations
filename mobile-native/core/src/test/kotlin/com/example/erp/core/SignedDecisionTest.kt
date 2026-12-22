@@ -229,20 +229,13 @@ class SignedDecisionTest {
     }
 
     @Test
-    fun sd21_eachKindSaysWhatIsTrueOfItAndTheMinutesAreTheServers() {
+    fun sd21_eachKindSaysWhatIsTrueOfIt() {
         fun said(method: String) = Saver(Tracer()) { _, _, _ -> Reply.NoConnection("timeout", sent = true, kept = true) }.save(id, "a", method, emptyMap())
         for (method in SignedDecision.METHODS) {
             assertTrue(method, said(method).kept)
             assertEquals(method, if (method in SignedDecision.NO_LATE) SignedDecision.noAnswer() else SignedDecision.KEPT, said(method).sentence)
         }
-        try {
-            for ((seconds, words) in listOf(120 to "2 minutes", 60 to "1 minute", 90 to "90 seconds", 600 to "10 minutes")) {
-                SignedDecision.use(DecisionWindows.parse(mapOf("hours" to mapOf("other" to 1), "methods" to emptyMap<String, String>(), "documents" to emptyMap<String, String>(), "by_document" to "d", "signal_seconds" to seconds)))
-                assertEquals("No answer yet. If this does not go through within $words, nothing is changed and you must do it again.", said(AdminLists.BLOCK).sentence)
-            }
-        } finally {
-            SignedDecision.use(DecisionWindows.NONE)
-        }
+        assertEquals("No answer yet. The app checks it and tells you here. Do not do it again before that.", said(AdminLists.BLOCK).sentence)
     }
 
     @Test
@@ -288,12 +281,48 @@ class SignedDecisionTest {
     fun sd22_aSecondSendsAnswer() {
         fun told(outcome: Outcome, code: String?, item: Pending = block()) = (Outbox.settle(item, result(outcome), code) as? Settled.Done)?.told
         assertEquals(SignedDecision.lateMade(block()), told(Outcome.SAVED, null))
-        for (code in listOf("decision_too_old", "signature_expired", "stale_decision")) {
+        for (code in listOf("decision_too_old", "signature_expired")) {
             assertEquals(code, SignedDecision.lateUnknown(block()), told(Outcome.REFUSED, code))
             assertEquals(code, SignedDecision.lateNotMade(block()), told(Outcome.REFUSED, code, block().copy(unsent = true)))
         }
         assertEquals("another refusal names the change too", true, told(Outcome.REFUSED, "last_admin")?.sentence?.startsWith("Not accepted: Block this person now: Worker One. "))
         assertNull("no answer: still kept", told(Outcome.NO_CONNECTION, null))
         assertEquals("a kind that may arrive late: as before", SignedDecision.STALE, told(Outcome.REFUSED, "decision_too_old", kept())?.sentence)
+    }
+
+    /** N2: `person_block`'s answer and `review_many`'s list, as the server keeps them. */
+    @Test
+    fun sd22_aChangePartlyDoneIsNeverCalledDone() {
+        assertEquals(true, SignedDecision.partly(mapOf("code" to "partly")))
+        assertEquals(false, SignedDecision.partly(mapOf("code" to "done")))
+        val rows = listOf(mapOf("name" to "A", "ok" to true), mapOf("name" to "B", "ok" to false))
+        assertEquals(true, SignedDecision.partly(rows))
+        assertEquals(true, SignedDecision.partly(mapOf("results" to rows)))
+        assertEquals(false, SignedDecision.partly(rows.take(1)))
+        for (unread in listOf(null, "x", emptyMap<String, Any?>())) assertNull(SignedDecision.partly(unread))
+
+        val sheet = block().copy(method = SheetReview.METHOD, about = "Approve 3 attendance entries: Site A")
+        assertEquals("Only a part of this was done: Approve 3 attendance entries: Site A. Open it and do the rest.", SignedDecision.lateMade(sheet, true).sentence)
+        assertFalse(SignedDecision.lateMade(sheet, true).ok)
+        for (whole in listOf(false, null)) assertEquals("The company system has your change: Approve 3 attendance entries: Site A. Open it to see how it is now.", SignedDecision.lateMade(sheet, whole).sentence)
+        assertEquals(SignedDecision.lateMade(sheet, true), (Outbox.settle(sheet, result(Outcome.SAVED), null, partly = true) as Settled.Done).told)
+        // N1: no screen shows a block, so its words never lead to a look that tells nothing.
+        val named = "Block this person now: Worker One."
+        assertEquals("Only a part of this was done: $named Do it again: blocking twice does no harm.", SignedDecision.lateMade(block(), true).sentence)
+        assertEquals("This was done: $named", SignedDecision.lateMade(block(), false).sentence)
+        assertEquals("The company system has your change: $named If you are not sure that it worked, do it again: blocking twice does no harm.", SignedDecision.lateMade(block()).sentence)
+        assertEquals("It could not be checked whether this was done: $named Do it again to be sure: blocking twice does no harm.", SignedDecision.lateUnknown(block()).sentence)
+        assertEquals("It could not be checked whether this was done: Approve 3 attendance entries: Site A. Open it and look. If it is not done, do it again.", SignedDecision.lateUnknown(sheet).sentence)
+    }
+
+    /** SD23 (N3): `stale_decision` is not "too late". */
+    @Test
+    fun sd23_changedMeanwhileSaysSo() {
+        for ((method, thing) in listOf(AdminPhone.SAVE_SITE to "site", AdminPhone.SETTING_SET to "setting", AdminPhone.USER_ENABLE to "account")) for (unsent in listOf(true, false)) {
+            val item = block().copy(method = method, about = "The change", unsent = unsent)
+            val told = (Outbox.settle(item, result(Outcome.REFUSED), "stale_decision") as Settled.Done).told
+            assertEquals("The $thing has changed meanwhile, so this was stopped: The change. Open it and look at it again.", told.sentence)
+            assertFalse(told.ok)
+        }
     }
 }

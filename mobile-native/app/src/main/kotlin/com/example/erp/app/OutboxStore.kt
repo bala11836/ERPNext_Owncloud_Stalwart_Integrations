@@ -277,6 +277,24 @@ class OutboxStore private constructor(private val app: Context) {
         return done
     }
 
+    /**
+     * SD22: called before every send of a change of `SignedDecision.NO_LATE`, by the outbox or by a screen: a kept one with
+     * [id] may have left the phone from here on, also when the process stops in the middle; an earlier line about [id] is
+     * out of date. False: it could not be written, so it must not be sent. Nothing kept, or a damaged outbox (it can
+     * tell nothing either): true.
+     */
+    fun leaving(id: String): Boolean = unreadable || change { now ->
+        if (now.items.none { it.id == id && it.unsent } && now.told.none { it.id == id }) null
+        else now.copy(items = now.items.map { if (it.id == id) it.copy(unsent = false) else it }, told = now.told.filterNot { it.id == id })
+    }
+
+    /** SD22: the time of the kept change [id] is over. Read and closed under this store's lock, so a send noted meanwhile ([leaving]) counts. */
+    @Synchronized
+    private fun closeLate(id: String, sure: (Pending) -> Boolean) {
+        val item = keptDecision(id) ?: return
+        settle(item, if (sure(item)) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item))
+    }
+
     /** SD5: the kept decision's header for request ID [id], or null. */
     fun decisionHeader(id: String): String? = kept().items.firstOrNull { it.id == id && it.user == user() }?.decision
 
@@ -374,6 +392,8 @@ class OutboxStore private constructor(private val app: Context) {
         gone = gone && written
         // Done again with the same reason it has the same request ID: a new signature then, never this old one.
         if (item.decision != null) DECISIONS.done(item.id)
+        // N5: a value set again later (20, 15, then 20) is a new request; the old ID would only give the first answer again.
+        if (SignedDecision.late(item)) for (forget in listOf(AdminListIds::forgetId, NumberCheckIds::forgetId, InboxIds::forgetId)) forget(item.id)
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
         SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
@@ -549,7 +569,7 @@ class OutboxStore private constructor(private val app: Context) {
                 keepDays = status.keepDays
                 when (status.next) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
-                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, if (late) SignedDecision.lateMade(item) else Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, if (late) SignedDecision.lateMade(item, SignedDecision.partly(firstAnswer(reply))) else Told(item.id, Outbox.doneWords(item), ok = true)); continue }
                     NextStep.ASK_AGAIN_LATER -> {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
@@ -565,16 +585,16 @@ class OutboxStore private constructor(private val app: Context) {
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
             }
+            // SD22: as it is now: a screen may have sent it since this pass began.
+            val live = if (late) keptDecision(item.id) ?: continue else item
             if (late) {
                 // SD22: its time is over: never sent again (the server refuses it), and "not made" only when that is certain.
                 // Asked again here: the question above may have taken the last seconds.
-                if (SignedDecision.lateOver(item, phoneClock())) {
-                    val sure = kept().let { SignedDecision.surelyNotMade(item, phoneClock(), it.clock, it.clockAt, keepDays) }
-                    settle(item, if (sure) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item))
+                if (SignedDecision.lateOver(live, phoneClock())) {
+                    closeLate(live.id) { at -> kept().let { SignedDecision.surelyNotMade(at, phoneClock(), it.clock, it.clockAt, keepDays) } }
                     continue
                 }
-                // From here on it may leave the phone: noted before it does, so a stop in the middle never says "not made".
-                if (item.unsent && !change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(unsent = false) else it }) }) return again
+                if (!leaving(live.id)) return again
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
             // A sender judges its own age.
@@ -603,7 +623,7 @@ class OutboxStore private constructor(private val app: Context) {
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
-                Outbox.settle(item, result, codes.take(item.id))
+                Outbox.settle(live, result, codes.take(item.id), if (late) SignedDecision.partly(mapOf("code" to result.fields["code"], "results" to ServerAttendance.nested(result.fields["results"]))) else null)
             }
             when (settled) {
                 is Settled.Done -> settle(item, settled.told)
@@ -621,12 +641,13 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * SD22, before each pass: a change the server refuses late whose time is over and that surely never left the phone is
      * told at once, also without a connection; for one still in its time a run is asked for right after it. One that may
-     * have left waits for its question in [once]; its line over the bottom is drawn again.
+     * have left waits for its question in [once]; its line over the bottom is drawn again. N6: with no readable answer
+     * until the server has forgotten its ID, it is closed as "could not be checked".
      */
     private fun lateOnes(me: String) {
         for (item in kept().items.filter { it.user == me && SignedDecision.late(it) }) when {
             !SignedDecision.lateOver(item, phoneClock()) -> nextSend = minOf(nextSend, item.limitMs!! - (phoneClock().sinceBootMs - item.mark!!.sinceBootMs) + LATE_AFTER_MS)
-            item.unsent -> settle(item, SignedDecision.lateNotMade(item))
+            item.unsent || Outbox.tooOld(item.copy(limitMs = null), phoneClock().wallMs, Requests.KEEP_DAYS) -> closeLate(item.id) { it.unsent }
             else -> changes++
         }
     }
@@ -634,6 +655,10 @@ class OutboxStore private constructor(private val app: Context) {
     companion object {
         /** SD22: this long after a change's time is over its run comes. */
         private const val LATE_AFTER_MS = 1_000L
+
+        /** N2: the first answer of the call itself in `request_status`'s `found`; null when it names none. */
+        private fun firstAnswer(status: Reply): Any? = (ServerAttendance.nested((status as? Reply.Answer)?.fields?.get("found")) as? List<*>)
+            ?.firstNotNullOfOrNull { (it as? Map<*, *>)?.takeIf { row -> row["what"] == "call" } }?.get("answer")
 
         /** The safe's name of the outbox. The safe binds each value to its name. */
         const val NAME = "outbox"

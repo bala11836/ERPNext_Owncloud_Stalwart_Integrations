@@ -126,8 +126,9 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!sending) onLeave() }
     BackHandler(onBack = back)
-    // SD22: the kept request was answered or closed: its "No answer yet" goes with it.
-    WhenHeldEnds(heldWhere(setOf(Sessions.TABLET_ALLOW))) { if (tabletAnswer?.kept == true) tabletAnswer = null }
+    // SD13, SD22: while the outbox keeps an "Allow a tablet" there is no button for another; its "No answer yet" goes with it.
+    val tabletHeld = heldWhere(setOf(Sessions.TABLET_ALLOW))
+    WhenHeldEnds(tabletHeld) { if (tabletAnswer?.kept == true) tabletAnswer = null }
 
     /** One signed request: the fingerprint, then [send] under the request ID of [key]; the ID is kept while the answer may still come. */
     fun signed(question: String, key: String, send: (String) -> Said, problem: (String?) -> Unit, tell: (Said) -> Unit) {
@@ -196,6 +197,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
                 tabletAnswer?.let { if (it.done) Notice(StatusKind.OK, it.sentence) else if (it.kept) Notice(StatusKind.WAIT, it.sentence) else RefusalNotice(it.sentence) }
                 when {
                     sending -> Unit
+                    tabletHeld -> if (tabletAnswer?.kept != true) Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
                     asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_SEND)
                     tabletAnswer?.keepId == true && tabletAnswer?.kept != true -> MainButton("Try again", {
                         val args = Sessions.tabletArgs(user, reason, "") ?: return@MainButton

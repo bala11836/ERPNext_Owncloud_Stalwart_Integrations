@@ -116,6 +116,12 @@ internal object NumberCheckIds {
         ids.remove(key)
     }
 
+    /** N5: the outbox settled the request [id]: the same step done again is a new request. */
+    @Synchronized
+    fun forgetId(id: String) {
+        ids.values.remove(id)
+    }
+
     @Synchronized
     fun isEmpty() = ids.isEmpty() && start == null
 
@@ -317,8 +323,9 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     fun busy() = asking || onWay
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!onWay) (if (sent) onFresh() else onBack()) }
-    // SD22: this page's kept confirmation was answered or closed: its "No answer yet" goes with it.
-    WhenHeldEnds(heldWhere(setOf(NumberCheck.IN_PERSON))) { if (sent) onFresh() }
+    // SD13, SD22: while the outbox keeps this person's confirmation there is no button; once it is closed, the list is read again.
+    val held = heldWhere(setOf(NumberCheck.IN_PERSON)) { it["user"] == person.user }
+    WhenHeldEnds(held, onFresh)
 
     fun send(what: Confirmation) {
         if (busy()) return
@@ -341,6 +348,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
                     // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
                     if (result.kept) {
                         kept = null
+                        done = true
                         answer = StatusKind.WAIT to result.sentence
                     } else when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
@@ -379,6 +387,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
             onWay -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Refresh the list", back)
+            held -> Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })

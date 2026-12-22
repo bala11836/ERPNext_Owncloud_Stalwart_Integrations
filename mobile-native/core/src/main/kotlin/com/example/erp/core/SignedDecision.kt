@@ -48,9 +48,11 @@ package com.example.erp.core
  * |      | late (it names no document to compare)       | only `signal_seconds` from the signature ([resendMs])              |
  * | SD21 | such a change without an answer              | [noAnswer] instead of [KEPT] ([keptWords])                         |
  * | SD22 | its time is over                             | never sent again; only `request_status` is asked ([lateOver]):     |
- * |      |                                              | done: [lateMade]; surely never arrived ([surelyNotMade]):          |
- * |      |                                              | [lateNotMade]; anything else: [lateUnknown]; no connection to ask: |
- * |      |                                              | [lateLine]. Each names the change, on the screen only              |
+ * |      |                                              | done: [lateMade], and "only a part" when the first answer says so  |
+ * |      |                                              | ([partly]); surely never arrived ([surelyNotMade]): [lateNotMade]; |
+ * |      |                                              | anything else: [lateUnknown]; no connection to ask: [lateLine].    |
+ * |      |                                              | Each names the change, on the screen only                          |
+ * | SD23 | such a change refused `stale_decision`       | [lateStale]: it changed meanwhile; nothing is said about "in time" |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -184,8 +186,11 @@ object SignedDecision {
     /** SD7: `signature_expired` on a resend (the server no longer takes the first signature). */
     const val EXPIRED_CODE = "signature_expired"
 
-    /** SD11: a late resend the server cannot compare (no revision in the body) or whose document changed since. */
-    val STALE_CODES = setOf("decision_too_old", "stale_decision")
+    /** SD11, SD22: a late resend the server cannot compare (no revision in the body). */
+    const val TOO_OLD_CODE = "decision_too_old"
+
+    /** SD11: that, or one whose document changed since. */
+    val STALE_CODES = setOf(TOO_OLD_CODE, "stale_decision")
 
     /** SD8: the refusals of the signature in plain words; null for any other code. */
     fun sentence(code: String?): String? = when (code) {
@@ -249,19 +254,8 @@ object SignedDecision {
     /** SD11: never signed again by itself; the person opens it and decides again. */
     const val STALE = "This approval could not be sent in time. Open it again and decide again."
 
-    /** SD21: `signal_seconds` of the last start answer, for the words (set with the windows in use). */
-    @Volatile
-    private var signalSeconds = DecisionWindows.SIGNAL_SECONDS
-
-    fun use(windows: DecisionWindows) {
-        signalSeconds = windows.signalSeconds
-    }
-
-    /** SD21: whole minutes as minutes, anything else as seconds. */
-    private fun within(): String = signalSeconds.let { s -> if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes" }
-
-    /** SD21. */
-    fun noAnswer(): String = "No answer yet. If this does not go through within ${within()}, nothing is changed and you must do it again."
+    /** SD21: true whether the send left the phone or not, so it says nothing about what was changed. */
+    fun noAnswer(): String = "No answer yet. The app checks it and tells you here. Do not do it again before that."
 
     /** SD6, SD21: what is said of a change by [method] kept without an answer. */
     fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
@@ -288,9 +282,31 @@ object SignedDecision {
     /** SD22: what the person is told; the button beside it opens the person or the setting ([Told.method], [Told.about]). */
     private fun told(item: Pending, sentence: String, ok: Boolean) = Told(item.id, sentence, ok, item.method, opens(item))
 
-    fun lateMade(item: Pending) = told(item, "The company system has your change: ${named(item)}. Open it to see how it is now.", ok = true)
+    /** N2: whether the first [answer] of a change says that only a part was done (`person_block`'s `partly`, an entry `review_many` left out); null: it does not say. */
+    fun partly(answer: Any?): Boolean? = when (answer) {
+        is List<*> -> answer.any { (it as? Map<*, *>)?.get("ok") != true }
+        is Map<*, *> -> (answer["results"] as? List<*>)?.let(::partly) ?: answer["code"]?.let { it == "partly" }
+        else -> null
+    }
+
+    /** N1: no screen shows whether a person is blocked, so a block says that doing it again is safe (each step answers `nothing_to_do` or does the same again). */
+    private const val BLOCK_AGAIN = "blocking twice does no harm."
+
+    fun lateMade(item: Pending, partly: Boolean? = null) = when {
+        partly == true -> told(item, "Only a part of this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again: $BLOCK_AGAIN" else "Open it and do the rest."}", ok = false)
+        item.method != AdminLists.BLOCK -> told(item, "The company system has your change: ${named(item)}. Open it to see how it is now.", ok = true)
+        partly == false -> told(item, "This was done: ${named(item)}.", ok = true)
+        else -> told(item, "The company system has your change: ${named(item)}. If you are not sure that it worked, do it again: $BLOCK_AGAIN", ok = true)
+    }
+
     fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. Do it again when there is a connection.", ok = false)
-    fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. Open it and look. If it is not done, do it again.", ok = false)
+    fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again to be sure: $BLOCK_AGAIN" else "Open it and look. If it is not done, do it again."}", ok = false)
+
+    /** SD23: true also when the first send was the change that made it "changed". */
+    fun lateStale(item: Pending): Told {
+        val thing = when (item.method) { AdminPhone.SAVE_SITE -> "site"; AdminPhone.SETTING_SET -> "setting"; else -> "account" }
+        return told(item, "The $thing has changed meanwhile, so this was stopped: ${named(item)}. Open it and look at it again.", ok = false)
+    }
 
     /** SD21, SD22: the line over the bottom while [item] still waits. */
     fun lateLine(item: Pending, now: ClockMark): String =

@@ -81,8 +81,9 @@ internal fun SheetPage(
         loaded = true
     }
 
-    // SD22: the kept sheet was answered or closed: its "No answer yet" goes, and the sheet is read again.
-    WhenHeldEnds(heldWhere(setOf(SheetReview.METHOD))) { if (answer?.said?.kept == true) { answer = null; readCount++ } }
+    // SD13, SD22: while the outbox keeps a sheet there is no button; once it is closed, the sheet is read again.
+    val held = heldWhere(setOf(SheetReview.METHOD))
+    WhenHeldEnds(held) { answer = null; readCount++ }
 
     fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
@@ -140,6 +141,10 @@ internal fun SheetPage(
             val list = sites
             val got = answer
             when {
+                held && !busy -> {
+                    Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
+                    OutlineButton("Back to the list", back)
+                }
                 got != null -> {
                     val said = got.said
                     if (said != null) {
@@ -184,7 +189,7 @@ internal fun SheetPage(
                 else -> Sheet(chosen, read?.rows.orEmpty(), list, sending, trouble, seen, { seen = it }, { if (!busy) onOne(it) }) { approve(chosen, it) }
             }
             // b80 (cleanup 3.52 c): with several sites, another one is chosen here, not only by Back and opening again.
-            if (got == null && chosen != null && list.orEmpty().size > 1 && !busy) OutlineButton("Choose another site", { site = null; read = null; loaded = false; trouble = null })
+            if (got == null && !held && chosen != null && list.orEmpty().size > 1 && !busy) OutlineButton("Choose another site", { site = null; read = null; loaded = false; trouble = null })
         }
     }
 }

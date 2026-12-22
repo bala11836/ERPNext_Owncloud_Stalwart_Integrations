@@ -406,11 +406,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
   time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
   server keeps no request ID for them).
-- **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD22; the same list as API.md "No late
+- **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
   resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
   person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
-  boot; the page says "No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it
-  again." Past them only `request_status` is asked (`OutboxStore.once`): made, not made, or could not be checked, naming
+  boot; the page says "No answer yet. The app checks it and tells you here. Do not do it again before that." and has no
+  button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.signedCall`). Past them only `request_status` is asked (`OutboxStore.once`): made (or partly), not made, or could not be checked, naming
   the change (`Pending.about`: screen only) with one button "Open" (`changeTool`). "Not made" needs `Pending.unsent` (no
   send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out
   of `NO_LATE`.

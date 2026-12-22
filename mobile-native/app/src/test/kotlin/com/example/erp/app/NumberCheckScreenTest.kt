@@ -483,4 +483,19 @@ class NumberCheckScreenTest {
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
+
+    /** SD13, SD22 (B1): while the outbox keeps this person's confirmation, the page has no button; then the list is read again. */
+    @Test
+    fun aHeldConfirmation_leavesNoButton() {
+        pendingReply = someone
+        whileHeld(NumberCheck.IN_PERSON, mapOf("user" to "worker@example.com", "reason" to "seen")) { end ->
+            show()
+            tap("Worker One")
+            shown(com.example.erp.core.SignedDecision.noAnswer())
+            absent("with your fingerprint")
+            end()
+            tap("Worker One")
+            shown("Checked in person with your fingerprint")
+        }
+    }
 }

@@ -58,7 +58,6 @@ import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminQueue
 import com.example.erp.core.Approvals
 import com.example.erp.core.FacePhoneState
-import com.example.erp.core.ExceptionState
 import com.example.erp.core.Exceptions
 import com.example.erp.core.Part
 import com.example.erp.core.QueueRow
@@ -67,6 +66,7 @@ import com.example.erp.core.Queued
 import com.example.erp.core.Why
 import java.time.LocalDateTime
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -99,7 +99,8 @@ internal fun adminQueues(state: FrameState): Map<AdminQueue, QueueRead> = buildM
     }
     state.exceptions?.let { server ->
         put(AdminQueue.EXCEPTIONS) {
-            server.list(Exceptions.filters(ExceptionState.OPEN, null, null)).queued { all -> AdminQueue.EXCEPTIONS.of(all, { it.openedAt }, mine = Exceptions::mayReview) }
+            // As its own page asks: everything not done, those under review too.
+            server.list(Exceptions.filters(null, null, null)).queued { all -> AdminQueue.EXCEPTIONS.of(all, { it.openedAt }, mine = Exceptions::mayReview) }
         }
     }
     state.adminLists?.let { server ->
@@ -169,11 +170,13 @@ private val AdminGroup.icon: Int
  * @param tools the screens this person has: a job whose screen is not among them is left out.
  * @param group the group open now, kept by the frame so that leaving one of its jobs comes back to it.
  * @param settingsVersion the number of the settings this phone works with; null: the server sent none.
+ * @param refresh goes up when something new may wait (an alert, a return to the app), as for Inbox: the lists are read again.
  */
 @Composable
 internal fun AdminConsoleScreen(
     tools: List<Tool>, queues: Map<AdminQueue, QueueRead>, server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit,
     settingsVersion: Int?, group: AdminGroup?, onGroup: (AdminGroup?) -> Unit, onTool: (Tool, String?) -> Unit, onLeave: () -> Unit,
+    refresh: Int = 0,
 ) {
     KeepOffScreenshots()
     var page by rememberSaveable { mutableStateOf<AdminJob?>(null) }
@@ -191,6 +194,13 @@ internal fun AdminConsoleScreen(
         }
     }
     val again: () -> Unit = { version++ }
+    val initial = remember { refresh }
+    LaunchedEffect(refresh) {
+        if (refresh != initial) {
+            delay(INBOX_BURST_MS)
+            again()
+        }
+    }
     // b42: without a connection it is read again by itself; nobody has to tap.
     AutoRecover(reads.size == mine.size && reads.values.any { (it as? Part.Missing)?.why == Why.NO_CONNECTION }, again)
 

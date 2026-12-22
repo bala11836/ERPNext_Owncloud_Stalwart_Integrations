@@ -83,7 +83,7 @@ class AdminConsoleTest {
     fun ac4NothingWaiting() {
         val rows = AdminConsole.needsYou(all, all.associateWith { read() }, now)
         assertTrue(AdminConsole.nothing(rows))
-        assertEquals(listOf("None waiting", "None waiting", "None waiting", "None removed"), rows.map { it.words })
+        assertEquals(listOf("None waiting for you", "None waiting for you", "None waiting for you", "None removed"), rows.map { it.words })
         assertFalse("still being read", AdminConsole.nothing(AdminConsole.needsYou(all, all.associateWith { read() } - AdminQueue.ACCESS, now)))
         assertFalse("no queue at all", AdminConsole.nothing(emptyList()))
     }

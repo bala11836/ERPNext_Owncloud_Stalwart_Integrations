@@ -315,6 +315,7 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
         // what failed may be tried again (the server answers "nothing to do" for the steps already done).
         result = { fields -> if (block) blocked(fields).let { !it.partly to it.headline(false) } else AdminPhone.peopleResult(step, fields) },
         parts = { fields -> if (block) blocked(fields).lines else emptyList() }, againWhenPartly = block, showId = true,
+        keptWords = { AdminPhone.KEPT },
         refusal = { code, sentence -> (if (block) AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
     ) { submit ->
         when (step.kind) {
@@ -536,6 +537,7 @@ private fun SettingConfirm(
     ChangePage(
         server, sign, item.label, held, onBack, onFresh, result = { AdminPhone.settingResult(item, value, it, ServerAttendance.nested(it["value"])) },
         refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence }, doneLabel = "Back to settings", showId = true, onRefused = onRefused,
+        keptWords = { AdminPhone.KEPT },
     ) { submit ->
         NowAndAfter(item, value)
         if (item.ownerOnly) Notice(StatusKind.WARN, "This is a security setting.")

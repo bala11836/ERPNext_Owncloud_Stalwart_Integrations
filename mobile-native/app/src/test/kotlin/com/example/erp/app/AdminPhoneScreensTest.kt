@@ -485,9 +485,26 @@ class AdminPhoneScreensTest {
         tap("Give the role HR User")
         type("Reason", "New HR helper")
         tap("Give the role HR User with your fingerprint")
-        shown(com.example.erp.core.SignedDecision.KEPT)
+        shown(AdminPhone.KEPT)
         absent("Try again")
         shown("Back to the list")
+    }
+
+    /** A setting kept to be sent later is never said to be saved or approved. */
+    @Test
+    fun aKeptSetting_isNotSaidToBeSaved() {
+        answers += Reply.NoConnection("lost", sent = true, kept = true)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        tap("Grace minutes")
+        reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("20")
+        tap("Next")
+        type("Reason", "Traffic in the rains")
+        tap("Change it with your fingerprint")
+        shown(AdminPhone.KEPT)
+        shown("Request ID: ")
+        shown("Back to settings")
+        absent("saved")
+        absent("Saved")
     }
 
     /** SD6 on the receivers (b113: their changes are signed decisions now). */

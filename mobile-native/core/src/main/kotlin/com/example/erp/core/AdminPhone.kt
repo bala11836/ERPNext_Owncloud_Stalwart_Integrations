@@ -172,6 +172,9 @@ object AdminPhone {
 
     /** Under [OWNER_ONLY] on the setting's own page. */
     const val OWNER_ONLY_READ = "You can read it here."
+
+    /** SD6 in the words of a setting or a person: kept after a lost answer too, so it may be done already; never "saved". */
+    const val KEPT = "Your change is kept on this phone and will send by itself. It is not confirmed yet."
     const val OWN_ACCOUNT = "You cannot change your own account. Another admin must do it."
     const val PROFILE_NOTE = "Roles from the list the owner allows can be given or taken here."
 

@@ -803,7 +803,7 @@ fun AppFrame(
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide, act = act, keys = keys,
                     toInbox = if (Place.INBOX in places) ({ open(null); go(Place.INBOX) }) else null,
-                    adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it }, onAdminJob = { job, about -> openFromMore(job, about) },
+                    adminGroup = consoleGroup, onAdminGroup = { consoleGroup = it }, onAdminJob = { job, about -> openFromMore(job, about) }, refresh = inboxChanged,
                 )
             }
             val onLead = { lead: Lead ->
@@ -1004,6 +1004,8 @@ private fun MoreScreen(
     onAdminGroup: (com.example.erp.core.AdminGroup?) -> Unit = {},
     /** A job opened from the admin's start page, and the one thing it is about (the site of the oldest waiting zone); null: its list. */
     onAdminJob: (Tool, String?) -> Unit = { job, _ -> onTool(job) },
+    /** Goes up when something new may wait ([AppFrame]'s `inboxChanged`): the admin's start page reads its lists again. */
+    refresh: Int = 0,
 ) {
     // AD0: how many requests wait, read from the server's own list each time More is shown; unreadable: no count. R16
     // (b104): the same one read decides whether someone outside the admin, a PM and HR (a line manager) sees the row.
@@ -1061,7 +1063,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.ADMIN_HOME) {
-        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion, adminGroup, onAdminGroup, onAdminJob, onLeave = { onTool(null) }) }
+        state.adminLists?.let { AdminConsoleScreen(shown, adminQueues(state), it, act, state.settingsVersion, adminGroup, onAdminGroup, onAdminJob, onLeave = { onTool(null) }, refresh = refresh) }
         return
     }
     if (tool == Tool.ACCESS) {

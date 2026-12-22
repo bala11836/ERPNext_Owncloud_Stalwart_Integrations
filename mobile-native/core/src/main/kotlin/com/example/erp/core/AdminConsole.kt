@@ -15,8 +15,8 @@ import java.time.LocalDateTime
  * | AC1 | the groups            | eight, each job in exactly one                              | -                                                      |
  * | AC2 | a queue that waits    | its count and how long the oldest has waited, oldest first  | no time read: the count alone, after those with one;   |
  * |     |                       |                                                             | a list the server cut: "150 or more" of what it gave   |
- * | AC3 | a queue not readable  | "Could not be read", after those that wait                  | never a 0, and never "Nothing waits in these lists."   |
- * | AC4 | nothing waiting       | "None waiting" in each row, last                            | "Nothing waits in these lists." only once each was read|
+ * | AC3 | a queue not readable  | "Could not be read", after those that wait                  | never a 0, and never "Nothing in these lists waits..." |
+ * | AC4 | nothing waiting       | "None waiting for you" in each row, last                    | "Nothing in these lists waits for you." once each read |
  * | AC5 | a group's own count   | the sum of its queues ("3 waiting")                         | one not read (yet): no count; one cut: "or more"       |
  * | AC6 | the search            | every word in the job's title, line or group                | an empty search: no jobs (the groups are shown)        |
  */
@@ -69,6 +69,10 @@ data class Queued(val since: List<LocalDateTime?>, val cut: Boolean = false, val
  * What may wait for the admin, each counted from the list the server already gives ([job] shows that same list). [most]:
  * the server cuts that list at this many (`signup.pending`, `attendance_exception.listing`, `admin_tools.LIST_CAP`);
  * null: it does not cut it (`notifications` `waiting`).
+ *
+ * ponytail: `signup.pending` cuts at 500 before it leaves out the requests this person may not decide, and adds up to 500
+ * new phones that may still be undone, so its answer can be a cut one below 500 (no "or more") or a whole one above it.
+ * Exact only once the server counts itself (`needs_you_counts`).
  */
 enum class AdminQueue(val title: String, val job: AdminJob, val most: Int?, private val waits: Boolean = true) {
     ACCESS("New phones waiting", AdminJob.ACCESS, 500),
@@ -93,7 +97,7 @@ enum class AdminQueue(val title: String, val job: AdminJob, val most: Int?, priv
         return "$many ${if (waits) "waiting" else "removed"}" + (age?.let { if (count == 1) " for $it" else ", the oldest for $it" } ?: "")
     }
 
-    val none: String get() = if (waits) "None waiting" else "None removed"
+    val none: String get() = if (waits) "None waiting for you" else "None removed"
 }
 
 enum class QueueState { WAITING, UNREADABLE, READING, NONE }
@@ -105,7 +109,7 @@ object AdminConsole {
     const val TITLE = "Admin"
     const val NEEDS_YOU = "Needs you"
     const val ALL_JOBS = "All admin jobs"
-    const val NOTHING = "Nothing waits in these lists."
+    const val NOTHING = "Nothing in these lists waits for you."
 
     /** A list so long that the server sent only a part of it, and that part has none of the kind counted. */
     const val TOO_MANY = "Too many to count here"

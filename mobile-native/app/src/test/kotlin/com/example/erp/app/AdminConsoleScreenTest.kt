@@ -4,6 +4,7 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,12 +81,20 @@ class AdminConsoleScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Volatile
-    private var problems: Reply = Reply.Answer(200, fields = mapOf("value" to """[
+    /** The server's own answer to `state`: none sent, those not closed. */
+    private fun notDone(state: String?) = Reply.Answer(200, fields = mapOf("value" to if (state == "Open") "[$needsAnswer]" else "[$needsAnswer, $underReview]"))
+    private val underReview = """
+        {"name": "FAX-3", "kind": "No-location review", "opened_at": "2026-12-03 06:00:00", "site": "Site A", "employee": "EMP-4", "employee_name": "Staff Four",
+         "window_from": "2026-11-24", "window_to": "2026-11-30", "no_location_check_ins": 5, "state": "Under review", "revision": 2, "can_review": true, "days_open": 5}"""
+    private val needsAnswer = """
         {"name": "FAX-1", "kind": "No-location review", "opened_at": "2026-12-07 06:00:00", "site": "Site A", "employee": "EMP-2", "employee_name": "Staff Two",
          "window_from": "2026-12-01", "window_to": "2026-12-07", "no_location_check_ins": 3, "state": "Open", "revision": 1, "can_review": true, "days_open": 1},
         {"name": "FAX-2", "kind": "No-location review", "opened_at": "2026-12-01 06:00:00", "site": "Site A", "employee": "EMP-3", "employee_name": "Staff Three",
-         "window_from": "2026-11-24", "window_to": "2026-11-30", "no_location_check_ins": 4, "state": "Open", "revision": 1, "can_review": false, "days_open": 7}]"""))
+         "window_from": "2026-11-24", "window_to": "2026-11-30", "no_location_check_ins": 4, "state": "Open", "revision": 1, "can_review": false, "days_open": 7}"""
+
+    /** Another answer than [notDone]; null: that one. */
+    @Volatile
+    private var problems: Reply? = null
     private val problemsAsked = CopyOnWriteArrayList<Map<String, String?>>()
 
     @Volatile
@@ -103,7 +112,7 @@ class AdminConsoleScreenTest {
 
     private val reader = Transport { method, args, _ ->
         when (method) {
-            Exceptions.LIST -> problems.also { problemsAsked += args }
+            Exceptions.LIST -> (problems ?: notDone(args["state"])).also { problemsAsked += args }
             SignupChecks.PENDING -> Reply.Answer(200, fields = mapOf("items" to "[$signup]"))
             Approvals.WAITING -> Reply.Answer(200, fields = mapOf("items" to waiting, "count" to "3"))
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "me@example.com", "sites" to
@@ -131,6 +140,7 @@ class AdminConsoleScreenTest {
     /** The window's width the screen sees, in dp; null: the real window's. */
     private var windowDp by mutableStateOf<Int?>(null)
     private var backs: OnBackPressedDispatcher? = null
+    private var arrived by mutableIntStateOf(0)
 
     @Before
     fun forget() = AdminListIds.clear()
@@ -156,7 +166,7 @@ class AdminConsoleScreenTest {
                     }
                 }
                 CompositionLocalProvider(LocalWindowInfo provides window) {
-                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                    AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = arrived)
                 }
             }
         }
@@ -198,9 +208,9 @@ class AdminConsoleScreenTest {
 
     private fun walk(palette: Palette) {
         open(palette)
-        // Two are open; the one this admin may not answer (`can_review`) is not theirs to do.
-        row(AdminQueue.EXCEPTIONS, "1 waiting for ")
-        assertEquals(mapOf("state" to "Open"), problemsAsked.last())
+        // One open and one under review; the open one this admin may not answer (`can_review`) is not theirs to do.
+        row(AdminQueue.EXCEPTIONS, "2 waiting, the oldest for ")
+        assertEquals(emptyMap<String, String?>(), problemsAsked.last())
         row(AdminQueue.REMOVED, "None removed")
         // Its own list is not on this server, so nothing speaks of it.
         absent(AdminQueue.ACCESS.title)
@@ -229,8 +239,31 @@ class AdminConsoleScreenTest {
         // Read again on a tap.
         problems = Reply.Answer(200, fields = mapOf("value" to "[]"))
         tap("Read it again")
-        row(AdminQueue.EXCEPTIONS, "None waiting")
+        row(AdminQueue.EXCEPTIONS, "None waiting for you")
         shown(AdminConsole.NOTHING)
+    }
+
+    /** Problems stand in the list, none for this admin: said about them, not about the list. */
+    @Test
+    fun problemsOfOthersOnly_noneWaitForYou() {
+        problems = Reply.Answer(200, fields = mapOf("value" to "[$needsAnswer, $underReview]".replace("\"can_review\": true", "\"can_review\": false")))
+        open()
+        row(AdminQueue.EXCEPTIONS, "None waiting for you")
+        shown("Nothing in these lists waits for you.")
+    }
+
+    /** As Inbox: a new alert while the page is open reads the lists again, once for a burst; the first reading is not repeated. */
+    @Test
+    fun aNewAlert_readsTheListsAgain() {
+        open()
+        row(AdminQueue.EXCEPTIONS, "2 waiting, the oldest for ")
+        val before = problemsAsked.size
+        problems = Reply.Answer(200, fields = mapOf("value" to "[]"))
+        arrived++
+        compose.waitForIdle()
+        arrived++
+        row(AdminQueue.EXCEPTIONS, "None waiting for you")
+        assertEquals(before + 1, problemsAsked.size)
     }
 
     @Test
@@ -387,6 +420,15 @@ class AdminConsoleScreenTest {
         shown("Sending. Wait for the answer.")
         tap(AdminQueue.REMOVED.title)
         shown("Sending. Wait for the answer.")
+        // The focus in the search at the left, so the key surely reaches the page.
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextReplacement("receiver")
+        absent(AdminConsole.NEEDS_YOU)
+        compose.onRoot().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        // The first Esc empties the search: it was heard. The second is a step back, refused.
+        shown(AdminConsole.NEEDS_YOU)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onRoot().performKeyInput { pressKey(Key.Escape) }
         compose.waitForIdle()
         shown("Sending. Wait for the answer.")

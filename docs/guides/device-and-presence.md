@@ -252,8 +252,10 @@ taps "Not me". Only then is the setting saved. This page describes the server pa
 phone's screens are later pull requests of P364; until then there is no screen for it.
 
 **Logic.**
-- **The computer changes nothing.** `computer_change_start` tries the value on a copy with the page's own checks and
-  keeps one waiting change (Computer Change Request): person, setting, value before, new value, reason, end time and the
+- **These calls save no setting from the computer.** The Desk's own settings pages are another way: an admin's computer
+  sign-in can still save there without the phone until the last part of P364 closes them. `computer_change_start` tries
+  the value on a copy with the page's own checks (an empty value is its default, and is shown as that number) and keeps
+  one waiting change (Computer Change Request): person, setting, value before, new value, reason, end time and the
   computer sign-in. One waiting change a person; a new one cancels the older.
 - **The QR code** holds `ERP-CHANGE:1:` and a random ID (128 bits): no value, no name, no web address. The ID opens
   nothing by itself.
@@ -264,8 +266,11 @@ phone's screens are later pull requests of P364; until then there is no screen f
 - **The save** (`computer_changes.confirm`) is one transaction, always in this order: the request ID; the guard of every
   approval (key phone, check-in, signature); the change's row locked, then: same person, still waiting, in time, the
   computer still signed in, every value equal to what was started; the setting locked and equal to "before"; the save
-  through the page's own checks; the row closed. Any refusal undoes all of it. A second confirmation waits for the row
+  through the page's own checks; the stored value read again, which must be the one shown (`not_saved`); the row closed. Any refusal undoes all of it. A second confirmation waits for the row
   and gets `change_gone`; a lost answer sent again under its request ID gets the first answer.
+- **What is shown is what is saved.** Every settings page stores the value its checks worked out, never the raw one. A
+  reason or value with characters nobody can see (control characters, marks that turn the writing direction) is refused
+  (`text_not_allowed`). The reason is shown as it was stored: Frappe may take markup out of it.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
   everyone, the owner included.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in
@@ -276,8 +281,8 @@ phone's screens are later pull requests of P364; until then there is no screen f
   and mail) and the admin alert inbox (critical) without a name or a value. It needs no fingerprint: it only stops.
 - **The record:** a saved change is in the Activity Log (`admin-phone: setting ...`: who, what, when, from which computer
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
-  another person's phone, or with other values than those started, is written there too (`computer-change: ...`). A
-  change nobody confirmed is deleted after 30 days.
+  another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
+  once an hour for the same person and change. A change nobody confirmed is deleted after 30 days.
 
 **Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
 computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`

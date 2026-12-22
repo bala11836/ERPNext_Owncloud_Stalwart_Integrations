@@ -23,18 +23,24 @@ have checked in today, as for every approval.
 ## Rules
 - Never scan a code somebody sends you or shows you on another computer. A code from another person's account is refused
   on your phone, and the try is written down.
-- Sign out when you leave the computer. A computer left open can show the lists to a passer-by; it cannot change anything.
+- Sign out when you leave the computer. Somebody at an open computer can read the lists and start a change; a change
+  started this way is saved only with your fingerprint on your phone. **But the ordinary settings pages of the ERP (the
+  Desk) can still be opened and saved from that computer without the phone, until the last part of P364 closes them.**
 - Security settings are only shown. The owner changes them where they are changed today.
 
 ## What is recorded
 Each saved change: who, what, when, the computer sign-in it was started from and the phone sign-in that confirmed it
 (Activity Log, subject `admin-phone: setting ...`, and the list Computer Change Request). Each "Not me" and each try with
-another person's phone: Activity Log, subject `computer-change: ...`.
+another person's phone: Activity Log, subject `computer-change: ...` (the same person trying the same code again is
+written once an hour).
 
 ## When it goes wrong
 - **"This code does not work any more":** it was used, cancelled or too old. Show a new code on the computer.
 - **"The computer was signed out":** sign in there again and start again.
 - **"This setting was changed since you opened it":** somebody else changed it. Look at the new value first.
+- **"The setting was not saved the way you saw it":** nothing was changed. Scan the code again; if it comes back, tell the
+  owner which setting it was.
+- **"This text has hidden characters or a line break":** type the text again by hand instead of pasting it.
 - **The owner or an admin gets "A settings change from a computer was stopped with "Not me"":**
   1. Open the Activity Log, subject `computer-change: stopped with "Not me"`: it names the person and the time.
   2. Ask that person by phone or in person. A mistake: nothing more to do.

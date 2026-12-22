@@ -21,10 +21,16 @@ discussion that led to a decision is not repeated here.
 - **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can
   start something and never finish it: the fingerprint and the key stay on the phone. Keys, the signature format, its
   one-use mark and the sign-in are used unchanged.
+- **What is shown is what is saved (security review, 22 December 2026):** the face settings and the notification service
+  settings checked a value and then stored the raw one. An emptied number was shown as its default and stored as 0; for
+  the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
+  as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
+  reads the stored value again and undoes everything if it is not the one shown.
 - **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
   admin can still use from a computer until the last part of P364.
 - **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,
-  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`; contract renewed (additive, no minimum raised); guide
+  `custom_hr/admin_phone.py`, `custom_hr/app_settings.py`, the pages `field_face_settings` and
+  `notification_service_settings`, `notifications/rules.py`; contract renewed (additive, no minimum raised); guide
   [device and presence](guides/device-and-presence.md); SOP [admin work on a computer](sop/admin-on-a-computer.md);
   tests `tests/test_computer_changes.py`.
 

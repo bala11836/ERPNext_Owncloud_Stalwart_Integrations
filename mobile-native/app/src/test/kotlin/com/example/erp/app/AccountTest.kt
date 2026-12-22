@@ -2880,7 +2880,7 @@ class AccountTest {
         assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
         assertTrue(store.exists())
         assertEquals("a chat session", stored(ChatStore.SESSION))
-        ChatStore.forget(app)
+        assertTrue(ChatStore.forget(app))
     }
 
     /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */

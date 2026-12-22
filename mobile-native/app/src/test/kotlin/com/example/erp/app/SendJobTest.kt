@@ -310,6 +310,8 @@ class SendJobTest {
     /** SD10 (b95, cleanup 3.61): a kept signed decision never gets a send copy, so the job never sends it. */
     @Test
     fun sd10_aKeptDecisionIsNeverCopied() {
+        val windows = SettingsInUse.windows
+        SettingsInUse.windows = TestWindows.ALL // P323: set here, not left over from an earlier class's test
         Session.open(ByteArray(32) { 7 })
         val box = outbox()
         try {
@@ -325,6 +327,7 @@ class SendJobTest {
             Session.open(ByteArray(32) { 7 })
             box.forget()
             Session.lock()
+            SettingsInUse.windows = windows
         }
     }
 

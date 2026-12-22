@@ -198,7 +198,8 @@ the admin key: without the service configured phones never join, whatever else i
    `private_network_roles`; empty means everyone with the app on their key phone.
 3. Each key phone, signed in and unlocked, asks `pn_join` once with the phone key's signature (as a decision), joins
    with the key, and from then on sends its own requests through the private network. The node stays on the phone
-   across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves and a later sign-in asks again.
+   across locks; after a wipe (sign-out, safety sign-out, key erase) the app leaves (not when it was locked: see
+   Logic) and a later sign-in asks again.
 4. An administrator sees each phone node in **Devices** with the person it was made for, and removes a lost phone's
    node there (SOP `lost-phone-end-all-sessions.md`); at a leaver, the admin checks that no phone node names the
    person (SOP `leaver-offboarding.md`).
@@ -230,9 +231,15 @@ the admin key: without the service configured phones never join, whatever else i
   its own daily ceiling (`PHONE_KEYS_PER_DAY_MAX`).
 - The kill switch does not remove phone nodes: it is pressed on the key phone, the only phone that holds a node, and
   ends the other sessions; an old phone's node goes at the new key (`rekeyed`).
+- **A wipe while the app is locked does not tell the control server.** The lock stops the node, so at the wipe there is
+  no running node to say goodbye with: the phone erases its state and key, and the device stays in **Devices** until
+  the control server drops it at the idle limit (`ephemeral_idle`: 30 minutes by default, 10 hours as agreed for
+  phones), or an administrator removes it there. The same happens when the phone has no signal at the wipe. The wiped
+  phone cannot use the old node: its key is gone.
 - The app writes one line to its own log (tag `PrivateLink`) at each change of This phone's row: `status Off`,
-  `status Joining`, `status On` or `status Not joined`, and `pin refused` when the tunnel's certificate matches no pin
-  (B6.3; owner, 21 December 2026). Fixed words only, never an address, key or name.
+  `status Joining`, `status On` or `status Not joined` (B6.3; owner, 21 December 2026). These four are in debug
+  builds only: a release build leaves out every info line. `pin refused` is a warning, in every build: the tunnel's
+  certificate matches no pin, or it is for a wrong host name. Fixed words only, never an address, key or name.
 
 **In the code.** `private_network/phone.py` (`join`, `people`, `keys_of`, `ready`, `remove_nodes_later`,
 `remove_nodes_job`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,

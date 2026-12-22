@@ -216,6 +216,7 @@ class ServerReceiver internal constructor(
                 ok(reply) -> {
                     val beat = NumberReceiver.beat((reply as Reply.Answer).fields) ?: return unreadable() to null
                     word = beat.word
+                    waiting.answered(beat.keepMs) // P310: `keep_s`, kept with the waiting messages
                     handOver() // every check-in also hands over what waits, one call at a time
                     return ReceiverSaid(true, if (beat.state == "confirmed") NumberReceiver.ON else NumberReceiver.TESTING, ReceiverNext.NONE) to beat
                 }

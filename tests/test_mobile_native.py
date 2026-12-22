@@ -1748,8 +1748,11 @@ class MobileNativeTests(unittest.TestCase):
         # A waiting pair goes in only beside its own person's data (owner's review, 30 Nov).
         self.assertIn('freshOwner == recorded && safe.put(TOKENS', settle)
         use = account.split('private fun use(')[1].split('\n    }\n')[0]
-        self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('wipe()'))
-        self.assertLess(use.index('wipe()'), use.index('putString(USER, who)'))
+        self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('if (!wiped()) {'))
+        self.assertLess(use.index('if (!wiped()) {'), use.index('putString(USER, who)'))
+        self.assertIn('private fun wiped(): Boolean = try {\n        wipe()\n        true\n', account)
+        # P331: the waiting check-in (who, where, when) leaves in no header once a sign-out is asked for.
+        self.assertIn('http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }', account)
         # Every call carries the token; a refusal is one renewal away from signed out, and never a loop.
         # The activity makes no connection of its own (b71 removed the test builds' untokened one): its calls use account.transport.
         self.assertNotIn('HttpTransport(', main)

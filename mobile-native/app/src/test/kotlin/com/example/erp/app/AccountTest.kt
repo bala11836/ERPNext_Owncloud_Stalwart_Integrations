@@ -3960,6 +3960,72 @@ class AccountTest {
         assertEquals("and its work goes", 200, (next.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
     }
 
+    /** P331 (the review of ca72f927c): that wipe fails once more: no crash at the sign-in; it says so, and the next try does it. */
+    @Test
+    fun p331_aWipeThatFailsAgainAtTheNewSignInSaysSo() = Pretend().use { server ->
+        signedInAndOpen(server)
+        val next = account(server)
+        signOutAsked(true)
+        next.onWipe = { throw IllegalStateException("played") }
+        signIn(next, server)
+        assertEquals(Door.Out(SignInFailure.TRY_LATER.sentence), next.door)
+        assertTrue("the mark stays", next.signOutDue)
+        next.onWipe = null
+        signIn(next, server)
+        assertEquals("a@example.com", person(next.door))
+        assertFalse(next.signOutDue)
+    }
+
+    /**
+     * P331 (the same review): every call carries the waiting check-in itself in a header (OB7). Once a sign-out is asked for the
+     * two calls that still go, a phone report and the start call, carry it no more.
+     */
+    @Test
+    fun p331_theLastReportCarriesNoWaitingCheckIn() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn().copy(header = "eyJ1Ijoi.AQID")))
+        fun carried(): List<Boolean> {
+            server.requests.clear()
+            account.transport.call(PhoneReports.METHOD, emptyMap(), callId)
+            account.reader.call(SignIn.BOOTSTRAP, emptyMap(), callId)
+            return server.requests.map { "X-Unformat-Pending-Check-In: eyJ1Ijoi.AQID" in it.head }
+        }
+        assertEquals("before: both carry it", listOf(true, true), carried())
+        signOutAsked(true)
+        assertEquals("after: neither", listOf(false, false), carried())
+        signOutAsked(false)
+        OutboxStore.of(app).forget()
+        Unit
+    }
+
+    /** P331 (the same review): the sign-out is asked for while the call's token is renewed, before its first send or after a 401: it does not go (again). */
+    @Test
+    fun p331_aCallWhoseRenewalMeetsTheSignOutDoesNotGo() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        server.renewGateS = 60
+        for (refused in listOf(false, true)) {
+            server.requests.clear()
+            if (refused) server.valid.clear() else wall += 3_600_000 // refused by the server, or due by the clock
+            val gate = java.util.concurrent.CountDownLatch(1)
+            server.renewGate = gate
+            val call = thread { account.transport.call(ping, emptyMap(), callId) }
+            try {
+                until("the renewal is on its way") { SignIn.TOKEN in server.asked }
+                signOutAsked(true)
+            } finally {
+                gate.countDown()
+                call.join(60_000)
+                server.renewGate = null
+            }
+            assertEquals("refused first: $refused", if (refused) 1 else 0, server.asked.count { it == ping })
+            signOutAsked(false)
+            assertEquals("the sign-in goes on", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        }
+    }
+
     /** P331: a start answer that comes while a sign-out is sending its reports does not wipe before it: the reports still go. */
     @Test
     fun p331_aStartAnswerDuringTheSendingDoesNotWipeBeforeIt() = Pretend().use { server ->

@@ -91,7 +91,8 @@ class Account(
     /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
-        http?.pendingCheckIn = store::pendingCheckIn
+        // P331 (the review of ca72f927c): not once a sign-out is asked for: the header holds the waiting check-in itself (who, where, when).
+        http?.pendingCheckIn = { if (signOutDue) null else store.pendingCheckIn() }
         // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.
         http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id)) }
         // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
@@ -557,7 +558,8 @@ class Account(
      * P331 (the owner's agent's review of a697b1608; the review of b33d59e38): from the tap on "Sign out" to the end of its
      * wipe nothing goes under this sign-in but the phone reports' last try; the person was told that what waits is erased.
      * Asked just before every single call ([usable], and again after a renewal), so a sender that makes two calls for one
-     * item stops between them too. A call held back answers 401, as for nobody: what waits stays for the wipe. The start
+     * item stops between them too. A call held back here answers 401, as for nobody; one held back only when its turn comes
+     * ([stillGoes], at the connection's gate) says "no connection". Either way what waits stays for the wipe. The start
      * call still goes: it carries no work, and after a wipe that failed a new sign-in needs it to be wiped for ([use]).
      * The sign-out's own calls to the server ([tellServer]) do not pass here.
      */
@@ -1014,7 +1016,10 @@ class Account(
             if (unfinished || SignIn.earlier(user, who) == Earlier.DIFFERENT_PERSON) {
                 // S24: the earlier person's data goes, the key too, before anything of this one is written.
                 val mine = tokens()
-                wipe()
+                if (!wiped()) { // never a crash at a sign-in; nobody is signed in, and the next one tries again
+                    show(Door.Out(SignInFailure.TRY_LATER.sentence))
+                    return false
+                }
                 fresh = mine
             }
             prefs.edit(commit = true) {
@@ -1158,16 +1163,16 @@ class Account(
     // P331: a sign-out the app was closed in ([SIGN_OUT_DUE]) is done here, before this account is handed to anyone: the
     // wipe alone, nothing is sent. Last of what runs when the account is made: every field it uses is there.
     init {
-        if (signOutDue(app)) {
-            val why = try {
-                wipe()
-                SIGNED_OUT
-            } catch (e: Exception) { // an exception never keeps the app from starting (an Error does); the mark stays: the next start tries again
-                android.util.Log.w("Account", "a sign-out could not be finished: ${e.javaClass.simpleName}")
-                null
-            }
-            show(Door.Out(why))
-        }
+        if (signOutDue(app)) show(Door.Out(if (wiped()) SIGNED_OUT else null)) // failed: the mark stays: the next start tries again
+    }
+
+    /** [wipe]; false when it failed: an exception never keeps the app from starting or crashes a sign-in (an Error does). */
+    private fun wiped(): Boolean = try {
+        wipe()
+        true
+    } catch (e: Exception) {
+        android.util.Log.w("Account", "a wipe could not be finished: ${e.javaClass.simpleName}")
+        false
     }
 
     /**

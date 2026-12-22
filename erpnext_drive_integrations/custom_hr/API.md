@@ -182,7 +182,9 @@ phone app makes is carried out once per ID, the same way:
 - **A payload that is no object** (a list, a text, unreadable JSON) is refused plainly: "The request could not be
   read. Update the app.", code `payload_invalid`, rather than failing as a server error.
 - **Undone by the database:** when two transactions collide, the database can undo everything a call wrote. Such a call is
-  answered `in_progress` (409), never with a result: nothing of it is kept, and the same call sent again carries it out.
+  answered `in_progress` (409), not with a result: nothing of it is kept, and the same call sent again carries it out. An
+  online own check-in and a face phone's registration sent again must still be within the time of their cue or challenge;
+  later they are refused as any late one is. (Not seen: an undoing after someone else's code committed inside the call.)
 - **Still running:** as above, `in_progress` (409). A row whose answer never came (its call ended without
   committing it) is treated as abandoned after 10 minutes: it is removed and the resend carries the request out.
 - **Refused:** a refused call keeps nothing, so its ID can be sent again after the correction.
@@ -3516,10 +3518,10 @@ Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. Also needs the 
 Answers `code` (`done`, or `partly` when a step failed), `user` and `steps`: `face_phones` (`outcome`, `phones`,
 and `failed` names when some phone was not revoked), `phone_key` and `sessions` (`outcome`, and for sessions
 `ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
-(`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live,
-`ended_here` false). One failing step never stops the others. When the database undid the
-block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the ended sign-ins stay so, and the
-same request sent again does the whole block. Recorded in the
+(`face_phone_not_revoked`, `signin_service_error`, `send_token_not_ended`: the person's send-only token is still live).
+`ended_here` is false while a send-only token is live, whatever the code. One failing step never stops the others.
+When the database undid the block, the answer is `in_progress`, never `done` or `partly`: the suspended key and the
+ended sign-ins stay so, and the same request sent again does the whole block. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
 sign-in service's lift, `tablet_allow`. `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. An admin may block one of the owner's accounts; every owner is

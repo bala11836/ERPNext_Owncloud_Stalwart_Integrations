@@ -71,6 +71,8 @@ class Site:
         frappe.db = types.SimpleNamespace(get_value=self.get_value, set_value=self.set_value, count=self.count,
                                           sql=self.sql, delete=self.delete, rollback=self.rollback)
         frappe.get_request_header = lambda key, default=None: self.headers.get(key, default)
+        self.logged = []
+        frappe.logger = lambda: types.SimpleNamespace(error=self.logged.append)
         self.headers = {}
         self.racing = self.insert_fails = self.locked_read_fails = None
 
@@ -311,10 +313,25 @@ class TheDatabaseUndidTheCall(unittest.TestCase):
         self.assertEqual(frappe.local.response.get('code'), 'in_progress')
         self.assertTrue(site.rolled_back)
         self.assertEqual(site.log, {}, 'no answer is kept, and nothing the call wrote after it was undone')
+        self.assertEqual(site.logged, [f'person_block: the database undid request {RID}; answered in_progress'],
+                         'the log file names the call and its ID, and nobody')
         self.assertEqual(request_log.status(RID)['state'], 'not_received', 'the app sends it again')
         self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID})
         self.assertEqual(request_log.once('person_block', RID, action), {'code': 'done', 'request_id': RID, 'repeated': True})
         self.assertEqual(len(tries), 2)
+
+    def test_a_one_use_value_comes_back_only_when_the_call_was_undone(self):
+        for ended, code, back in (('rolled back', None, ['back']), ('rolled back', 'cue_expired', []), ('committed', None, [])):
+            with self.subTest(ended=ended, code=code):
+                Site()
+                callbacks, given = [], []
+                frappe.db.after_rollback = types.SimpleNamespace(add=callbacks.append)
+                request_log.give_back(lambda: given.append('back'))
+                if code:
+                    frappe.local.response['code'] = code  # a refusal
+                for callback in callbacks if ended == 'rolled back' else []:  # a commit empties them
+                    callback()
+                self.assertEqual(given, back)
 
     def test_a_resend_that_got_in_between_does_not_vouch_for_the_undone_call(self):
         # The database undid this call; its resend, which waited for the ID, wrote its own row. Not this call's row.

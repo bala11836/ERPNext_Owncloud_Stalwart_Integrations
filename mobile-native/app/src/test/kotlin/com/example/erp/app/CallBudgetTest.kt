@@ -269,7 +269,9 @@ class CallBudgetTest {
     }
 
     /** One step, exactly within its budget. */
-    private fun budget(case: String, expected: Map<String, Int>, action: () -> Unit) = budget(case, expected, step(expected, action))
+    private fun budget(case: String, expected: Map<String, Int>, action: () -> Unit) {
+        budget(case, expected, step(expected, action))
+    }
 
     /** The frame opened on Cockpit, all its calls made. */
     private fun openFrame(testBuild: Boolean = false) = budget("app open", OPEN) { showFrame(testBuild); waitFor("Tasks Today") }

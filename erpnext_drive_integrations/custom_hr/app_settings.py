@@ -346,6 +346,10 @@ SETTINGS = (
     Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
             'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
             owner_only=True, phone=False),
+    # P364 (the owner's agent, #225, 22 December 2026: "our rule that times are settings"): custom_hr/computer_changes.py.
+    Setting('computer_change_minutes', 5, 'number', 'Minutes a change started on a computer waits for the key phone',
+            'after it the code on the computer no longer works and the admin starts again', 2, 10, owner_only=True,
+            phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}

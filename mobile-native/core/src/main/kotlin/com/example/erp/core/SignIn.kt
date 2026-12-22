@@ -464,6 +464,8 @@ object SignIn {
         "dc89fc661a31",
         // 22 Dec 2026 (additive): e3f44921a022, P331 (98e28489cc68) merged with the owner's main 9fdbc5a1 (P310, dc89fc661a31); both sides kept.
         "e3f44921a022",
+        // 22 Dec 2026 (additive): fbfacea051bc, P364's server part (admin work on a computer) on the owner's main a240569d (e3f44921a022).
+        "fbfacea051bc",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

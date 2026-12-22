@@ -111,7 +111,9 @@
   "test_reports_per_day",
   "test_reports_kept_per_phone",
   "test_report_store_mb",
-  "phone_report_screens"
+  "phone_report_screens",
+  "section_computer_changes",
+  "computer_change_minutes"
  ],
  "fields": [
   {
@@ -884,6 +886,19 @@
    "options": "yes\nno",
    "default": "yes",
    "description": "Default yes; allowed yes or no. No: only the log is taken, stored screens are deleted and none is served; the log part is untouched. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "section_computer_changes",
+   "fieldtype": "Section Break",
+   "label": "Admin work on a computer (P364)"
+  },
+  {
+   "fieldname": "computer_change_minutes",
+   "label": "Minutes a change started on a computer waits for the key phone",
+   "fieldtype": "Int",
+   "default": "5",
+   "description": "Default 5; allowed 2 to 10. After it the code on the computer no longer works and the admin starts again. Security setting (owner only).",
    "permlevel": 1
   }
  ],

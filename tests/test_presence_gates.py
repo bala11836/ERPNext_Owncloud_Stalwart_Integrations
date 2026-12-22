@@ -880,6 +880,8 @@ class WhereItIsChecked(unittest.TestCase):
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
+        # P364: a settings change started on the admin's computer, confirmed on the key phone
+        'custom_hr/computer_changes.py': {'confirm': 'approve'},
         # Q6 on #383: HR's requests for other people from the key phone
         'custom_hr/hr_requests.py': {'make': 'approve', 'decide': 'approve', 'cancel': 'approve'},
     }

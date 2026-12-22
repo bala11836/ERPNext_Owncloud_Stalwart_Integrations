@@ -1341,11 +1341,13 @@ def locked_warnings(name):
 def may_review(doc,user):
     """Whether this person may review the entry; refused with the reason. P332: `review_many` runs it on its plain read
     before any lock, and `review_entry` again under the entry's lock."""
-    if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
-        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.get('captured_by'),frappe.db.get_value('Employee',doc.get('employee'),'user_id'),approval_access(doc, user))
     if doc.get('verified_by') == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+    # Owner, 1 December 2026: HR or the admin decide it, through hr_confirm. After the permission checks (#457 review),
+    # so a caller who may not decide the entry never learns that it waits for HR.
+    if doc.get('hr_confirmation_required'):
+        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
 
 
 def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):

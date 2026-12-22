@@ -624,6 +624,22 @@ class BatchSafety(Base):
         self.assertEqual({r['rule'] for r in self.m.service.review_many(['e1'], 'Approve')}, {'not_approver'})
         self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [])
 
+    def test_a_non_approver_never_learns_that_an_entry_waits_for_hr(self):
+        # Owner's review (#477, as #457): the HR-confirmation refusal comes after the permission checks, in the
+        # batch's plain-read check and in the single decision alike.
+        s = self.m.service
+        self.entry('FAE-1', hr_confirmation_required=1)
+        self.frappe.session.user = 'sup2@x'
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_approver')
+        self.locked.clear()
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'refused', 'not_approver'), result)
+        self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [], 'refused before any lock')
+        self.frappe.session.user = 'pm@x'  # the approver still hears that HR decides it
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_allowed')
+        self.assertEqual(s.review_many(['FAE-1'], 'Approve')[0]['rule'], 'not_allowed')
+        self.assertEqual(self.saved_entries, [])
+
     def test_who_may_review_is_checked_again_under_the_entry_lock(self):
         # Second review (22 Dec): the plain read's check is not the last word; an entry changed after it (here the
         # approver became its verifier) is refused by the check `review_entry` makes on the locked entry.

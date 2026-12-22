@@ -631,6 +631,9 @@ class ErpApp : Application() {
         DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
+        // P331: a sign-out the app was closed in is done here, before any screen, the send job, an alert or a receiver of
+        // this process runs (Android starts none of them before this returns).
+        Account.finishSignOut(this)
     }
 }
 

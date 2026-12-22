@@ -15,6 +15,12 @@ discussion that led to a decision is not repeated here.
   suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
   nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
   for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
+- **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
+  storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
+  process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
+  attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
+  server after a closed app: the tokens until they end by themselves (the phone's copies are erased) and the phone's
+  alert address until the next person signs in there; a phone without its key shows no alert.
 - **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
   screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
   of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the

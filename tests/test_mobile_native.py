@@ -464,11 +464,17 @@ class MobileNativeTests(unittest.TestCase):
         ended = main['Account.kt'].split('    private fun ended(')[1].split('\n    }\n')[0]
         self.assertIn('\n        PhoneReports.forget(app)\n', ended)
         # Off the main thread; meanwhile nothing of the app can be tapped.
-        self.assertIn('        work {\n            val tellServer = try {\n                account.signOut()\n            } finally {', main['MainActivity.kt'])
+        self.assertIn('        work {\n            val tellServer = try {\n                account.signOut()\n            } finally { // however it ends\n                account.signOutEnded()\n', main['MainActivity.kt'])
         # The Opus review of 15c6ad2a2: the lock is not read while the wipe runs, and always once it has ended.
         self.assertIn('    private fun readLock(trouble: String? = null) {\n        if (signingOut) return\n', main['MainActivity.kt'])
-        self.assertRegex(main['MainActivity.kt'], r'signingOut = false [^\n]*\n +readLock\(\)\n')
-        self.assertEqual(main['MainActivity.kt'].count('signingOut = '), 2)
+        # The owner's review of 259da64e4: the state is the process's (Account), so every screen has the same one, and ends
+        # on the main thread in one step with the reading; the sign-out is marked before the sending, no mark: no sending.
+        self.assertIn('private val signingOut get() = account.signingOut\n', main['MainActivity.kt'])
+        self.assertIn('if (asking || signingOut) return', main['MainActivity.kt'])
+        self.assertIn('.post {\n            signingOut = false\n            onChange()\n', main['Account.kt'])
+        self.assertLess(out.index('.putBoolean(SIGN_OUT_DUE, true).commit()'), out.index('if (marked) PhoneReports.sendLast(app, this)'))
+        self.assertIn('AlertCenter.connect(this)\n', alerts)
+        self.assertLess(alerts.index('        AlertCenter.connect(this)\n'), alerts.index('        Account.finishSignOut(this)\n    }\n'))
         self.assertIn('if (signingOut) {', main['MainActivity.kt'])
         self.assertIn('javax.crypto.Mac.getInstance("HmacSHA256")', reports)
         self.assertNotIn('MessageDigest', reports)
@@ -986,9 +992,10 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
+        # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until the wipe clears this file.
         # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT'])
+                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE'])
         self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)

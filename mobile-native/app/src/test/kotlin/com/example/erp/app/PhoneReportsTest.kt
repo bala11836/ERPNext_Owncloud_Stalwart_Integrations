@@ -152,6 +152,14 @@ class PhoneReportsTest {
         val plain = "12-21 10:08:23.123  4321  4350 W SendJob: a pass ended, 3 waiting"
         assertEquals(plain, PhoneReports.scrub(plain))
         assertEquals("Bearer [removed]", PhoneReports.scrub("Bearer [removed]"))
+        // The libraries' own info lines are in the release's log too (the owner's review of 259da64e4): one of Google Play
+        // services as it is, and what such a line could carry is taken out.
+        val head = "12-22 10:08:23.123 14321 14350 I "
+        val module = head + "DynamiteModule: Considering local module com.google.android.gms.tflite_dynamite:0 and remote module com.google.android.gms.tflite_dynamite:243"
+        assertEquals(module, PhoneReports.scrub(module))
+        val carries = PhoneReports.scrub(head + "GoogleApiManager: connected for a.person@example.test, id 9f8e7d6c5b4a39281706f5e4d3c2b1a0, got ya29.a0AfH6SMBx9Kq2Lm4Np6Rs8Tv0Wx1Yz3Bc5De7 and $push")
+        for (secret in listOf("a.person", "9f8e7d6c", "a0AfH6SMB", "APA91bH")) assertFalse(carries, secret in carries)
+        assertTrue(carries, carries.startsWith(head + "GoogleApiManager: connected for [removed]"))
         // Five-digit process and thread numbers are the line's own start, never a phone number; long plain words stay.
         val header = "12-21 10:08:23.123 98765 43210 I ApprovalDocumentPage: SignedDecisionResendSchedulerForApprovals waits"
         assertEquals(header, PhoneReports.scrub(header))

@@ -340,6 +340,7 @@ class AccountTest {
         SettingsInUse.now = settingsBefore
         forgetHrDraft()
         forgetTaskDraft()
+        Account.noteWritten = { _, run -> run() }
     }
 
     /**
@@ -3525,6 +3526,97 @@ class AccountTest {
             assertEquals("the second report is never sent", 1, sentReports(server).size)
             noReportLeft(lock)
         }
+    }
+
+    /**
+     * P331 (the owner's review of 259da64e4): the app is closed while the last reports are being sent. The next start of
+     * its process ([ErpApp], before any screen, job, alert or receiver) signs the person out: everything goes, nothing
+     * more is sent, and the sign-in cannot be taken up again. The next start is played inside the wait, where the wipe
+     * of the closed run has not begun; what it left is written down there, before that run goes on in this test.
+     */
+    @Test
+    fun p331_aSignOutWhoseAppIsClosedWhileSendingIsDoneAtTheNextStart() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val one = Account::class.java.getDeclaredField("one").apply { isAccessible = true }
+        val before = one.get(null)
+        val held = java.util.concurrent.CountDownLatch(1)
+        val seen = mutableListOf<Pair<String, Any?>>()
+        val nextStart = {
+            until("the report is at the server") { server.gateWaits.get() == 1 }
+            seen += "still the person's until the next start" to storedRaw().containsKey(Account.TOKENS)
+            Session.lock() // the process is gone: nothing open, no account made yet
+            one.set(null, null)
+            (app as ErpApp).onCreate()
+            val next = one.get(null) as Account?
+            seen += "the door" to next?.door
+            seen += "nobody" to next?.user
+            seen += "the safe" to storedRaw()
+            seen += "the plain file, the mark in it" to plain(Account.FILE)
+            seen += "the lock's key" to PhoneLock.hasKey(app)
+            seen += "the reports" to PhoneReportsTest.left(app)
+            seen += "calls for the reports" to sentReports(server).size
+            seen += "taken up again" to next?.let(::open)
+            1L
+        }
+        withReports(limitMs = nextStart) {
+            server.gateS = 30
+            server.gate = PhoneReports.METHOD to held
+            try {
+                account.signOut(null)
+            } finally {
+                held.countDown()
+                one.set(null, before)
+            }
+            assertEquals(
+                listOf(
+                    "still the person's until the next start" to true, "the door" to Door.Out(Account.SIGNED_OUT), "nobody" to null,
+                    "the safe" to nothing, "the plain file, the mark in it" to nothing, "the lock's key" to false,
+                    "the reports" to emptyList<String>(), "calls for the reports" to 1, "taken up again" to false,
+                ),
+                seen,
+            )
+        }
+    }
+
+    /**
+     * P331 (the same review): the phone's storage refuses the mark (full): no attempt to send, the wipe comes at once. The
+     * app still runs, so the server is told as at every sign-out: the alert address removed, then the token ended.
+     */
+    @Test
+    fun p331_aSignOutThatCannotBeMarkedWipesAtOnceWithoutSending() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        var waited = false
+        withReports(limitMs = { waited = true; 1L }) { lock ->
+            Account.noteWritten = { writing, _ -> !writing }
+            val tellServer = account.signOut("this-phones-address")
+            assertFalse("no attempt", waited)
+            assertTrue(sentReports(server).isEmpty())
+            noReportLeft(lock)
+            assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+            assertEquals(nothing, storedRaw())
+            tellServer()
+            assertTrue("the address, then the token", server.asked.indexOf(SignIn.FORGET_PHONE) in 0 until server.asked.indexOf(SignIn.REVOKE))
+        }
+    }
+
+    /** P331 (the same review): one sign-out at a time in the process, and the screen in use is told of its end. */
+    @Test
+    fun p331_theSignOutStateIsTheProcessesAndItsEndIsTold() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        main.idle()
+        assertTrue(account.beginSignOut())
+        assertFalse("a second tap, from any screen", account.beginSignOut())
+        account.signOut(null)
+        account.signOutEnded()
+        assertTrue("until the screen's own step", account.signingOut)
+        var told: Boolean? = null
+        account.onChange = { told = account.signingOut }
+        main.idle()
+        assertEquals("the screen is told once it has ended", false, told)
+        assertTrue("the next one can begin", account.beginSignOut())
     }
 
     /** P331: nothing kept: a sign-out makes no call for the reports and never begins to wait. */

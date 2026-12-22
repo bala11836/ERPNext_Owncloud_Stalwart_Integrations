@@ -179,8 +179,15 @@ For the first 3 months the release app sends the app team a report of its own st
   The try uses the session that is ending and takes at most 5 seconds in all ("Signing you out…" is on the screen);
   without waiting reports there is no wait. No signal, a busy server (also one whose `Retry-After` still runs: nothing
   is sent before it ends) or a failed send only means the reports are deleted unsent; the person is told nothing about
-  it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for
-  this") a sign-out kept them.
+  it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for this") a sign-out kept them.
+- **The app closed during the try** (swiped away, the phone switched off): the sign-out was marked on the phone first, so
+  the next start of the app wipes everything before any screen, job or alert, and sends nothing. The server was not told
+  then: the access token ends within an hour, the sign-in at its longest age (30 days as set by default), and this
+  phone's alert address stays with the person until someone signs in on the phone; the phone's own copies are erased, and
+  a phone without its key shows no alert. An administrator can end the sign-in sooner. A phone too full to take the mark
+  makes no try: it wipes at once and tells the server as usual.
+- **One state for every screen:** while "Signing you out…" runs, Back does nothing, and an app screen opened again shows
+  the same and neither reads nor asks for the fingerprint lock.
 - **Deleted without a try**, because no session of that person can be used: another person signing in on the phone, a
   sign-in the server or the phone ended (signed out elsewhere, unused too long), and a sign-out while the app is locked
   or shows a page in place of its screens (it could not start, for example past the offline hours, or needs an update).

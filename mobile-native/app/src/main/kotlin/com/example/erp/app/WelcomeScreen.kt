@@ -258,16 +258,22 @@ private fun Working(checking: Boolean, gateLine: String?) {
     )
 }
 
-/** P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap. */
+/**
+ * P331: from the person's "Sign out" to the end of the wipe (at most 5 s while phone reports are sent): nothing to tap,
+ * and Back does nothing (on Android 9 to 11 it would end the screen).
+ */
 @Composable
-internal fun SigningOut() = Page(
-    content = {
-        TopBar()
-        KeyMark(Modifier.align(Alignment.CenterHorizontally))
-        Title("Signing you out…", centre = true)
-    },
-    buttons = {},
-)
+internal fun SigningOut() {
+    BackHandler {}
+    Page(
+        content = {
+            TopBar()
+            KeyMark(Modifier.align(Alignment.CenterHorizontally))
+            Title("Signing you out…", centre = true)
+        },
+        buttons = {},
+    )
+}
 
 @Composable
 private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions, gateLine: String?) {

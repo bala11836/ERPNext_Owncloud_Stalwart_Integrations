@@ -439,26 +439,22 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** P331: true from "Sign out" until the phone is wiped: only [SigningOut] is shown, so no new work is begun and lost. */
-    private var signingOut by mutableStateOf(false)
+    /** P331: while a sign-out runs only [SigningOut] is shown, so no new work is begun and lost; the same in every screen of this process. */
+    private val signingOut get() = account.signingOut
 
     /**
      * The phone is wiped, off the main thread (P331: phone reports that wait are tried once first, at most 5 s); the
-     * server is told afterwards, when it can be reached.
+     * server is told afterwards, when it can be reached. However it ends, the screen then in use reads the lock again
+     * ([onAccount]).
      */
     private fun signOut() {
-        if (signingOut) return
+        if (!account.beginSignOut()) return
         val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
-        signingOut = true
         work {
             val tellServer = try {
                 account.signOut()
-            } finally { // however it ends, the lock is read again
-                runOnUiThread {
-                    traces = tracer.all()
-                    signingOut = false // first: [readLock] reads nothing during a sign-out
-                    readLock()
-                }
+            } finally { // however it ends
+                account.signOutEnded()
             }
             tellServer()
             tellMail()
@@ -611,7 +607,8 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Not during a sign-out: its wipe runs off the main thread and takes the lock's key before the lock's file, which
-     * read in between looks like a key the phone removed ("a new fingerprint"). [signOut] reads it when the wipe is done.
+     * read in between looks like a key the phone removed ("a new fingerprint"). It is read when the wipe is done
+     * ([onAccount]). For the same reason [touch] asks nothing meanwhile.
      */
     private fun readLock(trouble: String? = null) {
         if (signingOut) return
@@ -621,7 +618,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
-        if (asking) return
+        if (asking || signingOut) return
         asking = true
         Session.askOnArrival = false
         ask(this) { result ->

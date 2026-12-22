@@ -488,7 +488,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
     data on this phone will be erased." with "Sign out" and "Cancel") first tries once, for at most 5 seconds, to send
-    the test reports that wait (P331; no try with none waiting, or from the stuck screen or while locked). Then it wipes, before anything else is sent: the attempt in the browser,
+    the test reports that wait (P331; no try with none waiting, or from the stuck screen or while locked). It is marked
+    on the phone's storage before that, so an app closed meanwhile is wiped at the next start of its process, before any
+    screen, job or alert, with nothing sent (the server is then not told); a mark the storage refuses: no try, wiped at
+    once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
     leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your

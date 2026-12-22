@@ -2,7 +2,12 @@ package com.example.erp.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
@@ -199,6 +204,29 @@ class Account(
     /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
     @Volatile
     var onWipe: (() -> Unit)? = null
+
+    /**
+     * P331: true from the tap on "Sign out" ([beginSignOut]) until the phone is wiped. The process's, not one screen's
+     * (the owner's review of 259da64e4): on Android 9 to 11 Back ends the screen, and the next one must not show the work
+     * screens, nor read or ask for the lock, in the middle of the wipe.
+     */
+    var signingOut by mutableStateOf(false)
+        private set
+
+    /** The tap, on the main thread: false when a sign-out runs already. [signOutEnded] follows, however it ends. */
+    fun beginSignOut(): Boolean {
+        if (signingOut) return false
+        signingOut = true
+        return true
+    }
+
+    /** On the main thread, in one step with the reading of the screen then in use ([onChange]): no sign-out runs any more. */
+    fun signOutEnded() {
+        Handler(Looper.getMainLooper()).post {
+            signingOut = false
+            onChange()
+        }
+    }
 
     private fun show(next: Door) {
         door = next
@@ -1049,12 +1077,17 @@ class Account(
      *   read after any registration on its way has ended, else the one Google gave; unknown while a registration was
      *   made (in this process or an earlier one): Google is asked again, briefly.
      */
+    @SuppressLint("UseKtx") // the suggested form hides whether the mark was written
     fun signOut(alertAddress: String? = null): () -> Unit {
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val held = tokens() ?: fresh
+        // P331 (the owner's review of 259da64e4): marked on the phone's storage first, so a sign-out whose app is closed
+        // before the wipe is done at the next start ([finishSignOut]). The wipe clears the mark with this file.
+        val marked = noteWritten(true) { prefs.edit().putBoolean(SIGN_OUT_DUE, true).commit() }
         // P331 (the owner and the MD, 22 Dec 2026): one attempt to send the unsent phone reports, while the session and
-        // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left.
-        PhoneReports.sendLast(app, this)
+        // the keys are there; at most 5 s, nothing kept: no wait. The wipe takes what is left. No mark (the storage
+        // refused it, such as a full phone): no attempt, the wipe comes at once.
+        if (marked) PhoneReports.sendLast(app, this)
         // Read again: that sending may have renewed the pair; the app may have locked meanwhile.
         val last = tokens() ?: fresh ?: held
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
@@ -1063,6 +1096,21 @@ class Account(
         wipe()
         show(Door.Out(SIGNED_OUT))
         return tell
+    }
+
+    // P331: a sign-out the app was closed in ([SIGN_OUT_DUE]) is done here, before this account is handed to anyone: the
+    // wipe alone, nothing is sent. Last of what runs when the account is made: every field it uses is there.
+    init {
+        if (signOutDue(app)) {
+            val why = try {
+                wipe()
+                SIGNED_OUT
+            } catch (e: Exception) { // never an app that cannot start; the mark stays, so the next start tries again
+                android.util.Log.w("Account", "a sign-out could not be finished: ${e.javaClass.simpleName}")
+                null
+            }
+            show(Door.Out(why))
+        }
     }
 
     /**
@@ -1191,6 +1239,22 @@ class Account(
         private var teamAccount: Account? = null
 
         const val FILE = "account"
+
+        /** P331: a sign-out was asked for and the phone is not wiped yet; in [FILE], which the wipe clears. */
+        internal const val SIGN_OUT_DUE = "sign-out-due"
+
+        private fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
+
+        /** Runs the write of [SIGN_OUT_DUE] and says whether it is on the storage; a test plays one that refuses it. */
+        internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }
+
+        /**
+         * P331: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a sign-out
+         * the app was closed in is done (making the account does it). Nothing is made when none is due.
+         */
+        fun finishSignOut(context: Context) {
+            if (signOutDue(context)) of(context)
+        }
 
         /** `bootstrap`'s refusal when the account may not use the app (P134). */
         private const val NO_ACCESS = "no_access"

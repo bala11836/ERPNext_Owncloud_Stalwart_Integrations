@@ -782,4 +782,38 @@ class ExceptionsScreenTest {
             Session.lock()
         }
     }
+
+    /**
+     * P316 follow-up: a page read again starts a fresh answer, however fast the read comes back. The clock is held so no
+     * frame ever shows the page empty between the two reads (the case that left the half-filled cause in place).
+     */
+    @Test
+    fun x2_aPageReadAgainStartsAFreshAnswerEvenWithNoFrameBetween() {
+        show(open = "FAX-1")
+        tap("The supervisor's mistake")
+        waitFor("Done - with your fingerprint")
+        // Someone else's review of it is under way, then ends: the page is read again (ExceptionPageView's LaunchedEffect(sending)).
+        compose.runOnUiThread { ExceptionIds.sending = true }
+        compose.waitForIdle()
+        val before = read.count { it.method == Exceptions.DETAIL }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread { ExceptionIds.sending = false }
+            // Frames only until the page is asked again; the answer (at once, never waiting) lands before the next one.
+            val until = System.currentTimeMillis() + WAIT_MS
+            while (read.count { it.method == Exceptions.DETAIL } == before) {
+                check(System.currentTimeMillis() < until) { "the page was never read again" }
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                Thread.sleep(100)
+            }
+            Thread.sleep(300)
+            compose.waitForIdle()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            ExceptionIds.sending = false
+        }
+        waitFor(Exceptions.CAUSE_NEEDED.removeSuffix("."))
+        absent("Done - with your fingerprint")
+    }
 }

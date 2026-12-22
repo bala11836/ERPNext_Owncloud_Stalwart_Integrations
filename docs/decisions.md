@@ -13824,16 +13824,20 @@ check themselves in keep their existing workflows.
   December 2026 below), or removing the app. If the storage refuses the note before and after the steps (or the app is stopped before the later
   try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another
   person signs in. The old safe cannot be read then (its fingerprint key is deleted); the plain account file (name,
-  user ID, lock numbers) can stay. Android gives an empty list of keys when its key store cannot list them, so a
-  sign-in key whose record is already gone is noticed only when the chip's deletions fail too; one with a record is
-  deleted by its name. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face
-  files, the face folder and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
+  user ID, lock numbers) can stay. A sign-in key is deleted by its name only by the first run of a wipe, which clears
+  the records; a rerun finds one that stayed only in the chip's list, and Android gives an empty list when its key store
+  cannot list (read in its source for 9, 11, 12 and 16). So a rerun can miss such a key, but only when the list fails
+  while the deletions work; it has no record and signs nothing. A phone being registered for face work at the very moment
+  of a wipe can make its new face key just after the wipe deleted the old one (`PhoneFaces.register`, as before this
+  change); the next wipe takes it. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe`
+  the face files and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
   network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
   runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
-  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`;
-  `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
-  `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
+  `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`,
+  `ReceiverInbox.kt`, `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in
+  `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SignOutPageTest`, `SendJobTest` and
+  `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.
 
 ### A phone whose sign-out wipe keeps failing can be erased (P323, 22 December 2026)
@@ -13873,3 +13877,27 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `Account.kt` (`finishWipe`, `eraseOffered`, `eraseApp`), `WelcomeScreen.kt` (`EraseWords`,
   `EraseScreen`), `MainActivity.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`,
   `ScreensTest`, `EraseRouteTest`, `SignOutPageTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### The phone keeps no amount from Cockpit; the ones already kept are removed (P141, 22 December 2026)
+
+- **Decided (owner, 1 December 2026):** "Alerts, the locked screen and the phone's stored copy carry no amounts"
+  (`docs/p-list/mobile.md`, P141). The owner's agent, 22 December 2026, on #225: a defect against that rule, to be fixed
+  now, as its own pull request.
+- **The defect:** the app's copies for reading without a connection (encrypted, b34) held every Cockpit figure, so an
+  amount such as "Paid this month" was stored on the phone and shown again without a connection.
+- **What:** a figure is kept only when it is certainly a count: the `function` in the `doc` the app sends, which is the
+  one ERPNext's `get_result` runs, is exactly "Count". Any other function, and one that is missing or cannot be read, is
+  never written. The card's `money` and `currency` are not used for this: the Desk sets a currency on counts too, and an
+  amount card may have none.
+- **Without a connection:** the amount's row says "Not read" with the app's existing sentence "No connection. This is
+  read live from the company system and is not kept on this phone." No new text.
+- **Already kept figures** go once, at the first reading after the updated app is opened and unlocked, before anything
+  kept is shown. An old copy does not say which card it was, so the counts go with the amounts and are kept again at
+  their next reading; the other kept copies stay (My team without signal needs them), and unsent work is in another
+  file. It is one write, all or none; if it fails it is tried again. The copies' list has a new name, which marks a
+  file as done, so there is no extra flag.
+- **Not chosen:** removing every kept copy once (simpler, but a supervisor who updates and goes straight to a site without
+  signal would have no team list).
+- **Unchanged:** the sign-out's clearing, the server, the contract, every other kept call.
+- **Where:** `mobile-native` `core/OfflineCopies.kt` (OC13), `app/KeptCopies.kt`, their tests; guide
+  `docs/guides/phone-app.md`. AI-assisted by Claude Code.

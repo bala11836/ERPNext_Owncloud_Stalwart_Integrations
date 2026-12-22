@@ -14,6 +14,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Cockpit
 import com.example.erp.core.Copy
 import com.example.erp.core.Lanes
 import com.example.erp.core.OfflineCopies
@@ -73,15 +74,18 @@ internal class KeptCopies(
 
     /** [around] on [lanes] (a test's own). */
     fun around(reader: Transport, lanes: Lanes): Transport = Transport { method, args, id ->
+        dropOldFigures()
         val batch = OfflineReads.current()
         // b55: a screen's read past its time ([OfflineReads.LIMIT_MS]): the rest of it answers at once as no connection.
         val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }
         val who = user()
         val made = signIn()
-        val name = who?.takeIf { OfflineCopies.keeps(method, args) }?.let { OfflineCopies.name(it, method, args) }
+        // OC13: a figure that is no count is never kept; the lanes still know its call (L5, memory only).
+        val asked = who?.takeIf { method in OfflineCopies.KEPT }?.let { OfflineCopies.name(it, method, args) }
+        val name = asked?.takeIf { OfflineCopies.keeps(method, args, function(args)) }
         var held = false
         val live = if (OfflineReads.inBackground) {
-            lanes.read(name?.let { "$made $it" }, { held = true; Lanes.HELD }) { call() }
+            lanes.read(asked?.let { "$made $it" }, { held = true; Lanes.HELD }) { call() }
         } else {
             lanes.tap(call)
         }
@@ -101,6 +105,19 @@ internal class KeptCopies(
     }
 
     /**
+     * OC13 (P141): the figures kept before amounts were left out go, once: a file with copies but no [INDEX] is from before.
+     * An old copy does not say whether it was a count, so every figure goes (a count is kept again at its next reading),
+     * and so does a copy that cannot be read; the other copies stay, under the new list. One write, all or none: locked, or
+     * not written by the phone, the file is as it was and the next call or the next start tries again.
+     */
+    private fun dropOldFigures(): Unit = synchronized(LOCK) {
+        val names = safe.names()
+        if (names.isEmpty() || INDEX in names || !Session.isOpen) return@synchronized
+        val gone = names.filter { name -> name == OLD_INDEX || safe.get(name)?.let(::read)?.takeIf { Cockpit.figure(it.fields) == null } == null }
+        safe.put(mapOf(INDEX to indexText(index(OLD_INDEX).orEmpty() - gone.toSet())), gone)
+    }
+
+    /**
      * OC1, OC9: one copy written with its list in one write, the oldest dropped past the total; a copy too large is not
      * kept, nor its older one. Under [LOCK], which every wipe of the copies takes too: a wipe never falls between the
      * check of the sign-in and the write.
@@ -109,6 +126,7 @@ internal class KeptCopies(
         // The sign-in changed while the read was on its way: nothing of the earlier one is written (OC7, OC8).
         // Nor once the account may not use the app (refused, ended): a read that began before is answered, never kept.
         if (!allowed() || signIn() != made || !Session.isOpen) return@synchronized
+        dropOldFigures() // the app was locked when this read began: before the list is missed below
         val text = JSONObject().put("at", at).put("fields", JSONObject().apply { for ((key, value) in fields) put(key, value ?: JSONObject.NULL) }).toString()
         // Without its list (none yet, or damaged) the copies cannot be counted for the cap: any there go, and the list
         // starts again (fails closed; on the first copy the file is empty anyway).
@@ -142,8 +160,8 @@ internal class KeptCopies(
         read(text) ?: null.also { safe.remove(name) }
     }
 
-    private fun index(): Map<String, Pair<Long, Int>>? {
-        val text = safe.get(INDEX) ?: return null
+    private fun index(list: String = INDEX): Map<String, Pair<Long, Int>>? {
+        val text = safe.get(list) ?: return null
         return try {
             val json = JSONObject(text)
             json.keys().asSequence().associateWith { key -> json.getJSONObject(key).let { it.getLong("at") to it.getInt("size") } }
@@ -159,7 +177,17 @@ internal class KeptCopies(
     private var tidied = false
 
     companion object {
-        private const val INDEX = "copies-index"
+        private const val INDEX = "copies-list"
+
+        /** The list's name until P141's fix ([dropOldFigures]). */
+        private const val OLD_INDEX = "copies-index"
+
+        /** OC13: the function a Cockpit figure is asked with; null when there is none or it cannot be read. */
+        private fun function(args: Map<String, String?>): String? = try {
+            args["doc"]?.let { JSONObject(it).opt("function") as? String }
+        } catch (e: JSONException) {
+            null
+        }
 
         /** Not this person's any more, or no longer there: a kept copy of it goes. */
         private val GONE = setOf(403, 404)

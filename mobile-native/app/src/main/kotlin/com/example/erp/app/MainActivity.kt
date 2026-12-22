@@ -953,7 +953,7 @@ class MainActivity : FragmentActivity() {
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
                 // P323: after a sign-out the person lands on "Request access", which draws only this: the sign-out's own
-                // sentence. "Not finished" on whichever page is in front (a request or a key that could not be cleared).
+                // sentence. "Not finished" on whichever page is in front (a key that could not be cleared).
                 trouble = view.trouble ?: desk.trouble
                     ?: (door as? Door.Out)?.why?.takeIf { front == Welcome.RequestAccess || it == Account.SIGNOUT_UNFINISHED },
                 busy = desk.busy,

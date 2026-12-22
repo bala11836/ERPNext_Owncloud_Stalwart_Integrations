@@ -509,7 +509,7 @@ object PhoneFaces {
         upAtAnswer = null
         FaceNumbers.stored = null // P310: back to the values fixed before, with every wipe
         if (files) FaceFiles.deleteAll(app)
-        dir(app).deleteRecursively()
+        val folder = dir(app).deleteRecursively()
         val gone = deleteKey()
         // B2 (MD's rule): the team's unsent marks go only at a sign-out, another person or a key erase (the files go
         // too), never at a withdrawal (a bare 403, a second 401, the role's end).
@@ -525,7 +525,7 @@ object PhoneFaces {
         val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
             .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
-        return done && gone // P323: false when the wipe's last step was not written or the face key is still in the chip
+        return done && folder && gone // P323: false when the last step was not written, the folder stays or the key is still in the chip
     }
 
     private const val ALL = "all"

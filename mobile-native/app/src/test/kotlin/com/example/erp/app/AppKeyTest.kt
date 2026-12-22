@@ -1019,6 +1019,18 @@ class AppKeyTest {
             counters.deleteRecursively()
         }
         assertTrue(key.forget())
+
+        // What a write of the counts stopped half-way left goes too, and is no whole wipe while it stays.
+        val half = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS + ".new")
+        half.writeText("name 1")
+        assertTrue(key.forget())
+        assertFalse("the half-written counts went", half.exists())
+        java.io.File(half, "left").mkdirs()
+        try {
+            assertFalse("the half-written counts stay", key.forget())
+        } finally {
+            half.deleteRecursively()
+        }
     }
 
     @Test

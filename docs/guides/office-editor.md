@@ -128,6 +128,14 @@ saves and recovers stuck files.
     Indian dates, the rupee). A cell or column already formatted in a file (for example m/d/yyyy) keeps its format;
     pick the cells and choose the format again to change them. When Drive is opened outside the Desk before the Desk
     has told it the locale, the editor uses en-IN.
+  - **Typed dates in India read dd-mmm-yy** (owner, 22 December 2026: "i want dd-mmm-yy to be default date format in
+    spreadsheet"; "go, add 22-Dec-26 to this release"). With the India region, a date typed as 22-12-26, 22/12/2026,
+    22-Dec-26 or 2026-12-22 becomes a date shown as 22-Dec-26. Day first: 05-01-27 is 5 January 2027. dd-mmm-yy is
+    first in English (India)'s list of date formats (Format cells, Date, after the short and long date). While a date
+    is being edited, the formula bar shows it as 22-12-2026, with the full year, so a year is never cut to two
+    digits. TODAY() and DATE() still show 22-12-2026 (the region's short date) unless formatted. Other regions are
+    unchanged. If an editor upgrade changes ONLYOFFICE's code, the editor starts without this and its start log says
+    "NOT applied (register OFFICE-11)"; typed dates then read 22-12-2026 again.
   - **The ERP:** System Settings' date format dd-mm-yyyy (Frappe offers no dd-MMM-yy), number format
     `#,##,###.##` (amounts in words then read in lakhs and crores), first day of the week Monday; country India,
     currency INR and time zone Asia/Kolkata only when empty. A format an admin chose in System Settings is kept: only
@@ -153,8 +161,8 @@ saves and recovers stuck files.
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py`, `test_drive_open_dialog.py`, `test_site_locale.py` |
 | Locale (ERP and editor region) | `erpnext_drive_integrations/portal/site_locale.py`, Desk Web Settings, patch `portal/patches/locale_defaults.py` |
-| Date-filter correction | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
-| Upstream register | OFFICE-1 to OFFICE-10 |
+| Date-filter correction, India typed dates (dd-mmm-yy) | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
+| Upstream register | OFFICE-1 to OFFICE-11 |
 
 **Settings:**
 

@@ -2958,6 +2958,41 @@ on the pinned image 26 November 2026).
 - **Tests:** `tests/test_site_locale.py` (wiring); the editor's behaviour is checked on the test site.
 - **Workaround to retire:** no.
 
+### OFFICE-11 India: a typed date shows as dd-mmm-yy (22-Dec-26) (owner, 22 December 2026; re-apply)
+
+- **What and why:** the owner, 22 December 2026: "i want dd-mmm-yy to be default date format in spreadsheet", then
+  "go, add 22-Dec-26 to this release". In 10.0.0 build 169 the en-IN region (OFFICE-10) gives a date typed as numbers
+  its short date, dd-mm-yyyy (22-12-2026), and en-IN's own list of date formats has no dd-mmm-yy. Our choice, not a
+  fault of ONLYOFFICE's.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py` (with OFFICE-8), in the built `sdkjs/cell/sdk-all.js`, for en-IN
+  only:
+  - the reader of typed text (`cell/model/NumFormat.js`, the parser's date part) gives a date typed as numbers
+    (22-12-26, 22/12/2026, 2026-12-22) the format `dd-mmm-yy` when the region is en-IN, instead of the region's short
+    date (`getShortDateFormat`). Only that one statement changes. The day and month order is still read from en-IN's
+    short date (day first), so 05-01-27 is 5 January. A date typed with a month name (22-Dec-26) keeps ONLYOFFICE's
+    own `d-mmm-yy`, which shows the same for days 10 to 31 (5-Dec-26 for the 5th);
+  - `[$-14009]dd\-mmm\-yy;@` is put first in en-IN's own list of date formats (Format cells, Date, English
+    (India)). In the editor that list follows the region's short date and long date, as ONLYOFFICE builds it.
+  - The short date itself is **not** changed: it is also the edit text in the formula bar (22-12-2026, four-digit
+    year), built-in format 14 in files and the format of TODAY() and DATE(). Changing it would show two-digit years
+    while editing, so retyping a 2045 date would make it 1945, and files would carry it as Excel's "system short
+    date". A TODAY() cell therefore still shows 22-12-2026 unless formatted.
+  - Applied only when each original statement appears exactly once; otherwise that change is left out, the start log
+    says `india-typed-date correction NOT applied ... (register OFFICE-11)` (or `india-date-list`) and the editor
+    starts unpatched. Each change stands alone.
+  - `sdk-all-min.js` holds no region data or date reader (only the table of region numbers and names): not changed.
+    The browser gets the compressed copy `sdk-all.js.gz` (the web server's `gzip_static`), which the editor's start
+    does not write again after the image's first start. The script now writes it again whenever it no longer matches
+    `sdk-all.js`; before, a correction applied at a later start reached the server but not browsers.
+- **Upgrade:** **re-apply**: the script finds the statements by their shape; on a new build check the start log for
+  `NOT applied` and, if so, find the new shape and change the patterns and `tests/test_onlyoffice_sdk_correction.py`.
+- **Tests:** `tests/test_onlyoffice_sdk_correction.py` (the statements as shaped in build 169, India only, applied once,
+  a changed build left alone, the compressed copy). On the test site, 22 December 2026: in the editor with region
+  en-IN, 22-12-26, 22/12/2026, 22-Dec-26 and 2026-12-22 each became a date (ISNUMBER TRUE, TEXT(...,"yyyy-mm-dd")
+  2026-12-22) shown as 22-Dec-26; with region en-GB the same entries showed 22/12/2026 (unchanged).
+- **Upstream:** none (a choice, not a fault).
+- **Workaround to retire:** no.
+
 ## Stalwart mail
 
 Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163); moved to 1.2.4 and re-checked on the test site (P254, 14 December 2026); moved to 1.3.1 and re-checked on the test

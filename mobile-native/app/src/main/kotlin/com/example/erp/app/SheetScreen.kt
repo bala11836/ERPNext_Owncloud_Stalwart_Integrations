@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -136,9 +135,6 @@ internal fun SheetPage(
     onOne: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    // S21 (SD13): the outbox still keeps the decision made on this entry's own page; read anew at each use.
-    val outbox = OutboxStore.of(LocalContext.current)
-    val kept = { name: String -> SignedDecision.holds(outbox.waiting, ENTRY_DECISIONS, name) }
     val sites = held.sites
     val site = held.site
     var sitesCount by remember { mutableIntStateOf(0) }
@@ -175,6 +171,8 @@ internal fun SheetPage(
         read = withContext(Dispatchers.IO) { server.sheet(chosen.name) }.also { held.seen(it.rows.orEmpty()) }
         loaded = true
     }
+    // S21 (SD13): the entries whose decision, made on their own page, the phone still keeps to send.
+    val kept = read?.rows.orEmpty().map { it.name }.filter { heldDecision(ENTRY_DECISIONS, it) }.toSet()
     val photoScope = rememberCoroutineScope()
     val load: PhotoLoad = { name, done -> photoScope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }
 
@@ -213,7 +211,7 @@ internal fun SheetPage(
                             // S20: who was gone was said above the button; said once.
                             for (name in SheetReview.gone(before, held.waiting).keys) held.drop(name)
                             // S19: the workers left for their own page are said too.
-                            SheetAnswer(each + SheetReview.leftAlone(before.filterNot { kept(it.name) }, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
+                            SheetAnswer(each + SheetReview.leftAlone(before.filterNot { it.name in kept }, each.map { it.name }, held.sites.orEmpty(), held.rejected), null)
                         } else {
                             SheetAnswer(null, SheetReview.whole(result, code, decided.all { it.second == Verdict.REJECT }))
                         }
@@ -345,13 +343,13 @@ private fun Answer(
 
 @Composable
 private fun ColumnScope.Sheet(
-    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, held: SheetHeld, kept: (String) -> Boolean, sending: Boolean, trouble: String?,
+    site: TeamSite, rows: List<SheetReview.Row>, sites: List<TeamSite>, held: SheetHeld, kept: Set<String>, sending: Boolean, trouble: String?,
     load: PhotoLoad, onOne: (String) -> Unit, onSend: (List<Pair<SheetReview.Row, Verdict>>) -> Unit, other: (() -> Unit)?,
 ) {
     val rejected = held.rejected
     val gone = SheetReview.gone(rows, held.waiting)
     // S21: a worker whose own decision still waits in the outbox is shown and not decided here.
-    val (waits, open) = rows.partition { kept(it.name) }
+    val (waits, open) = rows.partition { it.name in kept }
     val groups = open.distinctBy { it.name }.groupBy { SheetReview.group(it, sites, rejected) }
     val warned = groups[SheetReview.Group.WARNED].orEmpty()
     val ready = groups[SheetReview.Group.READY].orEmpty()

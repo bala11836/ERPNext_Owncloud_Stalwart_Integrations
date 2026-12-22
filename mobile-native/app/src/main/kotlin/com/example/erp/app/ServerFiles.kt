@@ -109,18 +109,13 @@ class ServerFiles(
     suspend fun fetch(file: DriveDetails, metered: () -> Boolean = { false }, progress: (Long, Boolean) -> Unit = { _, _ -> }): DriveGot<File> {
         if (file.refused) return DriveGot.No(DriveFiles.TOO_BIG, again = false)
         val folder = DriveOpen.folder(root)
-        val result = try {
+        return DriveOpen.keptOnlyOpen(folder) {
             when {
                 !roomFor(file, folder, 0) -> DriveGot.No(DriveFiles.STORAGE_FULL, again = false)
                 file.inParts -> inParts(file, folder, metered, progress)
                 else -> whole(file, folder) { progress(it, false) }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            folder.deleteRecursively()
-            throw e
         }
-        if (result !is DriveGot.Yes) folder.deleteRecursively()
-        return result
     }
 
     /** DF28: an older server: the whole file in one answer. */
@@ -160,7 +155,7 @@ class ServerFiles(
         var checksum: String? = null
         while (true) {
             job.ensureActive() // Back or leaving Files: no further part is asked for
-            if (!folder.isDirectory) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
+            if (DriveOpen.gone(folder)) return DriveGot.No(DriveFiles.LOST) // swept meanwhile (a lock, leaving Files)
             val start = whole.length()
             if (start == file.size) {
                 val want = DriveFiles.sha1(checksum)

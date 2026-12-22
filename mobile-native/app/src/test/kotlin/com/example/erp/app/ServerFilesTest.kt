@@ -152,6 +152,14 @@ class ServerFilesTest {
         val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
         synchronized(cache.get(null)!!) { (cache.get(null) as MutableMap<*, *>).clear() }
     }
+
+    /** Files is only ever shown unlocked, and a file fetched while locked never stays (DF14). */
+    @org.junit.Before
+    fun unlocked() = Session.open(ByteArray(32) { 7 })
+
+    @org.junit.After
+    fun locked() = Session.lock()
+
     private fun kept(): List<File> = root().walkTopDown().filter { it.isFile }.toList()
 
     private fun show() {
@@ -294,18 +302,74 @@ class ServerFilesTest {
     fun df14LockingTheAppDeletesTheOpenFile() {
         val picture = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         bytes = picture
-        Session.open(ByteArray(32) { 7 })
-        try {
-            // The activity's own watch (MainActivity runs the same call).
-            compose.activity.lifecycleScope.launch { DriveOpen.sweepAtLock(compose.activity.applicationContext) }
-            openFile("site.png", details("site.png", "image/png", picture.size.toLong(), image = true))
-            tap("Open")
-            compose.waitUntil(WAIT_MS) { kept().isNotEmpty() }
-            compose.runOnUiThread { Session.lock() }
-            compose.waitUntil(WAIT_MS) { kept().isEmpty() }
-        } finally {
-            Session.lock()
+        // The activity's own watch (MainActivity runs the same call).
+        compose.activity.lifecycleScope.launch { DriveOpen.sweepAtLock(compose.activity.applicationContext) }
+        openFile("site.png", details("site.png", "image/png", picture.size.toLong(), image = true))
+        tap("Open")
+        // The picture is on screen, so nothing is left to be drawn after the lock.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription("site.png")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(1, kept().size)
+        compose.runOnUiThread { Session.lock() }
+        // The watch hears of the lock through the main thread's queue. A phone runs it by itself; here only waitForIdle does
+        // (waitUntil alone does not, so without something still to be drawn the watch never heard of the lock).
+        compose.waitUntil(WAIT_MS) { compose.waitForIdle(); kept().isEmpty() }
+    }
+
+    /** The lock's one sweep can come just before a fetch makes its folder: the finished file must not stay. */
+    @Test
+    fun df14AFileFetchedAfterTheLocksSweepDoesNotStay() {
+        val server = ServerFiles(reader, writer, Tracer(), fetch, root(), plenty)
+        val file = DriveFiles.details(details("plan.pdf", "application/pdf", bytes.size.toLong()).fields)!!
+        Session.lock()
+        DriveOpen.sweep(compose.activity)
+        val got = kotlinx.coroutines.runBlocking { server.fetch(file) }
+        assertEquals("the file came whole, after the sweep", 1, written.size)
+        assertEquals(emptyList<File>(), kept())
+        assertEquals(DriveFiles.LOST, (got as com.example.erp.core.DriveGot.No).sentence)
+    }
+
+    /**
+     * A part made while the lock's sweep empties the folder keeps the folder from going (a folder with a file in it is not
+     * removed). So here the folder is still there after the lock: no further part is asked for, and nothing stays.
+     */
+    @Test
+    fun df14ALockWhileAPartComesEndsTheDownloadThoughTheSweepMissedIt() {
+        before[0] = { Session.lock() }
+        val got = inParts()
+        assertEquals(emptyList<File>(), kept())
+        assertEquals(DriveFiles.LOST, (got as com.example.erp.core.DriveGot.No).sentence)
+        assertEquals(listOf("0"), starts())
+    }
+
+    /** The lock takes the page away too: a fetch cancelled then deletes its own folder, also when the sweep missed it. */
+    @Test
+    fun df14AFetchCancelledAtTheLockLeavesNothing() {
+        fun cancelledAtTheLock(fetcher: FileFetch, file: com.example.erp.core.DriveDetails, during: (() -> Unit) -> Unit) {
+            Session.open(ByteArray(32) { 7 })
+            val server = ServerFiles(reader, writer, Tracer(), fetcher, root(), plenty)
+            kotlinx.coroutines.runBlocking {
+                val job = launch(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) { server.fetch(file) }
+                during { Session.lock(); job.cancel() }
+                job.join()
+                assertTrue(job.isCancelled)
+            }
+            assertEquals(emptyList<File>(), kept())
+            assertTrue("no empty folder either", root().listFiles().isNullOrEmpty())
         }
+        cancelledAtTheLock(fetch, DriveFiles.details(details("plan.pdf", "application/pdf", bytes.size.toLong()).fields)!!) { duringFetch = it }
+        assertEquals("the whole file had come", 1, written.size)
+        cancelledAtTheLock(parts, DriveFiles.details(partsFields())!!) { before[fetched.size + 1] = it }
+        assertEquals("cancelled in the second part, no third asked for", listOf("0", "4"), starts().filterNotNull())
+    }
+
+    /** What an ended app left (a fetch it could not finish) goes when the watch begins, at the next start: it begins locked. */
+    @Test
+    fun df15TheWatchSweepsWhatAnEndedAppLeft() {
+        Session.lock()
+        DriveOpen.folder(root()).resolve(".piece").writeText("x")
+        compose.activity.lifecycleScope.launch { DriveOpen.sweepAtLock(compose.activity.applicationContext) }
+        compose.waitUntil(WAIT_MS) { compose.waitForIdle(); !root().exists() }
     }
 
     @Test

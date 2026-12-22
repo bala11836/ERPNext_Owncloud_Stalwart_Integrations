@@ -48,6 +48,8 @@ RESTART = {                # what each group of changed files needs
     # P247: the touchpad is set in the running sway at once ("input type:touchpad ..."), never by a kiosk restart.
     'touchpad': [['/usr/local/lib/thinclient/tctouchpad']],
     'update': [],
+    # The clock: thinclient-clock net reads its file once per start: nothing restarts.
+    'clock': [],
     # P251: thinclient-power reads its file at every round, so a new monitor or power-off time applies within seconds.
     'power': [],
     'bootmenu': [['/usr/local/sbin/thinclient-stick', 'menu']],   # P218: the desktop's menu wait and default line
@@ -64,6 +66,12 @@ RESTART = {                # what each group of changed files needs
     'localsend': [],
     # P309: the USB block is set again at once for every device there (nothing restarts; new devices follow the file).
     'usb': [['/usr/local/sbin/thinclient-usb', 'apply']],
+    # The locale's time zone (22 December 2026): /etc/timezone and /etc/localtime are set by tcsettings.apply itself;
+    # Chromium and the services read /etc/localtime, so nothing restarts. A new language changes the browser's flags
+    # (the kiosk group above).
+    'locale': [],
+    # The session lock: thinclient-lock reads its file at every round: nothing restarts (a lock on the screen stays).
+    'lock': [],
 }
 
 

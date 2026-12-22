@@ -42,7 +42,7 @@ app (progress, hindrance, incident) are kept in each project's Drive space, reac
 open in the editor; a click in the editor closes Drive's open file menu.
 
 **Recent files** (P268): under the left pane's entries, **Recent** lists the ten files that changed last, newest
-first, each with its name and time (the hour today, else the day). A click opens the file: on a thin client in a new
+first, each with its name (no time beside it). A click opens the file: on a thin client in a new
 file tab of the Desk, on a PC in a new browser tab. With none yet it says "No recent files yet."; if Drive cannot be
 asked, "Recent files could not be loaded." (reopen Drive).
 
@@ -102,7 +102,9 @@ after Drive's virus scan. On a PC the menu item never appears.
   `tests/test_desk_top_bar.py` (`test_drive_spaces_open_in_table_view_until_the_person_chooses_tiles`).
 - **Recent files in the left pane** (P268; owner, 20 December 2026: "we agreed on keeping recent files on left pane
   of the drive. i cant find it anywhere", then "need this, add now"). The agreed texts: heading "Recent", "No recent
-  files yet.", "Recent files could not be loaded.". The list is the ten files the person can reach in Drive that
+  files yet.", "Recent files could not be loaded.". Names only (owner, 22 December 2026: "the time is showing against
+  recent file list. i didn't ask for this."); ~~the time beside each name (the hour today, else the day)~~ (P268,
+  20 December 2026, removed 22 December 2026). The list is the ten files the person can reach in Drive that
   changed last, by whoever, from Drive's own search (`mtime`, widened from 7 days to last year until ten are found),
   folders left out. Drive keeps no record of opens and its search has no "changed by", so "opened" is not counted
   (as in P275's list in the editor's Open dialog, 16 December 2026). Shown wherever Drive draws its left pane, inside

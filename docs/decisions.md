@@ -4,6 +4,21 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: the server's own time on every request (P336, step 1; owner and the MD, 22 December 2026)
+
+- **Decision (owner and the MD, 22 December 2026):** App Request Trace keeps one more number per phone app request,
+  `server_ms`: how long the server worked on it, in whole milliseconds. `request_id` gets an index, so a phone's own
+  record of a call can be matched with the server's.
+- **Why:** a slow call on a phone can be the network, the gateway or the server; without the server's own time nobody
+  can tell which. It works for every phone from the day it is installed, with no new app.
+- **What it is:** Frappe's own work, on the steady clock, from the second `before_request` hook to the row (before the
+  row's own rollback and insert). Not the gateway, nor a wait for a free worker. Empty when the start was not noted.
+- **Alternatives:** Frappe's own monitor (off by default, kept in Redis, no request ID of ours); the gateway's log
+  (would need the request ID there; may come later).
+- **Where:** `portal/trace.py` (`before_request`, `server_ms`), `portal/hooks.py`,
+  `mobile_push/doctype/app_request_trace`; the admin's page and the Desk report are unchanged; guide
+  `docs/guides/device-and-presence.md`; tests `tests/portal/test_request_trace.py`. AI-assisted by Claude Code.
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,

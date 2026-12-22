@@ -225,10 +225,10 @@ private class KeptStep(val step: PhoneStep, val key: String, val args: Map<Strin
  * fingerprint, sent once.
  */
 @Composable
-fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, /** SD22: this phone, or this person's phone, first. */ open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.phones() }
-    var opened by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf(open) }
     val again: () -> Unit = { version++ }
     // A step ended that the page on screen did not send (the screen was left and opened again meanwhile): what was read
     // is from before it landed, so the list is read again before anything is offered.
@@ -240,7 +240,7 @@ fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> 
         if (!sending) sentHere = false
         wasSending = sending
     }
-    val phone = read?.value?.firstOrNull { it.name == opened }
+    val phone = opened?.let { which -> read?.value?.let { all -> all.firstOrNull { it.name == which } ?: all.firstOrNull { it.user == which } } }
     if (phone != null && read.problem == null) {
         PhonePage(server, phone, sign, onBack = { opened = null }, onFresh = { opened = null; again() }, onSent = { sentHere = true })
         return
@@ -284,6 +284,8 @@ private fun PhonePage(
     DisposableEffect(phone.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
+    // SD22: this page's kept step was answered or closed: its "No answer yet" goes with it.
+    WhenHeldEnds(heldWhere(setOf(AdminLists.BLOCK, AdminLists.LIFT))) { if (sent) onFresh() }
 
     fun send(what: KeptStep) {
         if (busy()) return

@@ -525,6 +525,36 @@ class AccountTest {
         Unit
     }
 
+    /** SD21, SD22: an admin change without an answer, through the real connection: its words, its name, and whether it left the phone. */
+    @Test
+    fun sd22_anAdminChangeKnowsWhetherItLeftThePhone() {
+        val method = com.example.erp.core.AdminLists.BLOCK
+        val words = "No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again."
+        fun block(account: Account, id: String) = Saver(Tracer(), account.transport).save(id, "Block this person now", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id))
+        OutboxStoreTest.newStore()
+        val server = Pretend()
+        val account = signedInAndOpen(server)
+        val box = OutboxStore.of(app)
+        try {
+            server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+            armedNow()
+            val busy = "req_" + "a".repeat(16)
+            assertEquals(words, block(account, busy).sentence)
+            val first = box.keptDecision(busy)!!
+            assertEquals("Approve PE-1", first.about)
+            assertFalse("an answer came: it had left", first.unsent)
+            // The server is gone: the connection is refused, so nothing leaves.
+            server.close()
+            armedNow()
+            val never = "req_" + "b".repeat(16)
+            assertEquals(words, block(account, never).sentence)
+            assertTrue(box.keptDecision(never)!!.unsent)
+        } finally {
+            server.close()
+            box.forget()
+        }
+    }
+
     /** S10: a decision with no fingerprint given goes unsigned and is never kept (the server says why). */
     @Test
     fun sd6_aDecisionWithoutASignatureIsNotKept() = Pretend().use { server ->

@@ -294,31 +294,62 @@ class AdminPhoneScreensTest {
         absent("Try again")
     }
 
-    /** SD6: a signed change whose answer was lost is kept and sends by itself: no Try again. */
+    /** SD21: an admin change without an answer promises nothing the server may refuse; it sends by itself: no Try again. */
     @Test
-    fun aKeptChange_saysItSendsByItself() {
+    fun aKeptChange_saysThatItMayNotGoThrough() {
         answers += Reply.NoConnection("lost", sent = true, kept = true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
         tap("Engineer One")
         tap("Give the role HR User")
         type("Reason", "New HR helper")
         tap("Give the role HR User with your fingerprint")
-        shown(com.example.erp.core.SignedDecision.KEPT)
+        shown("No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again.")
+        absent(com.example.erp.core.SignedDecision.KEPT)
         absent("Try again")
         shown("Back to the list")
     }
 
-    /** SD6 on the receivers (b113: their changes are signed decisions now). */
+    /** SD21 on the receivers (b113: their changes are signed decisions now). */
     @Test
-    fun aKeptReceiverChange_saysItSendsByItself() {
+    fun aKeptReceiverChange_saysThatItMayNotGoThrough() {
         answers += Reply.NoConnection("lost", sent = true, kept = true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { ReceiversScreen(server, sign, onLeave = {}) } }
         tap("Switch off Receiver One")
         type("Reason", "Phone given back")
         tap("Switch off the receiver with your fingerprint")
-        shown(com.example.erp.core.SignedDecision.KEPT)
+        shown("No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again.")
+        absent(com.example.erp.core.SignedDecision.KEPT)
         absent("Try again")
         assertEquals(com.example.erp.core.AdminLists.RECEIVER_REMOVE, writes().single().method)
+    }
+
+    /** SD22: "Open" on a change that was not made leads to that person, setting or site; Back leads to the whole list. */
+    @Test
+    fun open_leadsToThePersonTheSettingAndTheSite() {
+        var open by mutableStateOf("eng@example.com")
+        var tool by mutableStateOf(Tool.PEOPLE)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.key(open) {
+                    when (tool) {
+                        Tool.PEOPLE -> PeopleScreen(server, sign, onLeave = {}, open = open)
+                        Tool.ADMIN_SETTINGS -> AdminSettingsScreen(server, sign, onLeave = {}, open = open)
+                        else -> SiteSetupScreen(server, sign, onLeave = {}, first = open)
+                    }
+                }
+            }
+        }
+        shown("Give the role HR User")
+        assertEquals("found by the sign-in name, however long the list", "eng@example.com", sent.last { it.method == AdminPhone.USERS }.args["search"])
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        shown("Admin Me")
+        assertEquals("the whole list again", "", sent.last { it.method == AdminPhone.USERS }.args["search"].orEmpty())
+        tool = Tool.ADMIN_SETTINGS
+        open = "app\ngrace_minutes"
+        shown("Now: 15")
+        tool = Tool.SITES
+        open = "abc123"
+        shown("Save the site with your fingerprint")
     }
 
     @Test

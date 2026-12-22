@@ -171,14 +171,15 @@ private fun state(person: AdminUser) = if (person.enabled) StatusKind.OK to "Com
 
 /** Admin: People (A1). Search a person, give or take a role from the allowed list, switch the account off or on. */
 @Composable
-fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
+fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** SD22: this person's page first. */ open: String? = null) {
     var search by remember { mutableStateOf("") }
-    var asked by remember { mutableStateOf("") }
+    // Searched by the sign-in name, so the person is found however long the list is.
+    var asked by remember { mutableStateOf(open.orEmpty()) }
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.users(asked) }
-    var opened by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf(open) }
     var step by remember { mutableStateOf<PeopleStep?>(null) }
-    val again: () -> Unit = { version++ }
+    val again: () -> Unit = { if (open != null && asked == open) asked = search; version++ }
     val users = read?.value
     val person = users?.items?.firstOrNull { it.user == opened }
     if (person != null && read.problem == null) {
@@ -187,7 +188,7 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
             PeopleChange(server, sign, person, chosen, users.assignable, onBack = { step = null }, onFresh = { step = null; opened = null; again() })
             return
         }
-        AdminPage({ opened = null }, person.person) {
+        AdminPage({ opened = null; if (open != null && asked == open) again() }, person.person) {
             val (kind, words) = state(person)
             Status(kind, words)
             Text(line(person), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -237,6 +238,7 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
             }
         },
         refusal = { code, sentence -> (if (block) com.example.erp.core.AdminLists.blockRefusal(code) else AdminPhone.refusal(code)) ?: sentence },
+        keptWords = SignedDecision::noAnswer,
     ) { submit ->
         when (step.kind) {
             PeopleStep.Kind.BLOCK -> Notice(StatusKind.WARN, com.example.erp.core.AdminLists.BLOCK_WARNING)
@@ -257,10 +259,10 @@ private fun PeopleChange(server: ServerAdminLists, sign: Sign, person: AdminUser
 
 /** Admin: Settings (A4). Every page and setting with its value; a change signed; the owner's security settings read only. */
 @Composable
-fun AdminSettingsScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
+fun AdminSettingsScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** SD22: this setting first ("page", a line break, "key"). */ open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.settings() }
-    var opened by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var opened by remember { mutableStateOf(open?.let { it.substringBefore("\n") to it.substringAfter("\n") }) }
     val again: () -> Unit = { version++ }
     val item = read?.value?.flatMap { it.items }?.firstOrNull { it.page to it.key == opened }
     if (item != null && item.mayChange && read.problem == null) {
@@ -297,6 +299,7 @@ private fun SettingChange(server: ServerAdminLists, sign: Sign, item: AdminSetti
     val held = heldWhere(setOf(AdminPhone.SETTING_SET)) { it["page"] == item.page && it["key"] == item.key }
     ChangePage(
         server, sign, item.label, held, onBack, onFresh, result = AdminPhone::settingResult, refusal = { code, sentence -> AdminPhone.settingRefusal(code, sentence) ?: sentence },
+        keptWords = SignedDecision::noAnswer,
     ) { submit ->
         Text("Now: ${AdminPhone.valueWords(item)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         item.range?.let { Text("Allowed: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
@@ -322,17 +325,17 @@ private sealed interface SiteOpen {
 
 /** Admin: Site setup (A2). The sites; a new one or a change to one (members and shifts too); the two standard shifts. */
 @Composable
-fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit) {
+fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** SD22: this site first (its name on the server). */ first: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.siteSetup() }
-    var open by remember { mutableStateOf<SiteOpen?>(null) }
+    var open by remember { mutableStateOf<SiteOpen?>(first?.let { SiteOpen.Site(it) }) }
     val again: () -> Unit = { version++ }
     val setup = read?.value
     val held = heldWhere(setOf(AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS))
     when (val now = open) {
         SiteOpen.Shifts -> {
             var reason by remember { mutableStateOf("") }
-            ChangePage(server, sign, "The two standard shifts", held, { open = null }, { open = null; again() }, result = AdminPhone::siteResult) { submit ->
+            ChangePage(server, sign, "The two standard shifts", held, { open = null }, { open = null; again() }, result = AdminPhone::siteResult, keptWords = SignedDecision::noAnswer) { submit ->
                 Text("Makes the day shift (07:00 to 19:00) and the night shift (19:00 to 07:00) where they are missing. Nothing else changes.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 Reason(reason) { reason = it }
                 OutlineButton("Make the shifts with your fingerprint", {
@@ -387,7 +390,7 @@ private fun SitePage(server: ServerAdminLists, sign: Sign, name: String?, option
     var role by remember { mutableStateOf("Supervisor") }
     var asset by remember { mutableStateOf("") }
     val words = options.users.associate { it.name to it.words }
-    ChangePage(server, sign, if (name == null) "New site" else form.siteName.ifBlank { "Site" }, held, onBack, onFresh, result = AdminPhone::siteResult) { submit ->
+    ChangePage(server, sign, if (name == null) "New site" else form.siteName.ifBlank { "Site" }, held, onBack, onFresh, result = AdminPhone::siteResult, keptWords = SignedDecision::noAnswer) { submit ->
         Field("Site name", form.siteName, { form = form.copy(siteName = it.take(140)) })
         Picks("Company", options.companies, form.company) { form = form.copy(company = it, project = "") }
         Picks("Project", options.projects.filter { it.company == null || it.company == form.company }, form.project, search = true) { form = form.copy(project = it) }

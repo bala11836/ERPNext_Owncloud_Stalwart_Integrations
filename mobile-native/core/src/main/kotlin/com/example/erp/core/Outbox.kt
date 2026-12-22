@@ -124,13 +124,20 @@ data class Pending(
     val refused: String? = null,
     /** S10 (core `SignedDecision`, SD6): a signed decision's `X-Signed-Decision`, sent again unchanged; null: not a decision. */
     val decision: String? = null,
+    /** SD22: what a change of `SignedDecision.NO_LATE` does, for the screen inside the open app only (it names a person). */
+    val about: String? = null,
+    /** SD22: true while surely no send of it ever left the phone whole; false before any send of the outbox. */
+    val unsent: Boolean = false,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
 data class ClockMark(val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
-/** What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. */
-data class Told(val id: String, val sentence: String, val ok: Boolean)
+/**
+ * What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. [method] and
+ * [about] (SD22): the change it is about and what the "Open" button opens; null: only "OK".
+ */
+data class Told(val id: String, val sentence: String, val ok: Boolean, val method: String? = null, val about: String? = null)
 
 /** What one send's answer means for the item kept (OB2 to OB5). */
 sealed interface Settled {
@@ -435,8 +442,20 @@ object Outbox {
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
+    /**
+     * SD22: one send's result for a change of `SignedDecision.NO_LATE`: taken, or refused as too late, where only one that
+     * had never left the phone before this send ([Pending.unsent]) is surely not made; null: as any other item.
+     */
+    private fun settleLate(item: Pending, result: SaveResult, code: String?): Told? = when {
+        !SignedDecision.late(item) -> null
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> SignedDecision.lateMade(item)
+        result.outcome == Outcome.REFUSED && (code == SignedDecision.EXPIRED_CODE || code in SignedDecision.STALE_CODES) ->
+            if (item.unsent) SignedDecision.lateNotMade(item) else SignedDecision.lateUnknown(item)
+        else -> null
+    }
+
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
-    fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
+    fun settle(item: Pending, result: SaveResult, code: String?): Settled = settleLate(item, result, code)?.let { Settled.Done(it) } ?: when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) decisionSent(item) else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
@@ -451,10 +470,10 @@ object Outbox {
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)
-            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
+            else -> Settled.Done(Told(item.id, "Not accepted: ${item.about ?: item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false))
         }
         // b107: in the item's own screen's words too (a kept check-in refused `phone_only`: "... Nothing was recorded.").
-        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code, result.framed)) Settled.Done(Told(item.id, "Not accepted: ${item.about ?: item.what}. " + refusalWords(item.method, code, result.sentence, notPicture = proofNotPicture(item)), ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe, or the app paused by the server (P216): every other item would be refused the same way, so
         // the pass stops there (one request per pass, not one per item).
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe || result.paused)

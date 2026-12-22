@@ -317,6 +317,8 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     fun busy() = asking || onWay
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!onWay) (if (sent) onFresh() else onBack()) }
+    // SD22: this page's kept confirmation was answered or closed: its "No answer yet" goes with it.
+    WhenHeldEnds(heldWhere(setOf(NumberCheck.IN_PERSON))) { if (sent) onFresh() }
 
     fun send(what: Confirmation) {
         if (busy()) return

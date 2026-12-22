@@ -81,6 +81,9 @@ internal fun SheetPage(
         loaded = true
     }
 
+    // SD22: the kept sheet was answered or closed: its "No answer yet" goes, and the sheet is read again.
+    WhenHeldEnds(heldWhere(setOf(SheetReview.METHOD))) { if (answer?.said?.kept == true) { answer = null; readCount++ } }
+
     fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null

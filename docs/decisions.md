@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: an admin change without an answer no longer promises to send itself (owner, 22 December 2026)
+
+- **Decision (owner, 22 December 2026):** the app must not promise what cannot happen. The server refuses an admin
+  change that names no document (`decision_too_old`) when it first arrives more than `decision_signature_seconds` (120)
+  after the fingerprint, but the app said "Approval saved on the phone. It will send by itself." for up to 24 hours. Now
+  it says "No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again."
+- **After the minutes:** the app never sends the change again. It asks the server for the first answer of that request ID
+  and names the change: not made, made, or could not be checked, with one button that opens the person or setting. "Not
+  made" is said only when it is certain: no send left the phone whole, or the server still does not know the request 15
+  minutes after the last possible send. The name is shown only inside the open app, never in a notification or a log.
+- **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
+  which is now complete; a test finds the calls in the server's code and compares all three.
+- **Not decided here:** whether a setting change or a block may arrive late (points 1 and 2 of the finding). The server's
+  rule is unchanged; if one may, it is taken out of the list.
+- **Why:** an admin who blocks a lost phone's owner without signal must know at once that it may not have happened.
+- **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `AppFrame.kt` and
+  the admin screens; `custom_hr/API.md` ("Late resends of signed decisions"); guide
+  [device and presence](guides/device-and-presence.md) ("The admin's phone: people, settings and site setup"); tests
+  `tests/test_decision_windows.py`, `SignedDecisionTest.kt`, `LateChangesTest.kt`. AI-assisted by Claude Code.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three

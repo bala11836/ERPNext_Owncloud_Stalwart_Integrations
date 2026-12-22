@@ -375,6 +375,7 @@ class Account(
      */
     private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, expect: Int?): Reply {
         val requestId = args["request_id"] ?: trackingId
+        DECISIONS.answered(requestId, reply) // SD22: whether it may have left the phone
         val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
         var answer = reply
         if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {

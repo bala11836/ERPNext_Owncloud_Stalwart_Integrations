@@ -225,7 +225,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
-            held -> Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.KEPT)
+            held -> Notice(StatusKind.WAIT, com.example.erp.core.SignedDecision.noAnswer())
             keptStep != null -> {
                 Text("Reason: ${keptStep.second["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(keptStep.first, keptStep.second) })

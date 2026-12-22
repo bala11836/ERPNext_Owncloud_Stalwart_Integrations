@@ -126,6 +126,8 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!sending) onLeave() }
     BackHandler(onBack = back)
+    // SD22: the kept request was answered or closed: its "No answer yet" goes with it.
+    WhenHeldEnds(heldWhere(setOf(Sessions.TABLET_ALLOW))) { if (tabletAnswer?.kept == true) tabletAnswer = null }
 
     /** One signed request: the fingerprint, then [send] under the request ID of [key]; the ID is kept while the answer may still come. */
     fun signed(question: String, key: String, send: (String) -> Said, problem: (String?) -> Unit, tell: (Said) -> Unit) {

@@ -44,6 +44,13 @@ package com.example.erp.core
  * |      | lost answer or a busy server; or is refused  | told [SIGNAL_ONLY]: the app's own codes, never the server's words  |
  * |      | `signature_expired`                          |                                                                    |
  * | SD16 | P311: before the fingerprint                 | the page says [NEEDS_SIGNAL] or [keptFor] ([beforeDeciding])       |
+ * | SD20 | a call the server refuses when it arrives    | [NO_LATE], the server's own list (API.md "No late resend"); kept   |
+ * |      | late (it names no document to compare)       | only `signal_seconds` from the signature ([resendMs])              |
+ * | SD21 | such a change without an answer              | [noAnswer] instead of [KEPT] ([keptWords])                         |
+ * | SD22 | its time is over                             | never sent again; only `request_status` is asked ([lateOver]):     |
+ * |      |                                              | done: [lateMade]; surely never arrived ([surelyNotMade]):          |
+ * |      |                                              | [lateNotMade]; anything else: [lateUnknown]; no connection to ask: |
+ * |      |                                              | [lateLine]. Each names the change, on the screen only              |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -75,6 +82,20 @@ object SignedDecision {
      */
     private val NOT_RESENT = setOf(Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE, PrivateNetwork.JOIN_CALL)
 
+    /**
+     * SD20: the calls the server refuses (`decision_too_old`) once `signal_seconds` passed since the signature, since they
+     * name no document whose revision it could compare. The same list as API.md "No late resend" (test_mobile_native
+     * compares them). A call the server takes late one day: take it out here, nothing else.
+     */
+    val NO_LATE: Set<String> = setOf(
+        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminPhone.SETTING_SET, AdminPhone.SAVE_SITE, AdminPhone.CREATE_SHIFTS,
+        AdminLists.BLOCK, AdminLists.LIFT, AdminLists.RECEIVER_ADD, AdminLists.RECEIVER_REMOVE,
+        Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON, SheetReview.METHOD,
+    )
+
+    /** SD20: [item] is a kept change the server takes only within its first minutes. */
+    fun late(item: Pending): Boolean = item.decision != null && item.method in NO_LATE
+
     fun signs(method: String): Boolean = method in METHODS
 
     fun resends(method: String): Boolean = method in METHODS && method !in NOT_RESENT
@@ -83,8 +104,9 @@ object SignedDecision {
     const val RESEND_HOURS = 24
     const val RESEND_MS = RESEND_HOURS * 3_600_000L
 
-    /** SD14 (P311): how long a kept decision [method] with [args] is sent again: its kind's hours in [windows]. */
-    fun resendMs(windows: DecisionWindows, method: String, args: Map<String, String?>): Long = windows.hours(method, args) * 3_600_000L
+    /** SD14 (P311): how long a kept decision [method] with [args] is sent again: its kind's hours in [windows]; SD20: at most the signature's seconds. */
+    fun resendMs(windows: DecisionWindows, method: String, args: Map<String, String?>): Long =
+        (windows.hours(method, args) * 3_600_000L).let { if (method in NO_LATE) minOf(it, windows.signalSeconds * 1000L) else it }
 
     /** SD3: the exact body: the arguments' JSON with sorted keys (core [Attendance.json]). */
     fun body(args: Map<String, String?>): String = Attendance.json(args.toSortedMap())
@@ -226,6 +248,64 @@ object SignedDecision {
 
     /** SD11: never signed again by itself; the person opens it and decides again. */
     const val STALE = "This approval could not be sent in time. Open it again and decide again."
+
+    /** SD21: `signal_seconds` of the last start answer, for the words (set with the windows in use). */
+    @Volatile
+    private var signalSeconds = DecisionWindows.SIGNAL_SECONDS
+
+    fun use(windows: DecisionWindows) {
+        signalSeconds = windows.signalSeconds
+    }
+
+    /** SD21: whole minutes as minutes, anything else as seconds. */
+    private fun within(): String = signalSeconds.let { s -> if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes" }
+
+    /** SD21. */
+    fun noAnswer(): String = "No answer yet. If this does not go through within ${within()}, nothing is changed and you must do it again."
+
+    /** SD6, SD21: what is said of a change by [method] kept without an answer. */
+    fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
+
+    /** SD22: the change as the fingerprint question named it, without its reason; kept for the screen only, never for a log or an alert. */
+    fun about(question: String): String = Inbox.short(question.substringBefore(". Reason: ")).trimEnd('.')
+
+    private fun named(item: Pending) = item.about ?: "a change made on this phone"
+
+    /** SD22: the time of [item] is over at [now] on the time since boot (a restart: over): it is never sent again. */
+    fun lateOver(item: Pending, now: ClockMark): Boolean = late(item) && Outbox.onlinePast(item, now)
+
+    /**
+     * SD22: `request_status` says [item] never arrived, and it cannot still be on its way: no send of it ever left the
+     * phone whole, or [usedLost]'s time has passed since the last send its limit allowed (a slow call answers
+     * `not_received` too while it runs) and the server still keeps the ID ([keepDays]).
+     */
+    fun surelyNotMade(item: Pending, now: ClockMark, offsetNowS: Long?, offsetAt: ClockMark?, keepDays: Int): Boolean {
+        val more = item.limitMs ?: 0
+        val last = item.copy(madeAt = item.madeAt + more, mark = item.mark?.let { it.copy(sinceBootMs = it.sinceBootMs + more) })
+        return item.unsent || (usedLost(last, now, offsetNowS, offsetAt) && !Outbox.tooOld(item.copy(limitMs = null), now.wallMs, keepDays))
+    }
+
+    /** SD22: what the person is told; the button beside it opens the person or the setting ([Told.method], [Told.about]). */
+    private fun told(item: Pending, sentence: String, ok: Boolean) = Told(item.id, sentence, ok, item.method, opens(item))
+
+    fun lateMade(item: Pending) = told(item, "The company system has your change: ${named(item)}. Open it to see how it is now.", ok = true)
+    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. Do it again when there is a connection.", ok = false)
+    fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. Open it and look. If it is not done, do it again.", ok = false)
+
+    /** SD21, SD22: the line over the bottom while [item] still waits. */
+    fun lateLine(item: Pending, now: ClockMark): String =
+        if (lateOver(item, now)) "No answer came in time: ${named(item)}. The app checks whether it was done as soon as there is a connection."
+        else "${named(item).replaceFirstChar { it.uppercase() }}. ${noAnswer()}"
+
+    /** SD22: which person, setting or phone the button opens (its own name on the server, never shown); null: the list only. */
+    private fun opens(item: Pending): String? = when (item.method) {
+        AdminPhone.SETTING_SET -> "${item.args["page"]}\n${item.args["key"]}"
+        AdminPhone.ROLE_SET, AdminPhone.USER_ENABLE, AdminLists.BLOCK -> item.args["user"]
+        AdminLists.LIFT -> item.args["name"]
+        // The payload's first field is the name of a site that exists (AdminPhone.payload); a new site has none yet.
+        AdminPhone.SAVE_SITE -> Regex("""^\{"name":"([^"\\]+)"""").find(item.args["payload"].orEmpty())?.groupValues?.get(1)
+        else -> null
+    }
 
     /** What a kept decision is called in the outbox's lines. */
     const val WHAT = "Approval"

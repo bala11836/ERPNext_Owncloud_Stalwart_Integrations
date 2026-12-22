@@ -34,10 +34,9 @@ def _dotted(node):
     return None
 
 
-def signed_methods():
-    """Every whitelisted function of the app that reaches a verify, approve or pay guard (or the signed-decision check
-    itself), followed through the calls and references between the app's own modules. Over-counting is safe: a call
-    found here needs a kind in the table."""
+def _signing():
+    """The app's functions, what each refers to, those that ask for a signed decision themselves (whether they name a
+    document: `presence.decides`, or a guard given more than the action), and all that reach one."""
     functions, imports = {}, {}
     for path in APP.rglob('*.py'):
         if re.search(r'(^test_|_tests?$)', path.stem):  # the app's own test modules
@@ -70,12 +69,13 @@ def signed_methods():
         full = (known[head] + ('.' + rest if rest else '')) if head in known else module + '.' + name
         return full if full in functions else None
 
-    signing, edges = set(), {}
+    signing, edges, asks = set(), {}, {}
     for full, (module, node) in functions.items():
-        out = set()
+        out, named = set(), False
         for inner in ast.walk(node):
             if isinstance(inner, ast.Call):
                 called = (_dotted(inner.func) or '').rsplit('.', 1)[-1]
+                named = named or called == 'decides' or (called == 'guard' and len(inner.args) + len(inner.keywords) > 1)
                 if called == 'guard' and inner.args:
                     words = {getattr(x, 'value', None) for x in ast.walk(inner.args[0]) if isinstance(x, ast.Constant)}
                     words |= {x.attr for x in ast.walk(inner.args[0]) if isinstance(x, ast.Attribute)}
@@ -88,6 +88,8 @@ def signed_methods():
                 if target and target != full:
                     out.add(target)
         edges[full] = out
+        if full in signing:
+            asks[full] = named
     grown = True
     while grown:
         grown = False
@@ -95,9 +97,67 @@ def signed_methods():
             if full not in signing and out & signing:
                 signing.add(full)
                 grown = True
+    return functions, edges, asks, signing
+
+
+def signed_methods():
+    """Every whitelisted function of the app that reaches a verify, approve or pay guard (or the signed-decision check
+    itself), followed through the calls and references between the app's own modules. Over-counting is safe: a call
+    found here needs a kind in the table."""
+    functions, _edges, _asks, signing = _signing()
     whitelisted = {full for full in signing
                    if any('whitelist' in ast.unparse(d) for d in functions[full][1].decorator_list)}
     return {full[len(r.PACKAGE):] for full in whitelisted}
+
+
+def refused_late():
+    """The signed calls the server refuses `decision_too_old` once `decision_signature_seconds` passed: the first guard
+    on their way names no document (`presence.stale_check`)."""
+    _functions, edges, asks, _all = _signing()
+    found = set()
+    for method in signed_methods():
+        level, seen = {r.PACKAGE + method}, set()
+        while level and not level & set(asks):
+            seen |= level
+            level = set().union(*(edges[each] for each in level)) - seen
+        if not any(asks[each] for each in level & set(asks)):
+            found.add(method)
+    return found
+
+
+def listed_late():
+    """API.md's "No late resend" list."""
+    api = (APP / 'custom_hr/API.md').read_text(encoding='utf-8')
+    return set(re.findall(r'`([a-z_]+(?:\.[a-z_]+)+)`', api.split('\nNo late resend', 1)[1].split('; and bulk pay', 1)[0]))
+
+
+class RefusedLate(unittest.TestCase):
+    def test_api_md_lists_every_call_that_is_refused_late(self):
+        # The site walk's close carries its own signature and is never asked for a signed decision (API.md).
+        found = refused_late() - {'custom_hr.site_boundary_service.close'}
+        self.assertGreater(len(found), 20, 'the search finds the calls')
+        self.assertEqual(sorted(found), sorted(listed_late()))
+
+    def test_the_phone_has_the_same_list(self):
+        """The phone promises "it will send by itself" only for a call the server takes late (core SignedDecision SD20)."""
+        core = ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core'
+        calls = {}
+        for path in core.glob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            own = dict(re.findall(r'const val (\w+) = "([^"]*)"$', text, re.M))
+            own.update({name: own[head] + rest for name, head, rest in
+                        re.findall(r'const val (\w+) = (\w+) \+ "([^"]*)"$', text, re.M) if head in own})
+            calls.update({f'{path.stem}.{name}': value for name, value in own.items()})
+        rules = (core / 'SignedDecision.kt').read_text(encoding='utf-8')
+
+        def names(head):
+            body = re.search(re.escape(head) + r' = setOf\((.*?)\)', rules, re.S).group(1)
+            return {calls[name] for name in re.findall(r'\b[A-Z]\w+\.[A-Z_]+\b', body)}
+
+        server = {r.PACKAGE + method for method in listed_late()}
+        called = server & set(calls.values())
+        self.assertEqual(sorted(names('NO_LATE: Set<String>') | (names('NOT_RESENT') & server)), sorted(called))
+        self.assertGreater(len(names('NO_LATE: Set<String>')), 10)
 
 
 class EveryCallHasAKind(unittest.TestCase):

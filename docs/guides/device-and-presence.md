@@ -99,6 +99,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature` = no) is the owner's alone; since the owner's exception of 14 December 2026 it is allowed on production until the app that signs ships, with a standing notice "Phone-key signatures are switched off" in the admin alert inbox while it is off (replacing "refused outside a test site", O1 of 10 December 2026). An Apple-exception sign-in cannot sign: its decisions go unsigned only while `apple_signin_approvals` is on, each in the owner's daily summary (O2). The phone's web pages cannot sign and stay refused (`decision_web_view_unsigned` = no, O3): signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site; O2 and O3 answered on #225). |
 | A decision approved with the fingerprint that failed on the network is sent again by the app by itself, with no second fingerprint: the same request with the same signature counts up to `decision_resend_hours` (24) after the fingerprint, once; a carried-out one gets its first answer. A payment too; only a Payment Entry made and paid online in the same request is not resent (its name, the payout's key, may change), and the person does it again. | MD, 11 December 2026 (money decision). |
 | How late a signed decision may still arrive depends on its kind (P311): attendance, team marks, leave, tasks and machinery hours 24 hours (at most 24, owner 21 December 2026); petty cash, purchases, expenses and store issues 4 hours (at most 24); payments 0, only with signal (at most 4). All employee document reviews count as payments, because the document types are not a fixed list on our side. Owner-only settings `decision_resend_hours_<kind>`, the upper limits fixed in code; every pay is a payment; a document of no kind takes the fewest hours; each later guard of the same request is checked against its own kind. The phone obeys the same hours (`bootstrap`'s `decision_windows`), says "Needs signal" on a payment's page and never keeps a decision of a kind with 0 hours. The send-only token rests after `send_key_idle_days` (3, owner only, 1 to 30) without opening the app with the fingerprint. | Owner and MD, 20 December 2026 (#225: "owner-only, within limits fixed in code, because these guard money"). |
+| An admin change that names no document (a role, account access, a setting, a site or the shifts, block, lift, a number-check receiver, a tablet, a number checked in person, a whole attendance sheet) is refused once `decision_signature_seconds` (120) passed since the fingerprint. So without an answer the app promises nothing: "No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again." (the minutes are the setting's). After that it never sends the change again; it asks what became of it and names the change: "Your change was not made: ..." only when that is certain, else made, or "It could not be checked whether this was done: ...". One button opens the person or setting. | Owner, 22 December 2026 (point 3 of the finding on late admin changes; whether some of these may arrive late is not decided). |
 | A save kept on the phone goes out on the signature the phone key made when it was saved: one fingerprint, not two (a correction needs no check-in signature of its own). The owner switches each kind off (`late_signature_kinds`: `correction`, `check_out`, `tasks`). | Owner, 11 December 2026 (P217, S10, BG-S11, BG-S12, O4). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
 
@@ -235,10 +236,29 @@ when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`). Ta
 figures) and the integration pages stay on the Desk.
 
 **Code.** `custom_hr/admin_phone.py` (`users`, `set_role`, `set_enabled`, `settings`, `change_setting`,
-`site_change`), `custom_hr/api.py` (`admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`,
+`site_change`), the app's core `SignedDecision` (`NO_LATE`, SD20 to SD22) and `OutboxStore` for a change without an
+answer, tied to API.md's "No late resend" list by `tests/test_decision_windows.py`, `custom_hr/api.py` (`admin_users`, `admin_role_set`, `admin_user_enable`, `admin_settings`,
 `admin_setting_set`; `save_site` and `create_shifts` take the phone's path first), the setting in
 `custom_hr/app_settings.py`. What each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
 Tests: `tests/test_admin_phone_jobs.py`, `tests/test_presence_gates.py` (`WhereItIsChecked`).
+
+**A change without an answer** (owner, 22 December 2026). The server takes these changes only within
+`decision_signature_seconds` (120) of the fingerprint, since they name no document it could compare. What the admin
+reads, only inside the open, unlocked app (never in a notification, a log or on the lock screen):
+
+| Situation | Text | What to do |
+|:--|:--|:--|
+| No answer yet, the minutes are not over | No answer yet. If this does not go through within 2 minutes, nothing is changed and you must do it again. | Wait. The app tries again by itself in these minutes. |
+| The minutes are over, no connection to ask | No answer came in time: *the change*. The app checks whether it was done as soon as there is a connection. | Wait for a connection. |
+| It surely never arrived | Your change was not made: *the change*. Do it again when there is a connection. | Open, and do it again. |
+| It was made, only the answer was lost | The company system has your change: *the change*. Open it to see how it is now. | Open, and look. |
+| It cannot be known | It could not be checked whether this was done: *the change*. Open it and look. If it is not done, do it again. | Open, look, and do it again if needed. |
+
+*The change* is what the fingerprint question said, without the reason, for example "Block this person now: *name*".
+"Not made" is said only when no send left the phone whole, or when the server still does not know the request 15 minutes
+after the last send that was possible (a request may run at most 10 minutes there). The minutes run on the phone's time
+since it was started, so a changed clock moves nothing; after a restart they count as over. Signing out erases a waiting
+change, and the sign-out question names it.
 
 **Setup checklist.** (1) The owner checks `phone_admin_roles` (Phone App Settings). (2) The admin is enrolled on a
 phone key and checks in. (3) At least two enabled admins, so neither is the last.

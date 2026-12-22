@@ -62,8 +62,9 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
     ): SaveResult {
         var got: Reply? = null
         val result = answer(id, action, method, args, kinds, readBack) { got = it }
-        // SD6: a signed decision kept on the phone says so, whatever the answer was (it sends by itself).
-        return if (got?.kept == true) result.copy(sentence = SignedDecision.KEPT, kept = true) else result
+        // SD6: a signed decision kept on the phone says so, whatever the answer was (it sends by itself); SD21: one the
+        // server refuses late says that it may not go through.
+        return if (got?.kept == true) result.copy(sentence = SignedDecision.keptWords(method), kept = true) else result
     }
 
     private fun answer(

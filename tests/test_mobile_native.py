@@ -338,7 +338,7 @@ class MobileNativeTests(unittest.TestCase):
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
-        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, act, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { androidx.compose.runtime.key(incident) { PhonesScreen(it, act, onLeave = { onTool(null) }, open = incident) } }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, act, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # Site zones (P215, b86): only with the server's part for the admin or a project manager, never a stand-in.
@@ -2566,7 +2566,7 @@ class MobileNativeTests(unittest.TestCase):
         # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
         self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
-        self.assertIn('AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
+        self.assertIn('AutoRecover(outbox.waiting.any { (it.online && !Outbox.onlinePast(it, outbox.phoneClock())) || SignedDecision.late(it) }, send)', box)
         self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
         # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
         alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

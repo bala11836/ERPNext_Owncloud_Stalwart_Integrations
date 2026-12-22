@@ -48,12 +48,12 @@ class TheRule(unittest.TestCase):
     def test_allowed_classes(self):
         for klass, what in (('03', 'keyboard, mouse, FIDO key'), ('07', 'printer'), ('01', 'headset'),
                             ('e0', 'Bluetooth'), ('02', 'network (CDC)'), ('0a', 'CDC data'), ('09', 'hub'),
-                            ('0b', 'signature token (smart card)')):
+                            ('0b', 'signature token (smart card)'), ('0e', 'USB camera, on the PC itself')):
             with self.subTest(what=what):
                 self.assertEqual(tcusb.decide(iface(klass), CFG)[0], tcusb.ALLOW)
 
     def test_blocked_classes(self):
-        for klass, what in (('08', 'USB stick or disk'), ('06', 'camera, phone PTP/MTP'), ('0e', 'webcam'),
+        for klass, what in (('08', 'USB stick or disk'), ('06', 'camera, phone PTP/MTP'),
                             ('ff', 'vendor-specific without a network driver (MTP, ADB, card reader)'),
                             ('0d', 'anything else'), ('', 'no class')):
             with self.subTest(what=what):
@@ -84,7 +84,17 @@ class TheRule(unittest.TestCase):
         self.assertEqual(tcusb.decide(iface('08', '06', '50'), CFG, system=True)[0], tcusb.ALLOW)
         self.assertEqual(tcusb.decide(iface('08', '06', '50'), CFG, window=True)[0], tcusb.ALLOW)
         self.assertEqual(tcusb.decide(iface('06'), CFG, window=True)[0], tcusb.BLOCK, 'the window is for sticks only')
-        self.assertEqual(tcusb.decide(iface('0e'), CFG, window=True)[0], tcusb.BLOCK)
+        self.assertEqual(tcusb.decide(iface('0d'), CFG, window=True)[0], tcusb.BLOCK)
+        no_cameras = dict(CFG, allow_classes=[k for k in CFG['allow_classes'] if k != '0e'])
+        self.assertEqual(tcusb.decide(iface('0e'), no_cameras, window=True)[0], tcusb.BLOCK)
+
+    def test_usb_cameras_on_the_pc_never_on_a_desk(self):
+        # owner, 22 December 2026: USB cameras (video 0e) work on the PC itself; they still never pass to desks
+        self.assertIn('0e', CFG['allow_classes'])
+        self.assertEqual(tcusb.decide(iface('0e'), CFG)[0], tcusb.ALLOW)
+        self.assertNotIn('0e', tcusb.DESK_CLASSES)
+        self.assertFalse(tcusb.desk_may_take(['0e', '0e', '01', '01']), 'a webcam with its microphone stays on the PC')
+        self.assertFalse(tcusb.desk_may_take(['0e']))
 
     def test_the_switch_off(self):
         off = dict(CFG, block_storage=False)
@@ -205,7 +215,8 @@ class Applying(FakePc):
         self.device('2-2', '090c:1000', ['08'], name='Other stick')
         self.device('2-3', '046d:c31c', ['03', '03'], name='Keyboard')
         self.device('2-4', '04b8:0005', ['07'], authorized='0', name='Printer')
-        self.device('2-5', '04f2:b6dd', ['0e', '0e'], name='Webcam')
+        self.device('2-5', '04f2:b6dd', ['0d', '0d'], name='Other device')
+        self.device('2-6', '046d:0825', ['0e', '0e', '01', '01'], name='Webcam')   # allowed on the PC (22 Dec 2026)
         out = tcusb.apply()
         self.assertEqual(self.authorized('2-1'), '1', 'the system stick is never touched')
         self.assertEqual(self.authorized('2-2'), '0')
@@ -213,12 +224,13 @@ class Applying(FakePc):
         self.assertEqual(self.authorized('2-4'), '1')
         self.assertEqual(Path(self.probe).read_text(encoding='utf-8'), '2-4:1.0', 'the printer is given its driver')
         self.assertEqual(self.authorized('2-5'), '0')
+        self.assertEqual([self.authorized('2-6', n) for n in range(4)], ['1', '1', '1', '1'], 'the webcam and its mic')
         self.assertEqual(Path(self.devices, 'usb2', 'interface_authorized_default').read_text(encoding='utf-8'), '0')
         self.assertEqual(out['allowed'], 1)
         self.assertEqual(out['blocked'], 3)
         blocked = json.loads(Path(self.run_dir, tcusb.BLOCKED_FILE).read_text(encoding='utf-8'))
         self.assertEqual([(b['usb'], b['id']) for b in blocked], [('2-2', '090c:1000'), ('2-5', '04f2:b6dd')])
-        self.assertEqual(blocked[1]['interfaces'], ['0e/00/00'])
+        self.assertEqual(blocked[1]['interfaces'], ['0d/00/00'])
         self.assertTrue(any('blocked: USB device 090c:1000' in line and 'mass storage' in line for line in self.logged))
         system = json.loads(Path(self.run_dir, tcusb.SYSTEM_FILE).read_text(encoding='utf-8'))
         self.assertEqual(system, {'2-1': '2'})
@@ -408,7 +420,7 @@ class Settings(unittest.TestCase):
     def test_defaults(self):
         s = tcsettings.check({})
         self.assertTrue(s['usb']['block_storage'])
-        self.assertEqual(s['usb']['allow_classes'], ['01', '02', '03', '07', '09', '0a', '0b', 'e0'])
+        self.assertEqual(s['usb']['allow_classes'], ['01', '02', '03', '07', '09', '0a', '0b', '0e', 'e0'])
         self.assertEqual(s['usb']['allow_ids'], [])
         files = tcsettings.files(s)
         self.assertEqual(json.loads(files['etc/thinclient/usb.json'][0]), s['usb'])

@@ -270,7 +270,10 @@ phone's screens are later pull requests of P364; until then there is no screen f
   and gets `change_gone`; a lost answer sent again under its request ID gets the first answer.
 - **What is shown is what is saved.** Every settings page stores the value its checks worked out, never the raw one. A
   reason or value with characters nobody can see (control characters, marks that turn the writing direction) is refused
-  (`text_not_allowed`). The reason is shown as it was stored: Frappe may take markup out of it.
+  (`text_not_allowed`); the joiners Indian scripts need inside a word are allowed in the reason. While another security
+  setting of the app or face page was changed outside its page, no setting of that page is saved from the phone or the
+  computer, by the owner either: the save would make it official unseen. The page in the ERP shows it; the owner
+  confirms or restores it there. The reason is shown as it was stored: Frappe may take markup out of it.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
   everyone, the owner included.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in

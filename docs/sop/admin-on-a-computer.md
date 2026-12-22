@@ -40,6 +40,8 @@ written once an hour).
 - **"This setting was changed since you opened it":** somebody else changed it. Look at the new value first.
 - **"The setting was not saved the way you saw it":** nothing was changed. Scan the code again; if it comes back, tell the
   owner which setting it was.
+- **"This security setting was changed outside its page":** nothing was saved. Tell the owner: somebody changed the named
+  setting directly in the database. The owner looks at it on the settings page in the ERP and confirms or restores it.
 - **"This text has hidden characters or a line break":** type the text again by hand instead of pasting it.
 - **The owner or an admin gets "A settings change from a computer was stopped with "Not me"":**
   1. Open the Activity Log, subject `computer-change: stopped with "Not me"`: it names the person and the time.

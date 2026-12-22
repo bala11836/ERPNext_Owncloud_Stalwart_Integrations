@@ -26,6 +26,11 @@ discussion that led to a decision is not repeated here.
   the face settings that put every number back to its default, the owner's too. Both pages now store what they checked,
   as the other five do. This also closes the same gap for the phone's existing settings call and for the Desk. The save
   reads the stored value again and undoes everything if it is not the one shown.
+- **Second security review, the same day, for the phone's own call too:** no setting of the app or face page is saved from
+  the phone while another security setting of that page differs from the newest settings version, for the owner either
+  (`admin_phone.nothing_held`): the owner confirmed one setting and the save made the other official unseen. The Desk page
+  stays the place to confirm or restore it, and now also saves when the stored value is out of range. A database lock
+  error at the Activity Log row is answered `in_progress`, never `done`, for settings, roles, accounts and sites.
 - **Not in this part:** the computer's page, the phone's screens, and closing the Desk's own settings pages, which an
   admin can still use from a computer until the last part of P364.
 - **Where:** `custom_hr/computer_changes.py`, `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`,

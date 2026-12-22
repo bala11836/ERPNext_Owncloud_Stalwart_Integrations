@@ -100,6 +100,9 @@ object PrivateNetwork {
     /** PN22: the four states of This phone's row. */
     enum class Status(val words: String) { OFF("Off"), JOINING("Joining"), ON("On"), NOT_JOINED("Not joined") }
 
+    /** B6.1: the node library is built for arm64-v8a only; a phone without that ABI cannot load it (NOT_IN_BUILD). */
+    fun canLoad(abis: List<String>): Boolean = "arm64-v8a" in abis
+
     /** B6.3: the app's own log line at each change of the row; fixed words only, never an address, key or name. */
     fun logLine(status: Status): String = "status ${status.words}"
 

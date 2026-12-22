@@ -195,5 +195,63 @@ class NoticesTests(unittest.TestCase):
                 os.environ['GRADLE_USER_HOME'] = old
 
 
+
+PN_TOOL = ROOT / 'mobile-native' / 'tools' / 'pn_notices.py'
+pn_spec = importlib.util.spec_from_file_location('pn_notices', PN_TOOL)
+pn_notices = importlib.util.module_from_spec(pn_spec)
+pn_spec.loader.exec_module(pn_notices)
+
+
+class PnNoticesTests(unittest.TestCase):
+    """mobile-native/tools/pn_notices.py: the node library's modules, from pn/go.mod, each with its licence files."""
+
+    GO_MOD = 'module example.com/x\n\ngo 1.27.4\n\nrequire tailscale.com v1.0.0\n\nrequire (\n\tgithub.com/Foo/bar v0.1.0 // indirect\n)\n'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cache = pathlib.Path(self.tmp.name)
+        for folder, files in (('tailscale.com@v1.0.0', {'LICENSE': 'BSD\r\nterms\n', 'PATENTS': 'grant\n'}),
+                              ('github.com/!foo/bar@v0.1.0', {'COPYING': 'GPL text\n', 'README.md': 'not a licence\n'})):
+            for name, text in files.items():
+                (self.cache / folder).mkdir(parents=True, exist_ok=True)
+                (self.cache / folder / name).write_bytes(text.encode('utf-8'))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_every_module_with_its_licence_files_word_for_word(self):
+        out = pn_notices.generate(self.GO_MOD, self.cache)
+        self.assertIn('### tailscale.com v1.0.0\n\nLICENSE:\n\n````\nBSD\nterms\n````\n\nPATENTS:\n\n````\ngrant\n````', out)
+        self.assertIn('### github.com/Foo/bar v0.1.0\n\nCOPYING:\n\n````\nGPL text\n````', out)
+        self.assertNotIn('not a licence', out)
+        self.assertNotIn('example.com/x', out)
+
+    def test_a_module_without_a_licence_file_is_refused(self):
+        (self.cache / 'github.com/!foo/bar@v0.1.0' / 'COPYING').unlink()
+        with self.assertRaisesRegex(pn_notices.Refused, 'github.com/Foo/bar v0.1.0 has no licence file'):
+            pn_notices.generate(self.GO_MOD, self.cache)
+
+    def test_a_module_not_downloaded_is_refused(self):
+        with self.assertRaisesRegex(pn_notices.Refused, 'not in the module cache'):
+            pn_notices.generate(self.GO_MOD + 'require golang.org/x/net v0.1.0\n', self.cache)
+
+    def test_the_markers_must_be_in_section_7(self):
+        generated = pn_notices.generate(self.GO_MOD, self.cache)
+        with self.assertRaises(pn_notices.Refused):
+            pn_notices.splice(f'{pn_notices.START}\n{pn_notices.END}\n## 7. x\n', generated)
+        self.assertIn('### tailscale.com', pn_notices.splice(f'## 7. x\n{pn_notices.START}\n{pn_notices.END}\n', generated))
+
+    def test_the_module_list_is_the_release_checks(self):
+        gradle = (ROOT / 'mobile-native' / 'app' / 'build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('Regex("""' + pn_notices.MODULE.pattern + '"""', gradle)
+
+    def test_the_kept_notices_name_every_module_of_go_mod(self):
+        text = (ROOT / 'mobile-native' / 'THIRD-PARTY-NOTICES.md').read_text(encoding='utf-8')
+        part = text.split(pn_notices.START)[1].split(pn_notices.END)[0]
+        named = re.findall(r'^### (\S+) (\S+)$', part, re.M)
+        self.assertEqual(named, pn_notices.modules(pn_notices.GO_MOD.read_text(encoding='utf-8')))
+        self.assertGreater(len(named), 40)
+
+
 if __name__ == '__main__':
     unittest.main()

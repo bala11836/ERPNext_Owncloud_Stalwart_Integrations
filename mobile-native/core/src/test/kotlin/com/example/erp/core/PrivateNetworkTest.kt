@@ -245,4 +245,11 @@ class PrivateNetworkTest {
         )
         assertEquals("pin refused", PrivateNetwork.PIN_REFUSED)
     }
+
+    @Test
+    fun `B6_1 only an arm64 phone loads the node library`() {
+        assertTrue(PrivateNetwork.canLoad(listOf("arm64-v8a", "armeabi-v7a", "armeabi")))
+        assertFalse(PrivateNetwork.canLoad(listOf("armeabi-v7a", "armeabi")))
+        assertFalse(PrivateNetwork.canLoad(emptyList()))
+    }
 }

@@ -3,10 +3,11 @@ package com.example.erp.app
 /**
  * A build with the node library (b98): the gomobile binding of `mobile-native/pn` (`pn.Pn`, `pn.Config`, `pn.Node`,
  * `pn.Store`, `pn.Interfaces`), compiled only when Gradle found the library and its SHA-256 matched `pn/pn-aar.sha256`.
- * Nothing here runs, and the Go library is not loaded, until the setting is on and a join starts.
+ * Nothing here runs, and the Go library is not loaded, until the setting is on and a join starts. On a phone that
+ * cannot load it (the library is arm64-v8a only) there is none: This phone says the connection is not in this version.
  */
 internal object PnBinding {
-    val go: PnGo? = object : PnGo {
+    val go: PnGo? = if (!com.example.erp.core.PrivateNetwork.canLoad(android.os.Build.SUPPORTED_ABIS.toList())) null else object : PnGo {
         override fun setInterfaces(get: () -> String) = pn.Pn.setInterfaces { get() }
 
         override fun start(config: PnGo.Config, read: (String) -> ByteArray, write: (String, ByteArray) -> Unit): PnGo.Node {

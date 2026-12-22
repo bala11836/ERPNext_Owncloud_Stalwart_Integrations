@@ -468,41 +468,41 @@ class CallBudgetTest {
         // latest answer, not only that the call came back (the answer is still read on the worker after that).
         val statusAnswers = AtomicInteger()
         fun tries(n: Int) = 2 + (n - 1) % 3
-        val counted = Meter({ method, args, id ->
+        val numberMeter = Meter({ method, args, id ->
             val reply = numberServer.call(method, args, id)
             if (method == com.example.erp.core.NumberCheck.START || method == com.example.erp.core.NumberCheck.PENDING) reply
             else (reply as Reply.Answer).copy(fields = reply.fields + ("tries_left" to "${tries(statusAnswers.incrementAndGet())}"))
         }, answerMs = 0)
         fun answered() = statusAnswers.get().let { n -> n > 0 && compose.onAllNodesWithText("${tries(n)} tries left today").fetchSemanticsNodes().isNotEmpty() }
-        val server = ServerNumberCheck(counted, counted, Tracer()) { _, _ -> true }
+        val server = ServerNumberCheck(numberMeter, numberMeter, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
             compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
             row("Verify my number")
             waitFor("left")
-            compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
-            val before = counted.calls.count { it == "number_check_status" }
+            compose.waitUntil(WAIT_MS) { numberMeter.onWay.get() == 0 && answered() }
+            val before = numberMeter.calls.count { it == "number_check_status" }
             // A second at a time: each status question goes off the main thread and the countdown waits for it.
             repeat(120) {
                 compose.mainClock.advanceTimeBy(1_000)
-                compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
+                compose.waitUntil(WAIT_MS) { numberMeter.onWay.get() == 0 && answered() }
                 compose.waitForIdle()
             }
-            val asked = counted.calls.count { it == "number_check_status" } - before
+            val asked = numberMeter.calls.count { it == "number_check_status" } - before
             println("b57 number check: $asked status questions in 120 s")
             assertTrue("Call budget for the number check: $asked status questions in 120 s, at most 7 (every 16 to 24 s)", asked in 4..7)
             // In the background (CREATED): nothing is asked.
             compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
             compose.waitForIdle()
-            val hidden = counted.calls.size
+            val hidden = numberMeter.calls.size
             repeat(60) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
-            assertEquals("Call budget for the number check: nothing asked while the app is not in front", hidden, counted.calls.size)
+            assertEquals("Call budget for the number check: nothing asked while the app is not in front", hidden, numberMeter.calls.size)
             compose.runOnIdle { onScreen = false }
             compose.waitForIdle()
-            val left = counted.calls.size
+            val left = numberMeter.calls.size
             compose.mainClock.advanceTimeBy(120_000)
             compose.waitForIdle()
-            assertEquals("Call budget for the number check: nothing asked once the screen is left", left, counted.calls.size)
+            assertEquals("Call budget for the number check: nothing asked once the screen is left", left, numberMeter.calls.size)
         } finally {
             NumberCheckIds.clear()
         }

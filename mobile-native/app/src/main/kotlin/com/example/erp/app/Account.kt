@@ -1419,7 +1419,8 @@ class Account(
          */
         internal const val SPEED_NOTICE = "speed-notice"
 
-        internal fun speedAllowed(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SPEED_NOTICE, false)
+        /** As [reportsAllowed], for the speed records: in a build that names whom to ask, after that OK. */
+        internal fun speedAllowed(context: Context) = reportsContact.isNotEmpty() && context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SPEED_NOTICE, false)
 
         /** P331: whom the reports' notice names (the build's private `erpReportsContact`); a test sets its own. */
         internal var reportsContact: String = BuildConfig.REPORTS_CONTACT

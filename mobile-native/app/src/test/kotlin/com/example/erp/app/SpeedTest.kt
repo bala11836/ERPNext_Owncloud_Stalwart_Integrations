@@ -27,6 +27,8 @@ import java.util.zip.GZIPInputStream
 internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoCloseable {
     private val lockBefore = PhoneReports.lock
     private val todayBefore = Speed.today
+    private val contactBefore = Account.reportsContact
+    private val ok = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
     val lock = PlayedReportLock()
     val uploads = mutableListOf<Map<String, String?>>()
     var reply: Reply = Reply.Answer(200)
@@ -39,8 +41,13 @@ internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoC
         clean()
         PhoneReports.lock = lock
         Speed.today = { day }
+        Account.reportsContact = "A Person, 00000 00000"
+        noticed(true)
         start()
     }
+
+    /** The person's OK on a notice that names the speed records (nothing in the app sets it yet). */
+    fun noticed(yes: Boolean) { ok.edit().putBoolean(Account.SPEED_NOTICE, yes).commit() }
 
     private fun clean() {
         Speed.stopped()
@@ -69,6 +76,8 @@ internal class SpeedCatcher(private val app: Context, who: String = "a") : AutoC
         clean()
         PhoneReports.lock = lockBefore
         Speed.today = todayBefore
+        Account.reportsContact = contactBefore
+        ok.edit().remove(Account.SPEED_NOTICE).commit()
     }
 }
 
@@ -193,10 +202,11 @@ class SpeedTest {
         try {
             SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.SPEED_RECORD, true)!!
             PhoneReports.signIn = { _, _ -> speed.me }
+            speed.noticed(false)
             ok.edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
             started()
             assertFalse("the old text", folder.exists())
-            ok.edit().putBoolean(Account.SPEED_NOTICE, true).commit()
+            speed.noticed(true)
             started()
             assertEquals("a text that names it", 1, speed.files().size)
         } finally {
@@ -239,6 +249,64 @@ class SpeedTest {
         assertEquals(2, speed.rows().size)
     }
 
+    /** A new process (a send job's too, before any start answer) goes on only while the OK and the contact still stand. */
+    @Test
+    fun aNewProcessRecordsNobodyWithoutTheOkOrTheContact() {
+        fun rows(): Int {
+            Speed.stopped()
+            Speed.install(app)
+            record(Speed.BUFFER)
+            Speed.drain()
+            return speed.files().size
+        }
+        speed.noticed(false)
+        assertEquals("no OK", 0, rows())
+        speed.noticed(true)
+        val contact = Account.reportsContact
+        Account.reportsContact = ""
+        assertEquals("a build that names nobody to ask", 0, rows())
+        Account.reportsContact = contact
+        assertEquals("both", 1, rows())
+    }
+
+    /** Older than 7 days: gone at the next start of the process, not only when something is written or sent. */
+    @Test
+    fun aNewProcessDeletesWhatIsTooOld() {
+        record(Speed.BUFFER)
+        Speed.drain()
+        val kept = speed.files().single()
+        assertTrue(kept.renameTo(File(kept.parentFile, "${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-${Speed.BUFFER}-old.bin")))
+        Speed.stopped()
+        Speed.install(app)
+        Speed.drain()
+        assertTrue(speed.files().isEmpty())
+        record(1)
+        assertEquals(1, speed.rows().size)
+        assertEquals("counted", Speed.BUFFER.toString(), speed.uploads.last()["rows_dropped"])
+    }
+
+    /** The server refuses a time more than 10 minutes ahead: a phone whose clock is an hour ahead says the server's time. */
+    @Test
+    fun aClockThatIsAheadLosesNoBatch() {
+        OutboxStoreTest.newStore()
+        val box = OutboxStore.of(app)
+        Session.open(ByteArray(32) { 7 })
+        try {
+            box.keepClock(-3_600)
+            record(1)
+            assertEquals(1, speed.rows().size)
+            val sent = speed.uploads.single()
+            assertEquals("-3600", sent["clock_offset_s"])
+            for (name in listOf("occurred_at", "taken_at")) {
+                val ahead = java.time.Instant.parse(sent[name]).toEpochMilli() - (System.currentTimeMillis() - 3_600_000)
+                assertTrue("$name is $ahead ms from the server's time", ahead in -60_000..0)
+            }
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun aForgetTakesWhatIsKeptInMemoryAndOnItsWay() {
         record(Speed.BUFFER + 1)
@@ -255,7 +323,11 @@ class SpeedTest {
         speed.start()
         record(1)
         speed.lock.during = { speed.lock.during = {}; PhoneReports.forget(app) }
-        Speed.flush(waitMs = 5_000)
+        val write = PhoneReports.writeFile
+        val written = mutableListOf<String>()
+        PhoneReports.writeFile = { file, bytes -> written += file.name; write(file, bytes) }
+        try { Speed.flush(waitMs = 5_000) } finally { PhoneReports.writeFile = write }
+        assertTrue("a forget during the seal: never written at all: $written", written.none { it.endsWith(".bin") })
         assertTrue(speed.files().isEmpty())
         assertFalse(speed.lock.made)
     }
@@ -313,9 +385,18 @@ class SpeedTest {
         assertTrue("what the full queue dropped is counted", speed.uploads.last()["rows_dropped"]!!.toInt() >= 500)
     }
 
+    /** The agreed line names the speed records only to a person who is recorded; everyone else reads P331's line. */
     @Test
-    fun theVisibleLineNamesIt() = assertEquals(
-        "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
-        PhoneReports.REPORTING_ON,
-    )
+    fun theVisibleLineNamesItOnlyWhereItIsRecorded() {
+        val plain = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
+        assertEquals(
+            "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps.",
+            PhoneReports.reportingOn(app),
+        )
+        speed.noticed(false)
+        assertEquals(plain, PhoneReports.reportingOn(app))
+        speed.noticed(true)
+        Account.reportsContact = ""
+        assertEquals("a build that sends none", plain, PhoneReports.reportingOn(app))
+    }
 }

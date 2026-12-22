@@ -34,7 +34,8 @@ import java.util.zip.GZIPOutputStream
  *   nothing is recorded, written or sent ([ending]). Bound to them as a report is: [PhoneReports.forget] (a sign-out, another person, a wipe) takes the folder with the
  *   reports', and its epoch stops what is still in memory or on its way.
  * - **Kept** as the reports are (their key, in their folder): at most [WAITING_BYTES] of rows waiting and one batch made of
- *   as much (base64: a third more), under 1 MB in all, at most 7 days; the oldest go first and are counted.
+ *   as much (base64: a third more), under 1 MB in all; older than 7 days: never sent, gone when the app next starts or writes
+ *   ([trim]); the oldest go first and are counted. Not sealed: [STATE], a keyed hash of the person, a day and a count.
  * - No timer and no wake-up: rows are written at [BUFFER] of them, at the first one after [FLUSH_MS], when the app is left
  *   and at the end of a send job.
  */
@@ -102,7 +103,10 @@ internal object Speed {
         val e = PhoneReports.epochNow()
         post {
             val kept = runCatching { file(STATE).readText().split("\n") }.getOrNull()?.takeIf { it.size == 3 }
-            if (kept != null && !PhoneReports.moved(e) && !ending()) on = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L)
+            if (kept == null || !Account.speedAllowed(app!!) || PhoneReports.moved(e) || ending()) return@post
+            val me = On(kept[0], e, kept[1].toLongOrNull() ?: 0L, kept[2].toLongOrNull() ?: 0L)
+            on = me
+            trim(me)
         }
     }
 
@@ -211,11 +215,14 @@ internal object Speed {
         if (parts.isEmpty()) return emptyList()
         val rows = waiting.sumOf { it.third }
         val now = System.currentTimeMillis()
+        // The header's times by the server's clock, where its offset is known: it refuses one more than 10 minutes ahead.
+        val offset = runCatching { OutboxStore.of(app!!).clockOffsetS }.getOrNull()
+        fun at(ms: Long) = Instant.ofEpochMilli(ms + (offset ?: 0) * 1000).toString()
         val fields = JSONObject().put("report_id", UUID.randomUUID().toString()).put("kind", KIND)
-            .put("occurred_at", Instant.ofEpochMilli(minOf(waiting.first().second, now)).toString()).put("taken_at", Instant.ofEpochMilli(now).toString())
+            .put("occurred_at", at(minOf(waiting.first().second, now))).put("taken_at", at(now))
             .put("app_version", BuildConfig.VERSION_NAME).put("app_build", BuildConfig.VERSION_CODE.toString())
             .put("android_sdk", Build.VERSION.SDK_INT.toString()).put("device", CrashReport.device(Build.MANUFACTURER, Build.MODEL) ?: JSONObject.NULL)
-            .put("clock_offset_s", runCatching { OutboxStore.of(app!!).clockOffsetS }.getOrNull()?.toString() ?: JSONObject.NULL)
+            .put("clock_offset_s", offset?.toString() ?: JSONObject.NULL)
             .put("rows_dropped", me.dropped.toString())
             // Each kept file is a whole gzip; gzips one after another are one gzip of all their text.
             .put("speed", Base64.encodeToString(ByteArrayOutputStream().also { out -> parts.forEach { out.write(it) } }.toByteArray(), Base64.NO_WRAP))

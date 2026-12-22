@@ -340,9 +340,13 @@ object PhoneReports {
 
     /** P331: the visible line that says reporting is on (More). */
     @Composable
-    fun ReportingNote() = Text(REPORTING_ON, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    fun ReportingNote() = Text(reportingOn(androidx.compose.ui.platform.LocalContext.current), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
-    const val REPORTING_ON = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps."
+    /** P336: the line names the speed records only to a person whose speed is recorded ([Account.speedAllowed]). */
+    internal fun reportingOn(context: Context) = if (Account.speedAllowed(context)) REPORTING_ON_SPEED else REPORTING_ON
+
+    const val REPORTING_ON = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team. Never other apps."
+    const val REPORTING_ON_SPEED = "Reporting on: after a problem, or when asked, this app sends its own log and screen to the app team, and once a day how fast it worked. Never other apps."
 
     /**
      * The report within the server's caps: a picture over [PICTURE_BYTES] goes (`screen_note` [TOO_LARGE]); the log
@@ -407,6 +411,7 @@ object PhoneReports {
         var whole = false
         try {
             val sealed = lock.seal(plain) ?: return false
+            if (moved(e)) return false // a [forget] came while it was sealed: not even written
             file.parentFile?.mkdirs()
             writeFile(file, sealed)
             whole = true

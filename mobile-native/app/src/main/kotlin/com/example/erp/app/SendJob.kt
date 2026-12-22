@@ -124,9 +124,9 @@ class SendJob : JobService() {
                     token.user, box.items, line, clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
                     answer = { answer ->
-                        // P336: the wait ended here; the open app only tells it later ([OutboxStore] adoptAnswers).
-                        box.items.firstOrNull { it.id == answer.id }?.let { Speed.waited(it, if (BackgroundSend.told(answer, it).ok) "done" else "refused", { clock(context) }, SendBox.offset(context)) }
                         SendBox.answer(context, answer)
+                        // P336: the wait ended here; the open app only tells it later ([OutboxStore] adoptAnswers). After the answer is kept, and no fault of it goes on.
+                        runCatching { box.items.firstOrNull { it.id == answer.id }?.let { Speed.waited(it, if (BackgroundSend.told(answer, it).ok) "done" else "refused", { clock(context) }, SendBox.offset(context)) } }
                     },
                     drop = { id, forGood -> SendBox.drop(context, id, forGood) },
                 )

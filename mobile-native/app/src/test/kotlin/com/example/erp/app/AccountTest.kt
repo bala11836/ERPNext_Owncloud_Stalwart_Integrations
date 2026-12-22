@@ -4322,7 +4322,9 @@ class AccountTest {
         assertFalse("a build that names nobody sends no reports", account.reportsNoticeDue(""))
         account.reportsNoticeRead()
         assertFalse(account.reportsNoticeDue(contact))
+        Account.reportsContact = contact
         assertFalse("P336: today's text does not name the speed records, so its OK allows none", Account.speedAllowed(app))
+        Account.reportsContact = ""
         // The next start of the app, and the same person signing in again after the server ended the sign-in.
         val later = account(server)
         assertTrue(later.opened())
@@ -4445,6 +4447,53 @@ class AccountTest {
         signOutAsked(false)
         held(ping, calls, 4) { account.signOut() }
         assertFalse("the mark was cleared before its turn came", account.signOutDue)
+    }
+
+    /**
+     * P336: the same for the speed batch, which uses the reports' own call: one that waited for its turn, also after a renewal
+     * of the pair, does not leave once the sign-out is asked for. A report in the same place still goes.
+     */
+    @Test
+    fun p336_aSpeedBatchThatWaitedForItsTurnDoesNotLeaveAfterTheSignOutAndAReportDoes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        /** The upload's answer and how many reached the server; the mark comes while it waits behind four others. */
+        fun waited(kind: String, renewed: Boolean): Pair<Reply?, Int> {
+            server.requests.clear()
+            val renewal = java.util.concurrent.CountDownLatch(1)
+            val turn = java.util.concurrent.CountDownLatch(1)
+            fun fill() {
+                repeat(4) { calls.execute { turn.await(60, java.util.concurrent.TimeUnit.SECONDS) } }
+                until("the lane is full") { calls.activeCount == 4 && calls.queue.isEmpty() }
+            }
+            if (renewed) { server.valid.clear(); server.renewGate = renewal } else fill()
+            var last: Reply? = null
+            val upload = thread { last = account.transport.call(PhoneReports.METHOD, mapOf("kind" to kind), java.util.UUID.randomUUID().toString()) }
+            try {
+                if (renewed) {
+                    until("refused once, the renewal is on its way") { SignIn.TOKEN in server.asked }
+                    fill()
+                    renewal.countDown()
+                }
+                until("it waits for its turn") { calls.queue.size == 1 }
+                signOutAsked(true)
+            } finally {
+                renewal.countDown()
+                turn.countDown()
+                upload.join(60_000)
+                server.renewGate = null
+                signOutAsked(false)
+            }
+            return last to sentReports(server).size
+        }
+        for (renewed in listOf(false, true)) {
+            val before = if (renewed) 1 else 0 // the refused one, sent before the mark
+            val (batch, batches) = waited(Speed.KIND, renewed)
+            assertTrue("no connection, nothing sent: $batch", (batch as? Reply.NoConnection)?.sent == false)
+            assertEquals("no batch at the server after the mark (renewed: $renewed)", before, batches)
+            val (report, reports) = waited("crash", renewed)
+            assertEquals("a report goes (renewed: $renewed)", 200 to before + 1, (report as? Reply.Answer)?.status to reports)
+        }
     }
 
     /** P331 (the same review): an approval whose signature was used asks `request_status`, then is sent once more: not after the mark. */

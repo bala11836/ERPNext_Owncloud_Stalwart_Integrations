@@ -584,8 +584,8 @@ open class HttpTransport(
         val task = FutureTask {
             if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)
             from.set(System.nanoTime())
+            started.countDown() // first: nothing of the recording may keep the caller from knowing it began
             turned()
-            started.countDown()
             work(gate)
         }
         (if (urgent) first else calls).execute(task)

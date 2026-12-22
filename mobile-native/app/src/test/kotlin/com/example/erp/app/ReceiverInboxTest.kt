@@ -85,6 +85,44 @@ class ReceiverInboxTest {
         assertTrue(ReceiverInbox.all().isEmpty())
     }
 
+    /** P310: the last `keep_s` is stored, so after a restart a message 24 to 72 hours old is not dropped before a check-in answers. */
+    @Test
+    fun theServersKeepingTimeOutlivesARestart() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 }) // a check-in answers only while the app is open
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        ReceiverInbox.answered(72 * 3_600_000L)
+        ReceiverInbox.answeredKeep = null // a restart: nothing answered in this process yet
+        ReceiverInbox.now = { 1_000_000L + 30 * 3_600_000L }
+        assertEquals(1, ReceiverInbox.all().size) // 30 hours old: kept by the stored 72 hours, not dropped at 24
+        ReceiverInbox.answered(2 * 3_600_000L) // a check-in answers 2 hours: that is used
+        assertEquals(0, ReceiverInbox.all().size)
+    }
+
+    /** P310: after a restart the sealed keeping time is used as it is, also when shorter than 24 hours. */
+    @Test
+    fun aShorterSealedKeepingTimeIsUsedAfterARestart() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        ReceiverInbox.answered(2 * 3_600_000L)
+        ReceiverInbox.answeredKeep = null // a restart
+        ReceiverInbox.now = { 1_000_000L + 3 * 3_600_000L }
+        assertEquals(0, ReceiverInbox.all().size) // 3 hours old: dropped at the sealed 2, not kept for 24
+    }
+
+    /** P310: a sealed keeping time above the server's 72 hours is read as 72 hours. */
+    @Test
+    fun aSealedKeepingTimeIsNeverReadAsMoreThan72Hours() {
+        ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))
+        Session.open(ByteArray(32) { 5 })
+        ReceiverInbox.heard(app, "+91", listOf("VERIFY ABCD2345"))
+        ReceiverInbox.answered(200 * 3_600_000L)
+        ReceiverInbox.answeredKeep = null // a restart
+        ReceiverInbox.now = { 1_000_000L + 73 * 3_600_000L }
+        assertEquals(0, ReceiverInbox.all().size) // 73 hours old: dropped at 72, not kept for 200
+    }
+
     @Test
     fun keptSealedWhileTheAppIsOpen() {
         ReceiverInbox.follow(app, listOf(Grant.NumberReceiver("testing")))

@@ -11,6 +11,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   identity check, the admin's approval, and the single-use invitation the app enrols its key with; and the **re-key**
   (P172, owner, 2 December 2026) for a person who had a key: the server's live face check, then the project manager's
   confirmation.
+- **Reports from phones** (P331; owner and the MD, 21 December 2026): the app's own log and one screen picture, read
+  only by the agents' reader account.
 
 ## Contents
 
@@ -30,6 +32,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   `number_check_receiver_add` and `number_check_receiver_remove`), part of the contract fingerprint.
 - `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
   **Phone Sign-up Request** and **Phone Sign-up Settings**; **Phone Number Check**.
+- `test_report_rules.py` (the rules without Frappe) and `test_reports.py` (on the site): reports from phones (P331);
+  the upload `upload_test_report` is in `api.py` (part of the contract fingerprint), the reader's calls are not.
 - `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
   (every 5 minutes) is registered in the app's `hooks.py`, outside the feature switch.
 
@@ -309,6 +313,7 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
 | `number_check_receiver_beat_minutes`: minutes between a receiver phone's check-ins; the admin is told after three missed ones | 5 | 1 to 30 | fifteen minutes of silence is more than a short loss of signal |
+| `number_check_late_hours` (**owner only**): hours a message the receiver phone hands over late still counts after its code ended; the receiver phone keeps a waiting message as long (`keep_s` in the check-in's answer); P310 | 24 | 1 to 72 | a receiver without data for a day still hands its messages over |
 | `number_check_receivers_max`: receiving numbers that may be on at once | 5 | 1 to 10 | a few share the load and stand in for one another |
 | `vendor_check_tries_day`: vendor number checks that may be started for one typed number in a day (P184) | 5 | 3 to 10 | a vendor needs one or two; a person cannot be told from someone typing another's number, so the number is limited |
 | `vendor_check_per_address_hour`: vendor number checks that may be started from one internet address in an hour | 20 | 5 to 200 | an office or a shared phone network may hold several vendors |
@@ -391,8 +396,8 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   (the last four digits only of a sender that is not the person's) and, for the fallback, who verified in person
   and why. It never holds the code: a random seed and a keyed hash only. Changed only by its service; the admin
   reads it.
-- **The hourly sweep** (`number_check.sweep`): a check still waiting a day after its code ended becomes
-  `Expired`. Until then it stays, so a message a receiver's phone hands over late is still matched.
+- **The hourly sweep** (`number_check.sweep`): a check still waiting `number_check_late_hours` (a day by default)
+  after its code ended becomes `Expired`. Until then it stays, so a message a receiver's phone hands over late is still matched.
 - **Settings:** the five `number_check_*` rows in the table above (Phone Sign-up Settings).
 - **Fixed in code:** the code is 8 characters without 0, 1, I and O; a used code stays used; one waiting code per
   person; at most five codes are looked up from one message.
@@ -431,6 +436,46 @@ and, once used, `attached_to` and `attached_at`.
 - **Fixed in code:** a vendor check matches nothing but the typed number; a token attaches once. SOP:
   [the vendor's number check](../../docs/sop/vendor-number-check.md).
 
+## Reports from phones (P331)
+
+Guide: [reports from phones](../../docs/guides/test-phone-reports.md).
+
+`upload_test_report` (POST, the phone's sign-in, header `X-Request-ID` = `report_id` when sent): one JSON object,
+every value text or null, at most 2.5 MB in all.
+
+| Field | Rule |
+|:--|:--|
+| `report_id` | UUID v4; a resend carries the same one (answered `repeated: true`; other content under it: `request_id_mismatch`) |
+| `kind` | `request`, `crash`, `anr` or `native` |
+| `occurred_at`, `taken_at` | ISO 8601 with a zone; at most 10 minutes ahead, 31 days back |
+| `app_version` | 1 to 40 of letters, digits and `. + _ -` |
+| `app_build` | 1 to 10 digits |
+| `android_sdk` | 2 digits, 21 to 60 |
+| `device` | maker and model (as `report_crash`), or null |
+| `screen` | the screen's code name, 1 to 60 of letters, digits and `. _ -`, or null |
+| `screen_captured` | `1` (then `screenshot` is given and `screen_note` is null) or `0` (then no `screenshot`, and `screen_note` says why: `not_open`, `app_ended`, `busy`, `too_large`, `failed`, `private_screen`, `camera`) |
+| `screenshot` | base64 of one JPEG, at most 1.5 MB |
+| `process_started_ms` | digits, or null |
+| `log` | text, at most 2 MB (UTF-8); redacted again on the server |
+| `log_cut` | `1` or `0` |
+| `exits` | a JSON array as text, at most 10 objects with only `at`, `reason`, `status`, `importance`, `pid`, `pss_kb`, `rss_kb`, `description` (redacted again), or null |
+
+Any other field: `report_field_not_allowed`. While `phone_report_screens` is no the picture is dropped, the log is
+kept and the answer says `screen_kept: false` (`screen_note` stored as `server_off`).
+
+The reader's calls (`test_reports.py`; only the account named in site config `phone_report_reader`, holding only
+`Phone Report Reader`, a Website User, signed in by its API key, at the call's own `/api/method/` path (never the `cmd` form), from an address in `phone_report_reader_networks`,
+without `X-authentik-*` headers): `reports(user)`
+(GET, metadata), `report_log(name)` (GET, `{report, log, exits}`), `report_screen(name)` (GET, `image/jpeg`;
+`screens_off` while the owner has the screen part off), `send_now(user)` (POST, the data message `test_report`, normal
+priority, at most one a minute per phone, 30 an hour per reader). `read_log()` (a bench command) lists every reader
+call (separate append-only file, one year); `test_report_reads.report_reads()` (GET, System Manager only) answers
+the same read log on the desk, never a report. On the server, `bench_reports`, `bench_report_log`,
+`bench_report_screen` and `bench_send_now` do the same with bench (no web request; logged as `bench`). The public ERP
+host refuses `.../phone_app.test_reports.*` at the gateway (`cloud-native-phone-report-reader-denied`; path forms only, the `cmd` form is refused in
+the code); the upload has its own bearer router with a 3 MB body cap (`cloud-native-phone-report-upload`). Only an owner gives or takes the reader role or changes its keys
+(`guard_reader_account`, User validate).
+
 ## Tests
 
 Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
@@ -441,6 +486,7 @@ not run together in one process.
     PYTHONPATH=. python tests/test_phone_signup.py
     PYTHONPATH=. python tests/test_number_check.py
     PYTHONPATH=. python tests/test_vendor_number_check.py
+    PYTHONPATH=. python tests/test_phone_test_reports.py
 
 ### Not tested here
 

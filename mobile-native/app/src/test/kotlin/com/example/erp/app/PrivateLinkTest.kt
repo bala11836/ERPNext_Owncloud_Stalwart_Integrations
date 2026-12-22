@@ -394,7 +394,9 @@ class PrivateLinkTest {
         ServerSocket(0, 5, InetAddress.getByName(loopback)).use { proxy ->
             proxy.soTimeout = 5_000
             val heads = CopyOnWriteArrayList<String>()
-            val want = "Proxy-Authorization: Basic " + java.util.Base64.getEncoder().encodeToString("pn:made-up-proxy-secret".toByteArray())
+            // A header's name is compared without case: the JDK these tests run on writes "Proxy-authorization".
+            val password = "Basic " + java.util.Base64.getEncoder().encodeToString("pn:made-up-proxy-secret".toByteArray())
+            fun given(head: String) = head.lineSequence().firstOrNull { it.startsWith("Proxy-Authorization:", ignoreCase = true) }?.substringAfter(':')?.trim()
             val reader = thread {
                 runCatching {
                     while (heads.size < 2) proxy.accept().use { s ->
@@ -403,7 +405,7 @@ class PrivateLinkTest {
                             val head = generateSequence { lines.readLine()?.takeIf { it.isNotEmpty() } }.joinToString("\n")
                             if (head.isEmpty()) break
                             heads += head
-                            val answer = if (want in head) "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\n\r\n{\"message\": \"pong\"}"
+                            val answer = if (given(head) == password) "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 19\r\n\r\n{\"message\": \"pong\"}"
                             else "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"pn\"\r\nContent-Length: 0\r\n\r\n"
                             s.getOutputStream().write(answer.toByteArray())
                         }
@@ -422,10 +424,10 @@ class PrivateLinkTest {
             val replies = CopyOnWriteArrayList<Reply>()
             follow(host = loopback, check = { http.callAs(null, PrivateNetwork.CHECK_CALL, emptyMap(), java.util.UUID.randomUUID().toString(), read = true).also { replies += it } })
             reader.join(5_000)
-            assertEquals("${replies.single()}", 200, (replies.single() as Reply.Answer).status)
+            assertEquals("${replies.single()}", 200, (replies.single() as? Reply.Answer)?.status)
             assertEquals(2, heads.size)
-            assertFalse("not sent before it is asked for", heads[0].contains("Proxy-Authorization"))
-            assertTrue(heads[1], want in heads[1])
+            assertNull("not sent before it is asked for", given(heads[0]))
+            assertEquals(password, given(heads[1]))
             assertEquals(PrivateNetwork.Status.ON, PrivateLink.status)
         }
     }

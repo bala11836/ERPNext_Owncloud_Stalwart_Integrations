@@ -1203,7 +1203,7 @@ def review_many(names,decision,remarks='',cause=None):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
-    require_user()
+    user=require_user()
     cause=fail_rule(exception_rules.reject_cause,decision,cause)  # refused for the whole batch, before any entry
     seen={}
     for item in names if isinstance(names,list) else []:
@@ -1215,16 +1215,25 @@ def review_many(names,decision,remarks='',cause=None):
     # after it could make two approvers wait for each other. So every Employee row of the batch is locked first, in one
     # pass in sorted order, before any insert; then the entries are reviewed in (employee, name) order. A single
     # decision locks one Employee row and then the series row, the same order. One plain read of the employees, before
-    # any lock; the answer stays in the request's order.
-    employee={r['name']:r['employee'] for r in frappe.get_all('Field Attendance Entry',filters={'name':['in',list(seen)]},
-                                                             fields=['name','employee'])}
-    for each in sorted({e for e in employee.values() if e}):
+    # any lock; the answer stays in the request's order. P332 review: who may review each entry is checked on that
+    # read first, so only the Employee rows of entries this person may review are locked; the others are refused
+    # with no lock (and checked again under the lock in `review_entry`).
+    rows={r['name']:r for r in frappe.get_all('Field Attendance Entry',filters={'name':['in',list(seen)]},
+                                              fields=['name','employee','site','captured_by','verified_by',
+                                                      'hr_confirmation_required'])}
+    employee={name:row['employee'] for name,row in rows.items()}
+    allowed=set()
+    for name,row in rows.items():
+        try:may_review(row,user);allowed.add(name)
+        except (frappe.ValidationError,frappe.PermissionError):frappe.local.response.pop('code',None);frappe.clear_messages()
+    for each in sorted({employee[n] for n in allowed if employee[n]}):
         frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE',(each,))
     results={}
     for name in sorted(seen,key=lambda n:(employee.get(n) or '',n)):
         revision=seen[name]
         frappe.db.savepoint('review_many')
         try:
+            if name in rows and name not in allowed:may_review(rows[name],user)  # refused as before, with no lock
             # P332 review: the employee locked above is still the entry's (read under the entry's lock); otherwise it
             # is refused as changed, and the other Employee row is never locked out of order.
             if name in employee and (frappe.db.sql('SELECT employee FROM `tabField Attendance Entry` WHERE name=%s FOR UPDATE',
@@ -1329,6 +1338,16 @@ def locked_warnings(name):
     return batch_warnings(rows[0])
 
 
+def may_review(doc,user):
+    """Whether this person may review the entry; refused with the reason. P332: `review_many` runs it on its plain read
+    before any lock, and `review_entry` again under the entry's lock."""
+    if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
+        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
+    fail_rule(domain.validate_reviewer,user,doc.get('captured_by'),frappe.db.get_value('Employee',doc.get('employee'),'user_id'),approval_access(doc, user))
+    if doc.get('verified_by') == user:
+        stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+
+
 def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     # P316: `cause` (optional, only with Reject) answers the rejection's exception at once (`open_for`).
     cause=fail_rule(exception_rules.reject_cause,decision,cause)
@@ -1338,11 +1357,7 @@ def review_entry(name,decision,remarks='',revision=None,batch=False,cause=None):
     presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)
-    if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm
-        stop('This check-in away from the site is confirmed by the HR Head (or the approver the admin set), not here.','not_allowed',frappe.PermissionError)
-    fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))
-    if doc.verified_by == user:
-        stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
+    may_review(doc,user)
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     if batch and decision=='Approve' and (found:=locked_warnings(doc.name)):

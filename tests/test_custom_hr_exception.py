@@ -231,7 +231,7 @@ class Base(unittest.TestCase):
             if doctype == RECORD:
                 return [Row(d) for d in self.records.values() if matches(d, filters)]
             if doctype == 'Field Attendance Entry':  # P332: the plain read of the employees before a batch locks
-                return [Row(name=d['name'], employee=d.get('employee')) for d in self.entries.values() if matches(d, filters)]
+                return [Row(d) for d in self.entries.values() if matches(d, filters)]
             return []
 
         def sql(query, values=None, **kw):
@@ -603,6 +603,26 @@ class BatchSafety(Base):
         self.assertEqual((kept['ok'], kept['code']), (True, 'done'))
         self.assertEqual(self.order, [('EMP-Y', 'e2')], 'the moved entry took no Employee lock of its own')
         self.assertNotIn(('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', ('EMP-Z',)), self.locked)
+
+    def test_who_may_review_is_checked_before_any_employee_lock(self):
+        # Owner's review (22 Dec): permissions first, then the Employee rows; an entry this person may not review
+        # locks nothing and is refused as before.
+        self.entry('e1').employee = 'EMP-A'
+        self.entry('e2').update(employee='EMP-B', captured_by='pm@x')
+        self.entry('e3', hr_confirmation_required=1).employee = 'EMP-C'
+        self.entry('e4').update(employee='EMP-D', verified_by='pm@x')
+        results = self.m.service.review_many(['e1', 'e2', 'e3', 'e4'], 'Approve')
+        self.assertEqual([(r['ok'], r['code'], r.get('rule')) for r in results],
+                         [(True, 'done', None), (False, 'refused', 'own_record'),
+                          (False, 'not_allowed', 'not_allowed'), (False, 'not_allowed', 'own_record')])
+        employees = [v[0] for q, v in self.locked if q.startswith('SELECT name FROM `tabEmployee`')]
+        self.assertEqual(employees, ['EMP-A'], 'only the entry this person may review')
+        self.assertEqual(self.order, [('EMP-A', 'e1')], 'the refused entries took no lock of their own')
+        self.assertEqual({'code', 'warnings'} & set(self.frappe.local.response), set())
+        self.frappe.session.user = 'sup@x'  # not an approver: nothing is locked at all
+        self.locked.clear()
+        self.assertEqual({r['rule'] for r in self.m.service.review_many(['e1'], 'Approve')}, {'not_approver'})
+        self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [])
 
     def test_the_answer_keeps_the_requests_order(self):
         for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):
@@ -1401,7 +1421,7 @@ class RecordDay(Base):
                 self.assertTrue(kw.get('for_update'), 'the link is read again under the lock')
                 return self.exceptions[filters].get(fields)
             if doctype == 'Attendance' and isinstance(filters, dict):
-                self.assertTrue(kw.get('for_update'), 'the check for that day locks')
+                self.assertFalse(kw.get('for_update'), 'P332: a plain read, no gap lock; the Employee lock decides')
                 self.assertEqual(self.employee_locks[-1:], ['EMP-1'], 'the employee is locked before the check')
                 name = next((n for n, a in self.attendance.items() if a['employee'] == filters['employee']
                              and a['attendance_date'] == filters['attendance_date'] and a['docstatus'] < 2), None)

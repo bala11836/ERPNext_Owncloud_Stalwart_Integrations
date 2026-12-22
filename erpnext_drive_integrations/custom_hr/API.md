@@ -957,8 +957,11 @@ one refusal does not stop the rest. It answers a list, one per entry:
     older app reads it as before.
 
   - skipped: `ok: false`, `skipped: true`, `code` and `rule` `review_one_by_one`, for `Approve` only: an entry
-    outside every zone of its site (P215) or with `checkout_outside_fence` (P313). Nothing of it changes; it is
-    approved with `review` on its own.
+    with any warning the app shows (P332; before, only outside every zone, P215, or `checkout_outside_fence`,
+    P313), read on the server under the entry's lock. Also `warnings`: the warning fields found, by name
+    (`verification_flagged`, `location_missing`, `face_chosen_by` when `by_hand` or `picked`, `hand_photo_check`
+    when "Does not match", `captured_by_removed`, `other_team_mark`, `outside_fence`, `checkout_outside_fence`,
+    `outside_zones`). Nothing of it changes; it is approved with `review` on its own.
 
   `selection_size` (417, at the top): not 1 to 200 entries.
 

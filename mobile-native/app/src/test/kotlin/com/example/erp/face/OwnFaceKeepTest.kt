@@ -87,8 +87,13 @@ class OwnFaceKeepTest {
         OwnFaceKeep.photoFace = { _, _ -> null }
         OwnFaceKeep.engineFor = { FaceKit.engineOnly(it) }
         FaceKit.build = { c -> if (!FaceKit.available(c)) null else Engine(c) }
+        FaceKit.wipeStored = { c -> Store.wipe(c.applicationContext); PhoneFaces.wipe(c, files = true) }
+        FaceKit.forgetMemory = { FaceKit.store.forgetInMemory(); FaceKit.trialStore.forgetInMemory(); FaceKit.voice.sayAs = emptyMap() }
+        FaceKit.closeVoice = { FaceKit.voice.close() }
+        FaceKit.started = false
         FaceKit.made = null
         FaceKit.engine = null
+        FaceKit.status.value = "Loading the face models"
         OwnFaceKeep.faceWork(app, true)
         Safe.wipe(app)
         Session.lock()
@@ -263,6 +268,51 @@ class OwnFaceKeepTest {
         assertTrue("one engine shared by the hint and the face screen", hint === screen)
         assertTrue("never the wiped one", hint !== old)
         assertEquals("built once", 1, builds)
+    }
+
+    @Test fun aStartThatBeganBeforeTheWipeShowsNothingAfterIt() {
+        // The stand-in fails start's self-checks, so a start that is allowed to finish writes "Could not start".
+        FaceKit.build = { standIn() }
+        val control = FaceKit.generationNow
+        FaceKit.finishStart(app, control)
+        assertTrue("control: an unwiped start writes its status", FaceKit.status.value.startsWith("Could not start"))
+        assertNull("an engine whose checks did not run is never shown", FaceKit.engine)
+        FaceKit.made = null
+        val began = FaceKit.generationNow
+        FaceKit.forget(app)
+        FaceKit.finishStart(app, began)
+        assertEquals("the wipe won: the start that began before it wrote nothing", "Loading the face models", FaceKit.status.value)
+        assertNull(FaceKit.engine)
+    }
+
+    @Test fun theWipeClosesTheVoiceAndEndsTheStartEvenWhenTheStoredWipeThrows() {
+        var closed = 0
+        var memory = 0
+        FaceKit.closeVoice = { closed++ }
+        FaceKit.forgetMemory = { memory++ }
+        FaceKit.started = true
+        FaceKit.engine = standIn()
+        FaceKit.forget(app)
+        assertEquals(1, closed)
+        assertEquals(1, memory)
+        assertFalse(FaceKit.isStarted)
+        // A throwing wipe still leaves no engine with started true.
+        FaceKit.started = true
+        FaceKit.engine = standIn()
+        FaceKit.wipeStored = { throw java.io.IOException("disk") }
+        assertTrue(runCatching { FaceKit.forget(app) }.isFailure)
+        assertNull(FaceKit.engine)
+        assertFalse("the next face screen starts again", FaceKit.isStarted)
+        assertEquals(2, closed)
+    }
+
+    @Test fun aBuildThatEndsBetweenTheFileWipeAndItsEndIsNotKept() {
+        // The engine is dropped only after the files are gone: a build that ends during the file wipe is not kept.
+        FaceKit.build = { standIn() }
+        val real = FaceKit.wipeStored
+        FaceKit.wipeStored = { c -> real(c); assertNotNull(FaceKit.engineOnly(c)) }
+        FaceKit.forget(app)
+        assertNull(FaceKit.made)
     }
 
     @Test fun aBuildThatBeganBeforeTheWipeIsNeverKept() {

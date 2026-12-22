@@ -34,8 +34,8 @@ object FaceKit {
         private set
     lateinit var voice: Voice
         private set
-    private var started = false
-    /** Whether [start] ran since the process began or since the last [forget] (the tests read it). */
+    /** Whether [start] ran since the process began or since the last [forget] (the tests set and read it). */
+    @Volatile internal var started = false
     internal val isStarted: Boolean get() = started
 
     /**
@@ -84,31 +84,51 @@ object FaceKit {
         voice = v
         started = true
         startedFull = true
-        val began = synchronized(engineLock) { generation }
-        worker.execute {
-            var e: Engine? = null
-            val said = try {
-                val made = engineOnly(app) ?: error("the face engine could not be made")
-                e = made
-                // Every identity rule, on this phone, before anything can be registered (lesson E20).
-                val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
-                Log.i("Rules", "selftest $rules")
-                val maths = selfCheck(made.model)
-                (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
-                    (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
-            } catch (t: Throwable) {
-                Log.e("Start", "could not start", t)
-                "Could not start: ${t.javaClass.simpleName}: ${t.message}"
-            }
-            // P349: a wipe while it started wins; nothing of this start is shown after it (the next screen starts again).
-            synchronized(engineLock) {
-                if (generation == began) {
-                    if (e != null) engine = e
-                    status.value = said
-                }
+        val began = generationNow
+        worker.execute { finishStart(app, began) }
+    }
+
+    /** The wipe count when a start or build began (the tests read it). */
+    internal val generationNow: Long get() = synchronized(engineLock) { generation }
+
+    /**
+     * [start]'s work on the face thread: the engine and its self-checks. P349: a wipe while it ran wins; nothing of this
+     * start is shown after it (the next face screen starts again). The engine is shown only once its checks ran.
+     */
+    internal fun finishStart(app: Context, began: Long) {
+        var e: Engine? = null
+        val said = try {
+            val made = engineOnly(app) ?: error("the face engine could not be made")
+            // Every identity rule, on this phone, before anything can be registered (lesson E20).
+            val rules = RulesCheck.summary(RulesCheck.run(made.strangers.aura))
+            Log.i("Rules", "selftest $rules")
+            val maths = selfCheck(made.model)
+            e = made
+            (if (rules.startsWith("Rules self-test ok")) maths else "Self-check FAILED: $rules · $maths") +
+                (if (made.gpu) " · graphics chip" else " · main processor") + " · ${made.strangers.size} strangers loaded · $rules"
+        } catch (t: Throwable) {
+            Log.e("Start", "could not start", t)
+            "Could not start: ${t.javaClass.simpleName}: ${t.message}"
+        }
+        synchronized(engineLock) {
+            if (generation == began) {
+                if (e != null) engine = e
+                status.value = said
             }
         }
     }
+
+    /** The full wipe's stored part: the face stores and the downloaded faces and face files (a seam for the tests). */
+    internal var wipeStored: (Context) -> Unit = { c ->
+        Store.wipe(c.applicationContext)
+        // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded
+        // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
+        PhoneFaces.wipe(c, files = true)
+    }
+    /** What a start holds in memory: the people and the spellings (a seam for the tests). */
+    internal var forgetMemory: () -> Unit = { store.forgetInMemory(); trialStore.forgetInMemory(); voice.sayAs = emptyMap() }
+    /** Closes the start's voice and its Kokoro (a seam for the tests). */
+    internal var closeVoice: () -> Unit = { voice.close() }
 
     /** Guards [made] and [generation] only, held for an instant: [forget] never waits for an engine being built. */
     private val engineLock = Any()
@@ -178,26 +198,24 @@ object FaceKit {
         // P349 first: a throw below must not leave a stale "no face work"; the next person starts with the face check.
         OwnFaceKeep.forgetWork(context)
         try {
-            Store.wipe(context.applicationContext)
-            // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded
-            // face files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
-            PhoneFaces.wipe(context, files = true)
+            wipeStored(context)
         } finally {
             // P349: after the files are gone (a build or start that began before is thrown away), even if a wipe above
             // threw. The next face screen runs [start] and its self-checks again (owner's agent, #482, 22 Dec 2026).
             synchronized(engineLock) { generation++; made = null; engine = null; status.value = LOADING }
+            if (started) {
+                try {
+                    forgetMemory()
+                } finally {
+                    closeVoice() // the next start makes its own: one voice (and Kokoro) at a time
+                    started = false
+                }
+            }
         }
         // The next person never sees the previous person's status lines.
         PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
         FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
-        if (started) {
-            store.forgetInMemory()
-            trialStore.forgetInMemory()
-            voice.sayAs = emptyMap()
-            voice.close() // the next start makes its own: one voice (and Kokoro) at a time
-            started = false
-        }
     }
 
     /**

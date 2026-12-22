@@ -88,6 +88,8 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
         }
         return
     }
+    // Read once for this screen: a wipe between ready() and a later new session (a step's renew) makes it null (P349).
+    val engineNow = remember { FaceKit.engine } ?: return
     val people = (listOfNotNull(who) + candidates).distinctBy { it.employee }
     remember(people) {
         // The voice says these people's names, never their IDs (plan of 1 Dec).
@@ -112,7 +114,7 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     var slow by remember { mutableStateOf<Float?>(null) }
     lateinit var renew: () -> Unit
     fun newSession(renewing: Boolean = false): Session = Session(
-        false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false,
+        false, "", tag, if (selfie) "front" else "back", engineNow, FaceKit.store, FaceKit.voice, speakResult = false, record = false,
         // The session asks on the face thread; the step is asked on the main thread.
         cue = cue?.let(::stepOf), stepWatch = watch.takeIf { step != null }, askStep = { main.post { renew() } },
         waitWords = if (renewing) Attendance.ONE_MOMENT else "Hold still.", checkInVoice = calm,

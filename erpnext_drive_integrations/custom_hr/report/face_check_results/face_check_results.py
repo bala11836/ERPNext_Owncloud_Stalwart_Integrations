@@ -13,9 +13,11 @@ fixed safety limit, so a run stays short.
 
 Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
 else (`not_allowed`). Every view is written in Frappe's Access Log (who, this report and its filters, when). There is
-no export, whoever asks: the report itself refuses any export ("This report opens on screen only."), on screen
-(Frappe's `export_query`, which Frappe allows a System Manager) or in the background (a job). It does not rely on
-export rights. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+no export, whoever asks: inside a web request the report runs only through Frappe's on-screen `run`; every other path
+(Export, which Frappe allows any System Manager; the server-side report PDF; Auto Email Report's "Download" and
+"Send Now"; a background job) is refused with "This report opens on screen only.". It does not rely on export rights.
+Print, and a PDF made from the screen, are built in the browser from the rows already shown; the server cannot stop
+that. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
 """
 import json
 
@@ -92,14 +94,18 @@ def failed(rows, line, margin, names):
     return sorted(out, key=lambda r: str(r['at']), reverse=True)
 
 
-def exporting():
-    """True for an export of this report: Frappe's `export_query` (by its command or its path) or a form carrying
-    `file_format_type`. No request (a console, a test) is no export."""
-    form = getattr(frappe.local, 'form_dict', None) or {}
-    request = getattr(frappe.local, 'request', None)
-    path = str(getattr(request, 'path', '') or '').rstrip('/')
-    return (str(form.get('cmd') or '').endswith('export_query') or path.endswith('export_query')
-            or bool(form.get('file_format_type')))
+RUN = 'frappe.desk.query_report.run'  # the one call that shows the rows on screen (Desk, dashboard chart, number card)
+
+
+def on_screen(request, form):
+    """An allow-list, not a block-list: inside a web request only Frappe's `run` may run this report, named by the
+    last part of the path, with no other command in the form. Everything else that reaches `execute` in a request is
+    refused: `export_query`, the server-side report PDF, Auto Email Report's "Download" and "Send Now", any other
+    caller. No request (a console, a test) runs as before."""
+    if request is None:
+        return True
+    path = str(getattr(request, 'path', '') or '').rstrip('/').rsplit('/', 1)[-1]
+    return path == RUN and str(form.get('cmd') or RUN) == RUN
 
 
 def execute(filters=None):
@@ -112,8 +118,8 @@ def execute(filters=None):
         # Frappe's prepared report runs this in a background job and stores the result: never for this report.
         frappe.local.response['code'] = 'not_allowed'
         raise frappe.PermissionError(ON_SCREEN_ONLY)
-    if exporting():
-        # Frappe lets a System Manager export any report on screen; this one is never downloaded.
+    if not on_screen(getattr(frappe.local, 'request', None), getattr(frappe.local, 'form_dict', None) or {}):
+        # Frappe lets a System Manager export any report, and other calls (email, server PDF) run it too.
         frappe.local.response['code'] = 'not_allowed'
         raise frappe.PermissionError(ON_SCREEN_ONLY)
     start, end = getdate(filters.get('from_date')), getdate(filters.get('to_date'))

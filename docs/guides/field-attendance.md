@@ -63,15 +63,19 @@ the online face checks went, by day and site or one failed check at a time:
    (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "No face
    came close" (empty for a photo of a photo: nobody was compared). The score number is never shown in this report; a close
    call is judged by the words. Field Face Attempt's own list, report view and API still show `score` to the HR Head
-   and the admin: the owner decided on 21 December 2026 to keep them readable until the staff-trial review. At most 92 days at a time: a fixed safety limit in code, not a setting, so
+   and the admin, and the admin (System Manager, whom Frappe lets export any list) can export that list with the
+   score from its report view; the HR Head has no export right on it. The owner decided on 21 December 2026 to keep
+   them readable until the staff-trial review. At most 92 days at a time: a fixed safety limit in code, not a setting, so
    a run stays short.
 4. Anyone else is refused by the server ("You are not allowed to see this report."). Every view is written in the
    Access Log (who, which view and
    filters, when). Frappe queues that row rather than writing it at once, so a view is refused only when the queueing
    itself fails; a row can be lost if the server stops before the queue is written.
-5. **There is no export.** The report itself refuses every export, whoever asks (the admin too, whom Frappe would
-   otherwise let export any report): Export on screen and "Export in background" both get "This report opens on
-   screen only.".
+5. **There is no export.** Inside a web request the report runs only through Frappe's on-screen run, whoever asks
+   (the admin too, whom Frappe would otherwise let export any report). Every other path gets "This report opens on
+   screen only.": Export, "Export in background", the PDF Frappe makes on the server, and Auto Email Report's
+   "Download" and "Send Now". Print, and a PDF made from the screen, are built in the browser from the rows already
+   shown; the server cannot stop that.
 6. The report is never a prepared (background) report: its record keeps `prepared_report` off and
    `disable_prepared_report_automation` on. Each run reads every check of the period; the site column has no index.
    That is fine at today's numbers; a database count and an index come if the rows grow large.

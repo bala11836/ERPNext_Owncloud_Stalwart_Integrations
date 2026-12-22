@@ -6,7 +6,7 @@ Frappe and the records are faked; the report's code runs for real. These checks 
 if "Close" / "Far" / "No face came close" are decided against another line than the server's, if the counts per
 reason or the other-team column are wrong, if a worker is shown on a row that names none, or if the report's margin
 reaches the phone, or if the report can run as a prepared (background) report or over more than 92 days, or if it
-can be exported (on screen or in the background), even by a System Manager.
+runs in a web request other than Frappe's on-screen `run` (export, email, server PDF), even for a System Manager.
 Run:  PYTHONUTF8=1 PYTHONPATH=. python tests/test_face_check_results.py
 """
 import json
@@ -205,20 +205,26 @@ class Report(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '92 days'):
             report.execute({'from_date': '2026-09-30', 'to_date': '2026-12-31'})
 
-    def test_an_export_is_refused_even_for_a_system_manager_an_on_screen_run_is_not(self):
+    def test_only_the_on_screen_run_even_for_a_system_manager(self):
         frappe.session.user = 'admin@x'
-        exports = [({'cmd': 'frappe.desk.query_report.export_query'}, None),
-                   ({}, types.SimpleNamespace(path='/api/method/frappe.desk.query_report.export_query')),
-                   ({'cmd': 'frappe.desk.query_report.run', 'file_format_type': 'Excel'}, None)]
+        refused = ['frappe.desk.query_report.export_query',
+                   'frappe.email.doctype.auto_email_report.auto_email_report.download',
+                   'frappe.email.doctype.auto_email_report.auto_email_report.send_now',
+                   'frappe.utils.print_format.download_report_pdf', 'some.other.method']
+        calls = [(f'/api/method/{cmd}', {'cmd': cmd}) for cmd in refused] + [
+            ('/api/v2/method/frappe.desk.query_report.export_query', {}),
+            ('/api/method/frappe.desk.query_report.run', {'cmd': 'frappe.desk.query_report.export_query'}),
+            ('/', {'cmd': 'frappe.desk.query_report.run'})]
         try:
-            for form, request in exports:
-                frappe.local.form_dict, frappe.local.request = form, request
-                with self.assertRaisesRegex(PermissionError, '^This report opens on screen only.$', msg=form):
+            for path, form in calls:
+                frappe.local.request, frappe.local.form_dict = types.SimpleNamespace(path=path), form
+                with self.assertRaisesRegex(PermissionError, '^This report opens on screen only.$', msg=path):
                     self.run_report('Failed checks')
             self.assertEqual((access_log.logged, self.queries), ([], []))
-            frappe.local.form_dict = {'cmd': 'frappe.desk.query_report.run'}
-            frappe.local.request = types.SimpleNamespace(path='/api/method/frappe.desk.query_report.run')
-            self.assertTrue(self.run_report('Failed checks')[1])
+            for path in ('/api/method/frappe.desk.query_report.run', '/api/v2/method/frappe.desk.query_report.run'):
+                frappe.local.request = types.SimpleNamespace(path=path)
+                frappe.local.form_dict = {'cmd': 'frappe.desk.query_report.run'} if '/v2/' not in path else {}
+                self.assertTrue(self.run_report('Failed checks')[1], path)
         finally:
             del frappe.local.form_dict, frappe.local.request
 

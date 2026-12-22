@@ -14349,3 +14349,17 @@ check themselves in keep their existing workflows.
   `thinclient-winjob.service` and `.timer`, `windows/boot-guard.ps1`, `thinclient-support-report`, `tcsettings.py`,
   `customize.sh`; guide `docs/guides/thin-clients.md`, section 26; SOP `docs/sop/thin-client-image.md`; tests
   `tests/test_thinclient_winjob.py`, `tests/test_thinclient_desktop.py`. AI-assisted by Claude Code.
+
+### Thin clients: the 20261222 update built on the Debian snapshot of 21 December, for Chromium's security fix (owner, 22 December 2026)
+
+- **What:** the image of the next thin-client update and the test harness's virtual-PC tools image are built from the
+  Debian snapshot `20261221T000000Z` (was `20261216T000000Z`). The image's own snapshot is the private build profile's
+  `debian.snapshot` (moved there, SOP `docs/sop/thin-client-image.md` step 1); the harness's is `TC_SNAPSHOT`
+  (`testing/tclib.py`, `testing/thinclient-testing.env.example`, `testing/qemu-image.Dockerfile`).
+- **Why:** Debian's DSA-6723-1 (20 December 2026) ships `chromium` 156.0.8078.159-1~deb13u1 in trixie-security, with
+  26 CVEs fixed, three of them critical; the first build of this update had 156.0.8078.149-1~deb13u1 from the
+  16 December snapshot. The first snapshot.debian.org time with .159 in `debian-security` is `20261220T084516Z`; the
+  build takes `debian-security/<snapshot>` (`thinclient.py`, `sources`), so moving the snapshot is how the fix comes in.
+  Owner, 22 December 2026: "go, rebuild with the chromium fix".
+- **Where:** the files above; the test round of the rebuilt version is recorded in the pull request. AI-assisted by
+  Claude Code.

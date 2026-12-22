@@ -152,9 +152,10 @@ it takes two people besides the person.
    2. the business system gives a **random cue**, turn the head left or right, with a nonce (`rekey_cue`), and the app
       sends a straight photo and one following the cue (`rekey_face`). The business system checks on its own reading
       that both are live, that the head turned as asked, and that the straight photo matches the face **registered at
-      enrolment** (never the self-update templates) at a stricter line than the crowd search. The same photos sent
-      again after a lost answer get the first answer; other photos under the same request ID are refused
-      (`request_id_mismatch`) and use up neither a cue nor a try;
+      enrolment** (never the self-update templates) at a stricter line than the crowd search. After a passed
+      check, the same photos sent again (a lost answer) get the first answer, and other photos under the same request
+      ID are refused (`request_id_mismatch`) and use up neither a cue nor a try. A refused check keeps no answer: the
+      next check starts with a new cue;
    3. the **project manager confirms** in the app (`confirm_rekey`); when the project manager is not available (none,
       or no decision within `rekey_fallback_hours`, 24), the person's line manager or the HR Head, who are told then;
       never the person, under any account; the record says who and as what. The confirmer sees the straight photo,

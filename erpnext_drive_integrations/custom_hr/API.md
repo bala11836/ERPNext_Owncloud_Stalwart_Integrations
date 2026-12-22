@@ -2734,8 +2734,9 @@ runs on the phone alone, and the invitation is made only after the face check an
    - matches the front photo against the person's **registered** face only (the templates of their registration,
      never the self-update ones) at `rekey_match_percent` (0.55 by default, never at or below the crowd search's
      line + 0.05), and the cue photo at the crowd search's line (`face_not_matched`).
-   **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
-   `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
+   **Answer:** `{signup_id, state: "face_matched"}`; after a passed check, a resend with the same request ID and the
+   same content answers the same with `repeated: true`; other content under that ID is refused
+   (`request_id_mismatch`, P157) and uses up neither the cue nor a try. A request for nobody, or one refused before its face check, gets the same refusals in the same
    order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
    most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, counted only for
    live photos that followed the cue (so photos sent to someone's request by another cannot use up their day) and

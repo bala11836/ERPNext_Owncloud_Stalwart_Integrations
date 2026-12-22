@@ -13715,6 +13715,9 @@ check themselves in keep their existing workflows.
 
 - **Decided (owner, 22 December 2026, on #225):** "A rejected face capture counts as having marked that worker for the
   own-mark rule", and "The HR Heads are told when no HR Exec of that site may record the day".
+- **Agreed (owner, 22 December 2026, "go", on #225):** the notice's words, "A day was rejected, and no HR Exec of the
+  site may record it. If the worker worked that day, record it before payroll."; and a face capture that still waits for
+  the project manager does not count as a mark until it is rejected or becomes attendance.
 - **Rejected face capture:** `_own_mark` also asks for a Field Face Capture of that attendance date in the state
   `Rejected`, taken by the person, whose worker is the one the phone named (`claimed_employee`) or the one the server
   recognised (`suggested_employee`); either is enough, also when they differ. Only a project manager's `reject` sets

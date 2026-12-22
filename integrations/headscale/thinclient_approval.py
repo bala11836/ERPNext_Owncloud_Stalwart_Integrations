@@ -62,6 +62,7 @@ id and `createdAt` of every key whose removal is not finished (`end`); never a k
 import datetime
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -244,12 +245,15 @@ class Headscale:
                 text = answer.read().decode('utf-8', 'replace')
         except urllib.error.HTTPError as error:
             raise Refused(error.code, 'headscale_refused', f'Headscale answered {error.code}') from None
-        except (urllib.error.URLError, OSError, ValueError):
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
             raise Refused(502, 'headscale_unreachable', 'Headscale could not be reached') from None
         try:
-            return json.loads(text) if text.strip() else {}
+            found = json.loads(text)
         except ValueError:
-            raise Refused(502, 'headscale_unreachable', 'Headscale sent no JSON') from None
+            found = None
+        if not isinstance(found, dict):   # an empty answer too: Headscale answers at least {}
+            raise Refused(502, 'headscale_unreachable', 'Headscale sent no JSON object')
+        return found
 
 
 class Counter:
@@ -485,6 +489,10 @@ def phone_key_expire(client, pending, key_id):
     return {'ok': True}
 
 
+def _made(created):
+    return datetime.datetime.strptime(created, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
 def _pair(entry):
     return str(entry['id']), created_at(entry.get('created'))
 
@@ -541,7 +549,10 @@ def _end_access(client, pending, entries, keys, now):
                     and tried(_pair(entry), lambda: _expire_key(client, str(entry['id']))):
                 entry['expires'] = 0
                 log(f'phone key {entry["id"]} expired: access ended')
-        for node in client.call('GET', 'node').get('nodes') or []:
+        nodes = client.call('GET', 'node').get('nodes')
+        if not isinstance(nodes, list):   # never read as "no nodes left"
+            raise Refused(502, 'headscale_unreachable', 'Headscale sent no list of nodes')
+        for node in nodes:
             if not isinstance(node, dict) or node.get('tags') != [PHONE_TAG]:   # never a node with any other tag
                 continue
             made = node.get('preAuthKey') if isinstance(node.get('preAuthKey'), dict) else {}
@@ -549,6 +560,8 @@ def _end_access(client, pending, entries, keys, now):
             if pair in keys and KEY_ID.fullmatch(node_id) \
                     and tried(pair, lambda: client.call('DELETE', f'node/{node_id}')):
                 removed.append(node_id)
+        # A key this file did not know may still be open: its nodes are looked at once more after its longest life.
+        left |= {_pair(e) for e in entries if _pair(e) in keys and now < float(e.get('until') or 0)}
     except Refused as error:
         problem, left = error, keys
     try:
@@ -568,7 +581,10 @@ def remove_phone_nodes(client, pending, keys, now=None):
     for entry in entries:
         if _pair(entry) in keys:
             entry['end'] = True
-    entries += [{'id': i, 'created': c, 'end': True} for i, c in sorted(keys - {_pair(e) for e in entries})]
+    # Unknown here (the file was lost, or the key is old): never expired by its id alone, which a rebuilt Headscale gives
+    # to another key, but kept until the key can no longer be used (`until`).
+    entries += [{'id': i, 'created': c, 'end': True, 'until': _made(c) + PHONE_SECONDS[1]}
+                for i, c in sorted(keys - {_pair(e) for e in entries})]
     try:
         pending.save(entries)
     except OSError:

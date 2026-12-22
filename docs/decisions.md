@@ -40,6 +40,12 @@ discussion that led to a decision is not repeated here.
     key service (its pending file) and by the ERP (marks on the key's record, every 5 minutes, an alert after an hour),
     because nobody would see one log line; a person with an Employee record joins only while one is Active, people
     without a record stay allowed.
+  - **After the security review of that (22 December 2026):** the keys are marked before the service is asked, so a job
+    that dies, a setting that is off or wrong and an answer that cannot be read never lose a removal; only taking
+    `phone_token` out stops them. Every key of the person is asked for, person by person. A key the service's pending
+    file does not know is watched until an hour after it was made. A new phone key spares the keys made for that phone
+    (a digest of the phone's public key on the key's record), because the enrolment is noticed up to 5 minutes late.
+    An Employee set to Left ends the access of the user the record named before the save.
   - **The app says whether it can join (22 December 2026):** the header `X-App-Private-Network: 1`, only while the node
     library is in the app and the phone can load it; without it `bootstrap` says no, so an app that can never join holds
     no call. It is a statement of the app, no proof: `pn_join` does not read it, and no call is refused without it.

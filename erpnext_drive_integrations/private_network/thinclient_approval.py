@@ -17,6 +17,7 @@ Site config `cloud_thinclient_approval` (written by the deployment profile, neve
 `phone_token` (P241, optional): the service's second token, for phones' join keys only; without it phones never join.
 """
 import hashlib
+import http.client
 import ipaddress
 import json
 import re
@@ -62,9 +63,9 @@ SERVICE_REFUSALS = {
 
 
 class RuleError(ValueError):
-    def __init__(self, message, code):
+    def __init__(self, message, code, down=False):
         super().__init__(message)
-        self.code = code
+        self.code, self.down = code, down   # down: nothing answers there now, so no other call is worth trying
 
 
 def service_config(raw):
@@ -177,11 +178,11 @@ class Service:
                 code = ''
             if code in SERVICE_REFUSALS:
                 raise RuleError(SERVICE_REFUSALS[code], code) from None
-            raise RuleError('The approval service refused the request. Tell the operator.',
-                            'approval_service_error') from None
-        except (urllib.error.URLError, OSError, ValueError):
+            raise RuleError('The approval service refused the request. Tell the operator.', 'approval_service_error',
+                            down=code == 'headscale_unreachable') from None
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
             raise RuleError('The approval service cannot be reached. Try again in a minute, or use the typed-code '
-                            'command on the control server.', 'approval_service_error') from None
+                            'command on the control server.', 'approval_service_error', down=True) from None
         if not isinstance(data, dict) or data.get('ok') is not True:
             raise RuleError('The approval service sent an answer that cannot be read.', 'approval_service_error')
         return data
@@ -216,9 +217,10 @@ class Service:
         """P241, 3d: expire these keys, [(id, createdAt), ...] (1 to 200), then delete the `tag:phone` nodes that joined
         with them. Answers (the removed node ids, how many keys are not finished; the service goes on with them)."""
         data = self._post('/phone-nodes-remove', {'keys': [{'id': i, 'created': c} for i, c in keys]}, phone=True)
-        removed = [str(n) for n in data.get('removed') or [] if KEY_ID.fullmatch(str(n))]
-        failed = data.get('failed')
-        return removed, failed if isinstance(failed, int) and not isinstance(failed, bool) else 0
+        removed, failed = data.get('removed'), data.get('failed')
+        if not isinstance(removed, list) or type(failed) is not int or failed < 0:   # never read as "all done"
+            raise RuleError('The approval service sent an answer that cannot be read.', 'approval_service_error')
+        return [str(n) for n in removed if KEY_ID.fullmatch(str(n))], failed
 
     def reject(self, entry):
         """Tell the control server to turn the waiting request down; one it no longer has is fine."""

@@ -33,9 +33,9 @@ asks the key service to expire the person's join keys that may still be used and
 whose join key (id and `createdAt`) was made for that person (`remove_nodes_later`, from `send_token.end`). It runs at
 once and again after the commit. A `pn_join` at the same moment: it records its key, commits, and only then checks once
 more that the person is still signed in; so either the job finds the key's record, or `pn_join` sees the end and
-expires the key itself. The Devices page's admin key is not used for it. A removal that is not finished is marked on the
-keys' records and tried again every 5 minutes until it is (`retry_removals`), with an entry in the admin alert inbox
-after an hour; the key service goes on by itself as well.
+expires the key itself. The Devices page's admin key is not used for it. The keys' records are marked before the service
+is asked; what is not finished is tried again every 5 minutes until it is (`retry_removals`), with an entry in the admin
+alert inbox after an hour; the key service goes on by itself as well.
 
 Refusal codes (beside the sentence, `request_log.refuse`): `private_network_off`, `phone_only`, the signature's
 (`signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`,
@@ -56,8 +56,9 @@ REMOVED = 'private-network: phone nodes removed'
 JOB = 'erpnext_drive_integrations.private_network.phone.remove_nodes_job'
 MIN_SECONDS = 60  # a key shorter than this is useless: the sign-in ends first (`sign_in_ending`)
 REMOVAL_ALERT = 'phone-nodes-not-removed'  # the alert's key
+REMOVAL_TITLE = 'Phones that should be off the private network are still on it'
 REMOVAL_ALERT_HOURS = 1  # a removal not finished for this long is told in the admin alert inbox
-REMOVE_MAX = 200  # key ids sent to the key service in one removal (its limit), the newest first
+REMOVE_MAX = 200  # key ids sent to the key service in one call (its limit)
 # 3c (#225), decided by the owner on 14 December 2026: only a narrow key service on the Headscale host mints the key,
 # never the ERP with the admin key (integrations/headscale/thinclient_approval.py, its phone paths and its own phone
 # token; plan 7911990094, reviewed 7912164769). Removal goes through the same service.
@@ -182,7 +183,7 @@ def _signed_in_still(user, binding, mark, values):
 
 
 def _remover(log=True):
-    """The key service with its phone token, for removals; None where phones never joined (no phone token)."""
+    """The key service with its phone token, for removals; None when the setting is not there, switched off or wrong."""
     try:
         service = thinclient_approval.service_config(frappe.conf.get('cloud_thinclient_approval'))
     except thinclient_approval.RuleError as error:
@@ -257,7 +258,7 @@ def join():
             _refuse('The private network cannot be reached right now. The app works as before.',
                     'control_unavailable')
         frappe.get_doc({'doctype': KEYS, 'name': _name(key_id, created), 'key_id': key_id, 'user': user,
-                        'made_at': created, 'control_server': config['phones']['control_url']}
+                        'made_at': created, 'control_server': config['phones']['control_url'], 'phone_key': mark}
                        ).insert(ignore_permissions=True)
         frappe.db.set_value('Activity Log', record.name, 'subject', (RECORD + _name(key_id, created))[:140],
                             update_modified=False)
@@ -295,24 +296,33 @@ def people(keys):
     return {names[row['name']]: row['user'] for row in rows}
 
 
-def keys_of(user):
-    """The person's join keys, [(id, createdAt)], newest first, at most REMOVE_MAX, from Phone Network Key only."""
-    rows = frappe.get_all(KEYS, filters={'user': user}, fields=['key_id', 'made_at'], order_by='creation desc',
-                          limit_page_length=REMOVE_MAX)
-    return [(r['key_id'], r['made_at']) for r in rows
-            if thinclient_approval.KEY_ID.fullmatch(r['key_id'] or '')
+def _rows_of(user, at=None):
+    """The person's join keys, newest first, from Phone Network Key only; with `at`, only those made until then."""
+    rows = frappe.get_all(KEYS, filters={'user': user, **({'creation': ['<=', at]} if at else {})},
+                          fields=['name', 'key_id', 'made_at', 'phone_key'], order_by='creation desc',
+                          limit_page_length=0)
+    return [r for r in rows if thinclient_approval.KEY_ID.fullmatch(r['key_id'] or '')
             and thinclient_approval.created_at(r['made_at']) == r['made_at']]
+
+
+def _removals_off():
+    """The operator took only `phone_token` out of the key service's setting: phones are turned off on purpose, removals
+    with them (SOP thin-client-approval.md, C1.7). A setting that is gone, switched off or wrong is no such decision."""
+    raw = frappe.conf.get('cloud_thinclient_approval')
+    return isinstance(raw, dict) and bool(raw.get('token')) and raw.get('phone_token') is None
 
 
 def remove_nodes_later(user, why):
     """3d: queue the removal of the person's phone nodes: now, whatever the caller's request does, and once more after
     its commit, when a `pn_join` running meanwhile can see the change (a user switched off is not visible before).
-    Nothing when phones do not join on this site; never fails the caller's own work (a suspension, the kill switch, a
-    deactivation)."""
+    Nothing for a person without a join key; never fails the caller's own work (a suspension, a deactivation). The job
+    gets the time of the event, so a key the person gets afterwards is left alone."""
     def queue():
         try:
-            if user and _remover(log=False):
-                frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=why)
+            if user and not _removals_off() and \
+                    frappe.get_all(KEYS, filters={'user': user}, fields=['name'], limit_page_length=1):
+                frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user, why=why,
+                               at=str(frappe.utils.now_datetime()))
         except Exception:  # noqa: BLE001
             frappe.log_error(title='private-network: phone nodes not queued for removal')
     queue()
@@ -321,61 +331,115 @@ def remove_nodes_later(user, why):
         after_commit.add(queue)
 
 
-def _ask_removal(maker, keys):
-    """(the removed node ids, None when all is done or what is wrong)."""
+def _mark(rows, now, before):
+    """Set (`now`: reason and time) or clear the removal mark of those rows whose mark is `before`."""
+    if rows:
+        frappe.db.set_value(KEYS, {'name': ['in', [r['name'] for r in rows]], 'removal': before}, now,
+                            update_modified=False)
+
+
+def _clear(rows, before=('is', 'set')):
+    _mark(rows, {'removal': None, 'removal_since': None}, before)
+
+
+def _phone_key_now(user):
+    """The mark of the person's enrolled phone key, asked from the sign-in service and not its cache; None when it cannot
+    be told now."""
+    from erpnext_drive_integrations.custom_hr import send_token, signin_service
     try:
-        gone, failed = maker.remove_phone_nodes(keys)
-    except thinclient_approval.RuleError as error:
-        return [], error.code
-    return gone, f'{failed} failed' if failed else None
+        signin_service.forget_key(user)
+        return send_token.key_mark(user)
+    except Exception:  # noqa: BLE001 - any refusal: not known, asked again later
+        return None
 
 
-def remove_nodes_job(user, why):
+def _remove(maker, user, why, rows):
+    """Ask the key service to end these marked keys, in parts of REMOVE_MAX; each finished part loses its mark at once.
+    Answers (the removed node ids, None when all is done or what is wrong, whether to stop: the service or the control
+    server is down)."""
+    from erpnext_drive_integrations.custom_hr import send_token
+    if not maker:
+        return [], 'no key service', True
+    if why == send_token.REKEYED:
+        # The enrolment is noticed up to 5 minutes late: the new phone may have joined already. Its keys stay.
+        mark = _phone_key_now(user)
+        if mark is None:
+            return [], 'key_check_unavailable', False
+        _clear([r for r in rows if r['phone_key'] == mark], why)
+        rows = [r for r in rows if r['phone_key'] != mark]
+    gone, problem = [], None
+    for start in range(0, len(rows), REMOVE_MAX):
+        part = rows[start:start + REMOVE_MAX]
+        try:
+            removed, failed = maker.remove_phone_nodes([(r['key_id'], r['made_at']) for r in part])
+        except thinclient_approval.RuleError as error:
+            problem = error.code
+            if error.down:
+                return gone, problem, True
+            continue
+        gone += removed
+        if failed:
+            problem = f'{failed} failed'
+        else:
+            _clear(part)
+    return gone, problem, False
+
+
+def _log_removed(user, why, content):
+    frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{REMOVED} ({why})'[:140], 'operation': '',
+                    'status': 'Success', 'user': user, 'content': content}).insert(ignore_permissions=True)
+
+
+def remove_nodes_job(user, why, at=None):
     """Background job: the key service expires the person's join keys still open, then deletes every `tag:phone` node
-    whose join key (id and createdAt) was made for the person. Also where phones were switched off since: their nodes
-    still go. What is not finished is marked on these keys only (never on a key the person gets later) for
-    `retry_removals`. Answers how many nodes."""
-    maker = _remover()
-    keys = keys_of(user) if maker else []
-    if not keys:
+    whose join key (id and createdAt) was made for the person until `at`. Also where phones were switched off since:
+    their nodes still go. The keys are marked first and committed, and lose the mark when their part is done, so whatever
+    stops this job, `retry_removals` goes on. Answers how many nodes."""
+    rows = [] if _removals_off() else _rows_of(user, at)
+    if not rows:
         return 0
-    gone, problem = _ask_removal(maker, keys)
+    from erpnext_drive_integrations.custom_hr import send_token
+    _mark(rows, {'removal': why, 'removal_since': frappe.utils.now_datetime()}, ('is', 'not set'))
+    if why != send_token.REKEYED:   # all the person's keys go now: a waiting "new phone" no longer spares any
+        _mark(rows, {'removal': why}, send_token.REKEYED)
+    frappe.db.commit()
+    gone, problem, _ = _remove(_remover(), user, why, rows)
     if problem:
         frappe.log_error(title='private-network: phone nodes not removed', message=f'{why}: {problem}')
-        frappe.db.set_value(KEYS, {'name': ['in', [_name(*key) for key in keys]], 'removal': ['is', 'not set']},
-                            {'removal': why, 'removal_since': frappe.utils.now_datetime()}, update_modified=False)
     if gone:
-        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{REMOVED} ({why})'[:140], 'operation': '',
-                        'status': 'Success', 'user': user,
-                        'content': f'{len(gone)} phone node(s) removed: ' + ', '.join(gone)}
-                       ).insert(ignore_permissions=True)
+        _log_removed(user, why, f'{len(gone)} phone node(s) removed: ' + ', '.join(gone))
     return len(gone)
 
 
 def retry_removals():
-    """Scheduler, every 5 minutes: the removals `remove_nodes_job` could not finish, until they are done. After
-    REMOVAL_ALERT_HOURS the admin alert inbox says so; the entry closes by itself. Answers how many keys still wait."""
-    # ponytail: one call for the oldest REMOVE_MAX keys; page through them if more than that ever wait at once.
-    rows = frappe.get_all(KEYS, filters={'removal': ['is', 'set']}, order_by='removal_since asc',
-                          fields=['name', 'key_id', 'made_at', 'user', 'removal', 'removal_since'],
-                          limit_page_length=REMOVE_MAX)
-    if not rows:
+    """Scheduler, every 5 minutes: the removals that are not finished, person by person, the oldest first, until they are
+    done; one that cannot be done holds back no other. After REMOVAL_ALERT_HOURS the admin alert inbox says so; the entry
+    closes only when nothing waits any more. Answers how many keys still wait."""
+    if _removals_off():
         return 0
     from erpnext_drive_integrations.custom_hr import app_settings
-    maker = _remover(log=False)
-    _, problem = _ask_removal(maker, [(r['key_id'], r['made_at']) for r in rows]) if maker else ([], 'no key service')
-    title = 'Phones of people without access are still on the private network'
-    if problem:
-        if frappe.utils.now_datetime() - rows[0]['removal_since'] >= datetime.timedelta(hours=REMOVAL_ALERT_HOURS):
-            app_settings.alert(REMOVAL_ALERT, title, f'The key service or the control server could not remove them '
-                               f'({problem}). It is tried again every 5 minutes. Check that both run; a phone can also '
-                               'be removed on the Devices page.', severity='critical')
-        return len(rows)
-    frappe.db.set_value(KEYS, {'name': ['in', [r['name'] for r in rows]]}, {'removal': None, 'removal_since': None},
-                        update_modified=False)
-    for user, why in dict.fromkeys((r['user'], r['removal']) for r in rows):
-        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{REMOVED} ({why})'[:140], 'operation': '',
-                        'status': 'Success', 'user': user, 'content': 'Finished after an earlier try failed.'}
-                       ).insert(ignore_permissions=True)
-    app_settings.alert(REMOVAL_ALERT, title, 'Back to normal.', state='resolved')
-    return 0
+    waiting = {}
+    for row in _waiting():
+        waiting.setdefault((row['user'], row['removal']), []).append(row)
+    maker, problem = _remover(log=False), None
+    for (user, why), rows in waiting.items():
+        _, wrong, stop = _remove(maker, user, why, rows)
+        problem = wrong or problem
+        if not wrong:
+            _log_removed(user, why, 'Finished after an earlier try failed.')
+        frappe.db.commit()
+        if stop:
+            break
+    left = _waiting() if waiting else []
+    if not left:
+        app_settings.alert(REMOVAL_ALERT, REMOVAL_TITLE, 'Back to normal.', state='resolved')
+    elif frappe.utils.now_datetime() - left[0]['removal_since'] >= datetime.timedelta(hours=REMOVAL_ALERT_HOURS):
+        app_settings.alert(REMOVAL_ALERT, REMOVAL_TITLE, f'The key service or the control server could not remove them '
+                           f'({problem}). It is tried again every 5 minutes. Check that both run; a phone can also be '
+                           'removed on the Devices page.', severity='critical')
+    return len(left)
+
+
+def _waiting():
+    return frappe.get_all(KEYS, filters={'removal': ['is', 'set']}, order_by='removal_since asc', limit_page_length=0,
+                          fields=['name', 'key_id', 'made_at', 'phone_key', 'user', 'removal', 'removal_since'])

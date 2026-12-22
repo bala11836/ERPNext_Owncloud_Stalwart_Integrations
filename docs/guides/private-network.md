@@ -216,10 +216,18 @@ the admin key: without the service configured phones never join, whatever else i
    signed in with the same key; if not, it expires the key and answers `sign_in_ending`. An Activity Log row records
    each removal.
    **A removal that fails goes on by itself.** The key service keeps the keys it could not finish in its pending file,
-   never gives them out again, and tries them at every check until their nodes are gone. The ERP marks them on their
-   **Phone Network Key** records (Removal, Removal since) and asks again every 5 minutes, which also covers a key
-   service that did not answer at all. After an hour the admin alert inbox says so (`phone-nodes-not-removed`), and the entry
-   closes by itself when the removal is done. Only the marked keys are asked for, never one the person gets later.
+   never gives them out again, and tries them at every check until their nodes are gone. A key that file does not know
+   (the file was lost, or the key is older) is never expired by its id alone; its nodes are removed, and looked for again
+   until an hour after the key was made, when no key can be used any more. The ERP marks the keys on their
+   **Phone Network Key** records (Removal, Removal since) before it asks, and asks again every 5 minutes, person by
+   person, until they are done. That covers a key service that does not answer, one whose setting is switched off or
+   wrong, and a job that was stopped half-way. After an hour the admin alert inbox says so
+   (`phone-nodes-not-removed`), and the entry closes by itself when nothing waits any more. Only the marked keys are
+   asked for, never one the person gets later. At a new phone key, the keys made for the new phone stay (Phone key mark
+   on the record).
+   **What does not remove a node:** taking a role out of `private_network_roles`, or a role from a person. They cannot
+   join again, and the app leaves by itself at its next start answer, because the server then says no; the server does
+   not remove the node. Remove it in **Devices** if it must go now.
 
 **Logic.**
 - Single-use, ephemeral, `tag:phone`, short-lived keys (6 December 2026, "Keys are single-use, expiring and tagged");
@@ -246,7 +254,7 @@ the admin key: without the service configured phones never join, whatever else i
 - The kill switch does not remove phone nodes: it is pressed on the key phone, the only phone that holds a node, and
   ends the other sessions; an old phone's node goes at the new key (`rekeyed`).
 
-**In the code.** `private_network/phone.py` (`join`, `people`, `keys_of`, `ready`, `remove_nodes_later`,
+**In the code.** `private_network/phone.py` (`join`, `people`, `ready`, `remove_nodes_later`,
 `remove_nodes_job`, `retry_removals`), the call `custom_hr.api.pn_join`, `rules.phones` and `rules.may_join`,
 `thinclient_approval.Service.phone_key`, `ack_phone_key`, `expire_phone_key` and `remove_phone_nodes` (the ERP's
 side); the key service's phone paths in `integrations/headscale/thinclient_approval.py` (`/phone-key`,
@@ -265,7 +273,7 @@ side); the key service's phone paths in `integrations/headscale/thinclient_appro
 | `phones.control_url` | site config `cloud_private_network` | absent | a plain https address, port 1 to 65535 or none | operator |
 | `phones.server_address` | site config `cloud_private_network` | absent | `100.x.y.z:443` inside 100.64.0.0/10 (the ERP; port 443 only) | operator |
 | the key service (`url`, `token`) | site config `cloud_thinclient_approval` (P234) | absent | https, or http on a private address; a token of 32+ characters | operator |
-| `phone_token` | site config `cloud_thinclient_approval` | absent (phones never join, no removal) | 32+ characters, not the same as `token` | operator |
+| `phone_token` | site config `cloud_thinclient_approval` | absent (phones never join; taken out of a working setting, removals stop too) | 32+ characters, not the same as `token` | operator |
 | `PHONE_KEY_USER` | key service's env file | `phone-keys` | a Headscale user name; not `admin`, not a person, not `HEADSCALE_USER` | operator |
 | `PHONE_KEYS_PER_DAY_MAX` | key service's env file | 100 (30 proposed on test) | 1 to 1000 | operator |
 | `relay`, `ephemeral_idle` | Headscale deployment profile (`render.py`) | absent: the public relay list, 30m | `true`; `1` to `999` with `m` or `h` (10h agreed) | operator |
@@ -287,7 +295,7 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
    network: the join key and the service's token must not cross it in clear. The Devices page's one-time key refuses
    `tag:phone` (a key made by hand would have no key-id record and its node would never be removed).
 2. **The key id to person record (built, B3; owner, 21 December 2026).** The doctype **Phone Network Key** (Key ID,
-   Person, Made at, Control server; Removal and Removal since while one is not finished), named `<key id> <createdAt>` because Headscale's key ids restart if its
+   Person, Made at, Control server, Phone key mark; Removal and Removal since while one is not finished), named `<key id> <createdAt>` because Headscale's key ids restart if its
    database is recreated; written by the server only, read-only for System Manager, outside the log clean-up. The
    Devices list and the removal read only this record, so a planted Activity Log row names nobody.
 3. **Removal must not fail open (retry and alert built; the daily sweep not).** A removal that fails is tried again
@@ -304,7 +312,9 @@ Refusal codes: `private_network_off`, `phone_only`, the signature's codes, `key_
 6. **3a, Headscale 0.29.8 field checks:** `preAuthKey.id` and `createdAt` in the create answer and on nodes, the
    `preauthkey/expire` body (the service sends `{"id"}`), that error text has no key, that a key with
    `aclTags: ["tag:phone"]` under `PHONE_KEY_USER` (not a tag owner in the policy) is accepted and gives a node tagged
-   `tag:phone` only, and that such a node is never owned by a person or an admin user.
+   `tag:phone` only, and that such a node is never owned by a person or an admin user. Also: after a phone has joined
+   a second time (a new key, the same phone), its node shows the **new** key's `id` and `createdAt`; if it still showed the
+   old one, a removal by key would have to name both.
 6b. **The ERP's tunnel address answers only the ERP's host name** (review 7912164769): the proxy on
    `phones.server_address`:443 serves the ERP's name and refuses every other host name, so a phone never reaches the
    other apps on a shared proxy. **The same gateway rules must hold there** as on the public name (review of #487): the

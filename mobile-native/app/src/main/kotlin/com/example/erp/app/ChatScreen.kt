@@ -453,7 +453,7 @@ private fun TaskPage(
 ) {
     val today = now.toLocalDate()
     val draft = drafts.of(message.id)
-    val due = draft.due ?: today.plusDays(Tasks.SOON_DAYS)
+    val due = draft.due ?: today.plusDays(SettingsInUse.now.tasksSoonDays.toLong()) // P310: the server's tasks_soon_days
     var trouble by remember(message.id) { mutableStateOf<String?>(null) }
     var busy by remember(message.id) { mutableStateOf(false) }
     DisposableEffect(message.id) { onDispose { FingerprintQuestion.left(busy) } } // b78: its open fingerprint question is closed when the page goes

@@ -55,10 +55,14 @@ SETTINGS = (
             'in a row of one capture session (one supervisor capturing one person, within the minutes above); a '
             'picked name needs them too'),
     Setting('hand_marks_before_reregistration', 3, 3, 5, 'Hand marks that open re-registration', 'marks by hand (or '
-            'by a picked name) of one worker in a rolling 7 days'),
+            'by a picked name) of one worker within the counting days below'),
+    # P310 (proposal 9, phase 1): the rolling "week" of the P155 rules, held twice before (server and phone, 7 each).
+    Setting('face_count_window_days', 7, 7, 30, 'Days hand marks are counted over', 'a rolling window, never a '
+            'calendar week: the hand marks that open re-registration (on the phone too) and the supervisor review '
+            'below', owner_only=True),
     # The older picks watch (`supervisor_watch_percent`) is replaced by this review (owner, 1 December 2026: one
     # supervisor review, not two); a value a site stored for it is no field any more and is never read.
-    Setting('hand_mark_review_percent', 10, 5, 15, 'Supervisor review: hand marks, % of the team marks in 7 days',
+    Setting('hand_mark_review_percent', 10, 5, 15, 'Supervisor review: hand marks, % of the team marks in the counting days',
             'from here HR, the project manager and the admin are alerted, at most once in 7 days per supervisor'),
     Setting('days_without_sync_stop', 2, 1, 3, 'Days without a sync before the phone marks nobody', 'by face or by '
             'hand, until it syncs again; the server refuses what it marked later', owner_only=True),

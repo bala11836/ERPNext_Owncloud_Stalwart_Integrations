@@ -176,6 +176,9 @@ class FacePicksTest {
         // A rolling 7 days, not a calendar week: 7 days ago is out, a moment later is in.
         assertFalse(FacePicks.reregistrationDue(two + (now - 7 * day), now, limit))
         assertTrue(FacePicks.reregistrationDue(two + (now - 7 * day + 1), now, limit))
+        // P310: the server's `face_count_window_days` (7 to 30) widens the window; 7 when not given.
+        assertTrue(FacePicks.reregistrationDue(two + (now - 10 * day), now, limit, days = 14))
+        assertFalse(FacePicks.reregistrationDue(two + (now - 10 * day), now, limit))
         // The clock set back: a hand mark dated after now still counts.
         assertTrue(FacePicks.reregistrationDue(two + (now + day), now, limit))
     }

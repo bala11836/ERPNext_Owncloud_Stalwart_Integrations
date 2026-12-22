@@ -14388,3 +14388,30 @@ check themselves in keep their existing workflows.
   guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
   limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### HR cancels a wrong approved day, in one act that always leaves a record (P24, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, #225 comment 7952638169):** "go" to the plan and its 23 texts (comment 7952351105), with
+  his three answers: half a day is recorded in the same step; after payroll the cancel is refused and the pay is put right in
+  the next payroll; the exception opens already closed. It carries out his rule of 1 December 2026: HR cancels, with a
+  reason and through an attendance exception; the project manager never edits attendance.
+- **What (server):** `attendance_day_cancel`, a signed decision on the key phone, once per request ID. The site's HR Exec or
+  the HR Head; never a project manager of any site, the worker, or who marked or checked the worker that day. In one
+  transaction: the HR Attendance is cancelled, never deleted; for half a day a new Half Day is recorded as the signed-in person;
+  the entry gets the new state `Cancelled`, its approval, photo and times kept; an exception of the new kind `Approved day
+  cancelled` keeps the cause and the reason, closed; an Activity Log line; the notices. A refusal at any point undoes all.
+- **What does not change:** Frappe HR's own Cancel, bulk cancel and Cancel All stay refused for such a day (new sentence). The
+  worker still cannot be marked again for that shift, also by a phone that was offline, and a late check-out changes nothing.
+- **Chosen while building:** only a day approved as Present, and only while its Attendance is as the approval left it. A leave
+  or request approved later may have changed it, and cancelling it here would take that leave's day away. When the entry
+  already has an exception (a check-out HR refused), the new one leaves its `entry` empty, because the link is unique in the
+  database; worker, date and site are on it and the Activity Log names both.
+- **Payroll:** a cancelled day has no attendance, like a rejected one. Frappe HR leaves it out of the pay only while Payroll
+  Settings bases payroll on Attendance and counts unmarked attendance as Absent; its defaults are Leave and Present.
+- **Alternatives not taken:** changing the Attendance to Absent (it hides that a day was approved and cancelled); letting HR use
+  Frappe HR's own Cancel (no reason, no record, and the entry would stay Approved); an exception for a person to
+  review (HR has already answered it).
+- **Where:** `custom_hr/attendance_exception.py` (`cancel_day`), `exception_rules.py` (`day_cancel`, the texts), `guards.py`
+  (`before_cancel_attendance`), `service.py`, `presence.py`, `presence_rules.py`, `api.py`, `API.md`, the two doctypes, `contract.py`;
+  register HRMS-3; guide `docs/guides/field-attendance.md`; SOP `docs/sop/attendance-exception-review.md`; tests in
+  `tests/test_custom_hr_exception.py` (`CancelDay`). AI-assisted by Claude Code.

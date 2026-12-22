@@ -104,8 +104,9 @@ Agree pilot project reports, approvals and attendance summaries; evaluate instal
 **Status:** retained field source is packaged; real-worker acceptance remains.
 Exercise device/location/geofence behavior, submitted and returned corrections,
 void/cancel rules, supervisor roles and payroll/report effects using test workers.
-The earlier approved cancellation path remains blocked; a returned correction
-path is not proof of cancellation. Agree business rules before changing them.
+HR's cancel of a wrong approved day is agreed (owner, 22 December 2026, #225) and built on the server
+(`attendance_day_cancel`); the phone page and the Desk button follow, and it is part of the acceptance: one day on
+the phone, one from the Desk, then a trial salary slip.
 
 ### P26 — Banking and payroll provider sandbox acceptance
 

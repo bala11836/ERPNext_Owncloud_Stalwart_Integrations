@@ -1170,8 +1170,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 ### HRMS-3 Attendance guards and our own attendance
 
 - **What:** `Attendance.validate` lets HRMS leave attendance through and blocks other
-  direct edits; cancelling attendance with evidence is blocked; we create and
-  submit Attendance ourselves; Employee hooks.
+  direct edits; cancelling attendance with evidence is blocked, except by HR's own act on the approved day (P24);
+  we create, submit and cancel Attendance ourselves; Employee hooks.
 - **How:** `custom_hr/guards.py`, `custom_hr/service.py`, `custom_hr/hooks.py`; and
   `custom_hr/attendance_exception.py` (`record_day`, P243): HR's worked day of a rejection's exception, a
   new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
@@ -1206,6 +1206,14 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `on_cancel`, `leave_application.py` `cancel_attendance`). **Loud** if HRMS changes such a field itself before the cancel.
   **Loud**: "Not permitted" where HRMS or an amendment sets one another way. Re-check: approve a request, cancel it and a leave in the Desk
   (also with Cancel All), approve a leave over a holiday that has attendance, and amend a day a request made.
+- **HR's cancel of an approved day (P24, v16.60.2):** `attendance_exception.cancel_day` cancels the Attendance and, for half
+  a day, inserts and submits a new Half Day, as the signed-in person, with `flags.field_service` for our guard. Relies on
+  HRMS's HR User and HR Manager holding Create, Submit and Cancel on Attendance (`attendance.json`); on HRMS setting the
+  other half of a Half Day without a leave to Absent (`attendance.py`, `check_leave_record`), which payroll then takes off;
+  on Frappe (v16.63.1) letting a record that is not submittable keep a link to a cancelled one (`document.py`,
+  `get_invalid_links`; `delete_doc.py`, `check_if_doc_is_linked`); and on payroll leaving out a day without attendance
+  (`salary_slip.py`, `get_working_days_details`: Payroll Settings, based on Attendance, unmarked as Absent). Re-check: cancel one
+  approved day as not there and one as half a day, then a trial salary slip. **Loud**, except the payroll settings (**silent**).
 - **Upgrade:** **re-check** a leave approval (a full day and a half day) on test, and (switch on, test site only) a Present and a Half Day
   recorded from the phone on an exception: inserted, submitted, HR's own Attendance rules and our guard
   applied. **Loud** if HRMS changes how leave creates attendance or what an Attendance insert or submit checks.

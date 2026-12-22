@@ -13,6 +13,8 @@ Two kinds open an exception:
   a check-out without a location in a rolling seven days reach `no_location_review_count`, one opens for whom the
   approval screen names, the same way as a supervisor review; at most one per person in seven days. It has no
   entry.
+- **Approved day cancelled** (P24; owner, 22 December 2026): `cancel_day`, HR's cancel of a wrong approved day, opens
+  one already closed.
 
 P325: an exception closed at the rejection as the supervisor's mistake tells HR (`tell_hr_closed`): HR may still
 record that worked day until payroll.
@@ -25,7 +27,7 @@ the phone app's calls (custom_hr/api.py); the Desk form keeps the same rules thr
 a `correction_reason`). P243 (R17, R18): `capture_photo` streams a rejected face capture's photo to whoever may
 review its open exception; `record_day` lets HR record (or link) that day's Attendance from the key phone, as the
 signed-in person under Frappe HR's own rules, only while the owner-only setting `exception_record_day_on_phone` is
-yes (no by default). Nothing else here creates attendance.
+yes (no by default); `cancel_day` records the Half Day of a day HR corrects. Nothing else here creates attendance.
 """
 import re
 
@@ -504,7 +506,7 @@ def listing(site=None, state=None, kind=None):
     if state not in (None, '') and state not in rules.STATES:
         service.stop('Choose Open, Under review or Closed.', 'state_unknown')
     if kind not in (None, '') and kind not in rules.KINDS:
-        service.stop('Choose Rejection, Supervisor review or No-location review.', 'kind_unknown')
+        service.stop('Choose Rejection, Supervisor review, No-location review or Approved day cancelled.', 'kind_unknown')
     filters = {'state': state} if state else {'state': ['in', list(rules.NOT_CLOSED)]}
     if site:
         filters['site'] = site
@@ -745,6 +747,89 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
                     'reference_name': doc.name}).insert(ignore_permissions=True)
     return {'name': doc.name, 'attendance_record': record, 'correction_reason': reason, 'state': doc.state,
             'revision': doc.revision}
+
+
+# ---------- HR cancels a wrong approved day (P24; owner, 22 December 2026, #225) ----------
+
+ENTRY = 'Field Attendance Entry'
+
+
+def _cancel_refusal(doc, user):
+    """None when this person may cancel the approved day, else the refusal's code: HR, that is the HR Exec of its site
+    or the HR Head; never a project manager, the worker (under any account) or, `own_record`, who marked or checked the
+    worker that day at any site."""
+    from erpnext_drive_integrations.custom_hr import hr_writes, teams
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
+    if project_manager_anywhere(user) or not (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)):
+        return 'not_allowed'
+    if _own_mark(doc.get('employee'), doc.get('attendance_date'), user):
+        return 'own_record'
+    return 'not_allowed' if hr_writes.own(doc.get('employee'), user) else None
+
+
+def cancel_day(name, what=None, cause=None, reason=None, revision=None):
+    """HR cancels a wrong approved day from the key phone (a signed decision, `approve`), all or nothing: the day's HR
+    Attendance is cancelled, never deleted; for `half_day` a new Half Day is recorded, both as the signed-in person, so
+    Frappe HR's own permissions and rules apply too; the entry becomes Cancelled (its approval, photo and times stay)
+    and still blocks marking the worker again for that shift; an exception of kind Approved day cancelled keeps the
+    cause and the reason, closed at once. Only a day approved as Present, as the approval left it: a day of work from
+    home belongs to its leave. Refusals: not_allowed, own_record, changed, what_unknown, cause_unknown, reason_needed,
+    reason_too_long, not_cancellable, payroll_done, status_changed, refused."""
+    from erpnext_drive_integrations.custom_hr import guards, hr_writes, presence
+    presence.decides(ENTRY, name)
+    presence.guard('approve')
+    user = require_user()
+    doc = service.lock_entry_for_submission(name)  # the Employee row, then the entry (P332)
+    refusal = _cancel_refusal(doc, user)
+    if refusal == 'own_record':
+        service.stop(guards.CANCEL_BY_ANOTHER, 'own_record', frappe.PermissionError)
+    if refusal:
+        service.stop(rules.CANCEL_HR_ONLY, 'not_allowed', frappe.PermissionError)
+    what, cause, reason = service.fail_rule(rules.day_cancel, what, cause, reason)
+    if doc.get('attendance_status') != 'Present' or doc.get('work_from_home'):
+        service.stop(rules.UNREADABLE, 'not_cancellable')
+    # Two at once: the entry and its attendance as they are under the locks, not as an earlier read of this request saw them.
+    now = frappe.db.get_value(ENTRY, doc.name, ['state', 'revision', 'attendance'], as_dict=True, for_update=True) or {}
+    day = (frappe.get_doc('Attendance', now.get('attendance'), for_update=True)
+           if now.get('state') == 'Approved' and now.get('attendance')
+           and str(revision or '').strip() == str(now.get('revision')) else None)
+    # A leave or a request approved later may have changed the day itself: that is put right there first.
+    if not day or int(day.get('docstatus') or 0) != 1 or day.get('status') != 'Present' or day.get('custom_field_entry') != doc.name:
+        service.stop(rules.CANCEL_CHANGED, 'changed', frappe.TimestampMismatchError)
+    hr_writes.not_paid(doc.employee, doc.attendance_date)
+
+    day.flags.field_service = True  # guards.before_cancel_attendance: only this act cancels an approved entry's day
+    hr_writes.saved(day.cancel)
+    record = None
+    if what == rules.HALF_DAY:
+        half = frappe.get_doc({'doctype': 'Attendance', 'employee': doc.employee, 'attendance_date': doc.attendance_date,
+                               'status': 'Half Day', 'shift': day.get('shift'), 'company': day.get('company'),
+                               'project': day.get('project'), 'custom_field_project': day.get('custom_field_project')})
+        half.flags.field_service = True
+        hr_writes.saved(half.insert)
+        hr_writes.saved(half.submit)
+        hr_writes.kept_status(half, 'Half Day')
+        record = half.name
+    doc.state = 'Cancelled'
+    doc.revision += 1
+    service.save(doc)
+    at = now_datetime()
+    exception = _insert(dict(
+        # One exception per entry in the database: a check-out HR refused earlier may have opened one already.
+        kind=rules.DAY_CANCELLED, entry=None if exception_of(doc.name) else doc.name, site=doc.site,
+        project=doc.get('project'), employee=doc.employee, employee_name=doc.get('employee_name'),
+        attendance_date=doc.attendance_date, captured_by=doc.captured_by, opened_at=at, state=rules.CLOSED,
+        cause=cause, attendance_record=record, correction_reason=reason, reviewed_by=user, reviewed_at=at))
+    # A signed act that changes pay: no Activity Log, no cancel (the whole request rolls back).
+    hr_writes.log(user, ENTRY, doc.name, f'approved day cancelled, {day.name} cancelled'
+                  + (f', {record} recorded' if record else '') + f', {exception}:', reason)
+    worker = frappe.db.get_value('Employee', doc.employee, 'user_id')
+    if worker:
+        service.notify(worker, rules.WORKER_TOLD[what], doc)
+    for person in sorted({doc.captured_by, doc.get('reviewed_by')} - {worker, user, None, '', 'Administrator', 'Guest'}):
+        service.notify(person, rules.MARKER_TOLD, doc)
+    return hr_writes.answered({'name': doc.name, 'state': doc.state, 'revision': doc.revision, 'attendance': day.name,
+                               'attendance_record': record, 'exception': exception})
 
 
 # ---------- the Desk form and Frappe's permission hooks ----------

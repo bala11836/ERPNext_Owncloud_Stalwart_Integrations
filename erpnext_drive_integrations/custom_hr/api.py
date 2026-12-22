@@ -386,6 +386,15 @@ def attendance_exception_record_day(name, status=None, reason=None, revision=Non
 
 
 @frappe.whitelist(methods=['POST'])
+def attendance_day_cancel(name, what=None, cause=None, reason=None, revision=None, request_id=None):
+    """P24: HR cancels a wrong approved day (`what`: `not_there`, or `half_day`, which records a Half Day in the same
+    step) from the key phone, until payroll. Kept once per `request_id`."""
+    return request_log.once('attendance_day_cancel', request_id,
+                            lambda: attendance_exception.cancel_day(name, what, cause, reason, revision), name,
+                            content=dict(name=name, what=what, cause=cause, reason=reason, revision=revision))
+
+
+@frappe.whitelist(methods=['POST'])
 def self_check_in(payload):
     """Kept once per `request_id` (P157): a resend answers the full first answer with `repeated: true`. With a
     send-only token (BG-1b) only a check-in taken without signal (`offline: true`); else `send_only`."""

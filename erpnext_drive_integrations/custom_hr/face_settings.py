@@ -20,12 +20,13 @@ DOCTYPE = 'Field Face Settings'
 
 
 class Setting:
-    __slots__ = ('key', 'default', 'low', 'high', 'kind', 'owner_only', 'label', 'legacy', 'why')
+    __slots__ = ('key', 'default', 'low', 'high', 'kind', 'owner_only', 'label', 'legacy', 'why', 'phone')
 
-    def __init__(self, key, default, low, high, label, why, owner_only=False, legacy=None):
+    def __init__(self, key, default, low, high, label, why, owner_only=False, legacy=None, phone=True):
         self.key, self.default, self.low, self.high = key, default, low, high
         self.kind = float if isinstance(default, float) else int
         self.owner_only, self.label, self.legacy, self.why = owner_only, label, legacy, why
+        self.phone = phone  # False: the server's own, never in bootstrap's `settings` (app_settings.phone_values)
 
 
 # The match line: 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the
@@ -91,11 +92,17 @@ SETTINGS = (
             'alerted'),
     Setting('recheck_stale_minutes', 5, 2, 30, 'Minutes before a waiting re-check is queued again', 'also the wait '
             'after each failed try (times the tries so far)'),
+    # P355 (owner, 21 December 2026, #225): the face check report's "Close", a failed check whose best score lies
+    # within this much under the match line. The report's alone: never sent to the phone.
+    Setting('report_close_margin', 0.05, 0.01, 0.20, 'Face check report: "Close" within this much under the match '
+            'line', 'a failed check scoring from the match line minus this up is shown as "Close", below as "Far"; '
+            'the score itself is never shown', owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default
 DEFAULTS = {s.key: s.default for s in SETTINGS}
 OWNER_ONLY = tuple(s.key for s in SETTINGS if s.owner_only)
+SERVER_ONLY = tuple(s.key for s in SETTINGS if not s.phone)
 
 
 class SettingError(ValueError):

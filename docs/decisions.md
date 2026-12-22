@@ -192,6 +192,48 @@ discussion that led to a decision is not repeated here.
   `docs/guides/notifications-and-phone-alerts.md`, `mobile_push/README.md`; tests
   `tests/test_mobile_push_behaviour.py` (`CurrentPhone`), the app's `AccountTest`. AI-assisted by Claude Code.
 
+### Test reports from the phone, in the release app for the first 3 months (P331, 21 December 2026)
+
+- **Decided (owner, #225, 21 December 2026, 10:30Z; the MD: "what sir told follow that"):** the phone collects test
+  reports in the production app for the first 3 months, as a log part and a screen part; the screen part is removed on
+  its own afterwards. Key fields are blanked in the picture (owner, 10:38Z). Unsent reports go at a key erase, a
+  deactivation and the server's wipe order (owner's review of PR #485).
+- **Changed, sign-out (both, 22 December 2026):** the owner: "at sign-out the phone first tries to send the unsent
+  reports, then deletes whatever is left, along with their mark file and name key."; the MD, asked the same with "I
+  suggest yes": "ok". One attempt, at most 5 seconds; no signal or a slow server never holds the sign-out longer, and
+  nothing is shown. This replaces the MD's answer of 21 December 2026, 18:22 IST, that a sign-out keeps them ("i said no
+  for this"). Why: phones are shared; nothing of one person stays for the next, at the cost of a few test reports.
+- **Only the reports are tried (the owner's agent's review, 22 December 2026):** once a sign-out is asked for, no
+  sender of waiting work starts or goes on (`Account.signOutDue`): the person was told that it is erased. One guard on the
+  signed connection, asked before every single call (`Account.heldBack`), not one in each sender: a sender can make two
+  calls for one item. Asked once more when the request leaves: a call can wait a minute for its turn (P333). The background job and the 15-minute check of what waits (P321) have their own token, so their own check; chat has its own connection, so it is closed.
+- **A sign-out always happens (the owner's agent's review, 22 December 2026):** the sign-out is marked on the phone's
+  storage before the attempt (`account`, `sign-out-due`); an app closed during it is wiped at the next start of its
+  process, before any screen, job or alert, and sends nothing more. A mark the storage refuses (a full phone): no
+  attempt, the wipe comes at once. Rejected: only naming it as a limit, since the person stayed signed in. Left at the
+  server after a closed app: the tokens, the send-only token and the mail sign-in among them, until they end by
+  themselves (the phone's copies are erased) and the phone's alert address until the next person signs in there; a phone without its key shows no alert.
+- **The notice to the person (the owner, 22 December 2026: "go"; replaces the plan of 21 December 2026, which had it in
+  test builds only):** on every phone where reports are switched on, also production in the first 3 months, once for each
+  person, before the app's screens, with one OK button. The words are the owner's; the title is "This is a test app" in
+  a test build and "This app sends reports to the app team" in any other. Whom to ask (a name and a phone number) is a
+  private build value, `erpReportsContact`; an app made with a server and without it stops the build. That it was read is
+  kept with the person's data and goes with the wipe, so someone who signs out and in again reads it once more: keeping
+  it longer would leave a trace of a person after a sign-out. Read first, then send (the review of 22 December 2026):
+  before the OK no phone report is taken, drawn or sent, also not when the server asks (the older crash report, P150, is
+  separate and still goes); a crash before a person's very first OK may go without a phone report.
+- **What:** the app's own log (info and above; the release rules now keep info lines), how its runs ended, and its own
+  screen drawn from its views with passwords, invitation links, the QR reader and one-time codes blacked out; cleaned
+  of secrets; at most 2 MB a report (log 1.5 MB, picture 0.5 MB), 5 kept, sealed, 14 days; sent after a crash at the
+  next start or on a `test_report` data message, under its own sign-in only.
+- **Why:** test phones are not reached by cable; their problems are seen through these reports.
+- **Alternatives:** debug builds only (no data from the real app in its first months); a screen recording
+  (MediaProjection: a prompt each time, and it would show other apps); no picture (most reports need the screen).
+- **Where:** `mobile-native/app/src/main/kotlin/com/example/erp/app/PhoneReports.kt`, `ScreenCapture.kt`,
+  `KeyFields.kt`, `mobile-native/app/proguard-rules.pro`; guide `docs/guides/phone-app.md` ("Test reports from the
+  phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 
 - **Decision (owner and the MD, 21 December 2026; the owner's agent's additions the same day):** for the first three
@@ -340,6 +382,41 @@ discussion that led to a decision is not repeated here.
 - **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json` (the About list); register MAIL-1 to -9 re-checked;
   `docs/upstream-findings.json`; guide `docs/guides/mail.md`. AI-assisted by Claude Code.
+
+### The phone's own check for a lost approval alert, ringing once — P321 (owner and MD, 20-21 December 2026)
+
+- **Decision (owner, 20 December 2026: P321 = the app half of the alert backup; MD, 21 December 2026: the phone checks
+  the server every 15 minutes without Google, safely, without colliding with Google's alerts and without missing any;
+  no repeated ringing; no mail, SMS, desk-call or chat-bot backup):** the key phone reads "what waits for me"
+  (`notifications.api.waiting`) with the send-only token from the platform's job scheduler every 15 minutes (5-minute
+  flex, validated network, no early retry) and once when Google reports dropped messages. It runs only while the
+  server lists `waiting` among the token's `calls`, and never signed out, for another person, past the offline hours,
+  without the lock key, with the app open, or while the server asks to wait; every wipe cancels it. Something new that
+  no alert stands for and that was not in the last list read (by the check or by Inbox) rings once with the count only
+  ("2 waiting for you"). The check never rings twice for the same thing: a late Google alert for it is shown quietly, a
+  repeat of one Google alert (`alert_id`) is shown once, and only a removal lets the same document ring again when it
+  waits anew. `approve_on_phone` (P183, pressed on a computer just now) always rings, also for a listed document; so does a
+  document's next step (the same mark, a higher `seq`), also when the first step's alert and removal were both lost
+  (owner's review of #473, 22 December 2026): the phone keeps the server's time of the first reading that listed each
+  mark (the answer's `Date` in the site's time zone, never the phone's clock), or Inbox's own `waiting_since`, and an
+  alert with a later `seq` rings; a time that is not known rings too. Open: when the first step's removal and the next
+  step's alert are both lost, marks alone cannot tell the steps apart and the check stays quiet. What cannot ring at the check (the app
+  just opened, its alerts switched off) is not counted as seen. A "Several approvals" alert (P183) quiets nothing and may be followed by one more ring: every waiting document has its own
+  record, mark and alert, but the Several alert carries none of those marks, so a document whose own alert was lost
+  cannot be told apart. One ring too many is accepted; a silent approval is not.
+  The ERP is unchanged: the token's answer stays `{count, items: [{mark}]}` (P297); the gateway gets the route P297's
+  token always needed (`cloud-native-send-token`: exactly the paths of `send_token.CALLS` except the number check's two receiver calls (P184), only with the token,
+  never with `Authorization`, a cookie or `cmd`; no sign-in gate, the ERP checks the token; for the owner's review,
+  because it opens every call of `CALLS` past the sign-in gate, not only `waiting`). Everything `waiting` lists is
+  counted, as the Inbox lists it (approvals, verifications, returned entries, HR confirmations, away-day incidents).
+  The 15 minutes are fixed in the code; an admin setting is a later item.
+- **Why:** on 21 December 2026 Google sends failed; the 17 December design (b127) checked every 2 hours and showed only
+  a silent entry, easy to miss; the 21 December self-check plan asked for new server fields and a kind word the MD had
+  not allowed. The merged design keeps the reviewed code and the server as it is.
+- **Where:** guide [notifications and phone alerts](guides/notifications-and-phone-alerts.md) (section 3, "Google's
+  alert is lost altogether"); gateway `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-send-token`,
+  tests `tests/portal/test_native_app.py` Gateway); app `WaitCheck`, `AlertCenter.checked`, `receive(once)`, `core` `Alerts.missed`,
+  `counted`, `kept`, `readAt`, `seqOf`, `unlisted`, `listedMarks`, `repeatKey`; tests `WaitCheckTest`, `AlertCenterTest`, `AlertsTest`.
 
 ### A report of the face checks on the computer, for the admin and the HR Head — P355 (owner, 21 December 2026)
 

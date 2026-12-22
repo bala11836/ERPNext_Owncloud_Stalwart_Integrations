@@ -771,6 +771,7 @@ object PhoneFaces {
         val code = reply.fields["code"]
         if (FacePhone.wipeCode(code)) {
             FaceKit.withdraw(app)
+            com.example.erp.app.PhoneReports.forget(app) // P331: as the wipe order above
             // BG-1: a revoked phone uploads nothing in the background either (its marks stay sealed for the open app).
             com.example.erp.app.SendBox.removeMethod(app, com.example.erp.core.TeamOffline.SYNC)
         }
@@ -814,6 +815,7 @@ object PhoneFaces {
                 for (last in beforeRoleWipe) lastSync(app, last, token, sameSignIn)
             } finally {
                 FaceKit.withdraw(app)
+                com.example.erp.app.PhoneReports.forget(app) // P331: the server's wipe order takes the phone reports too
                 wiping = false
             }
             return false.also { said(FilesNow.Kind.STOPPED, "Face work was removed from this phone. Its faces were deleted. Ask HR if this is wrong.") }

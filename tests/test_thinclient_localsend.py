@@ -182,6 +182,27 @@ class Firewall(unittest.TestCase):
             rules = ls.firewall_rules(mode)
             self.assertTrue(rules.startswith('table inet thinclient_localsend\ndelete table inet thinclient_localsend'))
 
+    def test_desks_ports(self):
+        """P326 with P281: each desk's port open to the PC itself always, to the office network only while that desk is
+        announced, never from the private network; UDP 53317 on the office network while a desk is announced."""
+        rules = ls.firewall_rules('closed', (53318, 53319), (53319,))
+        for port in (53318, 53319):
+            self.assertIn(f'iifname "lo" tcp dport {port} accept', rules)
+            self.assertIn(f'tcp dport {port} drop', rules)
+            self.assertNotIn(f'iifname "tailscale0" tcp dport {port}', rules)
+        self.assertNotIn('iifname "en*" tcp dport 53318 accept', rules)
+        self.assertIn('iifname "en*" tcp dport 53319 accept', rules)
+        self.assertIn('iifname "wl*" tcp dport 53319 accept', rules)
+        self.assertLess(rules.index('iifname "wl*" tcp dport 53319 accept'), rules.index('tcp dport 53319 drop'))
+        for iface in ls.LAN_IFACES:
+            self.assertIn(f'iifname "{iface}" udp dport 53317 accept', rules)
+        self.assertNotIn('iifname "tailscale0" udp dport 53317 accept', rules)
+        none_open = ls.firewall_rules('closed', (53318, 53319), ())
+        self.assertNotIn('udp dport 53317 accept', none_open)
+        self.assertNotIn('tcp dport 53319 accept', none_open.replace('iifname "lo" tcp dport 53319 accept', ''))
+        self.assertEqual(ls.firewall_rules('open', (), ()), ls.firewall_rules('open'))
+        self.assertEqual(ls.firewall_rules('open', (53318,), (53318,)).count('iifname "en*" udp dport 53317 accept'), 1)
+
     def test_the_unit_closes_the_port_when_it_stops(self):
         unit = (RFS / 'etc/systemd/system/thinclient-localsend.service').read_text(encoding='utf-8')
         self.assertIn('ExecStopPost=/usr/local/sbin/thinclient-localsend close', unit)
@@ -334,6 +355,81 @@ class Discovery(unittest.TestCase):
         self.assertEqual(ls.tailnet_peers({}), (set(), []))
 
 
+class Desks(unittest.TestCase):
+    """LocalSend for desks (P326 with P281; owner, 21 December 2026): the PC announces each desk that is announcing,
+    with the PC's port for it, and answers other devices' announcements for it; a desk does not announce itself."""
+
+    DESK = {'alias': 'LS_ravi', 'fingerprint': 'd' * 64}
+
+    def announcement(self, **changes):
+        data = {'alias': 'Laptop', 'version': '2.0', 'deviceModel': 'Windows', 'deviceType': 'desktop',
+                'fingerprint': 'f' * 64, 'port': 53317, 'protocol': 'https', 'download': False, 'announce': True}
+        data.update(changes)
+        return json.dumps(data).encode()
+
+    def test_a_desk_knows_it_is_one(self):
+        self.assertTrue(ls.is_desk('boot=live live-media=/dev/vda quiet tc_desk=2 tc_desks=2'))
+        self.assertFalse(ls.is_desk('boot=live tc_desks=2'))
+        self.assertFalse(ls.is_desk(''))
+
+    def test_the_ports_come_from_the_hosts_mode_file(self):
+        self.assertEqual(ls.desk_ports({'mode': 'host', 'localsend_ports': {'1': 53318, '2': 53319}}),
+                         {1: 53318, 2: 53319})
+        self.assertEqual(ls.desk_ports({'mode': 'native', 'localsend_ports': {'1': 53318}}), {})
+        self.assertEqual(ls.desk_ports({'mode': 'host'}), {})
+        self.assertEqual(ls.desk_ports(None), {})
+        self.assertEqual(ls.desk_ports({'mode': 'host', 'localsend_ports': {
+            '1': 53317, '2': True, '3': '53320', '5': 53322, 'x': 53323, '4': 1024}}), {})
+
+    def test_only_desks_that_answer_are_announced(self):
+        relay = ls.DeskRelay()
+        found = relay.check({1: 53318, 2: 53319}, lambda port: dict(self.DESK) if port == 53319 else None)
+        self.assertEqual(found, {2: dict(self.DESK, port=53319)})
+        [message] = ls.DeskRelay.messages(relay.snapshot(), True)
+        info = json.loads(message)
+        self.assertEqual((info['alias'], info['fingerprint'], info['port'], info['protocol'], info['announce']),
+                         ('LS_ravi', 'd' * 64, 53319, 'https', True))
+        self.assertNotIn('fullName', info, 'never a full name on the office network')
+        relay.check({1: 53318, 2: 53319}, lambda port: None)
+        self.assertEqual(relay.snapshot(), {}, 'signed out there: no longer announced')
+
+    def test_other_devices_announcements_are_answered_for_the_desks(self):
+        relay, replies = ls.DeskRelay(), []
+        relay.on_datagram(self.announcement(), '192.168.1.20', replies.append)
+        self.assertEqual(replies, [], 'no desk announced: nothing to answer')
+        relay.check({1: 53318}, lambda port: dict(self.DESK))
+        relay.on_datagram(self.announcement(), '192.168.1.20', replies.append)
+        answer = json.loads(replies[0])
+        self.assertEqual((answer['alias'], answer['port'], answer['announce']), ('LS_ravi', 53318, False))
+        replies.clear()
+        relay.on_datagram(self.announcement(announce=False), '192.168.1.20', replies.append)
+        relay.on_datagram(self.announcement(fingerprint='d' * 64), '192.168.1.20', replies.append)
+        relay.on_datagram(b'not json', '192.168.1.20', replies.append)
+        self.assertEqual(replies, [], 'a reply, our own desk and noise are not answered')
+        for _ in range(ls.RATE_PER_MINUTE + 5):
+            relay.on_datagram(self.announcement(), '192.168.1.21', replies.append)
+        self.assertEqual(len(replies), ls.RATE_PER_MINUTE)
+
+    def test_the_service_announces_the_desks_once_their_ports_are_open(self):
+        service = load_service()
+        sent = []
+        multicast = type('M', (), {'send': lambda _self, data: sent.append(json.loads(data))})()
+        state = {'desks_shown': None, 'desks_announce': 0.0}
+        desks = {1: dict(self.DESK, port=53318)}
+        service.announce_desks(multicast, state, 1000.0, desks)
+        self.assertEqual([(m['alias'], m['port'], m['announce']) for m in sent], [('LS_ravi', 53318, True)])
+        service.announce_desks(multicast, state, 1001.0, desks)
+        self.assertEqual(len(sent), 1, 'not again until ANNOUNCE_SECONDS')
+        service.announce_desks(multicast, state, 1000.0 + ls.ANNOUNCE_SECONDS, desks)
+        self.assertEqual(len(sent), 2)
+        service.announce_desks(multicast, state, 1001.0 + ls.ANNOUNCE_SECONDS, {})
+        self.assertEqual(len(sent), 2, 'nobody left to announce')
+        text = SERVICE.read_text(encoding='utf-8')
+        self.assertIn("pass            # a desk: its PC announces it on the office network", text)
+        self.assertIn("if ports and state['mode'] == want:", text, 'announced only once the firewall has the port')
+        self.assertIn("firewall('closed', host_desk_ports().values())", text)
+
+
 @unittest.skipUnless(OPENSSL, 'needs openssl for the certificates')
 class Protocol(unittest.TestCase):
     """A thin client against a fake peer over real HTTPS on this machine."""
@@ -428,6 +524,20 @@ class Protocol(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn('port', json.loads(raw))
         self.assertEqual([p['alias'] for p in a.peer_list()], ['Laptop'])
+
+    def test_the_pc_asks_a_desk_through_its_port(self):
+        """P326 with P281: the PC's check of a desk (GET /info through the desk's port) names it while someone is
+        signed in there, with the fingerprint its certificate has, and nothing otherwise."""
+        a = self.start('a')
+        self.assertEqual(ls.desk_info(a.port), {'alias': 'LS_a', 'fingerprint': a.fp})
+        a.alias = ''
+        self.assertIsNone(ls.desk_info(a.port), 'nobody signed in on the desk')
+        a.alias = 'LS_a'
+        a.settings = settings(receive=False, send=False)
+        self.assertIsNone(ls.desk_info(a.port), 'both switches off on the desk')
+        a.settings = settings()
+        a.fp = 'e' * 64
+        self.assertIsNone(ls.desk_info(a.port), 'a fingerprint its certificate does not have')
 
     def test_receive_after_accept(self):
         a = self.start('a')

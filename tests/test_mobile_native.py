@@ -2329,6 +2329,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels, pnShip)?.let { error(it) }', build)
         # P241: the node library is for the test site only; checkProductionGuard runs the refusal (checkAll).
         self.assertIn('productionProblem({ good[it].orEmpty() }, "", pnShip = true)?.contains("no node library") == true', build)
+        self.assertIn('pnShipProblem(pnShip) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }', build)
+        self.assertIn('val got = pnShipProblem(true) { case.first[it].orEmpty().trim() }', build)
         self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
         self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
         # S4: the guard is RUN over made-up cases in checkAll (example.com only).
@@ -2343,6 +2345,7 @@ class MobileNativeTests(unittest.TestCase):
         # Owner's agent, review of P322: any build with the QR route on must talk to the test site; checkAll runs the cases.
         self.assertIn('qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }', build)
         self.assertIn('if (server == null || server != hostOf(value("erpTestServer"))) {', build)
+        self.assertIn('testSiteProblem("The QR route (erpQrRoute=on)", value)?.let { return it }', build)
         self.assertIn('erpSignInHost must be the test sign-in host (erpTestSignInHost)', build)
         for case in ('on, server is the test site', 'on, server elsewhere', 'on, no test site set', 'on, no server set', 'on, sign-in host is the test sign-in host', 'on, sign-in host elsewhere', 'on, test sign-in host set, no sign-in host'):
             self.assertIn(f'"{case}" to', cases)

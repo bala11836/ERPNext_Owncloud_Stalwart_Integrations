@@ -27,7 +27,7 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
 // (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
 // -PpnAar=<path, from mobile-native> names another place for it. It is built in only when asked with -PpnShip=true
-// (review of b98: not merely because a file is there), and a release with it needs every module of pn/go.mod in the
+// (review of b98: not merely because a file is there), only when erpServer is the test site (pnShipProblem, P241), and a release with it needs every module of pn/go.mod in the
 // notices (checkReleaseContents; cleanup 3.63 b).
 val pnAar: File = rootProject.file(providers.gradleProperty("pnAar").getOrElse("pn/out/pn.aar"))
 val pnShip = providers.gradleProperty("pnShip").getOrElse("") == "true"
@@ -104,16 +104,22 @@ fun productionProblem(value: (String) -> String, faceModels: String, pnShip: Boo
 
 if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels, pnShip)?.let { error(it) }
 
+/** Why [what] must not be in this build, or null: only in a build whose server is the test site (erpServer's host is erpTestServer's). */
+fun testSiteProblem(what: String, value: (String) -> String): String? {
+    val server = hostOf(value("erpServer"))
+    if (server == null || server != hostOf(value("erpTestServer"))) {
+        return "$what is for test builds only: erpServer must be the test site (erpTestServer)"
+    }
+    return null
+}
+
 /**
  * Why this build must not have the QR route on, or null (owner's agent, review of P322, 22 Dec 2026): erpQrRoute=on only
- * in a build whose server is the test site (erpServer's host is erpTestServer's). checkProductionGuard runs it too.
+ * in a build whose server is the test site. checkProductionGuard runs it too.
  */
 fun qrRouteProblem(value: (String) -> String): String? {
     if (value("erpQrRoute") != "on") return null
-    val server = hostOf(value("erpServer"))
-    if (server == null || server != hostOf(value("erpTestServer"))) {
-        return "The QR route (erpQrRoute=on) is for test builds only: erpServer must be the test site (erpTestServer)"
-    }
+    testSiteProblem("The QR route (erpQrRoute=on)", value)?.let { return it }
     // The QR sign-in's key is for erpSignInHost. With erpTestSignInHost set it must be that host; with none set the
     // build cannot tell the sign-in service apart (the test site shares it).
     if (value("erpTestSignInHost").isNotEmpty() && hostOf(value("erpSignInHost")).let { it == null || it != hostOf(value("erpTestSignInHost")) }) {
@@ -123,6 +129,12 @@ fun qrRouteProblem(value: (String) -> String): String? {
 }
 
 qrRouteProblem({ providers.gradleProperty(it).getOrElse("").trim() })?.let { error(it) }
+
+/** P241: why this build must not carry the node library, or null (the owner's go is for the test site). checkProductionGuard runs it too. */
+fun pnShipProblem(pnShip: Boolean, value: (String) -> String): String? =
+    if (pnShip) testSiteProblem("The node library (-PpnShip=true)", value) else null
+
+pnShipProblem(pnShip) { providers.gradleProperty(it).getOrElse("").trim() }?.let { error(it) }
 
 // The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
 tasks.register("checkProductionGuard") {
@@ -180,6 +192,18 @@ tasks.register("checkProductionGuard") {
             val got = qrRouteProblem { case.first[it].orEmpty().trim() }
             check((got != null) == case.second) { "QR route guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
         }
+        // The node library (P241): the same host rule.
+        val pnCases = listOf(
+            "server is the test site" to (onTest to false),
+            "server elsewhere" to (onTest + ("erpServer" to web("erp.example.com")) to true),
+            "no test site set" to (onTest - "erpTestServer" to true),
+            "no server set" to (onTest - "erpServer" to true),
+        )
+        for ((name, case) in pnCases) {
+            val got = pnShipProblem(true) { case.first[it].orEmpty().trim() }
+            check((got != null) == case.second) { "Node library guard, case \"$name\": wanted ${if (case.second) "a refusal" else "no refusal"}, got ${got ?: "no refusal"}" }
+        }
+        check(pnShipProblem(false) { "" } == null) { "Node library guard: a build without it must pass" }
     }
 }
 

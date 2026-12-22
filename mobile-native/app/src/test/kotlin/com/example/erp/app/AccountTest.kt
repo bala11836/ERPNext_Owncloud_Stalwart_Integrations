@@ -1607,6 +1607,23 @@ class AccountTest {
         assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
     }
 
+    /** P353: the registration's answer says alerts wait for a retry (a count): the open app reads its Inbox again; none waiting, nothing. */
+    @Test
+    fun alertsWaitingSendsAtRegistrationRefreshTheInbox() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var refreshed = 0
+        account.onSendsWaiting = { refreshed++ }
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 0}}"""))
+        account.alertsAt("delivery-address-1")
+        assertEquals("nothing waits: the Inbox is not read again", 0, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 2}}"""))
+        account.alertsAt("delivery-address-2")
+        assertEquals("alerts wait: the Inbox is read again, once", 1, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true}}"""))
+        account.alertsAt("delivery-address-3")
+        assertEquals("an older server without the count: nothing", 1, refreshed)
+    }
+
     /**
      * b57 call budget (CallBudgetTest has the screens'): an unlock of a signed-in app asks the start answer once and
      * nothing else; a new process (a cold open) tells the alert address once more, since only the process remembers it

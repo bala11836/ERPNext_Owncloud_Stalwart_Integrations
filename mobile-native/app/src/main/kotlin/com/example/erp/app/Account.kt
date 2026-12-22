@@ -196,6 +196,13 @@ class Account(
     @Volatile
     var onChange: () -> Unit = {}
 
+    /**
+     * P353: the server took this phone and says alerts of this person wait for a retry (`waiting`, a count): the open
+     * app reads its Inbox again, so what waits shows even before the alert arrives. From whichever thread registered.
+     */
+    @Volatile
+    var onSendsWaiting: () -> Unit = {}
+
     /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
     @Volatile
     var onWipe: (() -> Unit)? = null
@@ -845,6 +852,7 @@ class Account(
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
                 prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true); putString(ALERTS_FOR, told(address)) }
+                if ((result.fields["waiting"]?.toIntOrNull() ?: 0) > 0) onSendsWaiting()
             }
         }
         onChange() // the Alerts screen says whether this phone is registered

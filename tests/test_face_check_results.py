@@ -218,8 +218,10 @@ class Report(unittest.TestCase):
         try:
             for path, form in calls:
                 frappe.local.request, frappe.local.form_dict = types.SimpleNamespace(path=path), form
+                frappe.local.response = {}
                 with self.assertRaisesRegex(PermissionError, '^This report opens on screen only.$', msg=path):
                     self.run_report('Failed checks')
+                self.assertEqual(frappe.local.response.get('code'), 'not_allowed', path)
             self.assertEqual((access_log.logged, self.queries), ([], []))
             for path in ('/api/method/frappe.desk.query_report.run', '/api/v2/method/frappe.desk.query_report.run'):
                 frappe.local.request = types.SimpleNamespace(path=path)

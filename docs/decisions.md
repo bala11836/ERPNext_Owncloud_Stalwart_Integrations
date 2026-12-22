@@ -156,10 +156,10 @@ discussion that led to a decision is not repeated here.
   number cards use. Everything else is refused with "This report opens on screen only.": Export (`export_query`,
   which Frappe v16 allows any System Manager; found by the owner's agent, review on #472), the server-side report
   PDF (`download_report_pdf`), Auto Email Report's "Download" and "Send Now", and "Export in background" (a job).
-  Print, and a PDF made from the screen, are built in the browser from rows already shown; the server cannot stop
-  that. Permissions are not widened.
-- **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; a
-  background run (prepared report, "Export in background"): "This report opens on screen only."
+  Print opens on screen and its PDF button is refused too; only the browser's own print (or save as PDF) of the screen
+  cannot be stopped. Permissions are not widened.
+- **Refusal texts (owner, agreed on #225):** a role that may not open it: "You are not allowed to see this report."; any
+  other path (export, the server PDF, Auto Email Report, a background run): "This report opens on screen only."
 - **Who may open it:** the owner-only setting `face_report_roles` (Phone App Settings; default System Manager and HR
   Manager, the admin and the HR Head; the owner may narrow it to one of them, no other role can be named). The server
   refuses everyone else (`not_allowed`), whatever the Desk shows; the report's own roles are the same two.

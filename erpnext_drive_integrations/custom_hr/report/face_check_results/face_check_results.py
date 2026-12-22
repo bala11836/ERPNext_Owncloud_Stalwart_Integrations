@@ -16,8 +16,8 @@ else (`not_allowed`). Every view is written in Frappe's Access Log (who, this re
 no export, whoever asks: inside a web request the report runs only through Frappe's on-screen `run`; every other path
 (Export, which Frappe allows any System Manager; the server-side report PDF; Auto Email Report's "Download" and
 "Send Now"; a background job) is refused with "This report opens on screen only.". It does not rely on export rights.
-Print, and a PDF made from the screen, are built in the browser from the rows already shown; the server cannot stop
-that. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
+Print opens on screen and its PDF button is refused too; only the browser's own print (or save as PDF) of the
+screen cannot be stopped. No photo, no face numbers, nothing stored about a face, nothing sent to a phone.
 """
 import json
 
@@ -34,7 +34,7 @@ REASONS = (('none', 'No one close enough'), ('uncertain', 'Not sure who it is'),
 WORDS = dict(REASONS)
 CLOSE, FAR, NO_SCORE, NOT_KNOWN = 'Close', 'Far', 'No face came close', 'Not known'
 REFUSED = 'You are not allowed to see this report.'  # role-neutral: true however the owner sets face_report_roles
-ON_SCREEN_ONLY = 'This report opens on screen only.'  # a background run: prepared report, "Export in background"
+ON_SCREEN_ONLY = 'This report opens on screen only.'  # any path but the on-screen run: export, PDF, email, a job
 PHOTO_OF_PHOTO = 'photo_of_photo'
 MAX_DAYS = 92  # a fixed safety limit (about a quarter), not a setting: it keeps a run short
 

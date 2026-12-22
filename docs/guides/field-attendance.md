@@ -74,8 +74,8 @@ the online face checks went, by day and site or one failed check at a time:
 5. **There is no export.** Inside a web request the report runs only through Frappe's on-screen run, whoever asks
    (the admin too, whom Frappe would otherwise let export any report). Every other path gets "This report opens on
    screen only.": Export, "Export in background", the PDF Frappe makes on the server, and Auto Email Report's
-   "Download" and "Send Now". Print, and a PDF made from the screen, are built in the browser from the rows already
-   shown; the server cannot stop that.
+   "Download" and "Send Now". Print opens on screen and its PDF button is refused too; only the browser's own print
+   (or save as PDF) of the screen cannot be stopped.
 6. The report is never a prepared (background) report: its record keeps `prepared_report` off and
    `disable_prepared_report_automation` on. Each run reads every check of the period; the site column has no index.
    That is fine at today's numbers; a database count and an index come if the rows grow large.

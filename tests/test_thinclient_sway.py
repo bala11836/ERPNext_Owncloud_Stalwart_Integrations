@@ -64,8 +64,13 @@ def config_lines(top_level=False):
 
 class Config(unittest.TestCase):
     def test_no_key_binding_reload_exit_or_mode(self):
+        # The session lock (22 December 2026): Win+L, and the lock's mode, whose only binding does nothing
+        # (tests/test_thinclient_lock.py). Nothing else.
+        lock = ('bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now', 'mode "thinclient-lock" {')
         for line in config_lines(top_level=True):
             word = line.split()[0]
+            if line in lock:
+                continue
             self.assertNotIn(word, ('bindsym', 'bindcode', 'bindswitch', 'bindgesture', 'mode', 'include', 'set'),
                              line)
             self.assertNotRegex(line, r'\breload\b')
@@ -81,6 +86,14 @@ class Config(unittest.TestCase):
                      'input type:keyboard xkb_numlock enabled'):   # Num Lock on at the start (20 December 2026)
             self.assertIn(line, lines)
 
+    def test_pointer_speed_a_quarter_step_up_for_mice_and_touchpads(self):
+        # Owner, 21 December 2026: "increase the mouse speed by lets say 25%", mice and touchpads ("both"); no setting.
+        lines = config_lines()
+        self.assertIn('input type:pointer pointer_accel 0.25', lines)
+        self.assertIn('input type:touchpad pointer_accel 0.25', lines)
+        self.assertFalse([c for c in tcsettings.touchpad_commands(tcsettings.check({})) if 'pointer_accel' in c],
+                         'tctouchpad never overwrites the speed')
+
     def test_one_workspace_and_no_bar_of_its_own(self):
         # P231 (owner, 12 December 2026): the Web window opens below the Desk bar, without "← Desk" or "Close". P236
         # adds one bar, the personal profile's, hidden until a personal session shows it.
@@ -88,13 +101,16 @@ class Config(unittest.TestCase):
         # P251 adds the power-off notice's bar, hidden too until thinclient-power shows it.
         bars = [line for line in lines if line.split()[0] == 'bar' or line.startswith('bar ')]
         # P281 adds the desk label's bar ("Desk 1" in a desk VM), hidden too until thinclient-desk shows it in a desk VM.
-        self.assertEqual(bars, ['bar {', 'bar {', 'bar {'], lines)
+        # Table 3 (owner, 22 December 2026) adds the "onedesk" bar, on no monitor until thinclient-host onedesk-watch
+        # adds a second monitor to it on a PC that runs one desk directly.
+        self.assertEqual(bars, ['bar {', 'bar {', 'bar {', 'bar {'], lines)
         blocks = {}
         for start in [i for i, line in enumerate(lines) if line == 'bar {']:
             block = lines[start:]
             blocks[block[1]] = block[:block.index('colors {')]
-        self.assertEqual(sorted(blocks), ['id desk', 'id personal', 'id power'])
-        for bar, command in (('id personal', '/usr/local/lib/thinclient/tcpersonal-bar'),
+        self.assertEqual(sorted(blocks), ['id desk', 'id onedesk', 'id personal', 'id power'])
+        for bar, command in (('id onedesk', '/usr/local/sbin/thinclient-host onedesk'),
+                             ('id personal', '/usr/local/lib/thinclient/tcpersonal-bar'),
                              ('id power', '/usr/local/lib/thinclient/tcpower-bar'),
                              ('id desk', '/usr/local/sbin/thinclient-desk label')):
             for line in ('mode invisible', 'hidden_state hide', 'modifier none', 'workspace_buttons no',

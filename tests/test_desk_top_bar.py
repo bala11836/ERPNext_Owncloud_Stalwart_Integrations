@@ -85,7 +85,8 @@ class TheBar(unittest.TestCase):
 
     def test_font_size_and_mode_are_kept_in_the_browser_and_told_to_every_application(self):
         self.assertIn("localStorage.setItem('cloud-desk-look',JSON.stringify(look))", SCRIPT)
-        self.assertIn("tell(f,'look',{font:look.font,theme:look.theme,dark:dark()})", SCRIPT)
+        # The site's locale region rides along (owner, 22 December 2026; tests/test_site_locale.py).
+        self.assertIn("tell(f,'look',Object.assign({font:look.font,theme:look.theme,dark:dark()},REGION?{region:REGION}:{}))", SCRIPT)
         # an application may start listening a moment after its page has loaded (found on the test site)
         self.assertIn("frame.addEventListener('load',()=>{sendLook(frame);for(const ms of[1500,5000,12000])setTimeout(()=>sendLook(frame),ms);});", SCRIPT)
         self.assertIn("new MutationObserver(hold).observe(document.documentElement,{attributes:true,attributeFilter:['data-bs-theme']})", DMS_DESK)

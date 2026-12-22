@@ -397,6 +397,9 @@ class ServerInboxTest {
     private var alertMarks = emptySet<String>()
     private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
 
+    @Volatile
+    private var lastListed: Map<String, Long?>? = null
+
     /** Set: the phone shows the "Several approvals" alert under this mark (P183). */
     @Volatile
     private var severalShown: String? = null
@@ -447,7 +450,7 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { lastListed = it.listed; gone += it.marks }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
@@ -1515,6 +1518,8 @@ class ServerInboxTest {
         waitFor("Attendance to verify")
         compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
         assertEquals(listOf(setOf(stale)), gone.filter { it.isNotEmpty() })
+        // P321: each row's own `waiting_since` goes with its mark, so a late alert for it is quiet and its next step rings.
+        assertEquals(Alerts.seqOf(java.time.LocalDateTime.of(2026, 12, 1, 8, 0)), lastListed!!.getValue(approve))
         // A list that could not be read takes nothing away.
         gone.clear()
         listReply = Reply.NoConnection("no signal")

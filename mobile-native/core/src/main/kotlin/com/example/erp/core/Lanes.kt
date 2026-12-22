@@ -14,9 +14,11 @@ import java.util.concurrent.Semaphore
  * | #   | What happens                                                | What the app does                                      |
  * |-----|-------------------------------------------------------------|--------------------------------------------------------|
  * | L1  | lane 1: a check-in, a team mark, the outbox                 | never passes here: never held by lanes 2 to 4 or the   |
- * |     |                                                             | busy hold; only its own call's hold (b56 S10)          |
- * | L2  | lane 2: the person's tap (a screen opened, Try again there, | goes at once, one try ([tap]); no cap, no busy hold;   |
- * |     | a save that was saved)                                      | the answers kept for L5 go                             |
+ * |     |                                                             | busy hold; only its own call's hold (b56 S10), and its |
+ * |     |                                                             | turn among the app's 4 ordinary calls at once (P333)   |
+ * | L2  | lane 2: the person's tap (a screen opened, Try again there, | no wait here, one try ([tap]); no cap of a lane, no    |
+ * |     | a save that was saved)                                      | busy hold, only its turn as L1's (a signed decision:   |
+ * |     |                                                             | the app's 2 kept threads); the answers kept for L5 go  |
  * | L3  | lane 3: a background read (Cockpit, the bar's numbers)      | at most [READS] on their way; the next waits for one   |
  * | L4  | a background read during the busy hold                      | not sent: answered at once (a kept copy, else "Please  |
  * |     |                                                             | try again later."); read again by itself at the hold's |
@@ -49,7 +51,7 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
         last.clear()
     }
 
-    /** L2: the person's own call: [send] at once, one try, in no lane and no hold; what L5 kept goes first. */
+    /** L2: the person's own call: [send] with no wait here, one try, in no lane and no hold (its turn on the connection: L2); what L5 kept goes first. */
     fun <T> tap(send: () -> T): T {
         tap()
         return send()

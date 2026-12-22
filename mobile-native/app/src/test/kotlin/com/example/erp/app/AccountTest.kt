@@ -135,6 +135,9 @@ class AccountTest {
         /** S34: the server's own time for `bootstrap`'s `server_now_utc` (by default the test's `wall`); null: not sent. */
         @Volatile var serverNow: (() -> Long)? = { wall }
 
+        /** P321: `bootstrap`'s `time_zone`. */
+        @Volatile var zone = "Asia/Kolkata"
+
         private fun issue(): String {
             issued++
             owners["access-$issued"] = user
@@ -181,7 +184,7 @@ class AccountTest {
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
-                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
+                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum", "decision_windows": ${TestWindows.JSON}${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}, "time_zone": "$zone"}}"""
                 SignIn.REVOKE -> {
                     revoked++
                     valid -= request.form["token"].orEmpty() // that token only, as the server does
@@ -278,15 +281,20 @@ class AccountTest {
     /** Runs while a picture is on its way (cleanup 2.40). */
     @Volatile private var duringPicture: () -> Unit = {}
 
+    /** P333: each test's own threads for calls, as many as the app's; idle ones end by themselves. */
+    private fun pool(size: Int) = java.util.concurrent.ThreadPoolExecutor(size, size, 1, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r -> Thread(r).apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
+    private val calls = pool(4)
+    private val first = pool(2)
+
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
-            object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }) {
+            object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }, calls = calls, first = first) {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer, streamed)
 
-                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
-                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
+                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean, start: Boolean): Reply =
+                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read, start)
 
                 override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: (((String) -> String?, Long) -> Unit)?): Fetched =
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
@@ -382,6 +390,51 @@ class AccountTest {
         assertEquals("carried out once", 2, server.requests.count { it.path.endsWith(method) })
         box.forget()
         Unit
+    }
+
+    /**
+     * P333 review: [block] while four saves, stuck at the server, hold all 4 ordinary threads; they are still stuck after it.
+     * A thread [block] adds to its list is joined once the saves are released, so nothing of it runs into the next test.
+     */
+    private fun besideFourStuckSaves(block: (Account, Pretend, MutableList<Thread>) -> Unit) = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = ping to held
+        val stuck = (1..4).map { thread { account.transport.call(ping, emptyMap(), callId) } }
+        val more = mutableListOf<Thread>()
+        try {
+            until("four saves are at the server") { server.gateWaits.get() == 4 }
+            server.requests.clear()
+            block(account, server, more)
+            assertTrue("the saves are still stuck", stuck.all { it.isAlive })
+        } finally {
+            held.countDown()
+            (stuck + more).forEach { it.join(5_000) }
+        }
+    }
+
+    /**
+     * P333 review: a decision's token is refused while four saves are stuck. The whole path (the decision, the start call
+     * for the 401's code, the renewal, the decision again) runs on the 2 kept threads, so four transfers never push it
+     * past its signature's life (120 s by default).
+     */
+    @Test
+    fun aRefusedDecisionFinishesWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, _ ->
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.valid.clear()
+        val reply = account.transport.call(method, mapOf("name" to "PE-1", "action" to "Approve", "request_id" to callId), callId)
+        assertEquals(200, (reply as Reply.Answer).status)
+        assertEquals(listOf(method, SignIn.BOOTSTRAP, SignIn.TOKEN, method), server.asked)
+    }
+
+    /** P333 review: the start call, a sign-in's last step, reaches the server while four saves are stuck. */
+    @Test
+    fun aStartIsAskedWhileFourSavesAreStuck() = besideFourStuckSaves { account, server, more ->
+        // Off this thread: after the answer the start goes on to ordinary calls, which wait for the saves.
+        more += thread(isDaemon = true) { account.start() }
+        val end = System.currentTimeMillis() + 2_000 // the saves are held for 5 s
+        while (SignIn.BOOTSTRAP !in server.asked && System.currentTimeMillis() < end) Thread.sleep(10)
+        assertEquals(listOf(SignIn.BOOTSTRAP), server.asked.take(1))
     }
 
     /** P311 (SD15): a kind with 0 hours (payments) is never kept; a lost answer and `signature_expired` say so in the phone's own words. */
@@ -573,15 +626,35 @@ class AccountTest {
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
         // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
-        // last word, yes or no.
+        // last word, yes or no. P321: the site's time zone name, for the closed app's check.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "last-answer-time-zone", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
         val before = server.requests.size
         assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
         assertEquals(before, server.requests.size)
+    }
+
+    /**
+     * P321: the times kept with the last list count in the site's own zone: a start answer naming another zone makes them
+     * unknown (a later alert then rings); the marks stay. A sign-out takes the zone.
+     */
+    @Test
+    fun p321_anotherSiteZoneForgetsTheKeptTimes() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val (one, two) = listOf("%032x".format(1), "%032x".format(2))
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("listed", setOf("$one=1000", two)).commit()
+        account.start()
+        assertEquals("the same zone: kept", setOf("$one=1000", two), plain("alerts")["listed"])
+        server.zone = "Asia/Dubai"
+        account.start()
+        assertEquals(setOf(one, two), plain("alerts")["listed"])
+        assertEquals(java.time.ZoneId.of("Asia/Dubai"), account.siteZone())
+        account.signOut(null)
+        assertFalse(plain(Account.FILE).containsKey(Account.SITE_ZONE))
+        assertNull(account.siteZone())
     }
 
     @Test
@@ -1534,6 +1607,23 @@ class AccountTest {
         assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
     }
 
+    /** P353: the registration's answer says alerts wait for a retry (a count): the open app reads its Inbox again; none waiting, nothing. */
+    @Test
+    fun alertsWaitingSendsAtRegistrationRefreshTheInbox() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var refreshed = 0
+        account.onSendsWaiting = { refreshed++ }
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 0}}"""))
+        account.alertsAt("delivery-address-1")
+        assertEquals("nothing waits: the Inbox is not read again", 0, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true, "waiting": 2}}"""))
+        account.alertsAt("delivery-address-2")
+        assertEquals("alerts wait: the Inbox is read again, once", 1, refreshed)
+        server.scripted[SignIn.REGISTER_PHONE] = ArrayDeque(listOf(200 to """{"message": {"ok": true}}"""))
+        account.alertsAt("delivery-address-3")
+        assertEquals("an older server without the count: nothing", 1, refreshed)
+    }
+
     /**
      * b57 call budget (CallBudgetTest has the screens'): an unlock of a signed-in app asks the start answer once and
      * nothing else; a new process (a cold open) tells the alert address once more, since only the process remembers it
@@ -1749,6 +1839,7 @@ class AccountTest {
         server.boot = bootAt1dd261c8(mailbox = true)
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
+        assertEquals("P321: the zone `seq` is counted in", java.time.ZoneId.of("Asia/Kolkata"), account.siteZone())
         val door = account.door as Door.In
         val person = door.person
         assertEquals("Worker A (Supervisor)", person.label)

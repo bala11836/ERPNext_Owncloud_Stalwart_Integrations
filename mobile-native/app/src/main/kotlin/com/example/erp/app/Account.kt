@@ -196,6 +196,13 @@ class Account(
     @Volatile
     var onChange: () -> Unit = {}
 
+    /**
+     * P353: the server took this phone and says alerts of this person wait for a retry (`waiting`, a count): the open
+     * app reads its Inbox again, so what waits shows even before the alert arrives. From whichever thread registered.
+     */
+    @Volatile
+    var onSendsWaiting: () -> Unit = {}
+
     /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
     @Volatile
     var onWipe: (() -> Unit)? = null
@@ -404,13 +411,13 @@ class Account(
         }
     }
 
-    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null, start: Boolean = false): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine) ?: return Reply.Answer(401)
-        val reply = http.callAs(first.access, method, args, trackingId, read)
+        val reply = http.callAs(first.access, method, args, trackingId, read, start)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (the owner, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
         if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
@@ -423,7 +430,7 @@ class Account(
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
-        val again = http.callAs(second.access, method, args, trackingId, read)
+        val again = http.callAs(second.access, method, args, trackingId, read, start)
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
         // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
         if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else endedBy(mine, it) }
@@ -478,7 +485,7 @@ class Account(
     private fun refusalCode(http: HttpTransport, with: Tokens, code: String?, read: Boolean): String? {
         // Opus M-1: a write's 401 with any other code (a header's `invalid_token`) is read once as well.
         if (read || code == ACCOUNT_DISABLED) return code
-        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
+        val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true, start = true)
         return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
 
@@ -706,6 +713,9 @@ class Account(
         return if (server != null && SignIn.sameStart(answer, now)) server + (now.sinceBootMs - answer.sinceBootMs) else now.wallMs
     }
 
+    /** P321: the site's time zone as the last start answer named it; null when it named none this phone knows. */
+    fun siteZone(): java.time.ZoneId? = prefs.getString(SITE_ZONE, null)?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+
     /** S34: keep [use] as the last use. */
     private fun keepUse(use: UseMark) {
         prefs.edit(commit = true) {
@@ -745,7 +755,8 @@ class Account(
         val mine = generation
         if (tokens() == null) return
         val callId = id()
-        val codes = RefusalCodes(reader)
+        // P333 review: a step of the sign-in, so never behind four transfers (HttpTransport's lane of decisions).
+        val codes = RefusalCodes(Transport { method, args, trackingId -> signedOnce(method, args, trackingId, read = true, start = true) })
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
@@ -841,6 +852,7 @@ class Account(
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
                 prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true); putString(ALERTS_FOR, told(address)) }
+                if ((result.fields["waiting"]?.toIntOrNull() ?: 0) > 0) onSendsWaiting()
             }
         }
         onChange() // the Alerts screen says whether this phone is registered
@@ -930,11 +942,14 @@ class Account(
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
         // API.md "A time": an offline check-in sends the server's clock minus the phone's at the last connection.
         if (firstHand && who != null) Attendance.clockOffset(answer, LocalDateTime.now())?.let(outbox::keepClock)
+        // P321: times kept with the last list are the site's own clock; another zone makes them unknown.
+        if (firstHand && who != null && answer["time_zone"] as? String != prefs.getString(SITE_ZONE, null)) AlertCenter.forgetTimes(app)
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
             now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
             putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
             putInt(ANSWER_BOOT, now.boot)
+            (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
@@ -1198,7 +1213,8 @@ class Account(
         internal const val ANSWER_SERVER = "last-answer-server"
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
-        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
+        internal const val SITE_ZONE = "last-answer-time-zone"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT, SITE_ZONE)
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

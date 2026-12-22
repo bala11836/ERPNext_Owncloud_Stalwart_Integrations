@@ -6,19 +6,19 @@ import org.junit.Test
 
 /** P297 (#426) on the owner's main reports 0a9857c26983, merged with #418 fd05fb30087d, P310 45c1662f4a50 (additive) and P310 merged with the owner's mains 6fb98e0d2abf, 274a0b14753c and 3318ed07602a: every feature treats them as known, and so do P313's 490ec160f0ec, b1d0ba18307e and 72a591ce189d (additive); P331's cf96263c3e3f and 98e28489cc68 (21 Dec 2026) and e3f44921a022 (P331 merged with the owner's main 9fdbc5a1, 22 Dec 2026). */
 class AppHomeContractTest {
-    // P315 reports e48a71ca195e (on the owner's main a64b2fc5), 43c4b34fe2cb (on 399fd2dd) 0d1b73eaf3e8 (with `site`, on 08b55513) e793d4c20318 (merged with 8bcfa2bb, #447 + #452) 670cb2b9816b (the #457 review's docstring) af5aaa1d110a (merged with 6e64c2fc, #460) and fc477f994ced (merged with a240569d, #464), additive: also known everywhere, and by face registration and site times.
+    // P315 reports e48a71ca195e (on the owner's main a64b2fc5), 43c4b34fe2cb (on 399fd2dd) 0d1b73eaf3e8 (with `site`, on 08b55513) e793d4c20318 (merged with 8bcfa2bb, #447 + #452) 670cb2b9816b (the #457 review's docstring) af5aaa1d110a (merged with 6e64c2fc, #460) fc477f994ced (merged with a240569d, #464) and adeba4b6ab75 (merged with 2697ba4e, #475), additive: also known everywhere, and by face registration and site times.
     @Test fun theOneStepSheetContractIsKnownEverywhere() {
-        for (c in listOf("e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced")) for (set in listOf(SignIn.KNOWN_CONTRACTS, AdminPhone.ADMIN_CONTRACTS, BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS, LeaveSend.CONTRACTS, HrWrites.CONTRACTS, HrRequests.CONTRACTS, NewFaces.CONTRACTS, FenceTimes.CONTRACTS)) {
+        for (c in listOf("e48a71ca195e", "43c4b34fe2cb", "0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced", "adeba4b6ab75")) for (set in listOf(SignIn.KNOWN_CONTRACTS, AdminPhone.ADMIN_CONTRACTS, BoundaryWalk.SEQ_CONTRACTS, Zones.ZONE_CONTRACTS, LeaveSend.CONTRACTS, HrWrites.CONTRACTS, HrRequests.CONTRACTS, NewFaces.CONTRACTS, FenceTimes.CONTRACTS)) {
             assertTrue(c in set)
         }
-        for (c in listOf("0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced")) for (set in listOf(SheetReview.CONTRACTS, SignIn.KNOWN_CONTRACTS)) {
+        for (c in listOf("0d1b73eaf3e8", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced", "adeba4b6ab75")) for (set in listOf(SheetReview.CONTRACTS, SignIn.KNOWN_CONTRACTS)) {
             assertTrue(c in set)
         }
     }
 
     @Test fun theAppHomeContractIsKnownEverywhere() {
         // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; 6798e23f5201 and b931936690b6, P316 merged with the owner's mains 02b4f654 and 8bcfa2bb; a merge that drops one from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "af5aaa1d110a", "fc477f994ced")) {
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "af5aaa1d110a", "fc477f994ced", "0286ab0788c0", "38d2e50222a1", "adeba4b6ab75")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -59,9 +59,15 @@ class AppHomeContractTest {
         assertTrue("fc477f994ced" in BoundaryWalk.CORNER_CONTRACTS)
         // The servers that take `cause` with Reject (P316), and the merges with P315.
         for (c in listOf("6798e23f5201", "b931936690b6", "af5aaa1d110a", "fc477f994ced")) assertTrue(c in Exceptions.CAUSE_CONTRACTS)
+        // P352/P353 (21 Dec 2026, additive): 0286ab0788c0, `register_device` answers `waiting`.
+        assertTrue("0286ab0788c0" in BoundaryWalk.CORNER_CONTRACTS)
+        assertTrue("0286ab0788c0" in Exceptions.CAUSE_CONTRACTS)
+        assertTrue("38d2e50222a1" in BoundaryWalk.CORNER_CONTRACTS && "38d2e50222a1" in Exceptions.CAUSE_CONTRACTS) // P352/P353 merged with the owner's main a240569d
+        assertTrue(NewFaces.server("38d2e50222a1") && FenceTimes.server("38d2e50222a1") && HrRequests.server("38d2e50222a1"))
+        assertTrue("adeba4b6ab75" in BoundaryWalk.CORNER_CONTRACTS && "adeba4b6ab75" in Exceptions.CAUSE_CONTRACTS) // P315 merged with the owner's main 2697ba4e
         // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since
         // (2d87382645f9 was never theirs), P315's merged values included.
-        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced")) {
+        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "e793d4c20318", "670cb2b9816b", "af5aaa1d110a", "fc477f994ced", "0286ab0788c0", "38d2e50222a1", "adeba4b6ab75")) {
             assertTrue(c in NewFaces.CONTRACTS)
             assertTrue(c in FenceTimes.CONTRACTS)
             assertTrue(c in HrRequests.CONTRACTS)

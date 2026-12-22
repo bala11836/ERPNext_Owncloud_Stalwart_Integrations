@@ -13813,10 +13813,11 @@ check themselves in keep their existing workflows.
   the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
   still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
   Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
-  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased (the erase button agreed on
-  22 December 2026, its own pull request; until then, removing the app). Also: the sign-up holds no request while a wipe
-  is unfinished, and a rerun that finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the
-  earlier person's open request was stored again and the next person could have gone on with it.
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased
+  (the erase button agreed on 22 December 2026, its own pull request; until then, the app's storage cleared in the
+  phone's settings, or the app removed). Also: the sign-up holds no request while a wipe is unfinished, and a rerun that
+  finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the earlier person's open request
+  was stored again and the next person could have gone on with it.
 - **Unchanged:** what is wiped and when; how keys are made and used; no server change, no contract change.
 - **Known limits:** if the storage refuses the note before and after the steps (or the app is stopped before the later
   try), nothing reruns after a restart, although the sentence says so: what could not be deleted stays until another

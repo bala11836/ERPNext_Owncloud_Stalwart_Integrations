@@ -92,6 +92,63 @@ data class FaceLimits(
     val identifyPerHour: Int,
 )
 
+/**
+ * P310: the numbers the phone's own face engine uses (the app's `face/Rules.kt`, `Trial.kt`, `FaceCheck.kt`): the
+ * stored face download's [FaceLimits] ([stored], set by the app's PhoneFaces whenever it keeps or reads its answer), so
+ * a cold start without signal uses them too; the values fixed before P310 when none is stored. The phone follows a
+ * stricter server value but never a looser one than before P310; loosening on the phone needs the MD and the owner.
+ */
+object FaceNumbers {
+    const val MATCH_LINE = 0.45
+    const val MATCH_MARGIN = 0.05
+    const val RESEMBLES_FLOOR = 0.30
+    const val REREGISTRATION_ATTEMPTS = 3
+    const val REREGISTRATION_DAYS = 7
+    const val REREGISTRATION_MIN_HOURS = 1
+    const val ATTEMPT_WINDOW_MINUTES = 10
+
+    @Volatile
+    var stored: FaceLimits? = null
+
+    /** The rules' own self-test ([asBefore]) checks the fixed values, whatever is stored. */
+    private val pinned = ThreadLocal<Boolean>()
+    private val limits: FaceLimits? get() = if (pinned.get() == true) null else stored
+
+    /** [block] on this thread with the values fixed before P310 (the app's RulesCheck, whose cases are written for them). */
+    fun <T> asBefore(block: () -> T): T {
+        pinned.set(true)
+        try {
+            return block()
+        } finally {
+            pinned.remove()
+        }
+    }
+
+    /** Recognition: a higher line is stricter (fewer faces pass), so only a higher one is followed. */
+    fun matchLine(l: FaceLimits?): Double = maxOf(MATCH_LINE, l?.matchLine ?: MATCH_LINE)
+
+    /**
+     * "This face is someone else's" refusals (already registered, the wrong face again, the approval problem): there a
+     * lower line is stricter (more faces refused), so only a lower one is followed.
+     */
+    fun sameFaceLine(l: FaceLimits?): Double = minOf(MATCH_LINE, l?.matchLine ?: MATCH_LINE)
+    fun matchMargin(l: FaceLimits?): Double = maxOf(MATCH_MARGIN, l?.matchMargin ?: MATCH_MARGIN)
+
+    /** Lowering the floor loosens (weaker scores are accepted without the PM), so only a higher one is followed, never capped below it. */
+    fun resemblesFloor(l: FaceLimits?): Double = maxOf(RESEMBLES_FLOOR, l?.resemblesFloor ?: RESEMBLES_FLOOR)
+
+    val matchLine: Double get() = matchLine(limits)
+    val sameFaceLine: Double get() = sameFaceLine(limits)
+    val matchMargin: Double get() = matchMargin(limits)
+    val resemblesFloor: Double get() = resemblesFloor(limits)
+    val reregistrationAttempts: Int get() = maxOf(REREGISTRATION_ATTEMPTS, limits?.reregistrationAttempts ?: REREGISTRATION_ATTEMPTS)
+
+    /** Fewer days count fewer failed attempts: only a shorter window is followed. */
+    val reregistrationDays: Int get() = minOf(REREGISTRATION_DAYS, limits?.reregistrationDays ?: REREGISTRATION_DAYS)
+    val reregistrationMinHours: Int get() = maxOf(REREGISTRATION_MIN_HOURS, limits?.reregistrationMinHours ?: REREGISTRATION_MIN_HOURS)
+    val attemptWindowMinutes: Int get() = maxOf(ATTEMPT_WINDOW_MINUTES, limits?.attemptWindowMinutes ?: ATTEMPT_WINDOW_MINUTES)
+}
+
 /** `phone_state` and `limits` together, as every answer to a phone carries them. */
 data class PhoneAnswer(val state: PhoneState, val limits: FaceLimits)
 

@@ -446,6 +446,19 @@ class AppSettingsTest {
     @Test
     fun b78FenceKeepDays() = whole(AppSettings.FENCE_KEEP_DAYS, 30)
 
+    // P310 (proposal 9, phase 1): each value the phone held a copy of is read from the server's one setting; today's
+    // value stays the fallback for a server that does not send it, or sends it wrongly.
+    @Test
+    fun b83TasksSoonDays() {
+        whole(AppSettings.TASKS_SOON_DAYS, 14)
+        assertEquals(Tasks.SOON_DAYS, AppSettings.DEFAULTS.tasksSoonDays.toLong())
+    }
+
+    @Test
+    fun b84FaceCountWindowDays() {
+        whole(AppSettings.FACE_COUNT_WINDOW_DAYS, 14)
+        assertEquals(FacePicks.WATCH_DAYS, AppSettings.DEFAULTS.faceCountWindowDays)
+    }
     /** P302: the corner way is on by default; the longest typed distance 50 m. */
     @Test
     fun b79BoundaryCornerPoints() {

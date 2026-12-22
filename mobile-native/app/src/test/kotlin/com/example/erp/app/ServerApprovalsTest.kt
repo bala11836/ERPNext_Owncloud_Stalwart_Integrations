@@ -414,6 +414,15 @@ class ServerApprovalsTest {
         assertTrue(!file.exists() && file.parentFile?.exists() == false)
     }
 
+    /** R11, D8: a viewer still reading when the lock's sweep comes never makes the file again ([ReadOnlyOpen]). */
+    @Test
+    fun r11_readingASweptAttachmentNeverMakesItAgain() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val swept = java.io.File(DriveOpen.folder(DriveOpen.root(context)), "bill.png")
+        assertEquals(null, picture(swept, 4096))
+        assertTrue("a read made the file", !swept.exists())
+    }
+
     /** R11, D8: an attachment that comes after the lock's one sweep does not stay (as DF14 in ServerFilesTest). */
     @Test
     fun r11_anAttachmentFetchedAfterTheLocksSweepDoesNotStay() {

@@ -148,8 +148,9 @@ discussion that led to a decision is not repeated here.
 - **The same person on both devices**, the owner too (accepted with the design).
 - **The owner's agent's review of the pull request, the same day:** a security setting tried from the computer is answered
   "Security settings cannot be changed from a computer. Change it on your key phone.", for the owner too; how long a
-  change nobody confirmed is kept is the setting `computer_change_keep_days` (30, 7 to 90); the guide says that a saved
-  settings page keeps its defaults as values, so a later change of a default in the code does not reach it.
+  change nobody confirmed is kept is the setting `computer_change_keep_days`, default 30 (its limits, 7 to 90, are the
+  developer's choice, not the review's); the guide says that a saved settings page keeps its defaults as values, so a
+  later change of a default in the code does not reach it.
 - **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
   pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
   security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and

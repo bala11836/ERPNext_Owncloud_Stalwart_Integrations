@@ -275,9 +275,11 @@ phone's screens are later pull requests of P364; until then there is no screen f
   computer, by the owner either: the save would make it official unseen. The page in the ERP shows it; the owner
   confirms or restores it there. The reason is shown as it was stored: Frappe may take markup out of it.
 - **After a save every empty field holds its default.** All seven settings pages write the default into a field that was
-  empty, at the first save of the page, whichever field was changed (a tick box is never empty: it is on or off). From then on the site keeps that value: **a later
+  empty, at the first save of the page, whichever field was changed. From then on the site keeps that value: **a later
   change of a default in the code does not reach a site whose page was ever saved.** Such a change needs a patch, or
-  the new value set on each site.
+  the new value set on each site. A tick box is different: one added to a page that was saved before has no stored
+  value until the next save, Frappe reads it as off, and that save stores off, whatever its default is. A new tick box
+  that should be on needs a patch too.
 - **The same person on both devices**, the owner too. Security settings (`owner_only`) are read only on the computer for
   everyone, the owner included; the owner changes them on the key phone.
 - **Which computer:** only a browser session made by a verified sign-in with a device mark in

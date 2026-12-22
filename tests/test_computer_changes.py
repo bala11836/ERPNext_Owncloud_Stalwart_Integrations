@@ -663,7 +663,7 @@ class WhatIsSigned(Computer):
         real = admin_phone.known_setting
         with mock.patch.object(admin_phone, 'known_setting', side_effect=lambda p, k: (*real(p, k)[:4], True)):
             self.owner = True
-            self.confirm_refused('owner_only', change)
+            self.assertEqual(NOT_HERE, self.confirm_refused('owner_only', change))
 
 
 class OnlyOnce(Computer):

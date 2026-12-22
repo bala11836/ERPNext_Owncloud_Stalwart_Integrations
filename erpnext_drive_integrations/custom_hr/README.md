@@ -989,7 +989,7 @@ list.
 | `test_report_store_mb` | 1024 | 100 to 4096 | P331: the largest store of reports on the site; a report that would pass it waits on the phone (`report_store_full`, 429). The admin. Not in `settings`. |
 | `phone_report_screens` | yes | yes or no | P331 (the owner's agent, 21 December 2026): no: reports carry only the log, stored screens are deleted and none is served (`screens_off`); the log part is untouched. The owner only; every change is in the version history and a settings version. Not in `settings`. |
 | `computer_change_minutes` (owner) | 5 | 2 to 10 | P364 (the owner's agent, 22 December 2026): minutes in which a settings change started on the admin's computer can be confirmed on the key phone; after that the QR code is dead (`change_gone`) and a new one is needed. Not in `settings`. |
-| `computer_change_keep_days` | 30 | 7 to 90 | P364 (the owner's agent, 22 December 2026): days a change started on a computer that nobody confirmed (run out, cancelled or replaced) is kept, then deleted by the daily job. Saved ones and those stopped with "Not me" stay as the record. The admin. Not in `settings`. |
+| `computer_change_keep_days` | 30 | 7 to 90 | P364 (a setting on the owner's agent's word, 22 December 2026; the limits 7 and 90 are the developer's choice): days a change started on a computer that nobody confirmed (run out, cancelled or replaced) is kept, then deleted by the daily job. Saved ones and those stopped with "Not me" stay as the record. The admin. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

@@ -13699,7 +13699,8 @@ check themselves in keep their existing workflows.
   first in the same list on both (a test compares them); the four choices from before stay. Without the year it reads
   "22-Dec". Month names are a fixed list of English three-letter names in the app, so neither the phone's language nor
   its language data ("Sept") changes them. The first line of Cockpit keeps the date in one piece (hyphens that do not
-  break).
+  break). The whole document of an approval shows its Date and Datetime fields the same way (before: as stored,
+  "2026-12-22"); a value that cannot be read is shown as sent.
 - **A site whose settings page was saved before:** a save stores every value, so the old default is in the database
   like a choice. The patch `date_format_new_default` changes it only when it is still `d MMM yyyy` and no settings
   version ever held another format; a site that once chose one keeps what it has. An admin who saved the page and
@@ -13708,5 +13709,6 @@ check themselves in keep their existing workflows.
   contract fingerprint (no call or record field changed). An app from before this change does not know the new value
   and keeps showing "22 Dec 2026".
 - **Where:** `custom_hr/app_settings.py`, Phone App Settings, `custom_hr/patches/date_format_new_default.py`; app
-  `core/AppSettings.kt`, `core/Format.kt`, `TodayScreen.kt` (`unbrokenDate`); guide `docs/guides/phone-app.md`; tests
-  in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `AppSettingsTest.kt`. AI-assisted by Claude Code.
+  `core/AppSettings.kt`, `core/Format.kt`, `core/ApprovalDocument.kt`, `TodayScreen.kt` (`unbrokenDate`); guide
+  `docs/guides/phone-app.md`; tests in `tests/test_custom_hr_app_settings.py`, `CoreTest.kt`, `ApprovalDocumentTest.kt`,
+  `AppSettingsTest.kt`. AI-assisted by Claude Code.

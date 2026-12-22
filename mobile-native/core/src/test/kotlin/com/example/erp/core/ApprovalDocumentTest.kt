@@ -70,6 +70,16 @@ class ApprovalDocumentTest {
     }
 
     @Test
+    fun d3c_datesInTheAppsOwnFormatAndUnreadableOnesAsSent() {
+        fun one(type: String, value: Any?) = read("fields" to listOf(field("x", "X", type, value))).lines.singleOrNull()?.value
+        assertEquals("22-Dec-26", one("Date", "2026-12-22"))
+        assertEquals("01-Sep-26, 08:57", one("Datetime", "2026-09-01 08:57:03.123456"))
+        assertEquals("next week", one("Date", "next week"))
+        assertEquals("soon", one("Datetime", "soon"))
+        assertEquals("a text field is never read as a date", "2026-12-22", one("Data", "2026-12-22"))
+    }
+
+    @Test
     fun d3_numbersExactlyByTheirTypeNeverRounded() {
         fun one(type: String, value: Any?) = read("fields" to listOf(field("x", "X", type, value))).lines.singleOrNull()?.value
         assertEquals("12,34,56,789.123456789", one("Currency", "123456789.123456789"))

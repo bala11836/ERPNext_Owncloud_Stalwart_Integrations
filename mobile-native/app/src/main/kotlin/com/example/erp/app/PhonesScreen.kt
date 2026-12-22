@@ -241,7 +241,7 @@ fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> 
         wasSending = sending
     }
     val phone = opened?.let { which -> read?.value?.let { all -> all.firstOrNull { it.name == which } ?: all.firstOrNull { it.user == which } } }
-    if (phone != null && read.problem == null) {
+    if (phone != null && read?.problem == null) {
         PhonePage(server, phone, sign, onBack = { opened = null }, onFresh = { opened = null; again() }, onSent = { sentHere = true })
         return
     }

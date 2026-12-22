@@ -1018,7 +1018,7 @@ def computer_change_start(page, key, value=None, reason=None):
     `expires_in_s`, `page`, `key`, `value` (as the page's checks leave it; empty is answered as the default), `before`,
     `reason` (as stored). No setting is saved. Refusals: computer_only, sign_in_again, not_allowed, reason_needed,
     text_not_allowed, page_unknown, setting_unknown, owner_only, setting_invalid, nothing_to_change, qr_unavailable,
-    in_progress, limit_reached."""
+    signature_needed, in_progress, limit_reached."""
     require_user()
     return computer_changes.start(page, key, value, reason)
 

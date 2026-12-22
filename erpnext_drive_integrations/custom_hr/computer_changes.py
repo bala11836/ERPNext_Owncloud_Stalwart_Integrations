@@ -208,11 +208,20 @@ def _checked(page, doctype, key, value):
     return admin_phone.as_text(doc.get(key))
 
 
+def _signatures_on():
+    """The owner's switch for signatures is off: nothing would prove what was confirmed, so this way is closed, at the
+    start on the computer and at the confirmation (owner, 22 December 2026). Reading the lists stays open."""
+    if not presence.signed_decisions_on():
+        _refuse(_('This needs your phone key\'s signature, which is switched off now. Make the change on your key '
+                  'phone.'), 'signature_needed')
+
+
 def start(page, key, value, reason):
     """Keep one waiting change of this person and answer its QR code. No setting is saved. An older waiting change of
     the same person is cancelled (`replaced`)."""
     from erpnext_drive_integrations.custom_hr import app_release
     user, record = require_admin_computer()
+    _signatures_on()
     reason = admin_phone._reason(reason)
     _visible(reason)
     doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
@@ -294,10 +303,7 @@ def confirm(change, page, key, value, reason, before):
     the caller has written down the request ID (`request_log.once`)."""
     presence.guard('approve')
     user, binding = _require_app()
-    if not presence.signed_decisions_on():
-        # The owner's switch for signatures is off: nothing would prove what was confirmed, so this way is closed.
-        _refuse(_('This needs your phone key\'s signature, which is switched off now. Make the change on your key '
-                  'phone.'), 'signature_needed')
+    _signatures_on()
     row = _open(_locked({'public_id': str(change or '')}), user)
     sent = (page, key, admin_phone.as_text(admin_phone.sent_value(value)), str(reason or '').strip(),
             None if before is None else str(before).strip())

@@ -617,6 +617,10 @@ class WhatIsSigned(Computer):
         self.phone()
         with mock.patch.dict(gates.SETTINGS, {'decision_signature': 'no'}):
             self.confirm_refused('signature_needed', change)
+            self.back_to(ADMIN)  # and no new code is shown that nobody could confirm; reading stays open
+            self.turned_away('signature_needed', api.computer_change_start, PAGE, KEY, '6', REASON)
+            self.assertTrue(self.request(api.computer_list, 'settings')['pages'])
+        self.assertEqual(self.row(change).state, 'Waiting')
 
     def test_no_check_in_no_change(self):
         change = self.start()['change']

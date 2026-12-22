@@ -13,9 +13,14 @@ discussion that led to a decision is not repeated here.
 - **The owner's agent's additions:** the minutes are a setting only the owner changes (`computer_change_minutes`, 5, 2 to
   10); every change is logged with who, what, when, the computer sign-in and the phone sign-in, without an alert each
   time; "Not me" records a stop and tells the owner as well as the admins.
-- **Built with defaults, waiting for the owner's answers:** the computer reads settings and people only
-  (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; the same person on both
-  devices, the owner too. Each is one line.
+- **Agreed by the owner on 22 December 2026 (#225, comment 7946785891, points 12 to 14):** the computer first reads settings
+  and people only (`LISTS_ALLOWED`); security settings are read only there for everyone, the owner included; no change
+  can be started or confirmed there while phone-key signatures are switched off; the main texts as written. Still to be
+  built, as the last part of P364: once it works on the test site, the Desk way to the seven settings pages is closed, and
+  an HR Manager can no longer change Field Face Settings on the Desk. A settings change the phone sends late (up to 24
+  hours) is to be saved only while the setting has the old value; that is a change of its own, and a change started on a
+  computer keeps its few minutes.
+- **The same person on both devices**, the owner too (accepted with the design).
 - **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
   with the passkey looks like is read on the test site before it is added.
 - **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can

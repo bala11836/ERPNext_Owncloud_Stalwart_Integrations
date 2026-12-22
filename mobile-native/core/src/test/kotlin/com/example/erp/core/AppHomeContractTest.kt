@@ -8,7 +8,7 @@ import org.junit.Test
 class AppHomeContractTest {
     @Test fun theAppHomeContractIsKnownEverywhere() {
         // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; 6798e23f5201 and b931936690b6, P316 merged with the owner's mains 02b4f654 and 8bcfa2bb; a merge that drops one from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "e8ccac10c04a")) {
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "89153dbb3a2b")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -43,10 +43,10 @@ class AppHomeContractTest {
         assertTrue(NewFaces.server("dc89fc661a31") && FenceTimes.server("dc89fc661a31") && HrRequests.server("dc89fc661a31"))
         assertTrue("e3f44921a022" in BoundaryWalk.CORNER_CONTRACTS && "e3f44921a022" in Exceptions.CAUSE_CONTRACTS) // P331 merged with the owner's main 9fdbc5a1
         assertTrue(NewFaces.server("e3f44921a022") && FenceTimes.server("e3f44921a022") && HrRequests.server("e3f44921a022"))
-        assertTrue("e8ccac10c04a" in BoundaryWalk.CORNER_CONTRACTS && "e8ccac10c04a" in Exceptions.CAUSE_CONTRACTS) // P364's server part
-        assertTrue(NewFaces.server("e8ccac10c04a") && FenceTimes.server("e8ccac10c04a") && HrRequests.server("e8ccac10c04a"))
+        assertTrue("89153dbb3a2b" in BoundaryWalk.CORNER_CONTRACTS && "89153dbb3a2b" in Exceptions.CAUSE_CONTRACTS) // P364's server part
+        assertTrue(NewFaces.server("89153dbb3a2b") && FenceTimes.server("89153dbb3a2b") && HrRequests.server("89153dbb3a2b"))
         // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since.
-        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "e8ccac10c04a")) {
+        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "89153dbb3a2b")) {
             assertTrue(c in NewFaces.CONTRACTS)
             assertTrue(c in FenceTimes.CONTRACTS)
             assertTrue(c in HrRequests.CONTRACTS)

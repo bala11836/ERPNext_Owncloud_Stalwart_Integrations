@@ -295,7 +295,8 @@ computer may read, today settings and people), `custom_hr/doctype/computer_chang
 Tests: `tests/test_computer_changes.py`. SOP: [admin work on a computer](../sop/admin-on-a-computer.md).
 
 **Setup checklist.** (1) The owner checks `computer_change_minutes` (Phone App Settings; 5, 2 to 10). (2)
-`decision_signature` is on: without signatures this way is closed. (3) The owners are named on the server
+`decision_signature` is on: without signatures no change can be started on the computer or confirmed; the lists can
+still be read. (3) The owners are named on the server
 (`custom_hr_owners`), so a "Not me" reaches them. (4) The device mark is read on the test site.
 
 ## Sending while the phone is locked: the send-only token (owner, 6 December 2026)

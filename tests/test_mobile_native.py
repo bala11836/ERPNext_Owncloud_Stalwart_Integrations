@@ -980,7 +980,7 @@ class MobileNativeTests(unittest.TestCase):
         # b108: the private network keeps only two yes/no unsealed, its hold rule and whether it waits for a start answer
         # after a refused pin (PN27); the node's state stays in the safe.
         link = kotlin['PrivateLink.kt']
-        self.assertEqual(re.findall(r'\bput\w+\((\w+), \w+\)', link), ['HOLD', 'WAITS'])
+        self.assertEqual(re.findall(r'\bput\w+\((\w+), \w+\)', link), ['WAITS', 'HOLD'])
         self.assertEqual(link.count('putBoolean('), 2)
         self.assertNotIn('putString(', link)
         # b108 (Opus recheck): the hold rule is kept only from the company system's start answer, never from a resume's

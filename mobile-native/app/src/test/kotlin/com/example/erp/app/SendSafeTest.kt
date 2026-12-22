@@ -55,8 +55,11 @@ class SendSafeTest {
     private fun item(id: String = "req-0000000000000001") =
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"offline\":true}"), "Check in at Site A", "own|SITE-A|2026-12-06", "in", me, 1_800_000_000_000L)
 
+    private lateinit var chipBefore: SendSafe.Chip
+
     @Before
     fun setUp() {
+        chipBefore = SendSafe.chip
         chip = PlayedChip()
         SendSafe.chip = chip
     }
@@ -64,6 +67,8 @@ class SendSafeTest {
     @After
     fun tearDown() {
         SendSafe.wipe(app)
+        // The chip as it was before this test: a played chip left behind changes later classes (Opus review of 798c37461).
+        SendSafe.chip = chipBefore
     }
 
     private fun token() = assertTrue(SendBox.keepToken(app, SendToken("A".repeat(43), me, 1L)))

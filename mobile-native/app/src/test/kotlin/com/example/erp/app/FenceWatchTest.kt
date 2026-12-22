@@ -39,8 +39,11 @@ class FenceWatchTest {
     )
     private val on = AppSettings.parse(mapOf("fence_times" to "yes")).settings
 
+    private lateinit var chipBefore: SendSafe.Chip
+
     @Before
     fun setUp() {
+        chipBefore = SendSafe.chip
         SendSafe.chip = PlayedChip()
         assertTrue(SendSafe.ready(app))
         FenceWatch.fences = object : FenceWatch.Fences {
@@ -53,6 +56,8 @@ class FenceWatchTest {
     @After
     fun tearDown() {
         SendSafe.wipe(app)
+        // The chip as it was before this test: a played chip left behind changes later classes (Opus review of 798c37461).
+        SendSafe.chip = chipBefore
     }
 
     private fun ms(at: String) = LocalDateTime.parse(at).atZone(zone).toInstant().toEpochMilli()

@@ -42,8 +42,11 @@ class SendJobTest {
     private fun item(id: String = "req-0000000000000001", doc: String = "own|SITE-A|2026-12-06") =
         Pending(id, Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A", doc, "in", me, System.currentTimeMillis() - 60_000, com.example.erp.core.Outbox.ONE_DAY_MS, mark = steady)
 
+    private lateinit var chipBefore: SendSafe.Chip
+
     @Before
     fun setUp() {
+        chipBefore = SendSafe.chip
         SendSafe.chip = PlayedChip()
         phoneClock = SendJob.clock
         SendJob.clock = { steady }
@@ -61,6 +64,8 @@ class SendJobTest {
         SendJob.clock = phoneClock
         SendSafe.wipe(app)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        // The chip as it was before this test: a played chip left behind changes later classes (Opus review of 798c37461).
+        SendSafe.chip = chipBefore
     }
 
     /** A fresh outbox for this test's application (the store is one per process). */

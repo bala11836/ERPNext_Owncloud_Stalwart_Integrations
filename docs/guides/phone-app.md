@@ -180,6 +180,9 @@ For the first 3 months the release app sends the app team a report of its own st
   without waiting reports there is no wait. No signal, a busy server (also one whose `Retry-After` still runs: nothing
   is sent before it ends) or a failed send only means the reports are deleted unsent; the person is told nothing about
   it. Until then (the MD, 21 December 2026, 18:22 IST: "i said no for this") a sign-out kept them.
+- **What waits is not sent any more:** from the tap on "Sign out" no waiting save, team mark, site entry or exit,
+  receiver's message or face download goes, neither from the open app nor from the background job, also not one that was
+  already running: only a call already on its way ends. The person was told that this work is erased.
 - **The app closed during the try** (swiped away, the phone switched off): the sign-out was marked on the phone first, so
   the next start of the app wipes everything before any screen, job or alert, and sends nothing. The server was not told
   then, so it still holds what the phone has erased: the access token ends within an hour, the sign-in at its longest age

@@ -458,7 +458,7 @@ class MobileNativeTests(unittest.TestCase):
         # The review of 75484458d: one sign-in per pass (its number read with the person, sent through transportFor),
         # kept reports sealed by their own key that opens while the phone is locked, a 14-day age, a 10-minute push gap.
         # And read first, then send (the review of 53682cd03): no sign-in for the reports before the OK on their notice.
-        self.assertIn('account.signedInAs()?.takeUnless { account.reportsNoticeDue() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
+        self.assertIn('account.signedInAs()?.takeIf { account.reportsAllowed() }?.let { (made, who) -> SignedIn(hashOf(context, who, e), made, { account.signInNumber }, account.transportFor(made)) }', reports)
         self.assertRegex(main['Account.kt'], r'@Synchronized\n    fun signedInAs\(\): Pair<Int, String>\? \{\n        if \(door !is Door\.In\) return null')
         # Before a report is looked at, before the call and after it: the same sign-in, and nothing forgotten meanwhile.
         self.assertEqual(reports.count('if (me.now() != me.made || moved(e)) break'), 3)

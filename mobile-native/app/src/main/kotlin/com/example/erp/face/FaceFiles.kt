@@ -367,7 +367,7 @@ class FaceLine(
         fun of(account: Account): FaceLine {
             val made = account.signInNumber
             return FaceLine(account.readerFor(made), account.transportFor(made), { m, a, p, s, progress -> account.fetch(m, a, p, s, progress, expect = made) }) {
-                account.signInNumber == made && account.signedIn
+                account.signInNumber == made && account.signedIn && !account.signOutDue // P331: no upload or download once a sign-out is asked for
             }
         }
     }

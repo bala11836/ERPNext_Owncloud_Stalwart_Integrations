@@ -99,6 +99,24 @@ class OutboxStoreTest {
         Session.lock()
     }
 
+    /** P331: a run that began before the sign-out was asked for sends nothing more after it. */
+    @Test
+    fun p331_aRunStopsOnceASignOutIsAskedFor() {
+        val file = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(store().keep(checkIn()))
+        assertTrue(store().keep(checkIn(id = "req-0000000000000099").copy(doc = Outbox.ownDoc("SITE-B", java.time.LocalDate.of(2026, 12, 6)), key = "in|SITE-B|2026-12-06")))
+        val server = Server(Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "ATT-1")), onCall = { file.edit().putBoolean(Account.SIGN_OUT_DUE, true).commit() })
+        try {
+            flush(store(), server)
+            assertEquals("the second is not sent", 1, server.count(Attendance.CHECK_IN))
+        } finally {
+            file.edit().clear().commit()
+        }
+        flush(store(), server)
+        assertEquals("it was ready to go", 2, server.count(Attendance.CHECK_IN))
+        file.edit().clear().commit()
+    }
+
     @Test
     fun i2_keptSealedInTheSafeNeverAsPlainText() {
         assertTrue(store().keep(checkIn()))

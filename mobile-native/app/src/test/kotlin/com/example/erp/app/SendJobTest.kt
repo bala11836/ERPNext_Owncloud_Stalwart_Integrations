@@ -61,7 +61,11 @@ class SendJobTest {
         SendJob.clock = phoneClock
         SendSafe.wipe(app)
         app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        signOutAsked(false)
     }
+
+    /** P331: the mark a sign-out sets before its few seconds of sending phone reports. */
+    private fun signOutAsked(due: Boolean) = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(Account.SIGN_OUT_DUE, due) }
 
     /** A fresh outbox for this test's application (the store is one per process). */
     private fun outbox(): OutboxStore {
@@ -129,6 +133,40 @@ class SendJobTest {
         }
         SendJob.runOnce(app)
         assertEquals("the second is never sent", 1, calls.size)
+    }
+
+    /** P331: the person was told that what waits is erased: once the sign-out is asked for, no save and no site entry goes. */
+    @Test
+    fun p331_nothingGoesOnceASignOutIsAskedFor() {
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(com.example.erp.app.fence.FenceWatch.keep(app, com.example.erp.core.FenceTimes.Event("e-1", me, "SITE-A", true, "2026-12-06 08:00:00", 0, null, System.currentTimeMillis())))
+        signOutAsked(true)
+        assertEquals("not planned again either", PassEnd.DONE, SendJob.runOnce(app))
+        assertTrue(calls.isEmpty())
+        signOutAsked(false)
+        SendJob.runOnce(app)
+        assertEquals("both were ready to go", listOf(Attendance.CHECK_IN, com.example.erp.core.FenceTimes.EVENT), calls.map { it.second })
+    }
+
+    @Test
+    fun p331_aSignOutDuringAPassStopsTheNextCall() {
+        assertTrue(SendBox.keep(app, item()))
+        assertTrue(SendBox.keep(app, item("req-0000000000000002", "own|SITE-B|2026-12-06")))
+        reply = {
+            signOutAsked(true)
+            Reply.Answer(200, fields = mapOf("name" to "ATT-1"))
+        }
+        SendJob.runOnce(app)
+        assertEquals("the second is not sent", 1, calls.size)
+    }
+
+    /** Google's wake-up, a crossing of a site's circle and a kept save all plan through [SendJob.plan]. */
+    @Test
+    fun p331_noJobIsPlannedOnceASignOutIsAskedFor() {
+        signOutAsked(true)
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
+        assertTrue(pending().isEmpty())
     }
 
     @Test

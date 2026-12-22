@@ -265,6 +265,7 @@ class AccountTest {
     private companion object {
         /** The test's clock at its start, a plausible time (2026-12-01): the server's own time is read only within 2020-2200. */
         const val START_MS = 1_796_083_200_000L
+        const val CONTACT = "A Person, 00000 00000"
         const val MAILBOXES = """["office@example.com", "site-a@example.com"]"""
         const val DOWNLOAD = "https" + "://erp.example.com/app-download"
         const val OFFICE = "\"office@example.com\""
@@ -3397,6 +3398,7 @@ class AccountTest {
     fun p331_aPhoneReportNeverGoesWithTheNextPersonsToken() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         until("A is in") { account.door is Door.In }
+        noticeRead()
         assertEquals(account.signInNumber to "a@example.com", account.signedInAs())
         assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
         val before = account.signInNumber
@@ -3422,7 +3424,8 @@ class AccountTest {
     private fun reportId(i: Int) = "report-000000000$i"
 
     /** P331: [n] unsent phone reports of the person signed in, sealed by a played key store; [run]; then P331 as before. */
-    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, run: (PlayedReportLock) -> Unit) {
+    private fun withReports(n: Int = 2, person: String = "a@example.com", limitMs: () -> Long = { PhoneReports.LAST_SEND_MS }, read: Boolean = true, run: (PlayedReportLock) -> Unit) {
+        if (read) noticeRead()
         val lockBefore = PhoneReports.lock
         val limitBefore = PhoneReports.lastSendMs
         val lock = PlayedReportLock()
@@ -3443,6 +3446,12 @@ class AccountTest {
             PhoneReports.lock = lockBefore
             PhoneReports.lastSendMs = limitBefore
         }
+    }
+
+    /** The person signed in has read the reports' notice, in a build that names whom to ask. */
+    private fun noticeRead() {
+        Account.reportsContact = CONTACT
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.REPORTS_NOTICE, true).commit()
     }
 
     private fun noReportLeft(lock: PlayedReportLock) {
@@ -3708,6 +3717,37 @@ class AccountTest {
         assertTrue(later.reportsNoticeDue(contact))
     }
 
+    /** P331 (the review of a697b1608): with nobody signed in the notice is not due, and still nothing is allowed. */
+    @Test
+    fun p331_aSignInThatChangesLetsNoReportThroughBeforeTheOk() = Pretend().use { server ->
+        Account.reportsContact = CONTACT
+        val account = account(server)
+        assertFalse(account.reportsNoticeDue())
+        assertFalse(account.reportsAllowed())
+    }
+
+    /** P331 (the same review): a build that names nobody to ask sends no report, whatever was read. */
+    @Test
+    fun p331_withoutAContactNoReportIsTakenOrSent() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        noticeRead()
+        assertEquals(account.signInNumber, PhoneReports.signedIn(app, account)?.made)
+        Account.reportsContact = ""
+        assertNull(PhoneReports.signedIn(app, account))
+    }
+
+    /** P331 (the same review): the face work of a sign-in stops once its sign-out is asked for. */
+    @Test
+    fun p331_theFaceWorkStopsOnceASignOutIsAskedFor() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("A is in") { account.door is Door.In }
+        val line = com.example.erp.face.FaceLine.of(account)
+        assertTrue(line.sameSignIn())
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putBoolean(Account.SIGN_OUT_DUE, true).commit()
+        assertFalse(line.sameSignIn())
+    }
+
     /**
      * P331 (the review of 53682cd03): read first, then send. Before the person's OK on the notice a start and a push take
      * no report, draw no picture and call no server; what is kept stays. The OK itself sends it, not only the next start.
@@ -3723,7 +3763,7 @@ class AccountTest {
         val working = { Thread.getAllStackTraces().keys.any { it.name == "phone-report" || it.name == "phone-report-start" } }
         val push = mapOf("kind" to PhoneReports.KIND)
         until("the start's own look ends") { !working() }
-        withReports {
+        withReports(read = false) {
             try {
                 one.set(null, account)
                 Account.reportsContact = "A Person, 00000 00000"

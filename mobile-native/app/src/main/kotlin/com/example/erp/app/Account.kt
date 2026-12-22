@@ -235,6 +235,12 @@ class Account(
     fun reportsNoticeDue(contact: String = reportsContact): Boolean =
         contact.isNotEmpty() && door is Door.In && !prefs.getBoolean(REPORTS_NOTICE, false)
 
+    /**
+     * P331: phone reports may be taken and sent: the build names whom to ask ([reportsContact]) and this person has read
+     * the notice. Not asked of [door]: a sign-in changing meanwhile must never let one report through before the OK.
+     */
+    fun reportsAllowed(): Boolean = reportsContact.isNotEmpty() && prefs.getBoolean(REPORTS_NOTICE, false)
+
     /** The person tapped OK on the reports' notice: only from here on is anything taken or sent; what is kept goes now. */
     fun reportsNoticeRead() {
         prefs.edit(commit = true) { putBoolean(REPORTS_NOTICE, true) }
@@ -1263,12 +1269,16 @@ class Account(
         internal const val SIGN_OUT_DUE = "sign-out-due"
 
         /** P331: the person in [FILE] tapped OK on the reports' notice. */
-        private const val REPORTS_NOTICE = "reports-notice"
+        internal const val REPORTS_NOTICE = "reports-notice"
 
         /** P331: whom the reports' notice names (the build's private `erpReportsContact`); a test sets its own. */
         internal var reportsContact: String = BuildConfig.REPORTS_CONTACT
 
-        private fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
+        /**
+         * The person was told that what waits here is erased: from the mark on, no sender of waiting work starts or goes on
+         * (the open app, the outbox's run, the send job, the site entries, the face work, the receiver's messages).
+         */
+        internal fun signOutDue(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(SIGN_OUT_DUE, false)
 
         /** Runs the write of [SIGN_OUT_DUE] and says whether it is on the storage; a test plays one that refuses it. */
         internal var noteWritten: (writing: Boolean, run: () -> Boolean) -> Boolean = { _, run -> run() }

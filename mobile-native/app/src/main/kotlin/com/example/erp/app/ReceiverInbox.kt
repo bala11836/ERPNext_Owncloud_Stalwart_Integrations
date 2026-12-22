@@ -135,6 +135,7 @@ object ReceiverInbox : HeardQueue {
     }
 
     override fun all(): List<Heard> = synchronized(this) {
+        if (app?.let { Account.signOutDue(it) } == true) return emptyList() // P331: read before each message is sent
         app?.let(::load)
         items = NumberReceiver.keep(items, null, app?.let(now) ?: System.currentTimeMillis(), app?.let(keepMs) ?: NumberReceiver.KEEP_MS)
         count = items.size

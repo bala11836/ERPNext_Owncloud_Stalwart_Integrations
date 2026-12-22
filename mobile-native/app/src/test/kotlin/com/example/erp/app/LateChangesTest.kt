@@ -45,7 +45,7 @@ class LateChangesTest {
         const val USER = "worker@example.com"
         const val QUESTION = "Block this person now: Worker One. Reason: lost the phone"
         const val NAMED = "Block this person now: Worker One"
-        const val NOT_MADE = "Your change was not made: $NAMED. Do it again when there is a connection."
+        const val NOT_MADE = "Your change was not made: $NAMED. It must reach the company system within 2 minutes. Do it again when there is a connection."
         const val UNKNOWN = "It could not be checked whether this was done: $NAMED. Do it again to be sure: blocking twice does no harm."
         const val MADE = "This was done: $NAMED."
         const val MINUTE = 60_000L

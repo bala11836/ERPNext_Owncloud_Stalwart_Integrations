@@ -307,6 +307,10 @@ object SettingsInUse {
     /** P311 (core `SignedDecision` SD14): how long each kind of signed decision is kept; none until a start answer. */
     @Volatile
     var windows: com.example.erp.core.DecisionWindows = com.example.erp.core.DecisionWindows.NONE
+        set(value) {
+            field = value
+            com.example.erp.core.SignedDecision.use(value) // SD21
+        }
 
     private var started = false
 

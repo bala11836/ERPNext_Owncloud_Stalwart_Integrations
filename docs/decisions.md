@@ -9,8 +9,8 @@ discussion that led to a decision is not repeated here.
 - **Decision (owner, 22 December 2026):** the app must not promise what cannot happen. The server refuses an admin
   change that names no document (`decision_too_old`) when it first arrives more than `decision_signature_seconds` (120)
   after the fingerprint, but the app said "Approval saved on the phone. It will send by itself." for up to 24 hours. Now
-  it says "No answer yet. The app checks it and tells you here. Do not do it again before that." (true whether the change
-  left the phone or not).
+  it says "No answer yet. This must reach the company system within 2 minutes. The app checks it and tells you here. Do not do it again before that."
+  (true whether the change left the phone or not; the minutes are the server's setting).
 - **After the minutes:** the app never sends the change again. It asks the server for the first answer of that request ID
   and names the change: not made, made, or could not be checked, with one button that opens the person or setting. "Not
   made" is said only when it is certain: no send left the phone whole, or the server still does not know the request 15
@@ -18,8 +18,10 @@ discussion that led to a decision is not repeated here.
   sent when that cannot be written; while a change waits, its page has no button. A change only partly done is said so. The name is shown only inside the open app, never in a notification or a log.
 - **One list:** the calls are one list in the app (`SignedDecision.NO_LATE`), the same as API.md's "No late resend" list,
   which is now complete; a test finds the calls in the server's code and compares all three.
-- **Not decided here:** whether a setting change or a block may arrive late (points 1 and 2 of the finding). The server's
-  rule is unchanged; if one may, it is taken out of the list.
+- **Still to be built (owner, 22 December 2026, decided after this work began):** a late setting change (up to 24 hours) is
+  saved only if the setting still has the old value, and otherwise the admin is told that nothing was saved; a late block
+  of a person is allowed too. Roles, accounts and sites keep the limit. Until the server does this, it refuses all of them
+  late and the app says so for all of them; then the setting change and the block leave the list.
 - **Why:** an admin who blocks a lost phone's owner without signal must know at once that it may not have happened.
 - **Where:** app `SignedDecision.kt`, `Outbox.kt`, `DecisionWindows.kt`, `OutboxStore.kt`, `Decisions.kt`, `AppFrame.kt` and
   the admin screens; `custom_hr/API.md` ("Late resends of signed decisions"); guide

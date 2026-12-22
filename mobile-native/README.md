@@ -409,7 +409,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Changes the server refuses late** (`SignedDecision.NO_LATE`, SD20 to SD23; the same list as API.md "No late
   resend"): roles, account access, settings, sites and shifts, block, lift, receivers, tablets, a number checked in
   person, a whole attendance sheet. Kept only `decision_windows.signal_seconds` from the fingerprint, on the time since
-  boot; the page says "No answer yet. The app checks it and tells you here. Do not do it again before that." and has no
+  boot; the page says "No answer yet. This must reach the company system within 2 minutes. The app checks it and tells you here. Do not do it again before that." and has no
   button (`heldWhere`). Every send is noted first (`OutboxStore.leaving`, called by `Account.signedCall`). Past them only `request_status` is asked (`OutboxStore.once`): made (or partly), not made, or could not be checked, naming
   the change (`Pending.about`: screen only) with one button "Open" (`changeTool`). "Not made" needs `Pending.unsent` (no
   send left the phone whole) or 15 minutes after the last possible send. A call the server takes late one day: take it out

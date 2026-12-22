@@ -530,7 +530,7 @@ class AccountTest {
     @Test
     fun sd22_anAdminChangeKnowsWhetherItLeftThePhone() {
         val method = com.example.erp.core.AdminLists.BLOCK
-        val words = "No answer yet. The app checks it and tells you here. Do not do it again before that."
+        val words = "No answer yet. This must reach the company system within 2 minutes. The app checks it and tells you here. Do not do it again before that."
         fun block(account: Account, id: String) = Saver(Tracer(), account.transport).save(id, "Block this person now", method, mapOf("user" to "w@example.com", "reason" to "x", "request_id" to id))
         OutboxStoreTest.newStore()
         val server = Pretend()

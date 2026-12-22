@@ -212,12 +212,13 @@ class SignedDecisionTest {
         args = mapOf("user" to "w@example.com", "request_id" to id), limitMs = 120_000, offsetS = 0, mark = ClockMark(t0, 1_000, 3), about = "Block this person now: Worker One",
     )
 
+    private fun windows(vararg more: Pair<String, Any?>) = DecisionWindows.parse(
+        mapOf("hours" to mapOf("other" to 24), "methods" to SignedDecision.METHODS.associateWith { "other" }, "documents" to emptyMap<String, String>(), "by_document" to "d") + more,
+    )
+
     @Test
     fun sd20_onlyTheseCallsAreRefusedLateAndTheyAreKeptNoLongerThanTheSignature() {
         assertTrue("signed and sent again: a call never sent again promises nothing", SignedDecision.NO_LATE.all(SignedDecision::resends))
-        fun windows(vararg more: Pair<String, Any?>) = DecisionWindows.parse(
-            mapOf("hours" to mapOf("other" to 24), "methods" to SignedDecision.METHODS.associateWith { "other" }, "documents" to emptyMap<String, String>(), "by_document" to "d") + more,
-        )
         for (method in SignedDecision.METHODS) {
             val late = method in SignedDecision.NO_LATE
             assertEquals(method, if (late) 90_000L else SignedDecision.RESEND_MS, SignedDecision.resendMs(windows("signal_seconds" to 90), method, emptyMap()))
@@ -235,7 +236,15 @@ class SignedDecisionTest {
             assertTrue(method, said(method).kept)
             assertEquals(method, if (method in SignedDecision.NO_LATE) SignedDecision.noAnswer() else SignedDecision.KEPT, said(method).sentence)
         }
-        assertEquals("No answer yet. The app checks it and tells you here. Do not do it again before that.", said(AdminLists.BLOCK).sentence)
+        assertEquals("No answer yet. This must reach the company system within 2 minutes. The app checks it and tells you here. Do not do it again before that.", said(AdminLists.BLOCK).sentence)
+        try {
+            for ((seconds, words) in listOf(60 to "1 minute", 90 to "90 seconds", 600 to "10 minutes")) {
+                SignedDecision.use(windows("signal_seconds" to seconds))
+                assertTrue(words, "within $words. " in SignedDecision.noAnswer() && "within $words. " in SignedDecision.lateNotMade(block()).sentence)
+            }
+        } finally {
+            SignedDecision.use(DecisionWindows.NONE)
+        }
     }
 
     @Test
@@ -261,9 +270,9 @@ class SignedDecisionTest {
     @Test
     fun sd22_theWordsNameTheChangeAndTheButtonKnowsWhere() {
         val item = block()
-        assertEquals("Your change was not made: Block this person now: Worker One. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
+        assertEquals("Your change was not made: Block this person now: Worker One. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item).sentence)
         assertFalse(SignedDecision.lateNotMade(item).ok)
-        assertEquals("Not made of an item kept by an older app", "Your change was not made: a change made on this phone. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
+        assertEquals("Not made of an item kept by an older app", "Your change was not made: a change made on this phone. It must reach the company system within 2 minutes. Do it again when there is a connection.", SignedDecision.lateNotMade(item.copy(about = null)).sentence)
         assertEquals("w@example.com", SignedDecision.lateUnknown(item).about)
         fun opens(method: String, vararg args: Pair<String, String?>) = SignedDecision.lateMade(item.copy(method = method, args = mapOf(*args))).about
         assertEquals("app\ngrace_minutes", opens(AdminPhone.SETTING_SET, "page" to "app", "key" to "grace_minutes"))

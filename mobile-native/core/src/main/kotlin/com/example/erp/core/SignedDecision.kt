@@ -254,8 +254,19 @@ object SignedDecision {
     /** SD11: never signed again by itself; the person opens it and decides again. */
     const val STALE = "This approval could not be sent in time. Open it again and decide again."
 
-    /** SD21: true whether the send left the phone or not, so it says nothing about what was changed. */
-    fun noAnswer(): String = "No answer yet. The app checks it and tells you here. Do not do it again before that."
+    /** SD21: `signal_seconds` of the last start answer, for the words (set with the windows in use). */
+    @Volatile
+    private var signalSeconds = DecisionWindows.SIGNAL_SECONDS
+
+    fun use(windows: DecisionWindows) {
+        signalSeconds = windows.signalSeconds
+    }
+
+    /** SD21: whole minutes as minutes, anything else as seconds. */
+    private fun within(): String = signalSeconds.let { s -> if (s % 60 != 0) "$s seconds" else if (s == 60) "1 minute" else "${s / 60} minutes" }
+
+    /** SD21: true whether the send left the phone or not, so it says nothing about what was changed; the limit is said plainly (owner, 22 December 2026). */
+    fun noAnswer(): String = "No answer yet. This must reach the company system within ${within()}. The app checks it and tells you here. Do not do it again before that."
 
     /** SD6, SD21: what is said of a change by [method] kept without an answer. */
     fun keptWords(method: String): String = if (method in NO_LATE) noAnswer() else KEPT
@@ -299,7 +310,7 @@ object SignedDecision {
         else -> told(item, "The company system has your change: ${named(item)}. If you are not sure that it worked, do it again: $BLOCK_AGAIN", ok = true)
     }
 
-    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. Do it again when there is a connection.", ok = false)
+    fun lateNotMade(item: Pending) = told(item, "Your change was not made: ${named(item)}. It must reach the company system within ${within()}. Do it again when there is a connection.", ok = false)
     fun lateUnknown(item: Pending) = told(item, "It could not be checked whether this was done: ${named(item)}. ${if (item.method == AdminLists.BLOCK) "Do it again to be sure: $BLOCK_AGAIN" else "Open it and look. If it is not done, do it again."}", ok = false)
 
     /** SD23: true also when the first send was the change that made it "changed". */

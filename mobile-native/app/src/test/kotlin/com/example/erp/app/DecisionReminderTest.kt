@@ -187,12 +187,13 @@ class DecisionReminderTest {
         assertNull("both reminded of", jobs.getPendingJob(DecisionReminder.LATE_ID))
     }
 
-    /** P319 (S4): the person leaving waits for a change of the outbox under way: the count is never of a half-made one. */
+    /** P319 (S4): the person leaving waits for a change of the outbox under way: the count is never of a half-made one. Locked, so only the reminder's own lock can make it wait. */
     @Test
     fun leavingWaitsForAChangeOfTheOutbox() {
         assertTrue(box().keepDecision(OtherApprovals.DECIDE, args, id, "eyJ1Ijoi.MEUCIQ"))
         DecisionReminder.back(app)
         assertNull(entry())
+        Session.lock()
         val leaving = kotlin.concurrent.thread(start = false) { DecisionReminder.left(app) }
         synchronized(box()) {
             leaving.start()

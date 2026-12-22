@@ -37,6 +37,7 @@ import com.example.erp.app.StatusKind
 import com.example.erp.core.Access
 import com.example.erp.core.Door
 import com.example.erp.core.FaceAddon
+import com.example.erp.core.FaceNumbers
 import com.example.erp.core.FacePage
 import com.example.erp.core.FacePhone
 import com.example.erp.core.FaceSet
@@ -295,10 +296,12 @@ object PhoneFaces {
     }
 
     /** This phone as the server last answered it; null when it is not registered (or the app is locked). */
+    @Synchronized // the same lock as keep and wipe: never a half-written answer, never numbers stored after a wipe
     fun held(context: Context): HeldPhone? {
         val o = read(context, PHONE)?.let { JSONObject(it) } ?: return null
         val fields = mapOf("phone_state" to o.optString("phone_state"), "limits" to o.optString("limits"))
         val answer = FacePhone.answer(fields, ::jsonOf) ?: return null
+        FaceNumbers.stored = answer.limits // P310: the face engine's numbers come from this one stored copy
         return HeldPhone(o.getString("phone"), answer, prefs(context).getLong(ANSWERED, 0))
     }
 
@@ -323,6 +326,7 @@ object PhoneFaces {
         // without the time limit's clock.
         if (!timed) throw IOException("the answer's time could not be kept")
         upAtAnswer = up
+        FaceNumbers.stored = answer.limits // P310
     }
 
     /**
@@ -503,6 +507,7 @@ object PhoneFaces {
         if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
         wipes++
         upAtAnswer = null
+        FaceNumbers.stored = null // P310: back to the values fixed before, with every wipe
         if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()

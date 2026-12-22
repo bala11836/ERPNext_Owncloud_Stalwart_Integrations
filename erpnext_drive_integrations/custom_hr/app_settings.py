@@ -55,6 +55,7 @@ DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
+FACE_REPORT_ROLES = ('System Manager', 'HR Manager')  # P355: the admin and the HR Head, the only roles it may name
 # P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
 # of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
 # at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
@@ -120,6 +121,10 @@ SETTINGS = (
     Setting('payslips', 'yes', 'yes_no', 'Payslips in the app', ''),
     Setting('tasks_small_step_fingerprint', 'no', 'yes_no', 'Fingerprint for a small task step', ''),
     Setting('tasks_count', list(TASK_COUNTS), 'choices', 'What the Tasks number counts', '', choices=TASK_COUNTS),
+    # P310 (proposal 9, phase 1): one number for the server's task groups and the app's, held twice before.
+    Setting('tasks_soon_days', 7, 'number', 'Days that count as "due soon" and "this week" for tasks',
+            'the server\'s task numbers and groups and the app\'s lists; also the due date the app suggests for a new '
+            'task', 1, 30),
     Setting('chat_one_to_one', 'no', 'yes_no', 'One-to-one chats', APP_ONLY),
     Setting('chat_announcement_posters', ['HR User'], 'roles', 'Roles that post announcements',
             'a role that does not exist on the site is left out'),
@@ -305,6 +310,11 @@ SETTINGS = (
                                   'Field Attendance Verifier', 'HR User'], 'roles',
             'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
             'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
+    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the admin and the HR
+    # Head, and the owner may narrow it to one of them; no other role can be named.
+    Setting('face_report_roles', list(FACE_REPORT_ROLES), 'choices', 'Roles that may open the face check report',
+            'one per line; the server refuses everyone else; every view is written in the Access Log',
+            choices=FACE_REPORT_ROLES, owner_only=True, phone=False),
     Setting('signout_on_unauthorized_client', 'no', 'yes_no',
             'Sign out when the sign-in service no longer knows the app',
             'yes: a renewal answered unauthorized_client ends the sign-in on the phone, as an expired one does; the '
@@ -325,6 +335,22 @@ SETTINGS = (
     Setting('private_network_joins_per_day', 6, 'number', 'Join keys a person may get in a day',
             'a phone asks again only when the control server removed its node; more is refused (too_many_joins)',
             1, 48, phone=False),
+    # P331 (owner and the MD, 21 December 2026): reports from phones (phone_app/test_reports.py), on production too.
+    # The ceilings in phone_app/test_report_rules.py hold whatever these say; 14 days' keeping is fixed there.
+    Setting('test_reports_per_hour', 6, 'number', 'Reports one phone may send in an hour',
+            'refused ones counted too; more wait on the phone (report_rate_limited), so a crash loop cannot fill the '
+            'disk', 1, 60, phone=False),
+    Setting('test_reports_per_day', 20, 'number', 'Reports one phone may send in a day',
+            'more wait on the phone (report_rate_limited)', 1, 100, phone=False),
+    Setting('test_reports_kept_per_phone', 5, 'number', 'Reports kept per phone',
+            'the newest; an older one is deleted when a new one arrives', 1, 10, phone=False),
+    Setting('test_report_store_mb', 1024, 'number', 'Largest store of reports on this site (MB)',
+            'a report that would pass it waits on the phone (report_store_full)', 100, 4096, phone=False),
+    # The owner's agent (21 December 2026): the screen part is the owner's switch; an admin cannot turn it back on, and
+    # every change is in the version history (who, when, old and new value) and a numbered settings version.
+    Setting('phone_report_screens', 'yes', 'yes_no', 'Reports from phones carry a screen picture',
+            'no: only the log is taken, stored screens are deleted and none is served; the log part is untouched',
+            owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -569,8 +595,10 @@ def phone_values(values, face_values, user_roles=(), rules=(), roles_that_exist=
         if setting.kind == 'text' and not value:
             continue
         out[setting.key] = value
+    from erpnext_drive_integrations.custom_hr import face_settings
     for key, value in (face_values or {}).items():
-        out.setdefault(key, value)
+        if key not in face_settings.SERVER_ONLY:
+            out.setdefault(key, value)
     return out
 
 

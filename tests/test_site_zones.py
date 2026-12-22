@@ -161,12 +161,14 @@ class Doc(Bag):
 
 
 ZONE, SESSION, TOKEN = 'Field Site Zone', 'Field Site Boundary Session', 'Field Site Boundary Token'
+ENTRY = 'Field Attendance Entry'
 
 
 class World:
     zones, sessions, saved, notices, closed, sites, members, roles, tokens, employees, listed, users, locked = (
         {}, {}, [], [], [], {}, [], {}, [], [], [], {}, [])
     activity, guarded = [], []
+    entries = {}       # P298: Field Attendance Entry, the check-ins that may confirm a drawn zone
     caches = []  # the cache each service.role_word call got (one per list)
     device = 'phone'   # the request's device (presence.request_device)
     guard_code = None  # a refusal presence.guard raises (e.g. no_check_in), or None
@@ -180,6 +182,10 @@ def matches(row, filters):
             if op == 'in' and have not in value:
                 return False
             if op == '>' and not (have and have > value):
+                return False
+            if op == '>=' and not (have is not None and have >= value):
+                return False
+            if op == '<=' and not (have is not None and have <= value):
                 return False
             if op == 'is' and not have:
                 return False
@@ -222,6 +228,9 @@ def fake_frappe():
         if doctype == ZONE and isinstance(name, str):  # P298: one zone's fields (site_zones.confirmable)
             zone = World.zones.get(name)
             return zone and Bag({k: zone.get(k) for k in fields})
+        if doctype == ENTRY:
+            World.locked.append((ENTRY, for_update))
+            return World.entries[name].get(fields)
         if doctype == TOKEN:
             World.locked.append((TOKEN, for_update))
             row = next((t for t in World.tokens if matches(t, name)), None)
@@ -258,6 +267,8 @@ def fake_frappe():
     def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None, limit_page_length=None, **_):
         if doctype == ZONE:
             rows = [Bag(z) for z in World.zones.values() if matches(z, filters)]
+        elif doctype == ENTRY:
+            rows = sorted((Bag(e) for e in World.entries.values() if matches(e, filters)), key=lambda e: e[order_by.split()[0]])
         elif doctype == 'Field Site Boundary Point':
             zone = World.zones.get(filters['parent'])
             rows = list(zone.points) if zone and filters.get('parenttype') == ZONE else []
@@ -819,6 +830,23 @@ class Drawn(Faked):
         self.addCleanup(self.log.stop)
         self.frappe.db.savepoint, self.frappe.db.rollback = self.log.savepoint, self.log.rollback
         self.n = 0
+        World.entries.clear()
+        from erpnext_drive_integrations.custom_hr import app_settings
+        self.largest, self.logged = 200_000, []  # Phone App Settings `drawn_max_area_m2`; the Error Log
+        patch = mock.patch.object(app_settings, 'value', lambda key: {'drawn_max_area_m2': self.largest}[key])
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.frappe, 'log_error', lambda **k: self.logged.append(k.get('title')))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def check_in(self, name, user=PM, day=1, **more):
+        """A kept own check-in inside the Plant drawing, good enough to confirm it."""
+        World.entries[name] = Bag(dict(name=name, site='S1', entry_type='Self', captured_by=user, state='Submitted',
+                                       submitted_at=NOW + timedelta(days=day), latitude=17.446, longitude=78.401,
+                                       accuracy_m=5, location_missing=0, captured_offline=0, cue_offline=0,
+                                       work_from_home=0, own_face_problem=None), **more)
+        return World.entries[name]
 
     def sign(self, payload, context=b'unformat-drawn-zone-v1'):
         from cryptography.hazmat.primitives import hashes
@@ -990,23 +1018,83 @@ class Drawn(Faked):
         World.zones[old].status = 'Retired'
         self.assertEqual(self.z.unconfirm_rejected('FAE-4', ADMIN), [], 'history is left as it was')
 
+    def test_another_good_check_in_keeps_the_zone_confirmed(self):
+        # The Opus recheck of b619f55e5 (M3): Monday's check-in confirmed it, Tuesday's would have; Wednesday HR rejects
+        # Monday's: the zone stays, by Tuesday's; Tuesday's rejected too: back to not confirmed.
+        zone, inside = self.draw(reason=WHY)['zone'], (17.446, 78.401)
+        monday = self.check_in('MON', day=1)
+        self.z.confirm_by_check_in('S1', PM, *inside, 5, 'MON')
+        tuesday = self.check_in('TUE', user=ADMIN, day=2)  # the drawer
+        monday.state = 'Rejected'
+        self.assertEqual(self.z.unconfirm_rejected('MON', ADMIN), [zone])
+        doc = World.zones[zone]
+        self.assertEqual((doc.site_confirmed, doc.confirmed_how, doc.confirmed_entry, doc.confirmed_by, doc.confirmed_on),
+                         (1, 'check_in', 'TUE', ADMIN, tuesday.submitted_at))
+        self.assertEqual(len(self.z.zones_for('S1')), 1, 'it goes on counting')
+        self.assertIn((ENTRY, True), World.locked, 'read again under its lock')
+        tuesday.state = 'Rejected'
+        self.assertEqual(self.z.unconfirm_rejected('TUE', ADMIN), [zone])
+        self.assertEqual((doc.site_confirmed, doc.confirmed_entry, self.z.zones_for('S1')), (0, None, []))
+
+    def test_a_check_in_that_would_not_have_confirmed_does_not_keep_the_zone(self):
+        zone, inside = self.draw(reason=WHY)['zone'], (17.446, 78.401)
+        doc = World.zones[zone]
+        for why, more in (('not the drawer, not a PM', dict(user=ENG)), ('outside', dict(latitude=17.43)),
+                          ('not accurate enough', dict(accuracy_m=40)), ('no location', dict(location_missing=1)),
+                          ('offline', dict(captured_offline=1)), ('the app\'s own cue', dict(cue_offline=1)),
+                          ('face not matched', dict(own_face_problem='own_face_not_matched')),
+                          ('work from home', dict(work_from_home=1)), ('rejected', dict(state='Rejected')),
+                          ('sent back', dict(state='Returned')), ('before it was drawn', dict(day=-1)),
+                          ('another site', dict(site='S2')), ('marked by a supervisor', dict(entry_type='Team'))):
+            with self.subTest(why=why):
+                World.entries.clear()
+                doc.site_confirmed = 0
+                self.check_in('MON', state='Rejected')
+                self.z.confirm_by_check_in('S1', PM, *inside, 5, 'MON')
+                self.check_in('OTHER', **more)
+                self.assertEqual(self.z.unconfirm_rejected('MON', ADMIN), [zone])
+                self.assertEqual(doc.site_confirmed, 0)
+
     def test_a_drawn_zone_has_its_own_largest_area(self):
-        # Owner, 22 December 2026 (question 1 of #476): drawn_max_area_m2, 200,000 m² by default; walks keep max_area_m2.
+        # Owner and MD, 22 December 2026 (question 1 of #476): the admin's drawn_max_area_m2; walks keep max_area_m2.
         large = corners(side=0.005)  # about 550 m by 530 m, 29 hectares
         self.refused(self.draw(points=large), 'area_too_large')
         self.assertEqual((World.zones, self.z.drawn_capability()['max_area_m2']), ({}, 200_000))
         walked = [dict(p, accuracy_m=5) for p in large]
         self.assertGreater(site_boundary.validate(walked, self.z.values())[1], 200_000, 'the same edge walked is taken')
-        self.addCleanup(self.frappe.conf.pop, 'custom_hr_boundary', None)
-        self.frappe.conf['custom_hr_boundary'] = {'drawn_max_area_m2': 400_000}
+        self.largest = 400_000
         self.assertEqual(self.z.drawn_capability()['max_area_m2'], 400_000, 'the phone checks the same limit')
         self.assertTrue(self.draw(points=large)['ok'])
+        self.addCleanup(self.frappe.conf.pop, 'custom_hr_boundary', None)
         self.frappe.conf['custom_hr_boundary'] = {'max_area_m2': 100_000}
         self.assertEqual(self.z.drawn_capability()['max_area_m2'], 100_000, 'never above a walk\'s')
-        for value in (9_999, 500_000_001, 'x'):
-            with self.subTest(value=value), self.assertRaises(RuleError) as caught:
-                site_boundary.settings({'drawn_max_area_m2': value})
-            self.assertEqual(caught.exception.code, 'setting_invalid')
+
+    def test_a_limit_that_cannot_be_used_switches_off_drawing_only(self):
+        # The Opus recheck of b619f55e5 (M2, S3): never bootstrap, a walk or a circle.
+        self.addCleanup(self.frappe.conf.pop, 'custom_hr_boundary', None)
+        for largest, conf in ((5000, {}), ('20 ha', {}), (None, {}), (200_000, {'min_area_m2': 300_000}),
+                              (200_000, {'margin_m': 'wide'})):
+            with self.subTest(largest=largest, conf=conf):
+                self.largest, self.frappe.conf['custom_hr_boundary'] = largest, conf
+                self.logged.clear()
+                self.assertIsNone(self.z.drawn_capability())
+                self.refused(self.draw(), 'drawing_off')
+                self.assertEqual(self.logged, ['Drawing zones on the map is off: a limit cannot be used'] * 2)
+                self.assertEqual((World.zones, self.log.rows), ({}, {}))
+        self.largest, self.frappe.conf['custom_hr_boundary'] = '20 ha', {}
+        self.assertTrue(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['ok'])
+
+    def test_a_drawing_over_a_limit_lowered_since_is_not_approved(self):
+        # The Opus recheck of b619f55e5 (S6): about 47,000 m² drawn, then the admin lowers the limit.
+        zone = self.draw()['zone']
+        self.largest = 20_000
+        self.refused(self.z.decide_zone(zone, 'approve', WHY), 'drawn_too_large')
+        self.assertEqual(World.zones[zone].status, 'Proposed')
+        World.zones[zone].confirmed_how = 'walk'  # its walked corners replaced the drawn ones: a walk's limit
+        self.assertEqual(self.z.decide_zone(zone, 'approve', WHY)['status'], 'Approved')
+        second = self.draw('Yard', points=corners(17.441, side=0.001))['zone']
+        self.largest = 10_000
+        self.assertEqual(self.z.decide_zone(second, 'reject', WHY)['status'], 'Rejected', 'refusing it always works')
 
     def test_a_rejected_or_retired_drawn_zone_is_never_confirmed_and_a_proposed_one_never_counts(self):
         inside = (17.446, 78.401)

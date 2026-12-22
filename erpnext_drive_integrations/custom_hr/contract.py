@@ -38,7 +38,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'b380a5750a1a'  # renewed 22 December 2026: P298, `propose_drawn` refuses corners nested too deep (points_invalid) instead of failing ('132a8f3b2130', the merge with the owner's main a240569d, before); additive, no minimum raised.
+FINGERPRINT = '253800c10e1c'  # renewed 22 December 2026: P298, `propose_drawn` refuses corners nested too deep (points_invalid) and takes a drawing's own largest area, checked again in `decide_zone` ('132a8f3b2130', the merge with the owner's main a240569d, before); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

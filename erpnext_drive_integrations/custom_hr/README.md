@@ -983,6 +983,7 @@ list.
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
 | `boundary_corner_min_stood` | 3 | 3 to 20 | P302 (the owner's agent and us, #430, 20 December 2026): the fewest corners stood on (tapped "This is a corner") in a corner walk; typed corners do not count; fewer are refused at finish (`too_few_stood`). The admin. |
+| `drawn_max_area_m2` | 200000 | 10000 to 500000000 | P298 (owner and MD, 22 December 2026): the largest zone drawn on the map, in m² (20 hectares); a larger drawing is refused `area_too_large`. Never above the site config's `max_area_m2`, which walked zones and circles keep. The admin. Not in `settings`: the phone gets it in `drawn_zones`. A limit that cannot be used switches off drawing only (`drawn_zones` null, `drawing_off`), logged. |
 | `test_reports_per_hour` | 6 | 1 to 60 | P331 (owner and the MD, 21 December 2026): reports one phone may send in an hour, refused ones counted too; more wait on the phone (`report_rate_limited`, 429), so a crash loop cannot fill the disk. The admin. Not in `settings`. |
 | `test_reports_per_day` | 20 | 1 to 100 | P331: reports one phone may send in a day; more wait on the phone (`report_rate_limited`, 429). The admin. Not in `settings`. |
 | `test_reports_kept_per_phone` | 5 | 1 to 10 | P331: reports kept per phone (per person); the oldest is deleted when a new one arrives. The admin. Not in `settings`. |
@@ -1057,7 +1058,6 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `margin_m` | 25 | 0–200 | metres outside the edge still counted as inside |
 | `min_area_m2` | 100 | 10–1,000,000 | smaller is refused |
 | `max_area_m2` | 50,000,000 | 10,000–500,000,000 | larger is refused |
-| `drawn_max_area_m2` | 200,000 | 10,000–500,000,000 | a zone drawn on the map larger than this (20 hectares) is refused (`area_too_large`), as is one above `max_area_m2`; walked zones and circles keep `max_area_m2` (P298) |
 | `max_points` | 500 | 3–2000 | points per boundary |
 | `token_hours` | 24 | 1–72 | how long an invitation lasts |
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |

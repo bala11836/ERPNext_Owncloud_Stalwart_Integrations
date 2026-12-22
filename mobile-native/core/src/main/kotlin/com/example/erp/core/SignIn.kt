@@ -481,7 +481,9 @@ object SignIn {
         // 22 Dec 2026 (additive): b71032abb88e, then `propose_drawn` refuses a non-list first (Opus review).
         "b71032abb88e",
         // 22 Dec 2026 (additive): 132a8f3b2130, P298 (b71032abb88e) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
-        "132a8f3b2130", "b380a5750a1a",
+        "132a8f3b2130",
+        // 22 Dec 2026 (additive): 253800c10e1c, P298: corners nested too deep refused, a drawing's own largest area (also in `decide_zone`).
+        "253800c10e1c",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

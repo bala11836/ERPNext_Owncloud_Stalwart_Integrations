@@ -297,6 +297,15 @@ class Signature(unittest.TestCase):
         with self.assertRaises(RuleError):
             site_boundary.matches_signed(plain, 'eng@test', 'S1', 'abc', stored)
 
+    def test_a_signed_list_nested_too_deep_is_refused_not_an_error(self):
+        from unittest import mock
+        signed, sig = self.sign(self.payload)  # really signed, so the reading is reached
+        with mock.patch.object(site_boundary.json, 'loads', side_effect=RecursionError), \
+                self.assertRaises(RuleError) as caught:
+            site_boundary.verify_recording(self.spki, signed, sig)
+        self.assertEqual(caught.exception.code, 'signature_invalid')
+
+
 class DocTypes(unittest.TestCase):
     def test_the_four_doctypes_are_custom_hr_and_controlled(self):
         for slug in ('field_site_boundary', 'field_site_boundary_point', 'field_site_boundary_session',

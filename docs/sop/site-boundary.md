@@ -43,7 +43,7 @@ boundary changes.
    taps "Draw a new zone of <site> on the map". The site's map must have been made first (below).
 2. Tap the map at each corner, all the way round, with extra room: the picture can be 10 to 20 m off. Close the
    shape, give the zone a name and save with your fingerprint. It goes to the zone approver as any new zone. A drawing
-   may be at most 20 hectares (`drawn_max_area_m2`): draw a larger place as several zones, or walk its edge.
+   may be at most 20 hectares (the admin's setting "Largest zone drawn on the map" in Phone App Settings): draw a larger place as several zones, or walk its edge.
 3. The approver checks the area shown on the approve step against the place of work, then approves or refuses.
 
 ## Confirming a drawn zone on site (P298)
@@ -51,8 +51,8 @@ boundary changes.
   the site). The person who drew it, or the site's project manager, checks in inside it once with a good GPS fix
   (as accurate as a walked point, 20 m by default): the zone is then marked "Fence confirmed on site" by itself.
 - Only those two people's own check-ins confirm it; check-ins by others inside it do not.
-- If that check-in is rejected later, the zone is "not confirmed on site" again: one of them checks in inside it once
-  more.
+- If that check-in is rejected later and no other good check-in of theirs inside the zone stands, the zone is "not
+  confirmed on site" again: one of them checks in inside it once more.
 - A corner walk can also confirm it (the walked corners replace the drawn ones and go back to the approver); the
   server takes it, the app does not offer it yet.
 

@@ -28,8 +28,8 @@
 11. **Confirm on site (P298):** a drawn zone starts "not confirmed on site". Someone walks its corners (a walk that
    confirms it; the walked corners replace the drawn ones and the approver approves the new shape), or its drawer or
    the project manager checks in inside it with a good GPS fix. Until then, by default, it does not count for
-   attendance (site setting `drawn_needs_site_confirm`). When the check-in that confirmed it is rejected later, it goes
-   back to "not confirmed on site".
+   attendance (site setting `drawn_needs_site_confirm`). When the check-in that confirmed it is rejected later, another
+   one that would have confirmed it takes its place; without one it goes back to "not confirmed on site".
 12. **Site maps (P298):** a map-maker job (any Linux machine; the owner decides where) builds each site's small map
    file from the newest clear Sentinel-2 picture, open building outlines and the ground's relief, and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
@@ -65,8 +65,9 @@
 | A drawn zone counts only once confirmed on site (corner walk, or a check-in inside it by its drawer or the PM); per-site setting `drawn_needs_site_confirm`, default on | MD (recommendation adopted), owner | 19 Dec 2026 | A line drawn on a 10 m picture can be 20-40 m off; it must not decide pay before someone stood there |
 | A drawing is signed once by the phone key (context `unformat-drawn-zone-v1`) and kept once per request ID | agent | 19 Dec 2026 | Same proof as a walk; a resend after a lost answer makes no second zone |
 | A confirming walk's new shape goes back to the approver unless the walker may approve it | agent | 19 Dec 2026 | The approver approves the shape that counts |
-| A drawn zone is at most 200,000 m² (20 hectares), a setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
-| When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
+| A drawn zone is at most 200,000 m² (20 hectares), an admin setting `drawn_max_area_m2`; walked zones keep `max_area_m2` | owner, MD (#225) | 22 Dec 2026 | A line 20-40 m off takes in much more on a large drawing |
+| When the check-in that confirmed a drawn zone is rejected, the zone goes back to "not confirmed on site" | owner, MD (#225) | 22 Dec 2026 | A rejected check-in no longer shows that someone stood there |
+| Another good check-in, not rejected, keeps the zone confirmed | agent (second review) | 22 Dec 2026 | Someone did stand there; the zone must not stop counting for a day that was right |
 | Site maps from free open data only (Sentinel-2, Copernicus DEM, Microsoft building outlines), no Google, no AI sharpening; private per site; uploaded with a token that opens nothing else | MD, owner | 19 Dec 2026 | Free, offline, our own; Google's terms forbid tracing; sharpening invents detail |
 
 ## Code
@@ -82,16 +83,14 @@
   `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `reason_needed`,
   `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
-  (403); P298: `request_id_needed`, `request_id_mismatch` (a request ID already used with other corners, or a
+  (403); P298: `drawing_off`, `drawn_too_large` (approving a drawing over a limit lowered since), `request_id_needed`, `request_id_mismatch` (a request ID already used with other corners, or a
   tracking header that is not the drawing's request ID), `points_invalid`, `zone_invalid`, and for site maps `map_invalid`,
   `map_credit_missing`, `map_wrong_place`, `map_too_large`, `map_missing`; at `close` a taken name or a full site answers
   `walk_open: true` (the walk is kept); a batch approval skips an entry outside every zone (and, P313, one
   checked out away from the site; P332, one with any warning the app shows) with `review_one_by_one`, naming the
   warnings in `warnings`.
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
-  (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000),
-  `drawn_max_area_m2` 200,000 (10,000–500,000,000: the largest zone drawn on the map; walks and circles keep
-  `max_area_m2`), `max_points` 500
+  (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
   (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `idle_hours` 24 (6–168),
   `tries_per_invitation` 5 (1–20), `max_zones` 20 (1–100). Per site (Field Site,
   `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` or `refuse` (empty, a
@@ -108,7 +107,9 @@
   keeps them, in the recording beside the spot stood on and in the boundary or zone beside the computed corner;
   `site_boundary.offset` and `site_boundary.corner` hold the rules and the maths; the app's rules are core
   `BoundaryWalk` (W27-W32).
-- Drawn zones (P298): per site (Field Site, `zone_settings`) `drawn_needs_site_confirm` on (`1`/`0`). Site maps (site config `custom_hr_site_map`): `upload_token_sha256`
+- Drawn zones (P298): per site (Field Site, `zone_settings`) `drawn_needs_site_confirm` on (`1`/`0`). Phone App Settings
+  (the admin) `drawn_max_area_m2` 200,000 (10,000–500,000,000: the largest zone drawn on the map, never above
+  `max_area_m2`, which walks and circles keep; a limit that cannot be used switches off drawing only). Site maps (site config `custom_hr_site_map`): `upload_token_sha256`
   (none: no upload), `max_mb` 25 (1–256; Frappe's own `max_file_size` is 25 MB too and stays as it is).
 - Drawn zones and site maps (P298): `custom_hr/site_zones.py` (`propose_drawn`, `confirm_by_check_in`,
   `confirm_by_walk`), `custom_hr/site_boundary_service.py` (`start` with `confirm`), `custom_hr/service.py`

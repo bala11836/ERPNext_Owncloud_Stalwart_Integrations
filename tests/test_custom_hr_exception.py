@@ -270,7 +270,7 @@ class Base(unittest.TestCase):
                 if doctype == EXCEPTION
                 else any(matches(d, name) for d in self.records.values()) if doctype == RECORD else False),
             get_singles_dict=lambda doctype, cast=False: dict(self.singles),
-            set_value=set_value,
+            set_value=set_value, get_values=lambda *a, **k: [],  # no zone drawn on a map (P298)
             savepoint=lambda name: None, rollback=lambda **k: None, sql=sql)
         f.get_all, f.get_doc = get_all, get_doc
         f.db.escape = lambda value: f"'{value}'"
@@ -476,10 +476,10 @@ class DrawnZoneAfterARejection(Base):
         self.rejected()
         self.assertEqual(self.asked, [('FAE-1', 'pm@x')])
         self.m.service.review_entry('FAE-1', 'Reject')
-        self.assertEqual(len(self.asked), 1, 'a repeat')
+        self.assertEqual(self.asked, [('FAE-1', 'pm@x')] * 2, 'a repeat asks again: it puts right what failed')
         self.entry('FAE-2')
         self.m.service.review_entry('FAE-2', 'Approve')
-        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(len(self.asked), 2)
 
     def test_hr_rejecting_a_check_in_away_from_the_site_asks_too(self):
         self.patch(self.m.service, 'may_confirm_away', lambda site, user: user == 'hr@x')
@@ -487,7 +487,8 @@ class DrawnZoneAfterARejection(Base):
             self.entry(name, hr_confirmation_required=1, entry_type='Self').captured_by = 'pm@x'
             self.frappe.session.user = 'hr@x'
             self.m.service.hr_confirm(name, decision)
-        self.assertEqual(self.asked, [('FAE-1', 'hr@x')])
+        self.m.service.hr_confirm('FAE-1', 'Reject')
+        self.assertEqual(self.asked, [('FAE-1', 'hr@x')] * 2, 'and again on a repeat')
 
     def test_a_failure_is_logged_and_the_rejection_stands(self):
         from erpnext_drive_integrations.custom_hr import site_zones
@@ -497,6 +498,34 @@ class DrawnZoneAfterARejection(Base):
         self.patch(site_zones, 'unconfirm_rejected', broken)
         self.assertEqual(self.rejected()['state'], 'Rejected')
         self.assertEqual(self.logged, [self.m.service.ZONE_KEPT])
+
+        def no_savepoint(name):
+            raise RuntimeError('no savepoint')
+        self.patch(self.frappe.db, 'savepoint', no_savepoint)
+        self.assertEqual(self.rejected('FAE-2')['state'], 'Rejected')
+        self.assertEqual(self.logged, [self.m.service.ZONE_KEPT] * 2, 'also when there is no savepoint')
+
+
+class DrawnZoneEndToEnd(Base):
+    """P298: the entry is rejected through service.review_entry and the zone it confirmed changes, with nothing between
+    them replaced."""
+    def test_rejecting_the_check_in_leaves_the_zone_not_confirmed(self):
+        from erpnext_drive_integrations.custom_hr import site_zones
+        logged = []
+        self.patch(self.frappe, 'log_error', lambda **k: logged.append(k.get('title')))
+        zone = Record(dict(name='Z1', site='SITE-1', source='drawn', status='Approved', site_confirmed=1,
+                           confirmed_by='pm@x', confirmed_on='2026-11-30', confirmed_how='check_in',
+                           confirmed_entry='FAE-1', proposed_by='pm@x', proposed_on='2026-11-29'),
+                      _store={}, flags=types.SimpleNamespace(field_service=False))
+        real = self.frappe.get_doc
+        self.frappe.get_doc = lambda arg, name=None, **k: zone if arg == site_zones.ZONE else real(arg, name)
+        self.frappe.db.get_values = lambda doctype, filters, *a, **k: [Row(name='Z1')] if matches(zone, filters) else []
+        self.rejected('FAE-9')
+        self.assertEqual((zone.site_confirmed, logged), (1, []), 'another entry')
+        self.assertEqual(self.rejected('FAE-1')['state'], 'Rejected')
+        self.assertEqual(logged, [])
+        self.assertEqual((zone.site_confirmed, zone.confirmed_by, zone.confirmed_how, zone.confirmed_entry, zone.status),
+                         (0, None, None, None, 'Approved'))
 
 
 class NoReturn(Base):

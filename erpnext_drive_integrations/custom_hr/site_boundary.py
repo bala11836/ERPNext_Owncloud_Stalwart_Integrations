@@ -21,7 +21,6 @@ DEFAULTS = {
     'margin_m': 25.0,           # a check-in this close to the edge, outside it, still counts as inside
     'min_area_m2': 100.0,       # a smaller polygon is a mistake (points taken in one spot)
     'max_area_m2': 50_000_000.0,  # 50 km²: larger is not one site
-    'drawn_max_area_m2': 200_000.0,  # P298: 20 hectares, for a zone drawn on the map (its line can be 20-40 m off)
     'max_points': 500,          # per boundary; also bounds the edge-crossing check
     'token_hours': 24,          # how long a delegation token lasts
     'lock_hours': 24,           # after a boundary is set, only the admin may change it within this time
@@ -34,7 +33,6 @@ LIMITS = {
     'margin_m': (0.0, 200.0),
     'min_area_m2': (10.0, 1_000_000.0),
     'max_area_m2': (10_000.0, 500_000_000.0),
-    'drawn_max_area_m2': (10_000.0, 500_000_000.0),
     'max_points': (3, 2000),
     'token_hours': (1, 72),
     'lock_hours': (0, 168),
@@ -230,19 +228,13 @@ def check_count(raw_points, values):
         raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
 
 
-def largest_drawn(values):
-    """P298 (owner, 22 December 2026): the largest zone drawn on the map: `drawn_max_area_m2`, never above a walk's
-    `max_area_m2`."""
-    return min(values['drawn_max_area_m2'], values['max_area_m2'])
-
-
 CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
 
 
 def validate(raw_points, values, corners=False, drawn=False):
     """The walked points as a boundary: [(lat, lon, acc), ...] and its area, or a refusal with a code; [corners]: a
     corner walk (P302), told in its own words when its sides cross; `drawn` (P298): corners drawn on the map, the same
-    shape checks without an accuracy (acc None) and with the largest area of a drawing (`largest_drawn`)."""
+    shape checks without an accuracy (acc None)."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
     if drawn:
@@ -265,7 +257,7 @@ def validate(raw_points, values, corners=False, drawn=False):
     area = area_m2(kept)
     if area < values['min_area_m2']:
         raise RuleError('The boundary is too small: the points look taken in one place.', 'area_too_small')
-    if area > (largest_drawn(values) if drawn else values['max_area_m2']):
+    if area > values['max_area_m2']:
         raise RuleError('The boundary is larger than one site may be.', 'area_too_large')
     return kept, area
 
@@ -303,7 +295,7 @@ def verify_recording(spki_b64, signed, signature, context=SIGNATURE_CONTEXT):
             raw_sig = encode_dss_signature(int.from_bytes(raw_sig[:32], 'big'), int.from_bytes(raw_sig[32:], 'big'))
         key.verify(raw_sig, context + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
         payload = json.loads(raw_signed.decode('utf-8'))
-    except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError):
+    except (InvalidSignature, ValueError, TypeError, UnicodeDecodeError, RecursionError):  # the last: nested too deep
         raise RuleError('The recording’s signature does not verify with your phone key.', 'signature_invalid')
     if not isinstance(payload, dict) or not isinstance(payload.get('points'), list):
         raise RuleError('The signed recording is not in the expected form.', 'signature_invalid')

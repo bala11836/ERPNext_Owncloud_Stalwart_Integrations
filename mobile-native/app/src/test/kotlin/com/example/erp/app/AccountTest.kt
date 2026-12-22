@@ -562,9 +562,17 @@ class AccountTest {
      * later and never called "not made".
      */
     @Test
-    fun sd22_aSendFromThePageCountsAsLeft() {
+    fun sd22_aPagesSendWhoseAnswerIsLost_isNeverCalledNotMade() = pageSendCountsAsLeft("lost")
+
+    @Test
+    fun sd22_aPagesSendThatWasAnswered_isNeverCalledNotMade() = pageSendCountsAsLeft("answered")
+
+    @Test
+    fun sd22_aPagesSendStoppedHalfway_isNeverCalledNotMade() = pageSendCountsAsLeft("stopped")
+
+    private fun pageSendCountsAsLeft(how: String) {
         val method = com.example.erp.core.AdminLists.BLOCK
-        for (how in listOf("lost", "answered", "stopped")) Pretend().use { server ->
+        Pretend().use { server ->
             OutboxStoreTest.newStore()
             val account = signedInAndOpen(server)
             var clock = com.example.erp.core.ClockMark(START_MS, 50_000, 3)

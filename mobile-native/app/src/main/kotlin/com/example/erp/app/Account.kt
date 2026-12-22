@@ -795,9 +795,9 @@ class Account(
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
                     val erased = eraseOutbox()
-                    PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too
                     // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
+                    PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too (after the number moved)
                     granted = emptyList()
                     grantedBy++
                     freshStart = null

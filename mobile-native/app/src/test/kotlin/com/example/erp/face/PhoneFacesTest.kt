@@ -367,6 +367,22 @@ class PhoneFacesTest {
         assertEquals(FacePhone.REVOKED, PhoneFaces.now.value.words)
     }
 
+    /** P331 (owner's review of PR #485): the wipe codes take the phone reports too. */
+    @Test
+    fun aRevokedPhoneRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("phone_revoked")
+
+    @Test
+    fun aFacePartNotGrantedRemovesThePhoneReports() = wipeCodeRemovesThePhoneReports("face_part_not_granted")
+
+    private fun wipeCodeRemovesThePhoneReports(code: String) {
+        registeredWithFaces()
+        com.example.erp.app.PhoneReportsTest.seed(app)
+        val s = Server()
+        s.on(FacePhone.STATUS, no(403, code))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse(code, com.example.erp.app.PhoneReportsTest.anyHeld(app))
+    }
+
     @Test
     fun noAnswerForTheDaysLocksWithoutTheKeyOrASignalAndAFreshAnswerUnlocks() {
         registeredWithFaces()

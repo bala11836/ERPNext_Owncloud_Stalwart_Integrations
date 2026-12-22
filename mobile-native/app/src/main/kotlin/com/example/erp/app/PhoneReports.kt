@@ -119,11 +119,12 @@ object PhoneReports {
         val app = context.applicationContext
         thread(name = "phone-report") {
             try {
+                val e = epoch.get()
                 val me = signIn(app) ?: return@thread
-                if (!pushAllowed(app, System.currentTimeMillis())) return@thread
-                val mark = claim(app, me.who)
-                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start) { me.now() == me.made }
-                send(app, me)
+                if (!pushAllowed(app, System.currentTimeMillis(), e)) return@thread
+                val mark = claim(app, me.who, e = e)
+                take(app, me.who, "request", Process.myPid(), Instant.now(), screenNow(), mark.start, e) { epoch.get() == e && me.now() == me.made }
+                send(app, me, e)
             } catch (e: Exception) {
                 // A report never ends the app; what was kept goes at the next start.
             }
@@ -138,19 +139,20 @@ object PhoneReports {
     fun afterStart(context: Context) {
         val app = context.applicationContext
         thread(name = "phone-report-start") {
+            val e = epoch.get()
             val me = try {
                 signIn(app)
-            } catch (e: Exception) {
+            } catch (x: Exception) {
                 null
             } ?: return@thread
             try {
-                readExits(app, me.who) { me.now() == me.made }
-            } catch (e: Exception) {
+                readExits(app, me.who, e = e) { epoch.get() == e && me.now() == me.made }
+            } catch (x: Exception) {
                 // The phone's exit record failed to read: what is kept still goes; read again at the next start.
             }
             try {
-                send(app, me)
-            } catch (e: Exception) {
+                send(app, me, e)
+            } catch (x: Exception) {
                 // Tried again at the next start.
             }
         }
@@ -162,23 +164,37 @@ object PhoneReports {
      * `no_access`, the server's ending codes) and the server's order to remove face work; never at a plain sign-out (the
      * MD, 21 Dec 2026, 18:22 IST: "i said no for this"; a different person's reports go unsent at their first send).
      * Not under this object's lock: Account calls it under its own, and a send holds this one while it calls Account.
-     * A report being made meanwhile is dropped by its sign-in check (the sign-in's number moved first).
+     * The [epoch] moves first: every write here checks it before writing and deletes what it wrote when it moved
+     * meanwhile, so a report, mark, time or key being made while this runs never survives it.
      */
     fun forget(context: Context) {
+        epoch.incrementAndGet()
         val dir = context.noBackupFilesDir
         File(dir, DIR).deleteRecursively()
         for (name in listOf(SEEN, NAME_KEY, LAST_PUSH, REST)) File(dir, name).delete()
         KeyStoreLock.forget()
     }
 
+    /** Moved by every [forget]; a write begun before it keeps nothing. */
+    private val epoch = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun moved(e: Int) = epoch.get() != e
+
+    /** [file] written unless a [forget] came since [e]; one that came meanwhile has it deleted again. */
+    private fun write(file: File, e: Int, bytes: ByteArray) {
+        if (moved(e)) return
+        runCatching { file.writeBytes(bytes) }
+        if (moved(e)) file.delete()
+    }
+
     /** At most one report by push in [PUSH_GAP_MS] (by the phone's clock; a clock set back opens it). */
     @Synchronized
-    internal fun pushAllowed(context: Context, now: Long): Boolean {
+    internal fun pushAllowed(context: Context, now: Long, e: Int = epoch.get()): Boolean {
         val file = File(context.noBackupFilesDir, LAST_PUSH)
         val last = runCatching { file.readText().trim().toLong() }.getOrNull()
         if (last != null && now in last until last + PUSH_GAP_MS) return false
-        runCatching { file.writeText(now.toString()) }
-        return true
+        write(file, e, now.toString().toByteArray())
+        return !moved(e)
     }
 
     /** Whose ends the phone's exit record may report: [cut] the newest end read, [owner] the person, [start] their first cut. */
@@ -190,18 +206,18 @@ object PhoneReports {
         markFile(context).readText().split("\n").let { Mark(it[0].trim().toLong(), it[1].trim(), it[2].trim().toLong()) }
     }.getOrNull()
 
-    private fun save(context: Context, mark: Mark) = runCatching { markFile(context).writeText("${mark.cut}\n${mark.owner}\n${mark.start}") }
+    private fun save(context: Context, mark: Mark, e: Int) = write(markFile(context), e, "${mark.cut}\n${mark.owner}\n${mark.start}".toByteArray())
 
     /**
      * [who]'s mark: a person not yet seen here (the first read, or another person than before) starts after every end
      * the phone already holds, so the first start of a new person never reports an earlier person's run.
      */
     @Synchronized
-    internal fun claim(context: Context, who: String, now: Long = System.currentTimeMillis()): Mark {
+    internal fun claim(context: Context, who: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get()): Mark {
         mark(context)?.takeIf { it.owner == who }?.let { return it }
         val newest = if (Build.VERSION.SDK_INT >= 30) ends(context, 0).maxOfOrNull { it.timestamp } else null
         val cut = maxOf(now, newest ?: now)
-        return Mark(cut, who, cut).also { save(context, it) }
+        return Mark(cut, who, cut).also { save(context, it, e) }
     }
 
     /** The phone's record of how the app's runs ended, newest first (Android 11 and later; empty below). */
@@ -210,15 +226,15 @@ object PhoneReports {
 
     /** The newest crash, freeze or native crash after [who]'s cut becomes a report with its own run's log. */
     @Synchronized
-    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), still: () -> Boolean) {
+    internal fun readExits(context: Context, who: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), still: () -> Boolean) {
         // Claimed on every Android, so a later request's log starts at this start (Android 10 and older keep no exit record).
-        val mark = claim(context, who, now)
+        val mark = claim(context, who, now, e)
         if (Build.VERSION.SDK_INT < 30) return
         val fresh = ends(context, 0).filter { it.timestamp > mark.cut }
-        fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it)) }
+        fresh.maxOfOrNull { it.timestamp }?.let { save(context, mark.copy(cut = it), e) }
         val end = fresh.filter { it.reason in ENDS }.maxByOrNull { it.timestamp } ?: return
         val screen = end.processStateSummary?.let { CrashReport.screen(String(it)) }
-        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start, still)
+        take(context, who, ENDS.getValue(end.reason), end.pid, Instant.ofEpochMilli(end.timestamp), Shot(screen, null, ENDED), mark.start, e, still)
     }
 
     // The REASON_ constants are ints the compiler copies in; ENDS is only read under SDK_INT >= 30.
@@ -260,7 +276,7 @@ object PhoneReports {
     }
 
     /** [still]: the sign-in it was taken under is still the one in use; a report of a sign-in that changed meanwhile is dropped. */
-    internal fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long, still: () -> Boolean) {
+    internal fun take(context: Context, who: String, kind: String, pid: Int, at: Instant, shot: Shot, since: Long, e: Int = epoch.get(), still: () -> Boolean) {
         val id = UUID.randomUUID().toString()
         val fields = JSONObject()
             .put("report_id", id).put("kind", kind).put("occurred_at", at.toString()).put("taken_at", Instant.now().toString())
@@ -271,7 +287,7 @@ object PhoneReports {
             .put("process_started_ms", if (pid == Process.myPid()) runCatching { (android.os.SystemClock.uptimeMillis() - Process.getStartUptimeMillis()).toString() }.getOrNull() else null)
             .put("exits", exits(context, since).toString())
         val report = fit(fields, scrub(logOf(pid, since)), shot.picture)
-        if (still()) keep(context, who, report)
+        keep(context, who, report, e = e, still = still)
     }
 
     /** P331: the visible line that says reporting is on (More). */
@@ -321,16 +337,27 @@ object PhoneReports {
             (at != null && now - at <= MAX_AGE_MS && at - now <= FUTURE_MS).also { if (!it) file.delete() }
         }
 
-    /** [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed. Then at most [KEEP]. */
+    /**
+     * [report] sealed ([lock]) with its [owner]; nothing is kept when it cannot be sealed, when [still] says its sign-in
+     * changed, or when a [forget] came since [e] (then the file just written and the key a seal may have made go again).
+     * Then at most [KEEP].
+     */
     @Synchronized
-    internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis()) {
-        if (report.toByteArray().size > MAX_BYTES) return
+    internal fun keep(context: Context, owner: String, report: String, now: Long = System.currentTimeMillis(), e: Int = epoch.get(), still: () -> Boolean = { true }) {
+        if (report.toByteArray().size > MAX_BYTES || moved(e) || !still()) return
         val sealed = lock.seal((owner + "\n" + report).toByteArray()) ?: return
         val dir = dir(context).apply { mkdirs() }
+        val file = File(dir, "$now-${UUID.randomUUID()}.bin")
         try {
-            File(dir, "$now-${UUID.randomUUID()}.bin").writeBytes(sealed)
-        } catch (e: IOException) {
+            file.writeBytes(sealed)
+        } catch (x: IOException) {
             return // no space: nothing kept
+        }
+        if (moved(e)) {
+            file.delete()
+            dir.deleteRecursively()
+            KeyStoreLock.forget()
+            return
         }
         kept(context, now).dropLast(KEEP).forEach { it.delete() }
     }
@@ -348,9 +375,10 @@ object PhoneReports {
      * start. A report of another person, or one that does not open, is deleted, never sent.
      */
     @Synchronized
-    internal fun send(context: Context, me: SignedIn) {
+    internal fun send(context: Context, me: SignedIn, e: Int = epoch.get()) {
         if (rests(context, System.currentTimeMillis())) return
         for (file in kept(context)) {
+            if (moved(e)) break
             val opened = open(file)
             val report = opened?.let { runCatching { JSONObject(it.second) }.getOrNull() }
             if (opened == null || opened.first != me.who || report == null) {
@@ -360,17 +388,17 @@ object PhoneReports {
             val args = report.keys().asSequence().associateWith { key -> report.opt(key)?.takeIf { it != JSONObject.NULL }?.toString() }
             if (me.now() != me.made) break
             val reply = me.transport.call(METHOD, args, report.optString("report_id"))
-            // The sign-in changed while the call was on its way: its answer decides nothing.
-            if (me.now() != me.made) break
+            // The sign-in changed, or everything was forgotten, while the call was on its way: its answer decides nothing.
+            if (me.now() != me.made || moved(e)) break
             when {
-                reply is Reply.Answer && reply.status in 500..599 -> rest(context, System.currentTimeMillis(), REST_MS)
-                reply is Reply.Answer && reply.status == 429 || reply is Reply.NoConnection -> rest(context, System.currentTimeMillis(), REST_SHORT_MS)
+                reply is Reply.Answer && reply.status in 500..599 -> rest(context, System.currentTimeMillis(), REST_MS, e)
+                reply is Reply.Answer && reply.status == 429 || reply is Reply.NoConnection -> rest(context, System.currentTimeMillis(), REST_SHORT_MS, e)
             }
             if (reply is Reply.Answer && (reply.status in 200..299 || reply.status in FINAL)) file.delete() else break
         }
     }
 
-    private fun rest(context: Context, now: Long, ms: Long) = runCatching { File(context.noBackupFilesDir, REST).writeText("$now $ms") }
+    private fun rest(context: Context, now: Long, ms: Long, e: Int) = write(File(context.noBackupFilesDir, REST), e, "$now $ms".toByteArray())
 
     /** True within the rest after a 5xx ([REST_MS]) or a 429 or no answer ([REST_SHORT_MS]); a clock set back rests nothing. */
     internal fun rests(context: Context, now: Long): Boolean = runCatching {
@@ -438,9 +466,9 @@ object PhoneReports {
      * the kept mark and reports never hold a plain hash of the mail address.
      */
     @Synchronized
-    internal fun hashOf(context: Context, text: String): String {
+    internal fun hashOf(context: Context, text: String, e: Int = epoch.get()): String {
         val file = File(context.noBackupFilesDir, NAME_KEY)
-        val key = file.takeIf { it.length() == 32L }?.readBytes() ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it); file.writeBytes(it) }
+        val key = file.takeIf { it.length() == 32L }?.readBytes() ?: ByteArray(32).also { java.security.SecureRandom().nextBytes(it); write(file, e, it) }
         val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }
         // The same person in any case of letters (as Account's comparison of persons): one hash.
         return mac.doFinal(text.lowercase(java.util.Locale.ROOT).toByteArray()).joinToString("") { "%02x".format(it) }

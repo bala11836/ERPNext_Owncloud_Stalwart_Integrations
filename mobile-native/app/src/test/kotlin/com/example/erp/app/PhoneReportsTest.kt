@@ -481,6 +481,21 @@ class PhoneReportsTest {
         assertTrue(PhoneReports.kept(app).isEmpty())
     }
 
+    /** A forget while a report is being made: the report never survives it (owner's review of 1b50ab54a). */
+    @Test
+    fun aReportMadeWhileForgetRunsIsNotKept() {
+        PhoneReports.logOf = { _, _ -> PhoneReports.forget(app); "line" }
+        PhoneReports.take(app, "a", "request", android.os.Process.myPid(), java.time.Instant.now(), PhoneReports.Shot("INBOX", null, null), 0) { true }
+        assertTrue(PhoneReports.kept(app).isEmpty())
+        assertFalse(anyHeld(app))
+        // A send whose call meets a forget writes no pause and deletes nothing after it.
+        clean()
+        keepReport("x")
+        val forgetting = Transport { _, _, _ -> PhoneReports.forget(app); Reply.Answer(503) }
+        PhoneReports.send(app, PhoneReports.SignedIn("a", 1, { 1 }, forgetting))
+        assertFalse(File(app.noBackupFilesDir, "phone-report-rest.txt").exists())
+    }
+
     companion object {
         /** The P331 files as a phone keeps them: a report, the mark and the name key (for the wipe-path tests). */
         fun seed(app: Context) {

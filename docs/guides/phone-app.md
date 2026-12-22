@@ -172,6 +172,8 @@ For the first 3 months the release app sends the app team a report of its own st
   earlier person's reports are deleted unsent at the first send.
 - **Wiped** (with the mark and the name key) at a key erase (5 wrong tries, a new fingerprint), a deactivation
   (`account_disabled`, `no_access`, the server's ending codes) and the server's order to remove face work.
+  A face withdrawal by role (a role without face work at a start, the attendance part's withdrawal) is not a wipe
+  order: it keeps the reports.
 - **Android 10 and older:** no exit record, so no crash report; a requested report has the log from the last start.
 - **The visible line:** More shows "Reporting on: after a problem, or when asked, this app sends its own log and
   screen to the app team. Never other apps."

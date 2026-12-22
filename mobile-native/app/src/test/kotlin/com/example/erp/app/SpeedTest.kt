@@ -211,6 +211,7 @@ class SpeedTest {
     fun theBatchOnItsWayHoldsNoReportBack() {
         record(1)
         Speed.drain()
+        PhoneReports.keep(app, "a", JSONObject().put("report_id", UUID.randomUUID().toString()).put("kind", "crash").toString(), System.currentTimeMillis())
         val hold = CountDownLatch(1)
         val asked = CountDownLatch(1)
         val slow = PhoneReports.SignedIn("a", 1, { 1 }, Transport { _, _, _ -> asked.countDown(); hold.await(); Reply.Answer(200) })
@@ -218,7 +219,6 @@ class SpeedTest {
         val batch = kotlin.concurrent.thread { speed.start(slow) }
         try {
             assertTrue(asked.await(10, java.util.concurrent.TimeUnit.SECONDS))
-            PhoneReports.keep(app, "a", JSONObject().put("report_id", UUID.randomUUID().toString()).put("kind", "crash").toString(), System.currentTimeMillis())
             val report = kotlin.concurrent.thread { PhoneReports.send(app, speed.me) }
             report.join(5_000)
             assertFalse("the report went meanwhile", report.isAlive)

@@ -1159,7 +1159,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   new Attendance (Present or Half Day) inserted and submitted as the signed-in person, behind the owner-only
   switch `exception_record_day_on_phone`.
 - **Relies on:** Frappe running `validate` at a submit as well as at a save; HRMS making leave attendance with
-  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for a Half Day with a leave
+  `ignore_validate` after the leave application is stored as approved; and HRMS only showing a message, not refusing, for On Leave or a Half Day with a leave
   type and no leave (v16.60.2, `attendance.py` `check_leave_record`), so `guards.leave_day` asks for the approved leave.
 - **The other half of a submitted Half Day (P325, v16.60.2):** `override_whitelisted_methods` puts
   `guards.mark_employee_attendance` in place of the Employee Attendance Tool's `mark_employee_attendance`; it asks our

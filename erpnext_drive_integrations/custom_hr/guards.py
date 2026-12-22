@@ -184,13 +184,15 @@ HR_LEAVE_STATUSES={'On Leave','Half Day'}
 
 
 def leave_day(doc):
-    """Whether this Attendance is a leave day of Frappe HR's own, which these guards leave alone. A Half Day is worked
-    for the other half, and Frappe HR only shows a message when no leave covers it (HRMS v16.60.2, attendance.py
-    `check_leave_record`), so its leave type counts only with an approved leave application for that day."""
+    """Whether this Attendance is a leave day of Frappe HR's own, which these guards leave alone: only when an approved
+    leave application covers that day (Half Day: #495; On Leave: owner, 22 December 2026, P325), and for On Leave the
+    whole day, not half of it. Frappe HR itself only shows a message when no leave covers it (HRMS v16.60.2,
+    attendance.py `check_leave_record`)."""
     if doc.status not in HR_LEAVE_STATUSES or not doc.get('leave_type'):
         return False
     from erpnext_drive_integrations.custom_hr import work_from_home
-    return doc.status!='Half Day' or bool(work_from_home.on_leave(doc.employee,doc.attendance_date)[0])
+    leave,half=work_from_home.on_leave(doc.employee,doc.attendance_date)
+    return bool(leave) and (doc.status=='Half Day' or not half)
 
 
 def validate_attendance(doc,method=None):

@@ -13653,7 +13653,8 @@ check themselves in keep their existing workflows.
   leave day, outside our guards, only when an approved leave application of that worker covers the day; otherwise it is
   asked, and checked for payroll, like any other day. On Leave with a leave type is unchanged: it still passes without
   an approved leave. The owner is asked about it (P325): HRMS pays the day in full when payroll is based on
-  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854).
+  Attendance and the leave type is a paid one (`salary_slip.py`, lines 849 to 854). Closed the same day: see "On Leave
+  without an approved leave" below.
 - **A rejected entry sent again:** `submit` refuses it with `rejected_final`, as `save_capture` does. Before, it went
   back to the project manager with its verifier removed. The face queue and the phones' synced marks use the same function.
 - **Alternatives:** a rule of its own at `before_submit` (not needed: Frappe runs `validate` at the submit too).
@@ -13689,6 +13690,21 @@ check themselves in keep their existing workflows.
 - **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `before_change_attendance`, `mark_employee_attendance`),
   `custom_hr/hooks.py`, guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in
   `tests/test_custom_hr_exception.py` (`OtherHalf`). No contract change. AI-assisted by Claude Code.
+
+### On Leave without an approved leave is asked like any other day (P325 follow-up, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #495):** "go": an On Leave day is free of the own-mark and payroll checks only
+  when an approved leave application covers that day; otherwise both apply. Also confirmed: the stricter check at the
+  submit of a draft stays, with its one-time read-only check in the guide and the release steps.
+- **Why:** HRMS v16.60.2 only shows a message for On Leave without a leave (`attendance.py`, lines 197 to 206), and a paid
+  leave type then pays the day.
+- **What:** `guards.leave_day` asks for the approved, submitted leave application for On Leave as it did for a Half Day.
+  A leave of only half of that day does not cover an On Leave day; one that was cancelled or never approved covers nothing.
+  Without a leave the day passes the whole Desk guard, as a Half Day does: it needs a problem HR may still record too.
+- **Unchanged:** the days a leave approval makes (HRMS stores the leave as approved first), and days already submitted.
+- **Release step:** the guide's second read-only query now lists such On Leave drafts too.
+- **Where:** `custom_hr/guards.py` (`leave_day`), guide, SOP, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
+  (`DeskDrafts`). No new text, no contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 

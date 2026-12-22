@@ -2065,9 +2065,8 @@ class PayrollAtSubmit(Base):
         self.paid = True
         self.assertEqual(self.code(lambda: self.guards.before_submit_attendance(doc)), 'payroll_done')
 
-    def test_leave_days_and_approved_field_entries_keep_their_own_paths(self):
+    def test_approved_field_entries_keep_their_own_path(self):  # leave days: DeskDrafts
         self.paid = True
-        self.guards.before_submit_attendance(self.draft(status='On Leave', leave_type='Casual Leave'))
         self.guards.before_submit_attendance(self.draft(custom_field_entry='FAE-1'))
 
     def test_it_is_hooked_on_submit_and_on_submit_after(self):
@@ -2154,8 +2153,35 @@ class DeskDrafts(Base):
         self.assertIsNone(self.desk('hr2@x', **half), 'an HR person who may record the day')
         self.leaves = [leave]
         self.assertIsNone(self.desk('marker@x', **half), "Frappe HR's own leave day")
-        self.leaves = []
-        self.assertIsNone(self.desk('marker@x', new=True, status='On Leave', leave_type='Casual Leave'), 'On Leave is unchanged')
+
+    def test_on_leave_is_free_of_the_two_rules_only_under_an_approved_leave_of_the_whole_day(self):
+        """Owner, 22 December 2026, on #495 (P325)."""
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        self.patch(hr_writes, 'payroll_done', lambda employee, first, last=None: True)
+        away = dict(status='On Leave', leave_type='Casual Leave')
+        ways = {'new': dict(new=True), 'submitted': dict(docstatus=1), 'changed to it': dict(before={'status': 'Present'})}
+        paid = lambda: self.code(lambda: self.guards.before_submit_attendance(
+            Row(away, employee='EMP-1', attendance_date=self.DAY)))
+        leave = dict(name='HR-LAP-1', employee='EMP-1', docstatus=1, status='Approved', half_day=0, half_day_date=None,
+                     from_date=date(2026, 11, 29), to_date=date(2026, 12, 1))
+        half = dict(half_day=1, half_day_date=self.DAY)
+        for why, leaves in (('none', []), ('cancelled later', [dict(leave, docstatus=2, status='Cancelled')]),
+                            ('cancelled, status kept', [dict(leave, docstatus=2)]),
+                            ('not approved yet', [dict(leave, docstatus=0, status='Open')]),
+                            ("someone else's", [dict(leave, employee='EMP-2')]), ('half of this day', [dict(leave, **half)])):
+            self.leaves = leaves
+            for way, how in ways.items():
+                with self.subTest(why, way=way):
+                    self.assertEqual(self.desk('marker@x', **how, **away), 'own_record')
+            self.assertIsNone(self.desk('hr2@x', docstatus=1, **away), 'an HR person who may record the day')
+            self.assertEqual(paid(), 'payroll_done', why)
+        for why, leaves in (('the whole day', [leave]), ('half of another day', [dict(leave, half_day=1, half_day_date=date(2026, 12, 1))]),
+                            ('half and whole', [dict(leave, **half), leave])):
+            self.leaves = leaves
+            for way, how in ways.items():
+                with self.subTest(why, way=way):
+                    self.assertIsNone(self.desk('marker@x', **how, **away))
+            self.assertIsNone(paid(), why)
 
     def test_a_half_day_without_its_leave_is_checked_for_payroll_too(self):
         from erpnext_drive_integrations.custom_hr import hr_writes
@@ -2176,11 +2202,12 @@ class DeskDrafts(Base):
             CREATE TABLE `tabAttendance` (name, employee, attendance_date, status, leave_type, docstatus, custom_field_entry);
             CREATE TABLE `tabEmployee` (name, custom_field_attendance_required);
             CREATE TABLE `tabField Worker Assignment` (employee);
-            CREATE TABLE `tabLeave Application` (employee, docstatus, status, from_date, to_date);
+            CREATE TABLE `tabLeave Application` (employee, docstatus, status, from_date, to_date, half_day, half_day_date);
             CREATE TABLE `tabField Attendance Exception` (name, kind, employee, attendance_date, state, cause, closed_at_reject, attendance_record);
             INSERT INTO `tabEmployee` VALUES ('FIELD', 1), ('TEAM', 0), ('OFFICE', 0);
             INSERT INTO `tabField Worker Assignment` VALUES ('TEAM');
-            INSERT INTO `tabLeave Application` VALUES ('FIELD', 1, 'Approved', '2026-11-05', '2026-11-05');
+            INSERT INTO `tabLeave Application` VALUES ('FIELD', 1, 'Approved', '2026-11-05', '2026-11-05', 1, '2026-11-05'),
+                ('FIELD', 1, 'Approved', '2026-11-06', '2026-11-06', 0, NULL), ('FIELD', 2, 'Cancelled', '2026-11-09', '2026-11-09', 0, NULL);
             INSERT INTO `tabField Attendance Exception` VALUES
                 ('open', 'Rejection', 'FIELD', '2026-11-01', 'Open', NULL, 0, NULL),
                 ('closed', 'Rejection', 'FIELD', '2026-11-02', 'Closed', 'Process', 0, 'LINKED'),
@@ -2190,10 +2217,11 @@ class DeskDrafts(Base):
                 ('AT-REJECT', 'FIELD', '2026-11-03', 'Present', NULL, 0, NULL), ('NONE', 'TEAM', '2026-11-04', 'Present', '', 0, ''),
                 ('LEAVE', 'FIELD', '2026-11-06', 'On Leave', 'Casual', 0, NULL), ('HALF-OK', 'FIELD', '2026-11-05', 'Half Day', 'Casual', 0, NULL),
                 ('HALF', 'FIELD', '2026-11-07', 'Half Day', 'Casual', 0, NULL), ('DONE', 'FIELD', '2026-11-08', 'Present', NULL, 1, NULL),
+                ('AWAY', 'FIELD', '2026-11-09', 'On Leave', 'Casual', 0, NULL), ('AWAY-HALF', 'FIELD', '2026-11-05', 'On Leave', 'Casual', 0, NULL),
                 ('DESK', 'OFFICE', '2026-11-04', 'Present', NULL, 0, NULL);
         """)
         self.assertEqual([r[0] for r in db.execute(linked)], ['LINKED'])
-        self.assertEqual(sorted(r[0] for r in db.execute(left)), ['HALF', 'LINKED', 'NONE'])
+        self.assertEqual(sorted(r[0] for r in db.execute(left)), ['AWAY', 'AWAY-HALF', 'HALF', 'LINKED', 'NONE'])
 
 
 class OtherHalf(Base):

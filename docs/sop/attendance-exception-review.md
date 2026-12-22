@@ -130,9 +130,9 @@ change is in its version history. The admin alert is resolved and the Inbox item
   person recording it is no HR Exec of the project nor the HR Head, or is a project manager, or marked or verified
   that worker on that day at any site ("You cannot approve your own attendance or your own submission."). The HR
   Exec or the HR Head records it while the exception is open. The same holds for submitting a draft someone else saved,
-  or changing its employee, date or status (except to **On Leave** with a leave type); and for a **Half Day** with a leave type when no approved leave application
-  covers that day (for a real half day of leave, the leave is applied for and approved in
-  Frappe HR, which then makes the day's attendance itself).
+  or changing its employee, date or status; and for **On Leave** or a **Half Day** with a leave type when no approved leave
+  application covers that day (for real leave, the leave is applied for and approved in Frappe HR, which then makes the
+  day's attendance itself).
 - **The Employee Attendance Tool refuses the other half of a Half Day** and names people: nobody was marked. You marked or
   verified those people that day, or their payroll for the day is done. Take them off the list and mark the others
   again; another HR person marks the ones you marked. A paid day is not changed: the pay is put right in the next payroll.

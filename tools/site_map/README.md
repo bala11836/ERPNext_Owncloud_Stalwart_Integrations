@@ -17,12 +17,23 @@ When no scene is newer and clear enough (the monsoon), the tool stops and the se
 ## Where it runs
 
 Any Linux machine with Python 3.12 or newer and internet access: the owner's server or a build machine; the owner
-decides. It does not run inside the ERP. It needs about 200 MB for its packages and a few MB per site.
+decides. It does not run inside the ERP. It needs about 200 MB for its packages, a few MB per site, and room in the
+temporary folder for one whole Sentinel-2 picture while a site is made (up to a few hundred MB, removed after).
 
 ```
 python3 -m venv /opt/site-map/.venv
-/opt/site-map/.venv/bin/pip install -r tools/site_map/requirements.txt
+/opt/site-map/.venv/bin/pip install --require-hashes -r tools/site_map/requirements.txt
 ```
+
+Every package file is pinned by its SHA-256 (`--require-hashes`): pip refuses a file that is not the one pinned.
+
+## What it checks in its downloads
+
+- The Sentinel-2 picture: downloaded whole and checked against the SHA-256 and size that Earth Search publishes for
+  it (`file:checksum`, `file:size`). No published checksum, or a mismatch: nothing is sent, the server keeps its map.
+- The relief (Copernicus DEM on AWS) and the building outlines (Microsoft's index lists each part's size only): their
+  sources publish no checksum, so they are fetched over HTTPS only. A relief cell that cannot be read is left out.
+- The Earth Search answer itself is read over HTTPS; it carries the picture's checksum.
 
 ## The upload token
 

@@ -472,6 +472,8 @@ object SignIn {
         "dc89fc661a31",
         // 22 Dec 2026 (additive): 95a2582b83b6, P298 (5612f99a564c) merged with the owner's main 9fdbc5a1 (dc89fc661a31); both sides kept.
         "95a2582b83b6",
+        // 22 Dec 2026 (additive): 29eb5338091d, then `propose_drawn` refuses over the corner cap first (the owner's review).
+        "29eb5338091d",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

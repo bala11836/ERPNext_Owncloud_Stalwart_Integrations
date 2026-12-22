@@ -222,6 +222,12 @@ def drawn_point(raw):
     return lat, lon, None
 
 
+def check_count(raw_points, values):
+    """P298 (owner's review of a815beaf): a drawn list over the corner cap is refused before any corner is read."""
+    if isinstance(raw_points, list) and len(raw_points) > values['max_points']:
+        raise RuleError(f'A site boundary may have at most {values["max_points"]} points.', 'too_many_points')
+
+
 CORNERS_CROSS = 'The corners cross over each other. Tap them in order around the site.'  # owner, 21 December 2026 (#430)
 
 
@@ -231,6 +237,8 @@ def validate(raw_points, values, corners=False, drawn=False):
     shape checks without an accuracy (acc None)."""
     if not isinstance(raw_points, list):
         raise RuleError('Send the points as a list.', 'points_invalid')
+    if drawn:
+        check_count(raw_points, values)
     points = [drawn_point(p) if drawn else point(p, values['point_accuracy_m']) for p in raw_points]
     # A point taken twice in the same place (a tap repeated) adds nothing; drop consecutive repeats.
     kept = []

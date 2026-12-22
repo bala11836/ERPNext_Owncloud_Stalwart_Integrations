@@ -7,11 +7,13 @@ The phone app shows this file under the fence drawing screen (MapLibre), offline
 1. finds the newest Sentinel-2 Level-2A scene with little cloud through the public Earth Search STAC (no account),
    and stops when none is newer than the one the server already has (`--state-dir`): in the monsoon the server keeps
    the last clear map;
-2. reads only the part of the scene's true-colour picture it needs (the `visual` cloud-optimised GeoTIFF, by HTTP
-   range requests through GDAL) and makes 256-pixel JPEG tiles in web-map projection, zoom 10 to 16 by default;
-3. shades them with the ground's relief from the Copernicus DEM GLO-30 (30 m);
+2. downloads the scene's true-colour picture (the `visual` cloud-optimised GeoTIFF) whole, checks it against the
+   SHA-256 and size Earth Search publishes for it (`file:checksum`, `file:size`; no checksum or a mismatch: nothing is
+   sent and the server keeps its map), and makes 256-pixel JPEG tiles in web-map projection, zoom 10 to 16 by default;
+3. shades them with the ground's relief from the Copernicus DEM GLO-30 (30 m; read by HTTP range requests through
+   GDAL: the bucket publishes no checksum per file);
 4. adds the building outlines (and heights where known) of Microsoft's Global ML Building Footprints for the box to
-   the file's metadata, for 3D blocks in the app;
+   the file's metadata, for 3D blocks in the app (its index lists each part's size, no checksum);
 5. writes one PMTiles v3 file with the credits, and sends it to the server with an upload token that can do nothing
    else (`custom_hr.site_map.upload`).
 
@@ -32,6 +34,7 @@ import os
 import stat
 import struct
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -186,6 +189,36 @@ def stac_search(bbox, days, max_cloud):
                                      headers={'Content-Type': 'application/json', 'Accept': 'application/geo+json'})
     with urllib.request.urlopen(request, timeout=60) as answer:
         return json.load(answer).get('features', [])
+
+
+# ---------- the picture, downloaded whole and checked against the scene's published checksum ----------
+
+def published_sha256(asset):
+    """The SHA-256 Earth Search publishes for an asset (`file:checksum`, a multihash: 0x12 sha2-256, 0x20 bytes,
+    then the digest), as hex; None when it publishes none."""
+    value = str((asset or {}).get('file:checksum') or '').lower()
+    if len(value) == 68 and value.startswith('1220') and all(c in '0123456789abcdef' for c in value):
+        return value[4:]
+    return None
+
+
+def checked_download(asset, path, opener=None):
+    """Downloads the asset whole to `path` and checks its SHA-256 (and `file:size`) against what the scene publishes;
+    a picture without a published checksum, or one that does not match, is refused and the server keeps its map."""
+    want = published_sha256(asset)
+    if want is None:
+        raise Refused('the scene publishes no SHA-256 for its picture; the server keeps its current map')
+    digest, size = hashlib.sha256(), 0
+    with (opener or urllib.request.urlopen)(asset['href'], timeout=600) as answer, open(path, 'wb') as out:
+        while chunk := answer.read(1 << 20):
+            digest.update(chunk)
+            size += len(chunk)
+            out.write(chunk)
+    expected_size = asset.get('file:size')
+    if digest.hexdigest() != want or (isinstance(expected_size, int) and size != expected_size):
+        Path(path).unlink(missing_ok=True)
+        raise Refused('the picture does not match the checksum the scene publishes; the server keeps its current map')
+    return path
 
 
 # ---------- state: which scene the server has ----------
@@ -526,8 +559,11 @@ def make(args, today=None):
     print(f'scene {scene["id"]} of {scene_date(scene)}, cloud {scene["properties"]["eo:cloud_cover"]:.1f} %; '
           f'{len(keys)} tiles')
     heights = []
-    with _gdal_env():
-        tiles = render(keys, picture_reader(scene['assets']['visual']['href'], lat),
+    # ponytail: the whole picture (a few hundred MB at most) is downloaded per site and run, so its published checksum
+    # can be checked; keep one copy per scene if many sites share a scene.
+    with tempfile.TemporaryDirectory() as folder, _gdal_env():
+        picture = checked_download(scene['assets']['visual'], Path(folder) / 'visual.tif')
+        tiles = render(keys, picture_reader(str(picture), lat),
                        relief_reader(dem_urls(bbox), lat, heights) if args.hillshade else None, args.hillshade)
     buildings = fetch_buildings(bbox, args.buildings_index) if not args.no_buildings else \
         {'type': 'FeatureCollection', 'features': []}

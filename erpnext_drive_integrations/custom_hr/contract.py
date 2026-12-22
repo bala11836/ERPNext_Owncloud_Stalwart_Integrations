@@ -37,7 +37,7 @@ SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '95a2582b83b6'  # renewed 22 December 2026: P298 ('5612f99a564c') merged with the owner's main 9fdbc5a1 ('dc89fc661a31'), both sides kept; additive, no minimum raised.
+FINGERPRINT = '29eb5338091d'  # renewed 22 December 2026: P298 after the owner's review of a815beaf: `propose_drawn` refuses a list over the corner cap before reading it or keeping it for the request log; on 95a2582b83b6 (the merge with the owner's main 9fdbc5a1); additive, no minimum raised.
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

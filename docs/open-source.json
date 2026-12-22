@@ -1812,7 +1812,7 @@
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
       "status": "adopted",
-      "note": "1.5.2; reads only the needed parts of the cloud-optimised pictures (HTTP range requests through GDAL) and warps them to web-map tiles",
+      "note": "1.5.2; reads the downloaded Sentinel-2 picture (checked against its published SHA-256) and only the needed parts of the relief (HTTP range requests through GDAL), and warps them to web-map tiles",
       "not_watched": "pinned in tools/site_map/requirements.txt; OSV and GitHub advisories read at every pin change (none open for the pinned version, 19 December 2026)"
     },
     {

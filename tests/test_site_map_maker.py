@@ -8,7 +8,8 @@ newest clear scene is not the one chosen, if a cloudy scene, one without a true-
 already has is chosen, if "nothing newer" does not keep the current map (no upload), if the box or its tiles are
 wrong, if the Copernicus sentence with the scene's year or the building and ground credits are missing, if buildings
 outside the box or unmeasured heights get in, if the upload sends the token anywhere but its header, goes over plain
-http to another machine, or takes the token from the command line, or if a zoom above 16 is accepted.
+http to another machine, or takes the token from the command line, if a zoom above 16 is accepted, or if a picture that
+does not match its published checksum is used.
 """
 import contextlib
 import gzip
@@ -158,6 +159,38 @@ class Scene(unittest.TestCase):
             self.assertEqual(m.load_state(folder, 'SITE-1')['version'], 3)
             self.assertEqual(len(os.listdir(folder)), 1)
             self.assertNotIn('SITE', os.listdir(folder)[0], 'a site name never becomes a path')
+
+
+class Checksum(unittest.TestCase):
+    """The owner's review of a815beaf: the picture is checked against the SHA-256 Earth Search publishes."""
+    BODY = b'picture bytes' * 1000
+
+    def asset(self, body=BODY, size=None):
+        import hashlib
+        return {'href': 'https://example.org/a/TCI.tif', 'file:checksum': '1220' + hashlib.sha256(body).hexdigest(),
+                'file:size': len(body) if size is None else size}
+
+    def fetch(self, asset, body=BODY):
+        """The bytes kept after the download, or the refusal; nothing is left behind after a refusal."""
+        opener = lambda url, timeout=None: contextlib.closing(io.BytesIO(body))  # noqa: E731
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'visual.tif'
+            try:
+                return m.checked_download(asset, path, opener).read_bytes()
+            except m.Refused:
+                self.assertEqual(os.listdir(folder), [], 'a refused picture is not kept')
+                raise
+
+    def test_a_matching_picture_is_kept(self):
+        self.assertEqual(self.fetch(self.asset()), self.BODY)
+
+    def test_a_changed_picture_a_wrong_size_or_no_checksum_is_refused_and_not_kept(self):
+        for asset, body in ((self.asset(), self.BODY + b'x'), (self.asset(size=1), self.BODY),
+                            ({'href': 'https://example.org/a/TCI.tif'}, self.BODY),
+                            (dict(self.asset(), **{'file:checksum': '1114' + '0' * 64}), self.BODY)):
+            with self.subTest(asset=asset), self.assertRaises(m.Refused):
+                self.fetch(asset, body)
+        self.assertIsNone(m.published_sha256({'file:checksum': '1220' + 'z' * 64}))
 
 
 class Buildings(unittest.TestCase):

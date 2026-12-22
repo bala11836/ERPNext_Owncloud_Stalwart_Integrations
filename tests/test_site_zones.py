@@ -888,6 +888,16 @@ class Drawn(Faked):
                                           request_id='draw-request-bad-json'), 'points_invalid')
         self.assertEqual((World.zones, self.log.rows), ({}, {}), 'no zone, and no request ID kept')
 
+    def test_a_list_over_the_corner_cap_is_refused_before_any_corner_is_read(self):
+        # The owner's review of a815beaf: no corner is read and nothing is fingerprinted for the request log.
+        over = [dict(latitude='x', longitude=1)] * (self.z.values()['max_points'] + 1)
+        from erpnext_drive_integrations.custom_hr import request_log, site_boundary
+        with mock.patch.object(site_boundary, 'drawn_point') as read, mock.patch.object(request_log, 'once') as once:
+            self.refused(self.draw(points=over), 'too_many_points')
+        read.assert_not_called()
+        once.assert_not_called()
+        self.assertEqual((World.zones, self.log.rows), ({}, {}))
+
     def test_the_drawing_must_be_signed_by_the_phone_key_as_sent(self):
         self.refused(self.z.propose_drawn('S1', 'Plant', corners(), request_id='draw-request-unsigned'),
                      'signature_needed')

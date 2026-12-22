@@ -458,6 +458,10 @@ def propose_drawn(site, label, points, signed=None, signature=None, request_id=N
         sent = json.loads(points) if isinstance(points, str) else points
     except ValueError:
         sent = None  # refused below as `points_invalid`
+    try:  # over the corner cap: refused before any corner is read or the list is fingerprinted for the request log
+        site_boundary.check_count(sent, values())
+    except RuleError as error:
+        return refuse(error)
 
     def run():
         from erpnext_drive_integrations.custom_hr import site_boundary_service as walk

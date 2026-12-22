@@ -32,6 +32,9 @@
 12. **Site maps (P298):** a map-maker job (any Linux machine; the owner decides where) builds each site's small map
    file from the newest clear Sentinel-2 picture, open building outlines and the ground's relief, and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
+   **Privacy:** to build a site's map the map-maker sends that site's area (a box around it) to Earth Search (run
+   on AWS) to find the pictures, and fetches the picture, relief and building tiles from public storage on AWS S3 and
+   Microsoft Azure. No person's location goes anywhere new: check-ins and walks stay on the company system.
 
 ## Logic
 | Rule | Decided by | When | Why |
@@ -76,7 +79,8 @@
   `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `reason_needed`,
   `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
-  (403); P298: `request_id_needed`, `points_invalid`, `zone_invalid`, and for site maps `map_invalid`,
+  (403); P298: `request_id_needed`, `request_id_mismatch` (a request ID already used with other corners, or a
+  tracking header that is not the drawing's request ID), `points_invalid`, `zone_invalid`, and for site maps `map_invalid`,
   `map_credit_missing`, `map_wrong_place`, `map_too_large`, `map_missing`; at `close` a taken name or a full site answers
   `walk_open: true` (the walk is kept); a batch approval skips an entry outside every zone (and, P313, one
   checked out away from the site) with `review_one_by_one`.

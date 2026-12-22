@@ -194,11 +194,15 @@ open class HttpTransport(
      * One call with exactly this sign-in token, so whoever renews tokens knows which one the server refused.
      * [read]: a call that only reads, sent as GET with its arguments in the address (some reading calls of the
      * server accept nothing else). The token still goes only into the header.
+     * [start]: the start call as a step of a sign-in ([Account.start]) or of a refused write (its 401's code), in the
+     * lane of decisions ([FIRST]). Only those two ask it: about ten screens read the same call for their own lists, and
+     * in that lane a decision could wait behind them.
      */
-    open fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean = false): Reply {
+    open fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean = false, start: Boolean = false): Reply {
+        require(!start || (read && method == com.example.erp.core.SignIn.BOOTSTRAP)) { "only the start call is a step of a sign-in" }
         if (read) {
             val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
-            return send(method, query, trackingId, null, null, bearer, wrapped = true)
+            return send(method, query, trackingId, null, null, bearer, wrapped = true, start = start)
         }
         // SD3: a decision's body is written one way only (sorted keys), so the bytes signed are the bytes sent, every time.
         if (SignedDecision.signs(method)) {
@@ -242,7 +246,7 @@ open class HttpTransport(
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false, streamed = streamed)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
-    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped, sendToken: String? = null, decision: String? = null): Reply {
+    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped, sendToken: String? = null, decision: String? = null, start: Boolean = false): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
         require(bearer == null || sendToken == null) { "the send token goes alone" }
         require(sendToken == null || decision == null) { "a decision never goes with the send token" }
@@ -259,8 +263,9 @@ open class HttpTransport(
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
         // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
-        // P333 review: a decision and the sign-in's own forms (the token, a renewal, the revoke: not [wrapped]) in [first].
-        val urgent = !wrapped || SignedDecision.signs(method)
+        // P333 review: a decision, the sign-in's own forms (the token, a renewal, the revoke: not [wrapped]) and its start
+        // call ([start], also read before a refused decision's renewal) in [first].
+        val urgent = start || !wrapped || SignedDecision.signs(method)
         return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }, urgent) { gate ->
             sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took, sendToken, decision)
         }
@@ -530,8 +535,8 @@ open class HttpTransport(
 
     /**
      * [work] within [ms] ([CallLimits]), on a thread of its own, so even a name lookup that hangs (which ending the
-     * connection cannot stop) never holds the caller. Past it the connection is ended and [late] answers. Null [ms]: no
-     * total limit, on the caller's thread. Certificates and redirects are [work]'s, unchanged.
+     * connection cannot stop: it keeps its pool thread until it returns) never holds the caller. Past it the connection is ended and [late] answers. Null [ms] (only the
+     * pages of [com.example.erp.core.FacePhone.DOWNLOAD]): no total limit, on the caller's thread, outside both pools. Certificates and redirects are [work]'s, unchanged.
      *
      * P333: [ms] counts from when the call's thread starts it, never while it waits its turn in [CALLS]; that wait has
      * its own allowance ([queueMs]). A call that never started in it ends as [late] with nothing sent, and never runs later.
@@ -759,7 +764,10 @@ open class HttpTransport(
         const val PAST_LIMIT = "past the call's time limit"
 
         /**
-         * The ordinary calls' own threads (P333): at most 4 at once ([FIRST]'s 2 beside them: 6 in all); the rest wait
+         * The ordinary calls' own threads (P333): at most 4 at once ([FIRST]'s 2 beside them: 6 in all). One exception, as
+         * before P333: the pages of the workers' face numbers ([com.example.erp.core.FacePhone.DOWNLOAD], one at a time)
+         * have no total limit and run on their caller's thread outside both pools, so there can be a 7th call, and a server
+         * that trickles bytes can hold that one for as long as it trickles. The rest of the ordinary calls wait
          * their turn in an unbounded queue, so a busy moment never overloads the phone and no call (no outbox send) is ever
          * refused. A call's own limit starts when
          * its turn comes ([bounded]); the wait for it has the allowance [queueMs].
@@ -768,9 +776,11 @@ open class HttpTransport(
 
         /**
          * P333 review: 2 of the 6 threads, a lane of their own, for a decision ([SignedDecision.signs]) and every step
-         * of a sign-in ([hop], the token form, a renewal, the revoke, the mail sign-in's forms). Four photo saves or long file
+         * of a sign-in ([hop], the token form, a renewal, the revoke, the mail sign-in's forms, and the start call where it is
+         * a step of a sign-in or of a refused write: [callAs]'s start). Four photo saves or long file
          * downloads fill [CALLS] for up to a minute (a file: longer); a decision or a renewal behind them would wait that
          * long and could fail with nothing sent. Here it starts at once, unless 2 such calls are already on their way.
+         * Ordinary calls all the same: `request_status` after `signature_used`, and the sign-up and new-phone calls.
          */
         val FIRST = Executors.newFixedThreadPool(2) { Thread(it, "erp-first").apply { isDaemon = true } }
 

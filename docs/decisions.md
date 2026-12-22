@@ -13553,25 +13553,42 @@ check themselves in keep their existing workflows.
 
 - **Decided:** at most 6 of the app's server calls at once, fixed, as agreed with the owner (no setting, no text). Two
   of the 6 are kept for decisions and sign-ins, as proposed in the owner's agent's review on #478 and taken in the same
-  pull request (developer, 22 December 2026).
+  pull request (developer, 22 December 2026). One exception stays as it was: the pages of the workers' face numbers
+  (`face_download`), one at a time and only on a phone with face work, have no total limit and run outside both pools,
+  so there can be a 7th call.
 - **What:** the phone app's ordinary server calls run on a pool of 4 threads; the others wait their turn in a queue and
   are never refused, so no outbox send is lost. A decision (every signed decision method) and every step of a sign-in
-  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in) run on a lane of the other 2
-  threads, so they start at once even when the 4 are full. A call's own limit (20 s a read, 60 s a save, 40 s a mail
+  (each step to the sign-in service, the token, a renewal, the revoke, the mail sign-in, and the start call `bootstrap`
+  when it finishes a sign-in or follows an unlock) run on a lane of the other 2 threads, so they start at once even
+  when the 4 are full. So does the start call that reads why a write's token was refused, before its renewal: a signed
+  decision answered 401 has its whole path in the lane, so four transfers never push it past its signature's life (120 s
+  by default). A call's own limit (20 s a read, 60 s a save, 40 s a mail
   request, a file by its size) starts when its turn comes; the wait for the turn has its own allowance (the call's
   limit, at least 60 s). A call that gets no turn within it ends as "no answer, nothing sent" and never runs later.
   The disconnects of calls past their limit run on threads of their own, and every answer read stops once the call's
-  limit has passed, so a server that trickles bytes cannot hold a thread.
+  limit has passed, so a server that trickles bytes cannot hold a thread of either pool.
+- **The start call cannot crowd out the decisions:** only those two uses of it are in the lane. The app asks one start
+  at a time, a refused write asks one read, each ends within 20 s, and a decision waits at least 60 s for its turn: it
+  would lose it only behind more than five of them, all unanswered. About ten screens, and the re-read after some alerts,
+  read the same call for their own lists; those stay ordinary calls, because several of them on a slow server would
+  hold both threads of the lane.
+- **Ordinary calls all the same:** `request_status` after a decision's `signature_used`, and the sign-up and new-phone
+  calls to the server.
 - **Why:** before, there was no cap at all: a busy moment could start any number of connections at once on a field
   phone. And without the lane, photo saves or file downloads could hold every thread for up to a minute (a file:
   longer), so an approval or a token renewal behind them waited about 60 s and could fail with nothing sent.
 - **Residual risk:** a call can now take its own limit plus its wait, up to 2 minutes for a save (60 s wait + 60 s
   limit) and 80 s for a read, when all 4 ordinary threads hold long calls. Ordinary saves and reads can still wait
   behind four long file transfers; they then end as "no answer" and the outbox and screens try again by themselves.
-  Decisions and sign-ins wait only behind 2 others of their kind.
+  Decisions and sign-ins wait only behind 2 others of their kind (another decision or a renewal: up to 60 s each).
+  A name lookup that hangs cannot be ended: its caller is answered at the limit, but the lookup keeps its thread of the
+  pool until the phone's system gives it up, so several at once can hold a pool or the lane for longer than the limits.
+  A server that trickles bytes can hold the face pages' own call for as long as it trickles; it takes no thread of the pools.
 - **Alternatives:** a pool of 2 of their own for file transfers (it leaves photo saves, which are ordinary saves with a
   60 s limit, with the approvals, so a decision could still wait a minute behind them); a lane of 2 beside 6 ordinary
-  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect).
+  threads (8 at once, more than the 6 agreed); a priority queue (more code for the same effect); the start call in the
+  lane by its name, every screen's own read with it (a decision could wait behind those reads).
 - **Where:** `mobile-native/app/.../HttpTransport.kt` (`CALLS`, `FIRST`, `ENDS`, `bounded`, `queueMs`), README "The connection";
-  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (each timing test on a pool of its own) and
+  guide `docs/guides/phone-app.md`; tests `HttpTransportTest` (the five P333 tests, each on pools of its own; the older
+  limit tests use the app's), `AccountTest` (a refused decision and a start beside four stuck saves) and
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.

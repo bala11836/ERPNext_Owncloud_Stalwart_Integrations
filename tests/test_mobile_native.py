@@ -1705,8 +1705,17 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!turn.compareAndSet(WAITING, RUNNING)) throw IOException(PAST_LIMIT)', net)
         self.assertIn('turn.compareAndSet(WAITING, GAVE_UP)', net)
         # P333 review: at most 6 calls at once, 4 ordinary and 2 kept for decisions and sign-in steps (never behind files).
+        # The app runs on these two pools; only a test passes its own.
+        self.assertIn('private val calls: ExecutorService = CALLS,', net)
+        self.assertIn('private val first: ExecutorService = FIRST,', net)
         self.assertIn('val CALLS = Executors.newFixedThreadPool(4)', net)
-        self.assertIn('val urgent = !wrapped || SignedDecision.signs(method)', net)
+        self.assertIn('val urgent = start || !wrapped || SignedDecision.signs(method)', net)
+        # The start call is in that lane for exactly two callers (a refused write's code, the sign-in's last step): the
+        # screens' own reads of the same call stay ordinary, so a decision never waits behind them.
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true, start = true)', account)
+        self.assertIn('RefusalCodes(Transport { method, args, trackingId -> signedOnce(method, args, trackingId, read = true, start = true) })', account)
+        self.assertEqual(sum(f.read_text(encoding='utf-8').count('start = true)') for f in KOTLIN.rglob('*.kt')), 2)
         self.assertIn('(if (urgent) first else calls).execute(task)', net)
         self.assertEqual(net.count(', urgent = true) { gate ->'), 2)  # hop and the mail sign-in's form
         self.assertIn('val FIRST = Executors.newFixedThreadPool(2)', net)

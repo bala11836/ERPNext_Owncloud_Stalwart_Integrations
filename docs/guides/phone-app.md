@@ -58,7 +58,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   WhatsApp, 10 minutes, 5 tries, a new one after 60 seconds.
 - **Call limits and lanes** (P333, 22 December 2026): each server call has its own limit (20 s a read, 60 s a save,
   40 s a mail request, a file by its size). At most 6 calls run at once: 4 for ordinary calls, 2 kept for decisions and
-  sign-in steps, so those start at once even when 4 uploads or downloads fill the 4. The rest wait their turn, never
+  sign-in steps (the start call after a sign-in or unlock, and the one after a refused write, too), so those start at
+  once even when 4 uploads or downloads fill the 4. One exception: the pages of the workers' face numbers, one at a time
+  on a phone with face work, have no total limit and run beside the 6. The rest wait their turn, never
   refused, and the limit starts at the turn, so a call can take its own limit plus its wait: up to 2 minutes for a
   save, 80 s for a read. A call with no turn in time ends as "no answer", nothing sent, and the outbox or the screen
   tries again by itself.

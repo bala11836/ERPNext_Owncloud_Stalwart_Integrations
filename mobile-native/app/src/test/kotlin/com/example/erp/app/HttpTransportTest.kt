@@ -1085,14 +1085,15 @@ class HttpTransportTest {
 
     /**
      * P333 review: with four saves (a photo save's way) stuck in all 4 ordinary threads, a decision and a sign-in's token renewal
-     * still start at once in their own lane ([HttpTransport.FIRST]), never after the saves' minute; an ordinary read waits.
+     * still start at once in their own lane ([HttpTransport.FIRST]), never after the saves' minute; so does the start call as a
+     * step of a sign-in. An ordinary read waits, a screen's own read of the same start call too. The saves last about 6 s.
      */
     @Test
     fun aDecisionAndASignInStepNeverWaitBehindFourSaves() = ownPool { calls ->
         val first = java.util.concurrent.Executors.newFixedThreadPool(2) { Thread(it).apply { isDaemon = true } }
         try {
             Hang(trickle = true).use { server ->
-                val stuck = poolFull(server, 3_000, calls, save = true)
+                val stuck = poolFull(server, 6_000, calls, save = true)
                 // One answering server per call: a pretend server answers one connection.
                 fun <T> answered(block: (HttpTransport) -> T): T = Pretend(200, "{\"message\": \"ok\"}").use { ok ->
                     block(HttpTransport(ok.base, limit = short(10_000), calls = calls, first = first) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } })
@@ -1103,7 +1104,11 @@ class HttpTransportTest {
                 val (renewed, renewedMs) = answered { http -> timed { http.form("frappe.integrations.oauth2.get_token", "grant_type=refresh_token", id) } }
                 assertTrue("$renewed", renewed is Reply.Answer)
                 assertTrue("the renewal started at once: $renewedMs ms", renewedMs < 1_000)
-                val (_, readMs) = answered { http -> timed { http.callAs("t", "frappe.ping", emptyMap(), id, read = true) } }
+                val start = com.example.erp.core.SignIn.BOOTSTRAP
+                val (begun, begunMs) = answered { http -> timed { http.callAs("t", start, emptyMap(), id, read = true, start = true) } }
+                assertTrue("$begun", begun is Reply.Answer)
+                assertTrue("the sign-in's start call started at once: $begunMs ms", begunMs < 1_000)
+                val (_, readMs) = answered { http -> timed { http.callAs("t", start, emptyMap(), id, read = true) } }
                 assertTrue("an ordinary read waits for a turn: $readMs ms", readMs >= 1_000)
                 stuck.forEach { it.join(5_000) }
             }

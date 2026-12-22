@@ -1,0 +1,24 @@
+{
+  "doctype": "DocType",
+  "name": "Field Attendance Earlier Verifier",
+  "module": "Custom HR",
+  "engine": "InnoDB",
+  "description": "P325: who verified an earlier version of an attendance entry that was captured or sent again. Written only by the entry's own save (FieldAttendanceEntry.validate).",
+  "field_order": [
+    "user"
+  ],
+  "fields": [
+    {
+      "fieldname": "user",
+      "label": "Verified an earlier version",
+      "fieldtype": "Link",
+      "options": "User",
+      "reqd": 1,
+      "read_only": 1,
+      "in_list_view": 1
+    }
+  ],
+  "track_changes": 0,
+  "permissions": [],
+  "istable": 1
+}

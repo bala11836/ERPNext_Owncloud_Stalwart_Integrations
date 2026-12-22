@@ -13,7 +13,14 @@ INDEXES = {
 
 
 class FieldAttendanceEntry(ControlledDocument):
-    pass
+    def validate(self):
+        super().validate()
+        # P325: an entry captured or sent again loses its verifier (its new version is checked anew), but whoever
+        # verified an earlier version stays on it, whichever path cleared or replaced them (service.verified_before).
+        before = self.get_doc_before_save()
+        user = before and before.get('verified_by')
+        if user and user != self.get('verified_by') and user not in [r.user for r in self.get('earlier_verifiers') or []]:
+            self.append('earlier_verifiers', {'user': user})
 
 
 def on_doctype_update():

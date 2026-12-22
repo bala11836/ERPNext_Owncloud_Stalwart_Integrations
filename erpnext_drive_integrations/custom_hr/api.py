@@ -208,7 +208,8 @@ def entry_photo(name):
 
 def can_review(doc, user):
     return (approval_access(doc, user) and doc.captured_by != user and doc.verified_by != user
-            and frappe.db.get_value('Employee', doc.employee, 'user_id') != user)
+            and frappe.db.get_value('Employee', doc.employee, 'user_id') != user
+            and not service.verified_before([doc.name], user))
 
 
 @frappe.whitelist()

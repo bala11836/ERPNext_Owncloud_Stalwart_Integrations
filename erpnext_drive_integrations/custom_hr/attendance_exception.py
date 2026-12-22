@@ -185,10 +185,12 @@ def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=
 
 
 def _own_mark(employee, attendance_date, user):
-    """Whether this person captured or verified any of the worker's entries of that day, at any site, in any state."""
-    return any(user in (row.get('captured_by'), row.get('verified_by')) for row in frappe.get_all(
-        'Field Attendance Entry', filters={'employee': employee, 'attendance_date': attendance_date},
-        fields=['captured_by', 'verified_by']))
+    """Whether this person captured or verified any of the worker's entries of that day, at any site, in any state,
+    also in an earlier version (`service.verified_before`)."""
+    rows = frappe.get_all('Field Attendance Entry', filters={'employee': employee, 'attendance_date': attendance_date},
+                          fields=['name', 'captured_by', 'verified_by'])
+    return (any(user in (row.get('captured_by'), row.get('verified_by')) for row in rows)
+            or service.verified_before([row['name'] for row in rows], user))
 
 
 def refuse_own_mark():

@@ -4,6 +4,21 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: a download deletes its own file when the app is locked (22 December 2026)
+
+- **Decision:** a Drive file or an approval attachment is handed on only if the app is still open when its download
+  ends; otherwise the download deletes its own folder. A download in parts asks for no further part once the app is
+  locked. Nothing changes while the app is open.
+- **Why:** opened files are deleted at the lock, but that clean-up runs once. A download that made its folder or a part
+  at that same moment could be missed, and its file stayed in the app's private storage until a later clean-up. Mail
+  attachments already had this check.
+- **What remains:** a download or part already on its way that the clean-up missed keeps its bytes, in private storage
+  only, until that transfer ends, reaches its limit (at most 30 minutes of running time, plus waiting), or the app next
+  starts. The same holds for mail attachments.
+- **Where:** no manual step: the app does it by itself. `mobile-native`: `FileOpen.kt` (`DriveOpen.keptOnlyOpen`),
+  `ServerFiles.kt`, `ApprovalDocumentPage.kt`, `MailLink.kt`; tests in `ServerFilesTest`, `ServerApprovalsTest` and
+  `MailLinkTest`.
+
 ### Sorting is shared (ONLYOFFICE limit), owner 22 December 2026
 
 - **Decided (owner, 22 December 2026):** "go for all three", on the agreed table of texts: filters stay private,

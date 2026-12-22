@@ -342,7 +342,10 @@ class ServerFilesTest {
         assertEquals(listOf("0"), starts())
     }
 
-    /** The lock takes the page away too: a fetch cancelled then deletes its own folder, also when the sweep missed it. */
+    /**
+     * With the app in front the lock takes the page away too, and its fetch is cancelled (out of sight, only once the app is
+     * drawn again): the fetch then deletes its own folder, also when the sweep missed it.
+     */
     @Test
     fun df14AFetchCancelledAtTheLockLeavesNothing() {
         fun cancelledAtTheLock(fetcher: FileFetch, file: com.example.erp.core.DriveDetails, during: (() -> Unit) -> Unit) {

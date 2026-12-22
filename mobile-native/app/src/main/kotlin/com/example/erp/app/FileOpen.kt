@@ -73,10 +73,15 @@ object DriveOpen {
     internal fun gone(folder: File): Boolean = !Session.isOpen || !folder.isDirectory
 
     /**
-     * DF14: the file [fetch] brings into [folder] is handed on only while the app is open; however else the fetch ends (a
-     * refusal, the lock, the page gone, an error), it deletes the folder itself. [sweepAtLock] alone is not enough: it
+     * DF14: the file [fetch] brings into [folder] is handed on only while the app is open; however else [fetch] ends (a
+     * refusal, the lock, an error, cancelled between two parts), it deletes the folder itself. A whole file that came
+     * though its page was left (Back) is handed on here, and the caller deletes it. [sweepAtLock] alone is not enough: it
      * sweeps once, and a folder or a file made at that moment is missed. [gone] is asked after the last byte: while the
      * app is still open then, a later lock's sweep finds everything.
+     *
+     * What remains: a download or part already on its way that the sweep missed keeps its bytes, in private storage only,
+     * until that transfer ends, reaches its limit (at most 30 minutes of running time, plus waiting), or the app next
+     * starts. The same for a mail attachment (MailLink).
      */
     internal inline fun keptOnlyOpen(folder: File, fetch: () -> DriveGot<File>): DriveGot<File> {
         var stays = false

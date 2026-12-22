@@ -458,6 +458,8 @@ object SignIn {
         "bfb2db5c9d8d",
         // 21 Dec 2026 (additive): b931936690b6, P316 merged with the owner's main 8bcfa2bb (P313, 72a591ce189d); both sides kept.
         "b931936690b6",
+        // 21 Dec 2026 (additive): 0286ab0788c0, P352/P353: `register_device` answers `waiting` (a count); the app reads its Inbox again.
+        "0286ab0788c0",
         // 21 Dec 2026 (additive): cf96263c3e3f, P331 adds upload_test_report (phone reports) on the owner's main 8bcfa2bb (72a591ce189d); 98e28489cc68, P331 merged with the owner's main 6e64c2fc (P316, b931936690b6); both sides kept.
         "cf96263c3e3f", "98e28489cc68",
         // 20 Dec 2026, P298 on P302 (additive): 6dbc54010b83, a zone drawn on the map (`bootstrap` `drawn_zones`, `site_zones.propose_drawn`, `site_map`, `start` `confirm`).
@@ -484,6 +486,10 @@ object SignIn {
         "132a8f3b2130",
         // 22 Dec 2026 (additive): 253800c10e1c, P298: corners nested too deep refused, a drawing's own largest area (also in `decide_zone`).
         "253800c10e1c",
+        // 22 Dec 2026 (additive): 38d2e50222a1, P352/P353 (0286ab0788c0) merged with the owner's main a240569d (P331, e3f44921a022); both sides kept.
+        "38d2e50222a1",
+        // 22 Dec 2026 (additive): d9f69f66ef7c, P298 (253800c10e1c) merged with the owner's main 73357ddca (P352/P353, 38d2e50222a1); both sides kept.
+        "d9f69f66ef7c",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

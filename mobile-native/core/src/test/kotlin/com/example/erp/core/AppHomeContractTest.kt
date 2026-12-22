@@ -8,7 +8,7 @@ import org.junit.Test
 class AppHomeContractTest {
     @Test fun theAppHomeContractIsKnownEverywhere() {
         // P302 (#430): 2d87382645f9, the corner points on that main; fe2180b24980 on the owner's main 399fd2dd; and 1311a1388d16 with the crossing sentence on e91e0b61; 6798e23f5201 and b931936690b6, P316 merged with the owner's mains 02b4f654 and 8bcfa2bb; 6dbc54010b83 and 21970997e75f, P298 on P302, and 3140ae79b584, P298 merged with the owner's main 6e7fe5b7, and 18bc581c5304 with the map download's headers, 5612f99a564c with the upload only from the private side; a merge that drops one from a set fails here.
-        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "6dbc54010b83", "21970997e75f", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c")) {
+        for (c in listOf("0a9857c26983", "fd05fb30087d", "45c1662f4a50", "6fb98e0d2abf", "274a0b14753c", "3318ed07602a", "2d87382645f9", "fe2180b24980", "1311a1388d16", "1c7fd88a7909", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "bfb2db5c9d8d", "6798e23f5201", "b931936690b6", "dc89fc661a31", "cf96263c3e3f", "98e28489cc68", "e3f44921a022", "6dbc54010b83", "21970997e75f", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c")) {
             assertTrue(c in SignIn.KNOWN_CONTRACTS)
             assertTrue(c in AdminPhone.ADMIN_CONTRACTS)
             assertTrue(c in BoundaryWalk.SEQ_CONTRACTS)
@@ -57,8 +57,14 @@ class AppHomeContractTest {
         assertTrue("b71032abb88e" in BoundaryWalk.CORNER_CONTRACTS && "b71032abb88e" in Exceptions.CAUSE_CONTRACTS) // P298: a non-list drawing refused before the request log
         assertTrue("132a8f3b2130" in BoundaryWalk.CORNER_CONTRACTS && "132a8f3b2130" in Exceptions.CAUSE_CONTRACTS) // P298 merged with the owner's main a240569d
         assertTrue("253800c10e1c" in BoundaryWalk.CORNER_CONTRACTS && "253800c10e1c" in Exceptions.CAUSE_CONTRACTS) // P298: corners nested too deep refused, a drawing's own largest area
+        // P352/P353 (21 Dec 2026, additive): 0286ab0788c0, `register_device` answers `waiting`.
+        assertTrue("0286ab0788c0" in BoundaryWalk.CORNER_CONTRACTS)
+        assertTrue("0286ab0788c0" in Exceptions.CAUSE_CONTRACTS)
+        assertTrue("38d2e50222a1" in BoundaryWalk.CORNER_CONTRACTS && "38d2e50222a1" in Exceptions.CAUSE_CONTRACTS) // P352/P353 merged with the owner's main a240569d
+        assertTrue(NewFaces.server("38d2e50222a1") && FenceTimes.server("38d2e50222a1") && HrRequests.server("38d2e50222a1"))
+        assertTrue("d9f69f66ef7c" in BoundaryWalk.CORNER_CONTRACTS && "d9f69f66ef7c" in Exceptions.CAUSE_CONTRACTS) // P298 merged with the owner's main 73357ddca (P352/P353)
         // The sets that start later (from fe2180b24980): new faces, fence times and HR requests keep every value since.
-        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c")) {
+        for (c in listOf("fe2180b24980", "1311a1388d16", "6798e23f5201", "490ec160f0ec", "b1d0ba18307e", "72a591ce189d", "b931936690b6", "cf96263c3e3f", "98e28489cc68", "dc89fc661a31", "e3f44921a022", "3140ae79b584", "18bc581c5304", "5612f99a564c", "95a2582b83b6", "29eb5338091d", "b71032abb88e", "132a8f3b2130", "253800c10e1c", "0286ab0788c0", "38d2e50222a1", "d9f69f66ef7c")) {
             assertTrue(c in NewFaces.CONTRACTS)
             assertTrue(c in FenceTimes.CONTRACTS)
             assertTrue(c in HrRequests.CONTRACTS)

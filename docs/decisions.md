@@ -13809,11 +13809,11 @@ check themselves in keep their existing workflows.
   unfinished.
 - **Changed (22 December 2026, the owner's agent's review of #486, a blocker):** a key that does not leave the phone's
   chip no longer counts as deleted. `PhoneLock.forget` (the fingerprint key), `AppKey.forget` (the sign-in keys, their
-  records and counts), `ReceiverChip.forget` and `SendSafe.wipe` each say false when the chip refuses the deletion, does
-  not answer or still lists the key, or when the records or counts stay; the others still run, the note stays, and the
-  wipe runs again at the next start. A key that is not there counts as deleted. Before, this was only logged, so that a
-  chip that never answers would not lock the phone out; that is now the price: on such a phone the sign-out stays
-  unfinished and nobody signs in until the chip answers or the app's data is erased (the erase button agreed on
+  records and counts), `ReceiverChip.forget`, `SendSafe.wipe` and `PhoneFaces.wipe` (the face key) each say false when
+  the chip refuses the deletion, does not answer or still lists the key, or when the records or counts stay; the others
+  still run, the note stays, and the wipe runs again at the next start. A key that is not there counts as deleted.
+  Before, this was only logged, so that a chip that never answers would not lock the phone out; that is now the price:
+  on such a phone the sign-out stays unfinished and nobody signs in until the chip answers or the app's data is erased (the erase button agreed on
   22 December 2026, its own pull request; until then, removing the app). Also: the sign-up holds no request while a wipe
   is unfinished, and a rerun that finishes at the invitation stops there (`SignUp.kt` `ownRecord`, `start`): before, the
   earlier person's open request was stored again and the next person could have gone on with it.
@@ -13824,11 +13824,11 @@ check themselves in keep their existing workflows.
   user ID, lock numbers) can stay. Android gives an empty list of keys when its key store cannot list them, so a
   sign-in key whose record is already gone is noticed only when the chip's deletions fail too; one with a record is
   deleted by its name. Not reported, only logged or tried again by the next wipe: inside `PhoneFaces.wipe` the face
-  files, the face folder, the face key and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the
-  private network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe runs on the main thread, before anything can
-  use the account (condition 2), to be measured on a phone.
+  files, the face folder and the team's marks, and the names' made-up sounds (`Kokoro.wipeMade`). If the private
+  network's part of `Safe.wipe` throws, the safe's file, the proof photos and mail wait for the rerun. The start-up wipe
+  runs on the main thread, before anything can use the account (condition 2), to be measured on a phone.
 - **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
   `AlertCenter.kt`, `PhoneLock.kt`, `AppKey.kt`, `ReceiverScreen.kt`, `Safe.kt`, `KeptCopies.kt`, `SendSafe.kt`;
-  guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
-  tests in `AccountTest`, `AppKeyTest`, `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
+  `PhoneFaces.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`; tests in `AccountTest`, `AppKeyTest`,
+  `KeptCopiesTest`, `SendSafeTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`.
   AI-assisted by Claude Code.

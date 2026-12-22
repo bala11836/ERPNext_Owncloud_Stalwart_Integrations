@@ -3829,10 +3829,9 @@ class AccountTest {
      * deleted and still lists: the sign-out is not called done, the note stays, the other keys go, and the start after
      * the chip answers again finishes. A key that is not there is no failure (every other test here).
      */
-    @Test
-    fun p323_aKeyLeftInTheChipKeepsTheNoteUntilItIsGone() = Pretend().use { server ->
-        val keys = setOf(PhoneLock.ALIAS, SendSafe.ALIAS, ReceiverChip.ALIAS, AppKey.PREFIX + "x")
-        for (key in keys) for (answers in listOf(false, true)) {
+    private fun leftInTheChip(key: String) = Pretend().use { server ->
+        val keys = setOf(PhoneLock.ALIAS, SendSafe.ALIAS, ReceiverChip.ALIAS, AppKey.PREFIX + "x", com.example.erp.face.ChipKey.ALIAS)
+        for (answers in listOf(false, true)) {
             val why = "$key, ${if (answers) "still listed" else "no answer"}"
             val account = signedInAndOpen(server)
             PlayedKeys.names += keys
@@ -3849,4 +3848,19 @@ class AccountTest {
             assertTrue("$why: every key went", PlayedKeys.names.isEmpty())
         }
     }
+
+    @Test
+    fun p323_theLocksKeyLeftInTheChipKeepsTheNote() = leftInTheChip(PhoneLock.ALIAS)
+
+    @Test
+    fun p323_theSendKeyLeftInTheChipKeepsTheNote() = leftInTheChip(SendSafe.ALIAS)
+
+    @Test
+    fun p323_theReceiversKeyLeftInTheChipKeepsTheNote() = leftInTheChip(ReceiverChip.ALIAS)
+
+    @Test
+    fun p323_aSignInKeyLeftInTheChipKeepsTheNote() = leftInTheChip(AppKey.PREFIX + "x")
+
+    @Test
+    fun p323_theFaceKeyLeftInTheChipKeepsTheNote() = leftInTheChip(com.example.erp.face.ChipKey.ALIAS)
 }

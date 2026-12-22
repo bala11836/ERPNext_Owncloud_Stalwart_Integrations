@@ -1183,7 +1183,8 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `guards.mark_employee_attendance` in place of the Employee Attendance Tool's `mark_employee_attendance`; it asks our
   two rules, then calls HRMS's own with everything it was sent. An approved Attendance Request is caught at `Attendance`
   `before_change` (the other half, or `status` when the request turns the Half Day into a full day), which Frappe
-  (v16.63.1) runs in `Document.db_set` before the value is stored. Relies on the tool's
+  (v16.63.1) runs in `Document.db_set` before the value is stored. Both names a
+  request can use for it are replaced (HRMS's own test module imports it). Relies on the tool's
   path and argument names (`mark_half_day`, `half_day_employee_list`, `half_day_status`, `date`), on the request
   writing with `db_set`, and on a leave approval naming its `leave_application` in the same write (left alone) or making
   a new day with `ignore_validate` (`leave_application.py`, lines 348 to 350; a Half Day of leave made by hand is asked).

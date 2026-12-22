@@ -13828,8 +13828,8 @@ check themselves in keep their existing workflows.
   the same rules for the Administrator, whom those rules leave out.
 - **Unchanged:** a leave approval that sets the other half (it names its leave application on the day), and HRMS's jobs
   that set it from check-ins (`shift_type.py`, `employee_checkin.py`: `frappe.db.set_value`, no document hook).
-- **Checked in HRMS's source:** no other HRMS module calls `mark_employee_attendance` (only its own tests import it), so
-  every use goes through the call we replace.
+- **Every use goes through our call:** in HRMS's whole source only its own test module imports `mark_employee_attendance`
+  besides; a request can name the function there too, so both names are replaced (second review).
 - **Alternatives:** skipping the refused people and marking the rest (the tool would still say "Attendance marked
   successfully"); a database trigger (not a supported extension point).
 - **Where:** `custom_hr/guards.py` (`_other_half_refusal`, `validate_attendance`,

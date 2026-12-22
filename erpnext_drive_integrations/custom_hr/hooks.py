@@ -38,11 +38,11 @@ doc_events = {
     "Field Worker Assignment": {"after_insert": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "on_update": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change", "after_delete": "erpnext_drive_integrations.custom_hr.face_service.on_assignment_change"},
     "Field Site": {"on_update": "erpnext_drive_integrations.custom_hr.face_service.on_site_update"},
 }
-# P325: the other half of a submitted Half Day; HRMS's tool writes it past every document hook.
-override_whitelisted_methods = {
-    "hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance":
-        "erpnext_drive_integrations.custom_hr.guards.mark_employee_attendance",
-}
+# P325: the other half of a submitted Half Day; HRMS's tool writes it past every document hook. HRMS's own test module
+# imports the function, so a request can name it there too.
+override_whitelisted_methods = {f"hrms.hr.doctype.employee_attendance_tool.{module}.mark_employee_attendance":
+                                "erpnext_drive_integrations.custom_hr.guards.mark_employee_attendance"
+                                for module in ("employee_attendance_tool", "test_employee_attendance_tool")}
 permission_query_conditions = {
     "Field Attendance Entry": "erpnext_drive_integrations.custom_hr.permissions.entry_query",
     "Field Worker Assignment": "erpnext_drive_integrations.custom_hr.permissions.assignment_query",

@@ -2343,6 +2343,13 @@ class OtherHalf(Base):
     def halves(self):
         return [d['half_day_status'] for d in self.days.values()]
 
+    def test_every_name_of_the_tools_function_reaches_ours(self):
+        """HRMS v16.60.2: only its own test module imports the function (searched in its whole source)."""
+        ours = {self.TOOL + '.mark_employee_attendance',
+                'hrms.hr.doctype.employee_attendance_tool.test_employee_attendance_tool.mark_employee_attendance'}
+        self.assertEqual(self.hooks.override_whitelisted_methods,
+                         dict.fromkeys(ours, 'erpnext_drive_integrations.custom_hr.guards.mark_employee_attendance'))
+
     def test_the_tool_refuses_who_marked_the_worker_by_name_and_marks_nobody(self):
         for user in ('marker@x', 'sup@x'):  # verified, captured
             code, sentence = self.tool(user)

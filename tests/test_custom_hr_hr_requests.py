@@ -573,6 +573,17 @@ class Calls(unittest.TestCase):
         self.as_user('hr2@x')
         self.assertFalse(self.r.cancel(ATT, 'A-1', '2026-12-10 10:00:00', 'Not needed')['already'])
 
+    def test_payroll_is_read_after_the_employee_is_locked(self):
+        # P24 review: a locking read before the wait would hold the slips while waiting, and miss what came meanwhile.
+        self.site.put(doctype=ATT, name='A-1', employee='EMP-1', from_date='2026-12-02', to_date='2026-12-02', owner='hr2@x')
+        seen, sql = [], self.site.frappe.db.sql
+        self.site.frappe.db.sql = lambda *a, **k: seen.append(list(self.site.locks)) or sql(*a, **k)
+        for write in (lambda: self.r.decide(ATT, 'A-1', 'approve', '2026-12-10 10:00:00', 'Checked it'), lambda: self.made(ATT)):
+            self.site.locks.clear()
+            seen.clear()
+            write()
+            self.assertEqual(seen[:1], [['EMP-1']])
+
     def test_a_day_off_for_holiday_work_is_not_refused_after_payroll(self):
         # It adds leave from after the worked days and changes no paid day; Frappe HR needs submitted attendance anyway.
         self.site.put(doctype='Salary Slip', name='SS-1', employee='EMP-1', docstatus=1, start_date='2026-12-01', end_date='2026-12-31')

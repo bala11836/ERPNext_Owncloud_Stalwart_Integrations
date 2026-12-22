@@ -546,6 +546,7 @@ class Calls(unittest.TestCase):
         self.site.frappe.db.exists = lambda doctype, which=None: None if doctype == 'Salary Slip' else exists(doctype, which)
         self.assertFalse(self.w.payroll_done('EMP-1', '2026-12-14'), 'the old snapshot')
         self.assertEqual(self.refused(self.w.attendance_mark, 'EMP-1', '2026-12-14', 'Present', 'Came in'), 'payroll_done')
+        self.assertEqual(self.site.locks, ['EMP-1'], 'asked after the employee is locked')
         # A slip of another month does not count.
         self.site.docs[('Salary Slip', 'SS-1')].update(start_date='2026-11-01', end_date='2026-11-30')
         self.assertEqual(self.w.attendance_mark('EMP-1', '2026-12-14', 'Present', 'Came in')['status'], 'Present')

@@ -14480,8 +14480,12 @@ check themselves in keep their existing workflows.
 - **What does not change:** Frappe HR's own Cancel, bulk cancel and Cancel All stay refused for such a day (new sentence). The
   worker still cannot be marked again from the site for that shift, also by a phone that was offline, and a late check-out changes
   nothing.
-- **From the review (22 December 2026):** `hr_writes.not_paid`, which every HR write asks, now reads the salary slips with a locking
-  read: a write that waited for a lock read an old snapshot and could miss a slip submitted meanwhile. An older open problem of the
+- **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
+  row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
+  meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);
+  by the HR requests, but not a compensatory leave; and at the submit of an Attendance Request and of a field-managed worker's
+  Attendance without an entry. Giving leave (`leave_allocate`) does not ask it. Such a write may now wait for a payroll run, or be
+  told to try again. Payroll and this cancel are not run at the same time (the SOP). An older open problem of the
   cancelled entry (HR refused its check-out) no longer lets HR record that day.
 - **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
   presence rule sees no check-in. The SOP says to do it after the shift.

@@ -1203,10 +1203,10 @@ def attendance_mark(employee, attendance_date, status, reason):
     why = checked(reason_of, reason)
     if field_managed(employee):
         stop(FIELD_MANAGED, frappe.PermissionError)
-    not_paid(employee, when)
     wfh_approved(employee, when, status)
     from erpnext_drive_integrations.custom_hr import service
     service.lock_employee(employee)  # two HR people at once wait here
+    not_paid(employee, when)
     existing = frappe.db.get_value(ATTENDANCE, {'employee': employee, 'attendance_date': when, 'docstatus': ['<', 2]},
                                    'name', for_update=True)
     if existing:

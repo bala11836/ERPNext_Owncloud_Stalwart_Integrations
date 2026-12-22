@@ -1632,6 +1632,14 @@ class RecordDay(Base):
         self.assertEqual(self.logged[0]['reference_name'], self.name)
         self.assertEqual(self.logged[0]['user'], 'hrx@x')
 
+    def test_a_day_cancelled_while_this_waited_is_not_recorded(self):
+        base = self.frappe.db.get_value  # P24: only the locking read, after the Employee row, shows the cancel
+        self.patch(self.frappe.db, 'get_value', lambda doctype, filters=None, fields=None, as_dict=False, **kw:
+                   Row(state='Cancelled') if doctype == 'Field Attendance Entry' and kw.get('for_update') and self.employee_locks
+                   else base(doctype, filters, fields, as_dict, **kw))
+        self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
+        self.assertEqual((self.made, self.logged, self.exceptions[self.name].get('attendance_record')), ([], [], None))
+
     def test_two_sites_one_day_each_sites_hr_exec_records_their_own(self):
         # P325 (owner, 22 December 2026, #225): "Pass the exception from record_day, and accept any matching exception
         # in the Desk guard." SITE-1 has the open problem of setUp; SITE-2's day was closed at the rejection.
@@ -2961,7 +2969,7 @@ class CancelDay(Base):
                          [('Employee', 'EMP-1'), ('Field Attendance Entry', 'FAE-1')])
 
     def test_the_worker_is_not_marked_again_for_the_shift(self):
-        # `capture` itself, as the marker's phone sends it; also late, by a phone that had no signal.
+        # `capture` itself, as the marker's phone sends it.
         self.act()
         from erpnext_drive_integrations.custom_hr import approval_rules, teams
         s, before = self.m.service, len(self.saved_entries)

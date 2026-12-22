@@ -180,13 +180,18 @@ def hr_attendance_refusal(employee, attendance_date, user, paid=None, exception=
         paid = _paid(employee, attendance_date)
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
-        # P24: HR cancelled this entry's day; an older problem of the same entry does not record it again.
-        if doc.get('entry') and (frappe.db.get_value(ENTRY, doc.entry, ['state'], as_dict=True) or {}).get('state') == 'Cancelled':
+        if _day_cancelled(doc):
             continue
         if (_day_recordable(doc, paid) and user not in set(concerned(doc)) - {None, ''}
                 and (is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user))):
             return 'own_record' if _own_mark(employee, attendance_date, user) else None
     return 'not_allowed'
+
+
+def _day_cancelled(doc, locked=False):
+    """P24: HR cancelled the day of this exception's own entry; an older problem of that entry does not record it again."""
+    return bool(doc.get('entry')) and (frappe.db.get_value(ENTRY, doc.entry, ['state'], as_dict=True, for_update=locked)
+                                       or {}).get('state') == 'Cancelled'
 
 
 def _own_mark(employee, attendance_date, user):
@@ -721,6 +726,8 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         if status not in DAY_STATUSES:
             service.stop('Choose Present or Half Day.', 'status_unknown')
         service.lock_employee(doc.employee)  # two HR people at once wait here, as the approval path does
+        if _day_cancelled(doc, locked=True):  # cancelled (cancel_day) while this waited
+            service.stop('You cannot record attendance for this exception.', 'not_allowed', frappe.PermissionError)
         existing = frappe.db.get_value('Attendance', {'employee': doc.employee, 'attendance_date': doc.attendance_date,
                                                       'docstatus': ['<', 2]}, ['name', 'docstatus'], as_dict=True,
                                        for_update=True)

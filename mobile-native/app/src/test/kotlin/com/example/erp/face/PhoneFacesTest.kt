@@ -1505,6 +1505,7 @@ class PhoneFacesTest {
         wiredOutbox()
         // A phone that tells its boot count (Robolectric does not; without one nothing is copied, cleanup 2.83).
         outbox.phoneClock = { com.example.erp.core.ClockMark(System.currentTimeMillis(), 1_000, 3) }
+        val chipBefore = com.example.erp.app.SendSafe.chip
         com.example.erp.app.SendSafe.chip = com.example.erp.app.PlayedChip()
         try {
             assertTrue(com.example.erp.app.SendSafe.ready(app))
@@ -1525,8 +1526,13 @@ class PhoneFacesTest {
             PhoneFaces.refusedFace(app, Reply.Answer(403, "x", mapOf("code" to "phone_revoked")))
             assertTrue("revoked: no team copy left", com.example.erp.app.SendBox.ids(app)!!.isEmpty())
         } finally {
-            com.example.erp.app.SendSafe.wipe(app)
-            com.example.erp.app.OutboxStoreTest.newStore()
+            // The chip as it was before, also when the wipe throws.
+            try {
+                com.example.erp.app.SendSafe.wipe(app)
+                com.example.erp.app.OutboxStoreTest.newStore()
+            } finally {
+                com.example.erp.app.SendSafe.chip = chipBefore
+            }
         }
     }
 

@@ -699,6 +699,8 @@ def move_plain_state():
     vault already holds any of them, nothing is moved and TC_DATA is left as it is."""
     if not on_desktop() or vault_status() != 'open' or not mounted(VAULT) or not data_mounted():
         return
+    if not own_data_partition():   # never another device's state (a plugged-in stick's TC_DATA): it is not this PC's
+        return
     found = [name for name in PLAIN_STATE if os.path.lexists(os.path.join(DATA, name))]
     if not found or any(os.path.islink(os.path.join(DATA, name)) for name in found):
         return

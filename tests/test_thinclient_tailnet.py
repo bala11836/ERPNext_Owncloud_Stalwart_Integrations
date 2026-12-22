@@ -819,6 +819,15 @@ class DesktopVaultFile(unittest.TestCase):
         self.assertTrue((self.data / 'tailscale' / 'tailscaled.state').exists())
         self.assertFalse((Path(self.mod.VAULT) / 'tailscale').exists())
 
+    def test_nothing_moves_from_a_partition_that_is_not_the_desktops_own_tc_data(self):
+        # the state there belongs to another device (a plugged-in stick's TC_DATA): never moved, never wiped
+        self.plain_state()
+        with mock.patch.object(self.mod, 'mounted', return_value=True), \
+                mock.patch.object(self.mod, 'mount_source', return_value='/dev/sdz9'):
+            self.mod.move_plain_state()
+        self.assertTrue((self.data / 'tailscale' / 'tailscaled.state').exists())
+        self.assertFalse((Path(self.mod.VAULT) / 'tailscale').exists())
+
     def test_a_copy_that_fails_leaves_the_state_on_tc_data(self):
         self.plain_state()
         with mock.patch.object(self.mod, 'mounted', return_value=True), \

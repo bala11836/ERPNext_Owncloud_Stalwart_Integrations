@@ -635,10 +635,9 @@ def record_day(name, status=None, reason=None, revision=None, attendance_record=
         if status not in DAY_STATUSES:
             service.stop('Choose Present or Half Day.', 'status_unknown')
         service.lock_employee(doc.employee)  # two HR people at once wait here, as the approval path does
-        # P332: a plain read; the Employee lock above keeps two HR people apart. A locking read of a day with no
-        # record would only add a gap lock (REPEATABLE READ), a rare deadlock with the naming series row.
         existing = frappe.db.get_value('Attendance', {'employee': doc.employee, 'attendance_date': doc.attendance_date,
-                                                      'docstatus': ['<', 2]}, ['name', 'docstatus'], as_dict=True)
+                                                      'docstatus': ['<', 2]}, ['name', 'docstatus'], as_dict=True,
+                                       for_update=True)
         if existing:
             # The app may offer to link this one; a draft is submitted in HR's Attendance screen first.
             frappe.local.response['attendance_record'] = existing['name']

@@ -624,6 +624,21 @@ class BatchSafety(Base):
         self.assertEqual({r['rule'] for r in self.m.service.review_many(['e1'], 'Approve')}, {'not_approver'})
         self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [])
 
+    def test_who_may_review_is_checked_again_under_the_entry_lock(self):
+        # Second review (22 Dec): the plain read's check is not the last word; an entry changed after it (here the
+        # approver became its verifier) is refused by the check `review_entry` makes on the locked entry.
+        s = self.m.service
+        self.entry('e1')
+        lock = s.lock_entry_for_submission
+
+        def changed_then_locked(name):
+            self.entries[name].verified_by = 'pm@x'
+            return lock(name)
+        self.patch(s, 'lock_entry_for_submission', changed_then_locked)
+        result, = s.review_many(['e1'], 'Approve')
+        self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'not_allowed', 'own_record'))
+        self.assertEqual(self.entries['e1'].state, 'Submitted')
+
     def test_the_answer_keeps_the_requests_order(self):
         for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):
             self.entry(name).employee = employee
@@ -1421,7 +1436,7 @@ class RecordDay(Base):
                 self.assertTrue(kw.get('for_update'), 'the link is read again under the lock')
                 return self.exceptions[filters].get(fields)
             if doctype == 'Attendance' and isinstance(filters, dict):
-                self.assertFalse(kw.get('for_update'), 'P332: a plain read, no gap lock; the Employee lock decides')
+                self.assertTrue(kw.get('for_update'), 'the check for that day locks')
                 self.assertEqual(self.employee_locks[-1:], ['EMP-1'], 'the employee is locked before the check')
                 name = next((n for n, a in self.attendance.items() if a['employee'] == filters['employee']
                              and a['attendance_date'] == filters['attendance_date'] and a['docstatus'] < 2), None)

@@ -13552,8 +13552,8 @@ check themselves in keep their existing workflows.
 ### Every warned entry is approved on its own, checked on the server; every batch locks in one order (P332, 21 December 2026)
 
 - **Decided (owner and MD, 21 December 2026):** M1 and M2 of the plan; the owner's agent agreed B1, B2, C1 (a), C3
-  and C4 on #225 (21 December 2026). Review on #477 (22 December 2026): permissions before the locks, and a plain
-  read for the day check of a rejection's exception.
+  and C4 on #225 (21 December 2026). Review on #477 (22 December 2026): permissions before the locks; the day check of a rejection's
+  exception keeps its locking read.
 - **What (M1):** `review_entry` in a batch Approve refuses an entry with any warning the app shows
   (`BATCH_WARNINGS`, tied by a test to the app's `SheetReview.WARNING_FIELDS`) with `review_one_by_one`, read under
   the entry's lock, never from the phone. It replaces the P215 and P313 checks; their sentences stay, any other warning
@@ -13565,12 +13565,13 @@ check themselves in keep their existing workflows.
   reviews the entries in (employee, entry) order. An entry this person may not review is refused as before and locks
   nothing. The answer keeps the request's order.
 - **Isolation:** the test database runs REPEATABLE READ (read by the owner's agent, 22 December 2026). The day check
-  in `attendance_exception.record_day` is now a plain read: `lock_employee` just before it keeps two HR people apart,
-  and a locking read of a day with no record only added a gap lock, a rare deadlock with the series row.
+  in `attendance_exception.record_day` stays a locking read (`for_update`): the Employee lock alone does not refresh
+  the snapshot; the locking read sees the newest committed row (see the allocation-limit and request-ID entries); a
+  rare gap-lock deadlock rolls one side back and the phone resends.
 - **App (C3):** for `review_one_by_one` the zone sentence shows only when `warnings` names outside every zone alone;
   otherwise the existing "Approve this one on its own." An older app shows the zone sentence for any warned entry the
   server refuses until it updates (accepted by the owner's agent).
 - **Where:** `custom_hr/service.py` (`review_many`, `may_review`, `review_entry`, `BATCH_WARNINGS`),
-  `custom_hr/attendance_exception.py`, `custom_hr/API.md` ("review and review_many"), guide
+  `custom_hr/API.md` ("review and review_many"), guide
   `docs/guides/site-boundary.md`; app `SheetReview.kt`; tests in `tests/test_custom_hr_exception.py`,
   `SheetReviewTest.kt`. AI-assisted by Claude Code.

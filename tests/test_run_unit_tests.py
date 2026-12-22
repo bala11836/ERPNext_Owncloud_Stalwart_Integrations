@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -63,6 +64,22 @@ class Skips(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('NOT ON THE LIST: m.A.test_x (1): no tool', out)
         self.assertEqual(self.judge([['m.A.test_x', 'no tool']], {'m.A.test_x': 'why'})[0], 0)
+
+    def test_a_whole_run_with_an_unlisted_skip_ends_with_exit_code_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tests = Path(tmp) / 'tests'
+            tests.mkdir()
+            (tests / 'test_made_up.py').write_text(
+                "import unittest\nclass A(unittest.TestCase):\n    def test_x(self): self.skipTest('no tool')\n",
+                encoding='utf-8')
+            listed = tests / 'allowed-skips.txt'
+            for text, code in (('', 1), ('test_made_up.A.test_x | why\n', 0)):
+                listed.write_text(text, encoding='utf-8')
+                with mock.patch.multiple(runner, root=Path(tmp), ALLOWED=listed), \
+                        mock.patch.dict(os.environ, {'CI': 'true'}), contextlib.redirect_stdout(io.StringIO()) as out, \
+                        self.assertRaises(SystemExit) as end:
+                    runner.main()
+                self.assertEqual(end.exception.code, code, out.getvalue())
 
     def test_ci_warns_about_a_line_that_skipped_nothing(self):
         code, out = self.judge([], {'m.A.test_x': 'why'})

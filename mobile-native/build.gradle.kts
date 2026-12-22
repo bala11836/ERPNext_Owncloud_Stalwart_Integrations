@@ -37,7 +37,7 @@ tasks.register("checkSkippedTests") {
         }.sorted()
         println("${skipped.size} tests skipped")
         skipped.forEach { println("  ${if (it in allowed) "allowed" else "NOT ON THE LIST"}: $it") }
-        (allowed - skipped.toSet()).forEach { println("$warn$it was not skipped: remove its line") }
+        (allowed - skipped.toSet()).forEach { println("$warn$it was not skipped in this run; remove its line only if it runs in CI too") }
         val unlisted = skipped - allowed.toSet()
         check(unlisted.isEmpty()) { "${unlisted.size} skipped tests are not in allowed-skips.txt: make them run, or add `test id | reason`: $unlisted" }
     }

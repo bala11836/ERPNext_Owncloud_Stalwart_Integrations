@@ -53,7 +53,7 @@ def judge(skips,allowed,ci):
         print('Skips are judged in CI only (tests/allowed-skips.txt)')
         return 0
     for name in sorted(set(allowed)-set(names)):
-        print(f'::warning file=tests/allowed-skips.txt::{name} was not skipped: remove its line')
+        print(f'::warning file=tests/allowed-skips.txt::{name} was not skipped in this run; remove its line only if it runs in CI too')
     unlisted=sorted(set(names)-set(allowed))
     if unlisted:print(f'FAILED: {len(unlisted)} skips are not in tests/allowed-skips.txt. Make the test run, or add `test id | reason` there.')
     return 1 if unlisted else 0

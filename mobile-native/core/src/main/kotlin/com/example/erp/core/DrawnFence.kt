@@ -207,7 +207,7 @@ object DrawnFence {
     const val NOT_ON_SERVER = "The company system cannot take a fence drawn on the map yet. Walk the edge instead."
     const val DRAWN_UNCONFIRMED = "Drawn on the map, not yet confirmed on site"
     const val DRAWN_CONFIRMED = "Fence confirmed on site"
-    const val DRAWN_NOT_COUNTING = "Drawn on the map, not yet confirmed on site. It counts for attendance only after the project manager checks in inside it."
+    const val DRAWN_NOT_COUNTING = "Drawn on the map, not yet confirmed on site. It counts for attendance only after the person who drew it, or the project manager, checks in inside it."
     /** M1: the open app's waiting line while a signed fence waits to be sent, and the sign-out question's part. */
     const val WAITING = "A fence is waiting to be sent."
 
@@ -241,7 +241,7 @@ object DrawnFence {
     const val SITE_MAP = "erpnext_drive_integrations.custom_hr.site_map.site_map"
 
     const val MAP_NOT_READY = "The site map is not ready yet. Walk the edge instead."
-    const val CONFIRM_ON_SITE = "Drawn on the map. It counts for attendance only after it is approved and the project manager checks in inside it once."
+    const val CONFIRM_ON_SITE = "Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once."
     const val ROUGH = "A line drawn on this picture can be 10 to 20 m off. Draw around the whole working area with extra room."
 
     /** The largest site map the phone takes (a site's file is a few MB). */

@@ -263,7 +263,7 @@ class DrawnFenceTest {
         val limits = DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "margin_m" to 40))!!
         assertEquals("Check-ins up to 40 m outside the line still count as inside.", DrawnFence.marginWords(limits))
         assertNull(DrawnFence.marginWords(FenceShape.DEFAULT_LIMITS))
-        assertEquals("Drawn on the map. It counts for attendance only after it is approved and the project manager checks in inside it once.", DrawnFence.CONFIRM_ON_SITE)
+        assertEquals("Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once.", DrawnFence.CONFIRM_ON_SITE)
     }
 
     @Test

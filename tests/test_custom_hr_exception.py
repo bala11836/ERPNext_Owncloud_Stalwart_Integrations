@@ -197,6 +197,7 @@ class Base(unittest.TestCase):
         self.patch(m.exc, '_paid', lambda employee, day: False)  # payroll not done unless a test says so
         self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
+        self.newest = {}  # P332: an entry's row as the locking read sees it, when newer than the plain one
         self.employees = {'EMP-1': None}
         f.enqueue = lambda *a, **k: None
         f.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
@@ -229,9 +230,18 @@ class Base(unittest.TestCase):
                 return [Row(d) for d in self.exceptions.values() if matches(d, filters)]
             if doctype == RECORD:
                 return [Row(d) for d in self.records.values() if matches(d, filters)]
-            if doctype == 'Field Attendance Entry':
+            if doctype == 'Field Attendance Entry':  # P332: the plain read of the employees before a batch locks
                 return [Row(d) for d in self.entries.values() if matches(d, filters)]
             return []
+
+        def sql(query, values=None, **kw):
+            self.locked.append((query, values) if values is not None else (query,))
+            if query.startswith('SELECT employee FROM'):  # P332: the entry's employee, read under its lock
+                name = values[0]
+                return [((self.newest.get(name) or self.entries[name]).get('employee'),)] if name in self.entries else []
+            if query.startswith('SELECT verification_flagged'):  # P332: the locking read of an entry's warnings
+                name = values[0]
+                return [Row(self.newest.get(name) or self.entries[name])] if name in self.entries else []
 
         def get_doc(arg, name=None):
             if isinstance(arg, dict):
@@ -261,7 +271,7 @@ class Base(unittest.TestCase):
                 else any(matches(d, name) for d in self.records.values()) if doctype == RECORD else False),
             get_singles_dict=lambda doctype, cast=False: dict(self.singles),
             set_value=set_value,
-            savepoint=lambda name: None, rollback=lambda **k: None, sql=lambda *a, **k: self.locked.append(a))
+            savepoint=lambda name: None, rollback=lambda **k: None, sql=sql)
         f.get_all, f.get_doc = get_all, get_doc
         f.db.escape = lambda value: f"'{value}'"
         # P159: the project managers of SITE-1 hold the approver role; the HR Exec of SITE-1 holds HR User; the HR
@@ -578,6 +588,225 @@ class DecisionCodes(Base):
         self.assertEqual((result['ok'], result['code'], result['rule'], result.get('skipped')),
                          (False, 'refused', 'not_approver', None), result)
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
+
+
+class BatchSafety(Base):
+    """P332 (owner, 21 Dec 2026): M1, every warning the app shows keeps an entry out of a batch approval, read on the
+    server under the entry's lock; M2, every batch locks in (employee, entry) order and answers in the request's."""
+
+    # W1 to W10 of the plan: (fields set on the entry, the warning field the server names).
+    WARNED = [({'verification_flagged': 1}, 'verification_flagged'), ({'location_missing': 1}, 'location_missing'),
+              ({'face_chosen_by': 'by_hand'}, 'face_chosen_by'), ({'face_chosen_by': 'picked'}, 'face_chosen_by'),
+              ({'hand_photo_check': 'Does not match'}, 'hand_photo_check'),
+              ({'captured_by_removed': 1}, 'captured_by_removed'), ({'other_team_mark': 1}, 'other_team_mark'),
+              ({'outside_zones': 1, 'outside_fence': 1}, None), ({'outside_fence': 1}, 'outside_fence'),
+              ({'checkout_outside_fence': 1}, 'checkout_outside_fence')]
+
+    def setUp(self):
+        super().setUp()
+        self.frappe.session.user = 'pm@x'
+        self.order = []
+        s = self.m.service
+
+        def lock(name):  # the real one reads the employee, then locks it; unknown: refused before any lock
+            if name not in self.entries:
+                s.stop('Attendance entry was not found.', 'not_found')
+            self.order.append((self.entries[name].employee, name))
+            return self.entries[name]
+        self.patch(s, 'lock_entry_for_submission', lock)
+
+    def test_each_warning_keeps_its_entry_out_and_the_rest_goes_through(self):
+        s = self.m.service
+        for fields, warning in self.WARNED:
+            with self.subTest(fields=fields):
+                self.entries.clear()
+                self.entry('FAE-1', **fields)
+                self.entry('FAE-2')
+                warned, clean = s.review_many(['FAE-1', 'FAE-2'], 'Approve')
+                want = [warning] if warning else ['outside_fence', 'outside_zones']
+                self.assertEqual((warned['ok'], warned['code'], warned['rule'], warned['skipped'], warned['warnings']),
+                                 (False, 'review_one_by_one', 'review_one_by_one', True, want))
+                self.assertEqual((clean['ok'], clean['code'], 'warnings' in clean), (True, 'done', False))
+                self.assertEqual(self.entries['FAE-1'].state, 'Submitted')
+                self.assertNotIn('warnings', self.frappe.local.response, 'never at the top of a batch')
+                self.assertEqual(s.review_entry('FAE-1', 'Approve')['state'], 'Approved', 'on its own it is approved')
+
+    def test_the_zone_and_check_out_sentences_stay(self):
+        s = self.m.service
+        self.entry('FAE-1', outside_zones=1, outside_fence=1)
+        self.entry('FAE-2', checkout_outside_fence=1)
+        self.entry('FAE-3', hand_photo_check='Does not match')
+        self.assertEqual([r['error'] for r in s.review_many(['FAE-1', 'FAE-2', 'FAE-3'], 'Approve')],
+                         ['Outside every zone of the site: open it and approve it on its own.',
+                          'Checked out away from the site: open it and approve it on its own.',
+                          'This entry has a warning: open it and approve it on its own.'])
+
+    def test_what_is_no_warning_is_approved(self):
+        s = self.m.service
+        for fields in ({'face_chosen_by': 'matched'}, {'hand_photo_check': 'Matches'},
+                       {'hand_photo_check': 'Not checked'}, {'hand_photo_check': ''}, {'outside_fence': 0},
+                       {'face_registration_unconfirmed': 1}):
+            with self.subTest(fields=fields):
+                self.entries.clear()
+                self.entry('FAE-1', **fields)
+                self.assertEqual(s.review_many(['FAE-1'], 'Approve')[0]['code'], 'done')
+
+    def test_a_mixed_batch_answers_each_on_its_own(self):
+        s = self.m.service
+        self.entry('FAE-1')
+        self.entry('FAE-2', location_missing=1)
+        self.entry('FAE-3')
+        self.entry('FAE-4', state='Draft')
+        self.entry('FAE-5', hr_confirmation_required=1)
+        results = s.review_many(['FAE-1', 'FAE-2', {'name': 'FAE-3', 'revision': 1}, 'FAE-4', 'FAE-5'], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['code'], r['rule'] if not r['ok'] else None, r.get('warnings'))
+                          for r in results],
+                         [('FAE-1', True, 'done', None, None),
+                          ('FAE-2', False, 'review_one_by_one', 'review_one_by_one', ['location_missing']),
+                          ('FAE-3', False, 'changed', 'changed', None), ('FAE-4', False, 'refused', 'not_ready', None),
+                          ('FAE-5', False, 'not_allowed', 'not_allowed', None)])
+        self.assertEqual([self.entries[n].state for n in ('FAE-1', 'FAE-2')], ['Approved', 'Submitted'])
+        self.assertEqual({'code', 'warnings'} & set(self.frappe.local.response), set())
+
+    def test_a_batch_rejection_of_warned_entries_is_done(self):
+        self.entry('FAE-1', hand_photo_check='Does not match')
+        self.entry('FAE-2', other_team_mark=1)
+        self.assertEqual([r['code'] for r in self.m.service.review_many(['FAE-1', 'FAE-2'], 'Reject')], ['done', 'done'])
+
+    def test_the_newest_row_decides_never_an_older_read(self):
+        # The photo check, a background job, marks the entry after the sheet was read and without a new revision.
+        self.entry('FAE-1')
+        self.newest['FAE-1'] = dict(self.entries['FAE-1'], hand_photo_check='Does not match')
+        result, = self.m.service.review_many([{'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual((result['code'], result['warnings']), ('review_one_by_one', ['hand_photo_check']))
+        query = next(q for q, *v in self.locked if q.startswith('SELECT verification_flagged'))
+        self.assertTrue(query.endswith('FOR UPDATE'), query)
+
+    def test_overlapping_approvals_lock_every_employee_first_in_one_order(self):
+        # Review (Opus, 21 Dec): each approval inserts an HR Attendance, whose naming series row Frappe's getseries locks
+        # (FOR UPDATE) until the end of the request. So every Employee row of a batch is locked first, sorted, before any
+        # series or insert; then the entries in (employee, name) order. Worker X owns e1 and e3, worker Y e2.
+        s, f = self.m.service, self.frappe
+        real_lock_entry = next(v for _, n, v in self.patched if n == 'lock_entry_for_submission')
+        get_value = f.db.get_value
+        lock = lambda table, key: f.db.sql(f'SELECT name FROM `tab{table}` WHERE name=%s FOR UPDATE', (key,))
+        self.patch(f.db, 'get_value', lambda doctype, name=None, field=None, **kw: self.entries[name].employee
+                   if (doctype, field) == ('Field Attendance Entry', 'employee') else get_value(doctype, name, field, **kw))
+        self.patch(s, 'lock_entry_for_submission', real_lock_entry)  # reads the employee, locks it, then the entry
+        self.patch(s, 'lock_doc', lambda doctype, name: (lock(doctype, name), self.entries[name])[1])
+        self.patch(s, 'lock_employee', lambda employee: lock('Employee', employee))
+        self.patch(s, 'hr_attendance', lambda doc: (lock('Series', 'HR-ATT-'), doc.__setitem__('state', 'Submitted')))
+        self.entry('e1').employee = 'EMP-X'
+        self.entry('e2').employee = 'EMP-Y'
+        self.entry('e3').employee = 'EMP-X'
+
+        def locks(names):
+            self.locked.clear()
+            self.assertEqual([r['code'] for r in s.review_many(names, 'Approve')], ['done'] * len(names))
+            return [(re.search(r'`tab(\w[\w ]*)`', q).group(1), v[0]) for q, v in self.locked if q.endswith('FOR UPDATE')
+                    and not q.startswith(('SELECT verification_flagged', 'SELECT employee FROM'))]
+
+        for names, employees, entries in ((['e1', 'e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e1', 'e3', 'e2']),
+                                          (['e2', 'e3'], ['EMP-X', 'EMP-Y'], ['e3', 'e2'])):
+            with self.subTest(names=names):
+                got = locks(names)
+                first = len(employees)
+                self.assertEqual(got[:first], [('Employee', e) for e in employees], 'every Employee first, sorted')
+                self.assertEqual({k for t, k in got[first:] if t == 'Employee'} - set(employees), set(),
+                                 'later only rows the batch already holds')
+                self.assertGreater(got.index(('Series', 'HR-ATT-')), first, 'the series only after them')
+                self.assertEqual([k for t, k in got if t == 'Field Attendance Entry'], entries)
+
+    def test_an_entry_whose_employee_changed_since_the_first_read_is_refused_as_changed(self):
+        # Review (Opus, 22 Dec): the Employee rows are locked from a plain read; an entry moved to another employee
+        # meanwhile would lock that row out of order. It is refused (`changed`) before its own Employee lock.
+        self.entry('e1').employee = 'EMP-X'
+        self.entry('e2').employee = 'EMP-Y'
+        self.newest['e1'] = dict(self.entries['e1'], employee='EMP-Z')
+        moved, kept = self.m.service.review_many(['e1', 'e2'], 'Approve')
+        self.assertEqual((moved['ok'], moved['code'], moved['rule']), (False, 'changed', 'changed'))
+        self.assertEqual((kept['ok'], kept['code']), (True, 'done'))
+        self.assertEqual(self.order, [('EMP-Y', 'e2')], 'the moved entry took no Employee lock of its own')
+        self.assertNotIn(('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', ('EMP-Z',)), self.locked)
+
+    def test_who_may_review_is_checked_before_any_employee_lock(self):
+        # Owner's review (22 Dec): permissions first, then the Employee rows; an entry this person may not review
+        # locks nothing and is refused as before.
+        self.entry('e1').employee = 'EMP-A'
+        self.entry('e2').update(employee='EMP-B', captured_by='pm@x')
+        self.entry('e3', hr_confirmation_required=1).employee = 'EMP-C'
+        self.entry('e4').update(employee='EMP-D', verified_by='pm@x')
+        results = self.m.service.review_many(['e1', 'e2', 'e3', 'e4'], 'Approve')
+        self.assertEqual([(r['ok'], r['code'], r.get('rule')) for r in results],
+                         [(True, 'done', None), (False, 'refused', 'own_record'),
+                          (False, 'not_allowed', 'not_allowed'), (False, 'not_allowed', 'own_record')])
+        employees = [v[0] for q, v in self.locked if q.startswith('SELECT name FROM `tabEmployee`')]
+        self.assertEqual(employees, ['EMP-A'], 'only the entry this person may review')
+        self.assertEqual(self.order, [('EMP-A', 'e1')], 'the refused entries took no lock of their own')
+        self.assertEqual({'code', 'warnings'} & set(self.frappe.local.response), set())
+        self.frappe.session.user = 'sup@x'  # not an approver: nothing is locked at all
+        self.locked.clear()
+        self.assertEqual({r['rule'] for r in self.m.service.review_many(['e1'], 'Approve')}, {'not_approver'})
+        self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [])
+
+    def test_a_non_approver_never_learns_that_an_entry_waits_for_hr(self):
+        # Owner's review (#477, as #457): the HR-confirmation refusal comes after the permission checks, in the
+        # batch's plain-read check and in the single decision alike.
+        s = self.m.service
+        self.entry('FAE-1', hr_confirmation_required=1)
+        self.frappe.session.user = 'sup2@x'
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_approver')
+        self.locked.clear()
+        result, = s.review_many([{'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'refused', 'not_approver'), result)
+        self.assertEqual([q for q, *v in self.locked if 'FOR UPDATE' in q], [], 'refused before any lock')
+        self.frappe.session.user = 'pm@x'  # the approver still hears that HR decides it
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve', '', 2)), 'not_allowed')
+        self.assertEqual(s.review_many(['FAE-1'], 'Approve')[0]['rule'], 'not_allowed')
+        self.assertEqual(self.saved_entries, [])
+
+    def test_who_may_review_is_checked_again_under_the_entry_lock(self):
+        # Second review (22 Dec): the plain read's check is not the last word; an entry changed after it (here the
+        # approver became its verifier) is refused by the check `review_entry` makes on the locked entry.
+        s = self.m.service
+        self.entry('e1')
+        lock = s.lock_entry_for_submission
+
+        def changed_then_locked(name):
+            self.entries[name].verified_by = 'pm@x'
+            return lock(name)
+        self.patch(s, 'lock_entry_for_submission', changed_then_locked)
+        result, = s.review_many(['e1'], 'Approve')
+        self.assertEqual((result['ok'], result['code'], result['rule']), (False, 'not_allowed', 'own_record'))
+        self.assertEqual(self.entries['e1'].state, 'Submitted')
+
+    def test_the_answer_keeps_the_requests_order(self):
+        for name, employee in (('FAE-1', 'EMP-B'), ('FAE-2', 'EMP-A'), ('FAE-3', 'EMP-A')):
+            self.entry(name).employee = employee
+        results = self.m.service.review_many(['FAE-3', 'FAE-1', 'FAE-2'], 'Approve')
+        self.assertEqual([r['name'] for r in results], ['FAE-3', 'FAE-1', 'FAE-2'])
+        self.assertEqual([n for _, n in self.order], ['FAE-2', 'FAE-3', 'FAE-1'])
+
+    def test_duplicates_and_unknown_names(self):
+        s = self.m.service
+        self.entry('FAE-1')
+        results = s.review_many(['FAE-1', 'nope', {'name': 'FAE-1', 'revision': 2}], 'Approve')
+        self.assertEqual([(r['name'], r['ok'], r['rule'] if not r['ok'] else None) for r in results],
+                         [('FAE-1', True, None), ('nope', False, 'not_found')])
+        self.assertEqual(self.order, [('EMP-1', 'FAE-1')], 'the unknown name took no lock')
+        self.assertEqual(self.code(lambda: s.review_many(['x%d' % i for i in range(201)], 'Approve')), 'selection_size')
+
+    def test_the_server_refuses_exactly_the_warnings_the_app_reads(self):
+        # Drift guard: a new warning in the app (SheetReview.WARNING_FIELDS) needs its server rule here too.
+        app = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
+        self.assertEqual(sorted(self.m.service.BATCH_WARNINGS), sorted(fields))
+        # The values too: the app's words for `face_chosen_by` and `hand_photo_check` (Approvals.cautions, Inbox.kt).
+        inbox = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        cautions = inbox[inbox.index('fun cautions('):][:2000]
+        chosen = re.findall(r'"(\w+)" ->', cautions[cautions.index('when (page.chosenBy)'):].split('else ->')[0])
+        photo = re.findall(r'page\.photoCheck == "([^"]+)"', cautions)
+        self.assertEqual(self.m.service.WARNING_VALUES, {'face_chosen_by': tuple(chosen), 'hand_photo_check': tuple(photo)})
 
 
 class RejectWithoutReason(Base):

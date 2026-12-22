@@ -428,7 +428,8 @@ def read_with_bell(user, name=None):
                             fields=['name', 'reference_doctype', 'reference_name'])
     if not unread:
         return
-    asked = {'for_user': user, 'document_name': ['in', [r.reference_name for r in unread]]}
+    # read: only what Frappe marked just before, so one that came in between stays unread
+    asked = {'for_user': user, 'read': 1, 'document_name': ['in', [r.reference_name for r in unread]]}
     if name:
         asked['name'] = str(name)
     read = {(log.document_type, log.document_name) for log in

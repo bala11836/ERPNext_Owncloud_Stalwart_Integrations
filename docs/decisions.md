@@ -13676,9 +13676,16 @@ check themselves in keep their existing workflows.
   guard, `can_record_day`, the notice to HR and the entry's own review (`review`, `review_many`, `can_review`).
 - **Not the version history:** Frappe writes no `Version` when "Track Changes" is switched off for the DocType, and
   versions can be deleted. It is used once: the patch `custom_hr.patches.earlier_verifiers` gives the entries that
-  lost a verifier before this change theirs back, where a version still says so and the account still exists.
+  lost a verifier before this change theirs back, where a version still says so and the account still exists. It
+  prints how many it gave back and how many it skipped, without names.
+- **Before the migrate** the new table is missing: reading it says "nobody" (Frappe's `exists` answers a missing table
+  with nothing), so the new rule is silently off; only a save that clears or replaces a verifier fails. The promotion
+  plan therefore checks after the migrate that the table exists.
+- **A site's only project manager who verified an earlier version** (as its engineer then) cannot approve that entry but
+  is still told that it waits: the admin adds a second project manager to the site.
 - **Who may change it:** nobody by hand; no role has a permission on it, and every save or deletion outside our
-  service is refused (`guards.ControlledDocument`), the administrator's too. The person is a link to User, which
+  service is refused (`guards.ControlledDocument`), the administrator's too. Only someone who can run server scripts or
+  the bench console can still write to the table directly, as to every other one. The person is a link to User, which
   Frappe renames with the account.
 - **Not a field on the entry:** the entry's fields are part of the phone app's contract (`custom_hr/contract.py`), so
   a field there would change the contract for something the app does not read.
@@ -13686,9 +13693,10 @@ check themselves in keep their existing workflows.
   exception is about (`concerned`), and a site refuses one person as project manager and engineer (`pm_also_marks`).
 - **The bell:** Frappe's bell calls `mark_as_read` or `mark_all_as_read`
   (`frappe/desk/doctype/notification_log/notification_log.py`), which write the field directly, so no document event
-  runs. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
+  runs. In Frappe 16.60.2 the bell uses only the second ("Mark all as read"); from 16.63.1 opening one notice uses the
+  first. Both calls are answered through `override_whitelisted_methods`: Frappe's own function first, then the same
   person's `inform` records about the same thing get `read_at` (`notifications.service.read_with_bell`), so they
-  leave the Inbox and no 4-hour mail follows. A decision or work still waits; another person's notice is untouched.
+  leave the Inbox and no 4-hour mail follows. An error of ours never undoes Frappe's own mark. A decision or work still waits; another person's notice is untouched.
 - **Alternatives:** looking at the bell only when the hourly mail runs (no override, but the Inbox and the phone's
   count would stay unread until then).
 - **Where:** guides `docs/guides/field-attendance.md` and `docs/guides/notifications-and-phone-alerts.md`; register

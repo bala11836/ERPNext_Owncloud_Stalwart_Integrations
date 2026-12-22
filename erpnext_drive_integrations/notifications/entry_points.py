@@ -725,14 +725,19 @@ def check_rest():
 
 
 # Frappe's own bell (P325). It marks a notification read with a plain database write, so no document event runs; these
-# two calls are its only way to do it (Frappe 16.60.2 and 16.63.1).
+# two calls are Frappe's only way to do it. In 16.60.2 the bell calls only "all"; from 16.63.1 also the single one.
 
 def _bell_read(name=None):
     if frappe.flags.read_only:  # a site in read-only mode: Frappe's own marks nothing either
         return
-    from erpnext_drive_integrations.notifications import service
-    service.read_with_bell(frappe.session.user, name)
-    service._home_changed([frappe.session.user])  # the phone app's home counts the unread notices
+    frappe.db.savepoint('bell_read')
+    try:
+        from erpnext_drive_integrations.notifications import service
+        service.read_with_bell(frappe.session.user, name)
+        service._home_changed([frappe.session.user])  # the phone app's home counts the unread notices
+    except Exception:  # never undoes Frappe's own mark; the notice only stays unread in the Inbox
+        frappe.db.rollback(save_point='bell_read')
+        frappe.log_error(title='Notices not marked read with the bell')
 
 
 @frappe.whitelist()

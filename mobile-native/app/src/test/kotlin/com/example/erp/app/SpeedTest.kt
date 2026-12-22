@@ -209,27 +209,33 @@ class SpeedTest {
 
     @Test
     fun theOldestGoFirstWithinTheCapsAndAreCounted() {
-        // Random IDs hardly shrink: about 60 bytes a row.
-        repeat(60) { record(Speed.BUFFER); Speed.drain() }
+        // Random IDs hardly shrink: 20,000 rows are well over the cap, and under ROWS_MOST.
+        val times = 100
+        val all = times * Speed.BUFFER
+        fun fill() = repeat(times) { record(Speed.BUFFER); Speed.drain() }
+        fun bytes() = speed.files().sumOf { it.length() }
+        fun dropped() = speed.uploads.last()["rows_dropped"]!!.toInt()
+        fill()
         val kept = speed.files()
-        assertTrue("under the cap: ${kept.sumOf { it.length() }}", kept.sumOf { it.length() } in Speed.WAITING_BYTES / 2..Speed.WAITING_BYTES)
+        assertTrue("at the cap: ${bytes()}", bytes() in Speed.WAITING_BYTES * 9 / 10..Speed.WAITING_BYTES)
         val rows = kept.size * Speed.BUFFER
+        assertTrue("some went: $rows", rows < all)
         val old = kept.first()
-        val renamed = File(old.parentFile, "${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-${Speed.BUFFER}-old.bin")
-        assertTrue(old.renameTo(renamed))
+        assertTrue(old.renameTo(File(old.parentFile, "${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-${Speed.BUFFER}-old.bin")))
         speed.reply = Reply.NoConnection("no signal")
-        assertEquals("older than 7 days: gone too", rows - Speed.BUFFER, speed.rows().size)
-        assertEquals((60 * Speed.BUFFER - rows + Speed.BUFFER).toString(), speed.uploads.last()["rows_dropped"])
-        // A waiting batch that grew too old is counted by its rows too.
-        val batch = speed.files().single()
         val held = rows - Speed.BUFFER
+        assertEquals("older than 7 days: gone too", held, speed.rows().size)
+        assertEquals(all - held, dropped())
+        // A full batch waits and as many new rows as may: the most this ever holds.
+        val batch = speed.files().single()
+        fill()
+        assertTrue("both full, under 1 MB: ${bytes()}", bytes() in 2 * Speed.WAITING_BYTES until 1_048_576)
+        // The waiting batch grew too old: counted by its rows too. Every row was sent or counted.
         assertTrue(batch.renameTo(File(batch.parentFile, "batch-${System.currentTimeMillis() - Speed.MAX_AGE_MS - 1}-$held.bin")))
         File(speed.folder, "pause").delete()
-        record(1)
-        assertEquals(1, speed.rows().size)
-        assertEquals(held.toString(), speed.uploads.last()["rows_dropped"])
-        repeat(60) { record(Speed.BUFFER); Speed.drain() }
-        assertTrue("a waiting batch and new rows together under 1 MB", speed.files().sumOf { it.length() } < 1_048_576)
+        val sent = speed.rows().size
+        assertTrue(sent in 1 until all)
+        assertEquals(held + all, sent + dropped())
     }
 
     @Test

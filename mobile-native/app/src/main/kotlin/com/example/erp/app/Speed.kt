@@ -45,7 +45,7 @@ internal object Speed {
     const val QUEUE = 1_000
     const val BUFFER = 200
     const val FLUSH_MS = 60_000L
-    const val WAITING_BYTES = 448L * 1024
+    const val WAITING_BYTES = 432L * 1024 // 7/3 of it, with the batch's own header and seal, is under 1 MB
 
     /** As the server's `ROWS_MOST`. */
     const val ROWS_MOST = 30_000
@@ -69,12 +69,11 @@ internal object Speed {
     private val line = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue(QUEUE), { Thread(it, "speed").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }, { _, _ -> lost.incrementAndGet() })
         .apply { allowCoreThreadTimeOut(true) }
 
-    /** [work] on this object's thread, after a [PhoneReports.forget]'s leftovers in memory went. Never throws. */
+    /** [work] on this object's thread. Never throws. */
     private fun post(work: () -> Unit) {
         try {
             line.execute {
                 try {
-                    if (on?.let { PhoneReports.moved(it.e) } == true) { on = null; buffer.clear() }
                     work()
                 } catch (t: Throwable) {
                     // A row less, never a fault of the app.

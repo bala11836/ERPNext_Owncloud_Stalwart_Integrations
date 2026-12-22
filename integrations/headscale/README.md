@@ -117,7 +117,8 @@ profile's names; the repository's `policy.hujson` names nobody, and lets `group:
 The admin approves a waiting thin client on the ERP's page "Thin clients waiting", after the person at the PC reads
 the code out over the phone (guide `docs/guides/thin-clients.md`, section 4; SOP `docs/sop/thin-client-approval.md`).
 Headscale 0.29.8 has no scoped API keys: every key may do everything. So the ERP gets no key; this service on the
-Headscale host holds one and does two things. Headscale 0.29.8 also cannot list waiting requests, so the list on the
+Headscale host holds one and does only the calls listed below (the thin clients' two, and the phones' calls when
+the phone token is set). Headscale 0.29.8 also cannot list waiting requests, so the list on the
 ERP's page comes from the thin clients themselves (each tells the ERP its code, name and machine key while it waits);
 this service only acts on a code the ERP sends.
 
@@ -155,7 +156,8 @@ this service only acts on a code the ERP sends.
 - `GET /healthz`: `{"ok": true}`. Nothing else is served.
 - It answers only addresses in `APPROVAL_ALLOW_FROM` (its own check) and systemd's IP firewall allows only what the
   drop-in `allow.conf` lists (the ERP's addresses, Headscale's address, and, with Docker's published port, the
-  Headscale container's own addresses). One request at a time, a body of at most 1 KB, 10 seconds per request.
+  Headscale container's own addresses). One request at a time, a body of at most 1 KB (16 KB on the phone paths), 10 seconds per
+  request.
 - Its journal names the device number and name for each approval and the code of each refusal, never the code, key
   or token. Install, rotate and remove: the SOP, sections C and D.
 

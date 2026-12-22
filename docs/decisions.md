@@ -37,6 +37,7 @@ discussion that led to a decision is not repeated here.
   `erpnext_drive_integrations/private_network/` (`phone.py`, `thinclient_approval.py`, `rules.py`, `api.py`), doctype
   `cloud_integrations/doctype/phone_network_key`, `custom_hr/app_settings.py`; tests `tests/test_thinclient_approval.py`,
   `tests/test_private_network.py`, `tests/test_headscale_module.py`, `tests/test_custom_hr_app_settings.py`.
+  AI-assisted by Claude Code.
 
 ### Phone app: reports from phones (log and screen picture) for the agents, on production too — P331 (owner and the MD, 21 December 2026)
 

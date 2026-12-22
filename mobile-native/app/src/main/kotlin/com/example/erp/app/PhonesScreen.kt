@@ -288,6 +288,9 @@ private fun PhonePage(
     DisposableEffect(phone.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
+    // SD13: while the outbox keeps a block of this person there is no form; once it is closed, the list is read again.
+    val held = heldDecision(setOf(AdminLists.BLOCK), phone.user, "user")
+    WhenHeldEnds(held, onFresh)
 
     fun send(what: KeptStep) {
         if (busy()) return
@@ -308,10 +311,11 @@ private fun PhonePage(
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.send(id, what.step, args) }
-                    // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
+                    // SD6 (S10): kept on the phone with its signature, so no Try again; a block in the words of People's.
                     if (result.kept) {
                         kept = null
-                        answer = StatusKind.WAIT to result.sentence
+                        done = true
+                        answer = StatusKind.WAIT to (if (what.step == PhoneStep.BLOCK) AdminPhone.KEPT else result.sentence)
                     } else when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             AdminListIds.forget(what.key)
@@ -372,6 +376,7 @@ private fun PhonePage(
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
+            held -> Notice(StatusKind.WAIT, AdminPhone.KEPT)
             again != null -> {
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })

@@ -522,6 +522,38 @@ class AdminPhoneScreensTest {
         absent("Saved")
     }
 
+    /** SD13: a setting or a person opened again while the outbox keeps the change: the sentence, and no button to do it again. */
+    private fun heldInTheOutbox(method: String, args: Map<String, String?>, open: () -> Unit) {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "me@example.com" } }
+        try {
+            assertTrue(box.keepDecision(method, args + ("request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            open()
+            shown(AdminPhone.KEPT)
+            absent("with your fingerprint")
+            absent("Next")
+            absent("Try again")
+            assertEquals(0, writes().size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun aSettingOpenedAgain_whileItsChangeIsKept_offersNoButton() = heldInTheOutbox(AdminPhone.SETTING_SET, mapOf("page" to "app", "key" to "grace_minutes", "value" to "20")) {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(server, sign, onLeave = {}) } }
+        tap("Grace minutes")
+    }
+
+    @Test
+    fun aPersonOpenedAgain_whileTheirChangeIsKept_offersNoButton() = heldInTheOutbox(AdminPhone.ROLE_SET, mapOf("user" to "eng@example.com", "role" to "HR User")) {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { PeopleScreen(server, sign, onLeave = {}) } }
+        tap("Engineer One")
+        tap("Give the role HR User")
+    }
+
     /** SD6 on the receivers (b113: their changes are signed decisions now). */
     @Test
     fun aKeptReceiverChange_saysItSendsByItself() {

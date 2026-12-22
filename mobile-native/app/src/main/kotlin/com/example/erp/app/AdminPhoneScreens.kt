@@ -62,9 +62,10 @@ import kotlinx.coroutines.withContext
 /*
  * The admin's jobs on the key phone (b113, rules in core AdminPhone; MD, 8 and 13 December 2026: every admin action
  * on the phone, nothing pointed to a computer): People (roles, account on or off), Settings, Site setup. Every change
- * is a signed decision: one fingerprint, a reason, one request ID; kept and sent again by itself after a lost answer
- * (core SignedDecision SD6); while the outbox keeps one, its page says so and offers nothing (SD13). Nothing is kept
- * on the phone; no screenshot in any build (AdminPage).
+ * is a signed decision: one fingerprint, a reason, one request ID. After a lost answer the outbox keeps it and tries
+ * again (core SignedDecision SD6), but the server takes it only within `decision_signature_seconds`, so the page never
+ * promises that it is sent; while the outbox keeps one, its page says so and offers nothing (SD13). No list is kept on
+ * the phone; no screenshot in any build (AdminPage).
  */
 
 private typealias Sign = (String, (Boolean, String?) -> Unit) -> Unit
@@ -138,7 +139,7 @@ internal fun ChangePage(
             scope.launch {
                 try {
                     val (got, code) = withContext(Dispatchers.IO) { server.change(id, change.label, change.method, change.args + ("request_id" to id)) }
-                    // SD6: kept on the phone with its signature; it sends by itself, so no Try again.
+                    // SD6: the outbox keeps it with its signature and tries again for a short time, so no Try again here.
                     if (got.kept) {
                         kept = null
                         done = true

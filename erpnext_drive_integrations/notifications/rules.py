@@ -109,7 +109,7 @@ def timing(values=None):
             fields[name] = number
     if 'notice_mail' in values:
         if str(values['notice_mail']) not in ('0', '1', 'True', 'False'):
-            raise RuleError('Notice mail must be 1 or 0.')
+            raise RuleError('Mail notice: type 1 for on or 0 for off.')
         fields['notice_mail'] = str(values['notice_mail']) in ('1', 'True')
     result = dataclasses.replace(DEFAULT, **fields)
     length = (datetime.datetime.combine(datetime.date.min, result.day_end)

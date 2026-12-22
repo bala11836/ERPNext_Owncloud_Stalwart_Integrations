@@ -297,7 +297,7 @@ def show(change):
     row = _open(_read({'public_id': str(change or '')}), user)
     doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
     if _stored(doctype, row.setting_key) != (row.before_value or ''):
-        _stale()
+        admin_phone.refuse_changed()
     return {'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
             'default': admin_phone._plain(default), 'range': span, 'before': row.before_value or '',
             'value': row.new_value or '', 'reason': row.reason, 'started_at': _text(row.creation),
@@ -398,10 +398,6 @@ def _not_yours(row):
     _tried(row, 'change_not_yours')
     _refuse(_('Another person\'s account started this change. You cannot confirm it. Nothing was changed.'),
             'change_not_yours', frappe.PermissionError)
-
-
-def _stale():
-    _refuse(_('This setting was changed since you opened it. Open it again and change it again.'), 'stale_decision')
 
 
 def _close(row, state, because, **more):

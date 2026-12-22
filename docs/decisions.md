@@ -28,7 +28,9 @@ discussion that led to a decision is not repeated here.
 - **Agreed by the owner, the same day (#225, comment 7950051848, point 2):** that sentence, the two text rows posted on the
   pull request, and what the two security reviews changed beyond P364 (described above): the refusal while another
   security setting was changed outside its page, `in_progress` on a lock error, the stricter reading of times and
-  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range.
+  switches, sentences instead of server errors, and the owner's Desk save with a stored value out of range. All other
+  texts of this part are agreed too (#496, comment 7950514077); a setting changed meanwhile has one sentence, on the
+  server and in the app.
 - **Closed until known:** only a computer signed in by the key phone counts (`COMPUTER_DEVICES`). What a computer sign-in
   with the passkey looks like is read on the test site before it is added.
 - **Why:** a desk is easier for reading and typing, but a computer can be left open or taken over. A session there can

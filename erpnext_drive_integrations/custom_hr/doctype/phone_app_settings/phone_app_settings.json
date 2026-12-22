@@ -892,7 +892,7 @@
   {
    "fieldname": "section_computer_changes",
    "fieldtype": "Section Break",
-   "label": "Admin work on a computer (P364)"
+   "label": "Admin work on a computer"
   },
   {
    "fieldname": "computer_change_minutes",

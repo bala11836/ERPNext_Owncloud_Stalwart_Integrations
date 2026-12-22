@@ -767,10 +767,12 @@ class InTime(Computer):
         change = self.start()['change']
         self.values[KEY] = '4'
         self.phone()
-        self.turned_away('stale_decision', api.computer_change, change)
+        said = self.turned_away('stale_decision', api.computer_change, change)
         body = self.body(change)
         self.sign(body, RID(1))
-        self.turned_away('stale_decision', api.admin_setting_set, **body)
+        self.assertEqual(self.turned_away('stale_decision', api.admin_setting_set, **body), said)
+        app = gates.ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/AdminPhone.kt'
+        self.assertIn(f'"stale_decision", "changed" -> "{said}"', app.read_text(encoding='utf-8'), 'one sentence, not two')
         self.assertEqual((self.values[KEY], self.saves, self.row(change).state), ('4', 0, 'Waiting'))
 
     def test_the_computer_was_signed_out(self):
@@ -1099,7 +1101,7 @@ class EveryPage(RealPages):
     def test_a_switch_that_is_neither_on_nor_off_is_refused(self):
         from erpnext_drive_integrations.notifications import rules
         for bad in ('abc', '2', '1e0', '-1'):
-            with self.subTest(value=bad), self.assertRaisesRegex(rules.RuleError, 'Notice mail must be 1 or 0'):
+            with self.subTest(value=bad), self.assertRaisesRegex(rules.RuleError, 'Mail notice: type 1 for on or 0 for off.'):
                 rules.timing({'notice_mail': bad})
         self.assertEqual([rules.timing({'notice_mail': v}).notice_mail for v in (1, '1', True, 0, '0', False)],
                          [True] * 3 + [False] * 3)

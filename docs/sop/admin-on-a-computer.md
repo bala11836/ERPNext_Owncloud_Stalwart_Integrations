@@ -37,7 +37,7 @@ written once an hour).
 ## When it goes wrong
 - **"This code does not work any more":** it was used, cancelled or too old. Show a new code on the computer.
 - **"The computer was signed out":** sign in there again and start again.
-- **"This setting was changed since you opened it":** somebody else changed it. Look at the new value first.
+- **"It was changed by someone else since you opened it":** nothing was saved. Look at the new value first.
 - **"The setting was not saved the way you saw it":** nothing was changed. Scan the code again; if it comes back, tell the
   owner which setting it was.
 - **"This security setting was changed outside its page":** nothing was saved. Tell the owner: somebody changed the named

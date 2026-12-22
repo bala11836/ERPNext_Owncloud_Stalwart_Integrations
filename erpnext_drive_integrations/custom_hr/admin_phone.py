@@ -378,6 +378,12 @@ def sent_value(value):
     return value
 
 
+def refuse_changed():
+    """One sentence wherever a setting changed since it was read, the one the app shows too (owner, 22 December 2026)."""
+    _refuse(_('It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'),
+            'stale_decision')
+
+
 def nothing_held(page, key, doc):
     """Refuse the change of `key` while another security setting of the same page (`doc`, as stored) differs from the
     newest settings version, that is, was written around the page. A save records the whole page as the new version, so
@@ -414,12 +420,10 @@ def change_setting(page, key, value, reason, before=None, note=''):
         try:
             rows = frappe.db.sql('select value from tabSingles where doctype=%s and field=%s for update', (doctype, key))
         except _changed_meanwhile():
-            _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
-                    'stale_decision')
+            refuse_changed()
         stored = rows[0][0] if rows else None
         if as_text(stored) != str(before).strip():
-            _refuse(_('This setting was changed since you opened it. Open it again and change it again.'),
-                    'stale_decision')
+            refuse_changed()
     nothing_held(page, key, doc)
     before = _plain(doc.get(key))
     doc.set(key, value)
@@ -427,7 +431,7 @@ def change_setting(page, key, value, reason, before=None, note=''):
         doc.save()
     except _changed_meanwhile():
         # Follow-up on #362: another save of this page, or a lock held by one, at the same moment; never `setting_invalid`.
-        _refuse(_('This setting was changed since you opened it. Open it again and change it again.'), 'stale_decision')
+        refuse_changed()
     except frappe.PermissionError as error:  # owner-only keys were refused above, by name
         _refuse(str(error) or _('Not allowed.'), 'not_allowed', frappe.PermissionError)
     except frappe.ValidationError as error:

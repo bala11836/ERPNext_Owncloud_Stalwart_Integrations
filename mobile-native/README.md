@@ -514,10 +514,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
     renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
-    data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
+    data on this phone will be erased." with "Sign out" and "Cancel") first tries once, for at most 5 seconds, to send
+    the test reports that wait (P331; no try with none waiting, or from the stuck screen or while locked). It is marked
+    on the phone's storage before that, so an app closed meanwhile is wiped at the next start of its process, before any
+    screen, job or alert, with nothing sent (the server is then not told); a mark the storage refuses: no try, wiped at
+    once. Then it wipes, before anything else is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, and the settings in use. The person then reads only "Your
+    leave form and new task with their request IDs, the test reports not sent, and the settings in use. The person then reads only "Your
     sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
     told (the alert address removed, then the token revoked). Not wiped: the two Outdoor switches.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
@@ -1433,6 +1437,13 @@ repository, because it is the company's name. Letters, digits, spaces, dots and 
 is called "ERP". A production build (a release with `erpServer` set) without `erpAppName` stops with a message that
 says so. Nothing the app does depends on the name.
 
+Whom the notice about the phone reports (P331) names, a name and a phone number, is private in the same way:
+`erpReportsContact=...` in the user's own Gradle properties, never in this repository and never on the command line
+(command lines are logged). Letters, digits, spaces and `. , ( ) + -`, at most 80. An app that is made with `erpServer`
+set, a test build too, sends reports, so without a contact (letters and at least 10 digits) it stops with a message that
+says so and never repeats the value (`reportsContactProblem`, tried by `checkProductionGuard`). Without `erpServer`, as in
+the public checks, none is needed and no notice is shown.
+
 The server address is set privately as well (`erpServer=https://...` in the user's own Gradle properties, outside
 this repository). Without it the build reaches no server. The same holds for alerts: `erpAlertsApp`,
 `erpAlertsKey`, `erpAlertsProject` and `erpAlertsSender` (the app's values in the deployment's Google project).
@@ -1464,7 +1475,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   `1.0.0-test.<number>`, so each test build installs over the one before; the update line compares that number between
   test builds only. A release never reads it.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
-  readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  readable without a mapping file), file names and line numbers kept, `Log.v/d` removed (`app/proguard-rules.pro`).
   R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
   `app/build/outputs/mapping/release/mapping.txt` is kept privately with each production release to read reports
   with `retrace` (R8 ignores `-optimizations`; its no-merging options are test-only). Protocol buffer messages keep

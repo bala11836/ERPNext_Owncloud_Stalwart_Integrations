@@ -167,7 +167,7 @@ object ChatStore {
      * shutting down ends, off the main thread); a new store cannot be made before that ([ChatLink.storeKey]).
      */
     @Synchronized
-    fun forget(context: Context) {
+    fun forget(context: Context): Boolean {
         wipes++
         unsent.clear()
         close()
@@ -178,17 +178,17 @@ object ChatStore {
         Safe(context).remove(STORE_KEY)
         val dir = dir(context)
         val open = shutting()
-        if (open == null) {
-            dir.deleteRecursively()
-        } else {
-            wiping = open
-            open.invokeOnCompletion {
-                synchronized(this) {
-                    dir.deleteRecursively()
-                    if (wiping === open) wiping = null
-                }
+        // P323: false when the store's folder could not be deleted now; a store still closing deletes it when it is shut
+        // (counted as done: the folder is gone before the store could be opened again).
+        if (open == null) return dir.deleteRecursively()
+        wiping = open
+        open.invokeOnCompletion {
+            synchronized(this) {
+                dir.deleteRecursively()
+                if (wiping === open) wiping = null
             }
         }
+        return true
     }
 }
 

@@ -13584,3 +13584,32 @@ check themselves in keep their existing workflows.
   change.
 - **Where:** `custom_hr/face_service.py` (`identify`, `session_failed_check`, `failed_reason`), guide
   `docs/guides/field-attendance.md`; tests in `tests/test_custom_hr_face_rules.py`. AI-assisted by Claude Code.
+
+### An interrupted sign-out wipe is finished at the next start (P323, 21 December 2026)
+
+- **Decided (owner and MD, 21 December 2026, on #225):** P323 agreed, with the owner's two conditions: (1) the note is
+  on the phone's storage before the first wipe step; (2) the unfinished wipe is finished before any sign-in can resume
+  (the stored session, the QR or key sign-in, a background job).
+- **What:** `Account.wipe()` writes a note (`account-wipe`, `wipe-started`, `commit`) before its first step and
+  removes it after the last. The account's constructor and `ErpApp.onCreate` finish a noted wipe before anything uses
+  the account. Each step runs in its own catch; a failed step, a file that could not be emptied or deleted, or a note
+  that could not be written or removed leaves the wipe unfinished: it runs again at the next start and before any new
+  sign-in, no pair is handed out meanwhile, and the person reads "Sign-out is not finished. Close and open the app to
+  finish it." (the owner takes this text). A note the storage refuses (full) is tried again after the wipe's own copies
+  and opened files are deleted; if it is still refused, every step runs and nobody signs in on that run. An error of
+  the machine itself still ends the process, after the app is locked.
+- **Beyond the record, in condition 2's spirit (decided in review, 21 and 22 December 2026):** the sign-up's request,
+  re-key and key making (`SignUp.kt`: `send`, `rekey`, `start`, `makeAgain`, `make`) first run an unfinished wipe
+  again and send nothing while it stays unfinished, so no invitation is spent and no request is sent only to be
+  erased; when the rerun finishes at the invitation, the request open at that moment is kept again (`SignUp.kt`
+  `start`), so a lost last answer is still repaired by `status`. The background send job (`SendJob.runOnce`) and the
+  send wake (`AlertService`) send nothing while a wipe is unfinished.
+- **Unchanged:** what is wiped and when; no server change, no contract change.
+- **Known limits:** a refused `commit()` is checked by source-text tests only (Robolectric cannot force it); if the note
+  never reaches the storage, nothing reruns after a restart, and the deleted fingerprint key is the safeguard (the old
+  safe cannot be read); the fingerprint key's own delete is not counted (a key chip that does not answer would
+  otherwise lock the phone out for good); the start-up wipe runs on the main thread, before anything can use the
+  account (condition 2), to be measured on a phone.
+- **Where:** `mobile-native` `Account.kt` (`wipe`, `wipeCleared`, `wipeHolds`, `tokens`), `SignUp.kt`, `SendJob.kt`,
+  `AlertCenter.kt`, `PhoneLock.kt`, `Safe.kt`, `SendSafe.kt`; guide `docs/guides/sign-in.md`; `mobile-native/README.md`;
+  tests in `AccountTest`, `SignUpTest`, `SendJobTest` and `tests/test_mobile_native.py`. AI-assisted by Claude Code.

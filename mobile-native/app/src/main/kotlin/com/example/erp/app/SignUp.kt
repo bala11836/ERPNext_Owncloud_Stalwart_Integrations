@@ -621,7 +621,7 @@ class SignupDesk internal constructor(
     private fun start(given: Invitation, keys: KeyAsk) {
         val asked = record
         if (wipeHolds()) return
-        // P323 (Opus review of dadb92dd3; the MD's agent decided): a wipe that finished on its rerun took the sign-up's
+        // P323 (Opus review of dadb92dd3; decided in review): a wipe that finished on its rerun took the sign-up's
         // record too; the request open at this moment is this sign-up's own, so it is kept again (as [makeAgain] keeps it
         // after an erase), and a lost last answer is still repaired by the next `status`.
         if (store.record == null) asked?.takeIf { !it.state.closed }?.let {

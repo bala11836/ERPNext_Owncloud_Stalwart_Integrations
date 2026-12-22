@@ -501,7 +501,7 @@ object PhoneFaces {
      * (FaceKit.forget; MD, 2 Dec), a withdrawal keeps them.
      */
     @Synchronized
-    fun wipe(context: Context, files: Boolean = false) {
+    fun wipe(context: Context, files: Boolean = false): Boolean {
         val app = context.applicationContext
         // N-1: the mark first, before anything is deleted; with [files] it says the face files go too (N5).
         if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
@@ -525,6 +525,7 @@ object PhoneFaces {
         val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
             .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
+        return done // P323: false when the wipe's last step was not written
     }
 
     private const val ALL = "all"

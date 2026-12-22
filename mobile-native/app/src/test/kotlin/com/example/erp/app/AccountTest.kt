@@ -341,6 +341,8 @@ class AccountTest {
         Account.wipeStepFault = {}
         Safe.wipeFault = {}
         app.getSharedPreferences(Account.WIPING, Context.MODE_PRIVATE).edit().clear().commit()
+        Account.noteWritten = { _, ok -> ok }
+        Account.noteStuck = false
     }
 
     /**
@@ -3640,5 +3642,43 @@ class AccountTest {
         val told = System.currentTimeMillis() + 5_000
         while (server.revoked == revokedBefore && System.currentTimeMillis() < told) Thread.sleep(10)
         assertEquals("the new pair was ended on the server", revokedBefore + 1, server.revoked)
+    }
+
+    /**
+     * P323 (owner's review of 3086bd617, 1): a storage that refuses the note (full): every step still runs, the sign-out
+     * says it did not finish, and nobody signs in on this run until a wipe writes and removes the note.
+     */
+    @Test
+    fun p323_aNoteTheStorageRefusesStillWipesEveryStepAndHoldsThisRun() = Pretend().use { server ->
+        val steps = wipeSteps(server)
+        val again = signedInAndOpen(server)
+        Account.noteWritten = { write, ok -> if (write) false else ok }
+        val ran = mutableListOf<Int>()
+        Account.afterWipeStep = { ran += it }
+        again.signOut(null)
+        assertEquals("every step ran", (0 until steps).toList(), ran)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (again.door as Door.Out).why)
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertNull("nobody signs in on this run", again.begin())
+        Account.noteWritten = { _, ok -> ok }
+        assertNotNull("the storage takes it again: the wipe finishes, then the sign-in starts", again.begin())
+        assertFalse(Account.wipeDue(app))
+    }
+
+    /**
+     * P323 (owner's review of 3086bd617, 2): a note the storage keeps after the wipe (its removal refused) would erase the
+     * next person's work at the next start: nobody signs in on this run, and the sign-out says it did not finish.
+     */
+    @Test
+    fun p323_aNoteTheStorageKeepsLetsNobodySignInThisRun() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        Account.noteWritten = { write, ok -> if (!write) false else ok }
+        account.signOut(null)
+        assertEquals(Account.SIGNOUT_UNFINISHED, (account.door as Door.Out).why)
+        assertTrue("held in this run", Account.wipeDue(app))
+        assertNull("nobody signs in on this run", account.begin())
+        Account.noteWritten = { _, ok -> ok }
+        assertNotNull("the note can go: the wipe finishes, then the sign-in starts", account.begin())
+        assertFalse(Account.wipeDue(app))
     }
 }

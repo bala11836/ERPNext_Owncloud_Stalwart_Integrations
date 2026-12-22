@@ -182,9 +182,10 @@ internal class KeptCopies(
          * OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. With it the lanes'
          * busy hold and the background answers just read (b58 L9): every sign-out, ending and key erase comes here.
          */
-        fun wipe(context: Context) {
-            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+        fun wipe(context: Context): Boolean {
+            val emptied = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) } // P323: false when not emptied
             APP_LANES.clear()
+            return emptied
         }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context

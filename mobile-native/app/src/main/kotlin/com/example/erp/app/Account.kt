@@ -1135,8 +1135,18 @@ class Account(
         // start ([finishWipe], the `init` below). Every step is safe to run again on a phone that holds nothing.
         // P323 (Opus review of 73c687413, 5): a note that did not reach the storage is a failed wipe, never a silent one.
         // Opus re-review of a508a5c75, 3: tried once more before the steps.
-        fun note() = wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()
-        var failed = !(note() || note())
+        fun note() = noteWritten(true, wiping(app).edit().putBoolean(WIPE_STARTED, true).commit())
+        var noted = note() || note()
+        if (!noted) {
+            // P323 (owner's review of 3086bd617, 1): a full storage: the wipe's own copies and opened files go first, to make
+            // room, then the note once more. Both are steps of the wipe anyway, safe to run early and again.
+            runCatching { KeptCopies.wipe(app) }
+            runCatching { forgetServerFiles(app) }
+            noted = note()
+        }
+        // Still not written: every step runs, the sign-out says it did not finish, and this run lets nobody sign in.
+        if (!noted) noteStuck = true
+        var failed = !noted
         var fatal: VirtualMachineError? = null
         fun caught(e: Throwable, what: String) {
             failed = true
@@ -1164,8 +1174,9 @@ class Account(
             { check(SendSafe.wipe(app)) },
             // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
             // does it too; here as well, so this list stays whole whatever the lock does.
-            { com.example.erp.face.FaceKit.forget(app) },
-            { ChatStore.forget(app) }, // item 12; PhoneLock.forget does it too
+            // P323 (owner's review of 3086bd617, 4): each of these reports whether it was done; the note stays until all are.
+            { check(com.example.erp.face.FaceKit.forget(app)) },
+            { check(ChatStore.forget(app)) }, // item 12; PhoneLock.forget does it too
             { check(prefs.edit().clear().commit()) },
             { check(SignupStore.forget(app)) }, // the sign-up's record, and the sign-in key's name and ID (P82)
             { outbox.forgetMemory() }, // the outbox went with the safe (lock.forget); nothing of it stays in memory
@@ -1175,9 +1186,9 @@ class Account(
             { forgetAttendanceDrafts() },
             { InboxIds.clear() },
             { forgetServerTasks() },
-            { forgetServerFiles(app) }, // the files opened from Drive and the request IDs of links (DF14)
-            { Crashes.forget(app) },
-            { KeptCopies.wipe(app) },
+            { check(forgetServerFiles(app)) }, // the files opened from Drive and the request IDs of links (DF14)
+            { check(Crashes.forget(app)) },
+            { check(KeptCopies.wipe(app)) },
             {
                 SettingsInUse.now = AppSettings.parse(base).settings
                 SettingsInUse.windows = com.example.erp.core.DecisionWindows.NONE
@@ -1201,7 +1212,17 @@ class Account(
             caught(e, "lock")
         }
         fatal?.let { throw it }
-        if (!failed) wiping(app).edit(commit = true) { remove(WIPE_STARTED) }
+        if (!failed) {
+            // P323 (owner's review of 3086bd617, 2): a note that stays on the storage would wipe the next person's work at
+            // the next start; tried once more, and if it still stays, this run lets nobody sign in (the door says so).
+            fun removed() = noteWritten(false, wiping(app).edit().remove(WIPE_STARTED).commit())
+            if (removed() || removed()) {
+                noteStuck = false
+            } else {
+                noteStuck = true
+                failed = true
+            }
+        }
         return !failed
     }
 
@@ -1272,7 +1293,17 @@ class Account(
         private fun wiping(context: Context) = context.applicationContext.getSharedPreferences(WIPING, Context.MODE_PRIVATE)
 
         /** P323: a wipe was started and not finished (the app was stopped half-way). */
-        fun wipeDue(context: Context): Boolean = wiping(context).getBoolean(WIPE_STARTED, false)
+        fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)
+
+        /**
+         * P323 (owner's review of 3086bd617, 1 and 2): the note held in this run when the storage took neither its writing
+         * nor its removal: no sign-in in this run until a wipe writes and removes it.
+         */
+        @Volatile
+        internal var noteStuck = false
+
+        /** The result of a write ([write]) or removal of the note; replaced in tests only, to play a storage that refuses it. */
+        internal var noteWritten: (write: Boolean, ok: Boolean) -> Boolean = { _, ok -> ok }
 
         /**
          * P323: at the start of the app's process, before any screen, job, alert or receiver runs ([ErpApp]): a wipe

@@ -815,7 +815,7 @@ class MobileNativeTests(unittest.TestCase):
         # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
         # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
         self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
-        self.assertIn('fun wipe(context: Context) {\n            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
+        self.assertIn('fun wipe(context: Context): Boolean {\n            val emptied = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
         self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
         # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
@@ -906,7 +906,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
                          ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'WIPE_STARTED'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
-        self.assertIn('fun note() = wiping(app).edit().putBoolean(WIPE_STARTED, true).commit()\n        var failed = !(note() || note())', account)
+        self.assertIn('fun note() = noteWritten(true, wiping(app).edit().putBoolean(WIPE_STARTED, true).commit())\n        var noted = note() || note()', account)
+        # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
+        self.assertIn('fun removed() = noteWritten(false, wiping(app).edit().remove(WIPE_STARTED).commit())', account)
+        self.assertIn('fun wipeDue(context: Context): Boolean = noteStuck || wiping(context).getBoolean(WIPE_STARTED, false)', account)
+        for step in ('{ check(com.example.erp.face.FaceKit.forget(app)) }', '{ check(ChatStore.forget(app)) }', '{ check(forgetServerFiles(app)) }', '{ check(Crashes.forget(app)) }', '{ check(KeptCopies.wipe(app)) }'):
+            self.assertIn(step, account)
         # P323 (Opus re-review of a508a5c75): every clearing step checks its write; an unfinished wipe starts no sign-in
         # and sends nothing.
         for step in ('{ check(lock.forget()) }', '{ check(SendSafe.wipe(app)) }', '{ check(prefs.edit().clear().commit()) }', '{ check(SignupStore.forget(app)) }'):
@@ -920,10 +925,9 @@ class MobileNativeTests(unittest.TestCase):
         for part in ('    private fun start(given: Invitation, keys: KeyAsk) {', '    fun makeAgain(keys: KeyAsk) {', '    private fun make(next: KeyFlow.Step.MakeKey, keys: KeyAsk) {',
                      '    fun send(given: SignupForm, keys: KeyAsk, size: Pair<Int, Int> = photoSize(given.photo)) {', '    fun rekey(given: RekeyForm, keys: KeyAsk) {'):
             self.assertIn('if (wipeHolds()) return', signup.split(part)[1].split('\n    }\n')[0], part)
-        self.assertIn('wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
         # P323 (round-2 audit R2-2): a step that throws keeps the note (the wipe runs again at the next start), and the log
         # carries only the step's number.
-        self.assertIn('if (!failed) wiping(app).edit(commit = true) { remove(WIPE_STARTED) }', account)
+        self.assertIn('if (removed() || removed()) {\n                noteStuck = false', account)
         self.assertIn('android.util.Log.w("Account", "wipe $what failed")', account)
         self.assertIn('caught(e, "step $step")', account)
         # P323 (Opus review of 73c687413): nothing handed out while a wipe is due; a failed wipe is not called done.
@@ -2533,7 +2537,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
         self.assertIn('setProcessStateSummary(', crashes)
         self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
-        self.assertIn('file(context).delete()\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
+        self.assertIn('val gone = report.delete() || !report.exists() // P323: false when a kept report could not be deleted\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
         self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
         self.assertIn('context.noBackupFilesDir, SEEN', crashes)
         rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')

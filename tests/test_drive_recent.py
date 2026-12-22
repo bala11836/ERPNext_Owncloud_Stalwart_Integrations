@@ -4,7 +4,7 @@ anywhere", then "need this, add now"): recent files in Drive's left pane.
 The screen (the owner's table):
 
 | Situation | What shows | Next |
-| Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with name and time | click: opens it |
+| Normal | heading "Recent", the 10 files the person opened or changed last, newest first, each with its name (no time, owner, 22 December 2026) | click: opens it |
 | None yet | "No recent files yet." | — |
 | Can't load | "Recent files could not be loaded." | reopen Drive |
 
@@ -59,7 +59,7 @@ class DOMParser{parseFromString(t){const rows=JSON.parse(t);return {getElementsB
 PROBE = r"""
 (async()=>{for(let i=0;i<50;i++)await new Promise(r=>Promise.resolve().then(r));
 const boxes=document.querySelectorAll('.uf-drive-recent'),box=boxes[0];
-const rows=box?walk(box,[]).filter(n=>n.tagName==='button').map(b=>[b.children[0].textContent,b.children[1].textContent,b.title]):[];
+const rows=box?walk(box,[]).filter(n=>n.tagName==='button').map(b=>[b.children[0].textContent,b.children.length,b.title]):[];
 const texts=box?walk(box,[]).filter(n=>n.tagName==='h3'||n.tagName==='p').map(n=>n.textContent):[];
 if(SCENE.click&&box)walk(box,[]).find(n=>n.tagName==='button').click();
 console.log(JSON.stringify({boxes:boxes.length,texts,rows,opened,calls}));})();
@@ -82,13 +82,13 @@ FILES = [{'id': f'sp$f!{i}', 'name': f'File {i}.xlsx', 'ago': i * 7} for i in ra
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
 class RecentInTheLeftPane(unittest.TestCase):
-    def test_normal_ten_newest_first_with_name_and_time(self):
+    def test_normal_ten_newest_first_with_names_only(self):
         shuffled = FILES[5:] + [{'id': 'sp$d!1', 'name': 'A folder', 'ago': 0, 'folder': True}] + FILES[:5]
         out = run({'pane': True, 'token': True, 'answers': [shuffled]})
         self.assertEqual(out['boxes'], 1)
         self.assertEqual(out['texts'], ['Recent'])
         self.assertEqual([r[0] for r in out['rows']], [f'File {i}.xlsx' for i in range(10)])  # folders left out
-        self.assertTrue(all(r[1] for r in out['rows']))  # each with its time
+        self.assertTrue(all(r[1] == 1 for r in out['rows']))  # the name only, no time (owner, 22 December 2026)
         self.assertEqual(out['calls'], [['/remote.php/dav/spaces/', 'REPORT', 'last 7 days']])
 
     def test_search_widens_until_ten_are_found(self):
@@ -129,6 +129,12 @@ class Pinned(unittest.TestCase):
         shown = set(re.findall(r"\b[a-z]\.textContent='([^']*)'", BLOCK))
         self.assertEqual(shown, {'Recent', 'No recent files yet.', 'Recent files could not be loaded.'})
 
+    def test_no_time_beside_the_names(self):
+        # Owner, 22 December 2026: "the time is showing against recent file list. i didn't ask for this."
+        self.assertNotIn('uf-when', BLOCK)
+        self.assertNotIn('stamp(', BLOCK)
+        self.assertNotRegex(BLOCK, r'toLocale(Time|Date)String')
+
     def test_names_are_text_not_markup(self):
         self.assertNotIn('innerHTML', BLOCK)
         self.assertIn('n.textContent=f.name', BLOCK)
@@ -140,7 +146,7 @@ class Pinned(unittest.TestCase):
 
     def test_new_script_name(self):
         config = (ROOT / 'integrations/drive/config/web-with-picker.json').read_text(encoding='utf-8')
-        self.assertIn('workspace-20261220-erp.js', config)
+        self.assertIn('workspace-20261222-erp.js', config)
 
 
 if __name__ == '__main__':
